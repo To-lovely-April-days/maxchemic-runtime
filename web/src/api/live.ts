@@ -63,7 +63,8 @@ function connection(): HubConnection {
     set((s) => ({ interactions: s.interactions.filter((i) => i.interactionId !== r.interactionId) })));
   conn.on("DeviceStatusChanged", (e: DeviceStatusChangedDto) =>
     set((s) => ({ devices: s.devices.map((d) => (d.id === e.deviceId ? { ...d, state: e.state, driverStatus: e.driverStatus, lastError: e.lastError } : d)) })));
-  conn.on("DevicesChanged", () => void refreshDevices());
+  // 设备重新部署了：旧的 Tag 已经被删（TagsRemoved），重新取设备列表，并重新订阅拿一份新的快照
+  conn.on("DevicesChanged", () => void refreshDevices().then(resubscribe));
   conn.on("TagsUpdated", (tags: TagDto[]) => mergeTags(tags));
   conn.on("TagsRemoved", (names: string[]) =>
     set((s) => {
@@ -136,6 +137,9 @@ function subscribe(listener: () => void) {
   start();
   return () => listeners.delete(listener);
 }
+
+// 开发时在控制台看实时状态：__live()
+if (import.meta.env.DEV) (window as unknown as { __live: () => LiveState }).__live = () => state;
 
 // 心跳超时：每秒检查一下，让依赖 runtimeLost 的界面刷新
 setInterval(() => {

@@ -1,3 +1,4 @@
+import { useRef, useState } from "react";
 import { css } from "../../design/css";
 import { t as tt } from "../../i18n";
 import type { CanvasDeviceDto, DeviceDto, TagDto } from "../../api/types";
@@ -26,27 +27,36 @@ export function visibleTags(tags: TagDto[]): TagDto[] {
 
 type Shown = { tag: TagDto; text: string; color: string; note: string | null };
 
-export function DeviceNode({ d, x, y, w, h, live, tags, lost, known, place = "below", room = Infinity }: {
+/**
+ * mode：live = 部署着的项目里、Runtime 有这台设备（显示状态点和读数）；
+ * new = 部署着的项目里、Runtime 还没有（刚放上去、还没部署）；plain = 这个项目没部署（不显示读数，也不编）。
+ */
+export type NodeMode = "live" | "new" | "plain";
+
+export function DeviceNode({ d, x, y, w, h, live, tags, lost, mode, place = "below", room = Infinity, selected = false, onPointerDown, renaming = false, onStartRename, onRename, onCancelRename }: {
   d: CanvasDeviceDto; x: number; y: number; w: number; h: number; place?: "below" | "above"; room?: number;
-  live: DeviceDto | undefined; tags: TagDto[]; lost: boolean; known: boolean;
+  live: DeviceDto | undefined; tags: TagDto[]; lost: boolean; mode: NodeMode;
+  selected?: boolean; onPointerDown?: (e: React.PointerEvent) => void;
+  renaming?: boolean; onStartRename?: () => void; onRename?: (name: string) => string | null; onCancelRename?: () => void;
 }) {
   const img = deviceImage(d.typeName);
   const state = live?.state ?? "Disconnected";
-  const down = !live || state === "Disconnected" || state === "Faulted";
-  const shown: Shown[] = tags.map((t) => ({ tag: t, ...tagLook(t, lost) }));
+  const isLive = mode === "live";
+  const down = isLive && (!live || state === "Disconnected" || state === "Faulted");
+  const shown: Shown[] = isLive ? tags.map((t) => ({ tag: t, ...tagLook(t, lost) })) : [];
   const note = shown.map((s) => s.note).find((n) => n && n !== "模拟") ?? null;
-  const simulated = live?.simulation ?? false;
+  const simulated = isLive && (live?.simulation ?? false);
 
   let stateLine: string | null = null;
-  if (!known) stateLine = tt("Runtime 里没有这台设备");
-  else if (state !== "Connected") stateLine = STATE_TEXT[state] + (state === "Faulted" && live?.lastError ? ` · ${live.lastError}` : "");
+  if (isLive && state !== "Connected") stateLine = STATE_TEXT[state] + (state === "Faulted" && live?.lastError ? ` · ${live.lastError}` : "");
 
   return (
-    <div style={{ ...css("position: absolute"), left: x, top: y, width: w, height: h }}>
+    <div style={{ ...css("position: absolute; cursor: move; touch-action: none"), left: x, top: y, width: w, height: h }} onPointerDown={onPointerDown} data-device={d.id}>
+      {selected ? <div aria-hidden="true" style={css("position: absolute; inset: -6px; border-radius: 12px; box-shadow: 0 0 0 1.5px var(--ind); background: rgba(164,22,38,0.04); pointer-events: none")}></div> : null}
       {img ? (
-        <img src={img} alt="" style={{ ...css("object-fit: contain; display: block;"), width: w, height: h, ...(down ? css("opacity: .45; filter: grayscale(1);") : {}) }} />
+        <img src={img} alt="" draggable={false} style={{ ...css("object-fit: contain; display: block; position: relative"), width: w, height: h, ...(down ? css("opacity: .45; filter: grayscale(1);") : {}) }} />
       ) : (
-        <div style={{ ...css("display: flex; align-items: center; justify-content: center; border-radius: 12px; box-shadow: inset 0 0 0 1.5px var(--edge); background: #fff"), width: w, height: h, opacity: down ? 0.45 : 1 }} title={tt("这种设备还没有设备画")}>
+        <div style={{ ...css("position: relative; display: flex; align-items: center; justify-content: center; border-radius: 12px; box-shadow: inset 0 0 0 1.5px var(--edge); background: #fff"), width: w, height: h, opacity: down ? 0.45 : 1 }} title={tt("这种设备还没有设备画")}>
           <span className="ms line" aria-hidden="true" style={{ fontSize: Math.max(20, Math.min(w, h) * 0.4), color: "var(--faint)" }}>{deviceIcon(live?.category ?? d.category)}</span>
         </div>
       )}
@@ -54,16 +64,51 @@ export function DeviceNode({ d, x, y, w, h, live, tags, lost, known, place = "be
       <div style={css(place === "above"
         ? "position: absolute; left: 50%; bottom: calc(100% + 8px); transform: translateX(-50%); width: max-content; display: flex; flex-direction: column-reverse; align-items: center; gap: 4px"
         : "position: absolute; left: 50%; top: calc(100% + 8px); transform: translateX(-50%); width: max-content; display: flex; flex-direction: column; align-items: center")}>
-        <div style={css("display: flex; align-items: center; gap: 6px; font-size: 11.5px; color: #8A909B; white-space: nowrap")} title={live ? `${d.typeName} · ${state}` : d.typeName}>
-          <span style={{ ...css("width: 6px; height: 6px; border-radius: 50%"), background: lost ? "var(--faint)" : DOT[state] ?? "var(--faint)" }}></span>
-          {d.name}
-          {simulated ? <span style={css("color: #B4B9C2")}>{tt("· 模拟")}</span> : null}
-        </div>
-        {down ? null : <Readings shown={shown} room={room} />}
-        {down && known ? <LastReadings shown={shown} /> : null}
+        {renaming && onRename ? (
+          <RenameBox name={d.name} onRename={onRename} onCancel={() => onCancelRename?.()} />
+        ) : (
+          <div style={css("display: flex; align-items: center; gap: 6px; font-size: 11.5px; color: #8A909B; white-space: nowrap")}
+            title={(live ? `${d.typeName} · ${state}` : d.typeName) + tt(" · 双击名字改名")}
+            onDoubleClick={(e) => { e.stopPropagation(); onStartRename?.(); }}>
+            {isLive ? <span style={{ ...css("width: 6px; height: 6px; border-radius: 50%"), background: lost ? "var(--faint)" : DOT[state] ?? "var(--faint)" }}></span> : null}
+            <span style={selected ? css("color: var(--ind-deep); font-weight: 600") : undefined}>{d.name}</span>
+            {simulated ? <span style={css("color: #B4B9C2")}>{tt("· 模拟")}</span> : null}
+          </div>
+        )}
+        {mode === "new" ? <div style={css("font-size: 10.5px; color: #B4B9C2; margin-top: 4px; white-space: nowrap")}>{tt("还没部署")}</div> : null}
+        {isLive && !down ? <Readings shown={shown} room={room} /> : null}
+        {down && live ? <LastReadings shown={shown} /> : null}
         {stateLine ? <div style={{ ...css("font-size: 10.5px; margin-top: 6px; white-space: nowrap; max-width: 260px; overflow: hidden; text-overflow: ellipsis"), color: state === "Faulted" ? "var(--red)" : "var(--amber)" }} title={stateLine}>{stateLine}</div> : null}
-        {!down && note ? <div style={css("font-size: 10.5px; color: var(--amber); margin-top: 6px; white-space: nowrap")}>{note}</div> : null}
+        {isLive && !down && note ? <div style={css("font-size: 10.5px; color: var(--amber); margin-top: 6px; white-space: nowrap")}>{note}</div> : null}
       </div>
+    </div>
+  );
+}
+
+/** 就地改名：回车改，Esc 不改，点别处也算改。名字不能用时说为什么，不关。 */
+function RenameBox({ name, onRename, onCancel }: { name: string; onRename: (name: string) => string | null; onCancel: () => void }) {
+  const [v, setV] = useState(name);
+  const [why, setWhy] = useState<string | null>(null);
+  const done = useRef(false);
+  const commit = () => {
+    if (done.current) return;
+    if (v.trim() === name) { done.current = true; onCancel(); return; }
+    const err = onRename(v);
+    if (err) setWhy(err);
+    else done.current = true;
+  };
+  return (
+    <div style={css("display: flex; flex-direction: column; align-items: center; gap: 3px")} onPointerDown={(e) => e.stopPropagation()}>
+      <input autoFocus value={v} aria-label={tt("设备名字")} onFocus={(e) => e.currentTarget.select()}
+        onChange={(e) => { setV(e.target.value); setWhy(null); }}
+        onKeyDown={(e) => {
+          e.stopPropagation();
+          if (e.key === "Enter") commit();
+          else if (e.key === "Escape") { done.current = true; onCancel(); }
+        }}
+        onBlur={commit}
+        style={css("width: 150px; height: 26px; padding: 0 8px; border: 0; outline: none; border-radius: 8px; background: #fff; box-shadow: inset 0 0 0 1.5px var(--ind), 0 0 0 3px rgba(164,22,38,0.14); font: inherit; font-size: 12px; text-align: center")} />
+      {why ? <div style={css("font-size: 10.5px; color: var(--red); white-space: nowrap")}>{why}</div> : null}
     </div>
   );
 }

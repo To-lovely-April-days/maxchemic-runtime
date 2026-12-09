@@ -5,7 +5,7 @@ import { api } from "../api/rest";
 import { TERMINAL, type ProjectSummaryDto } from "../api/types";
 import { useLive } from "../api/live";
 import { when } from "../app/format";
-import { go, goFlow } from "../app/router";
+import { go, goCanvas, goFlow } from "../app/router";
 import { Thumb } from "./projects/Thumb";
 
 /**
@@ -66,9 +66,13 @@ export function Projects() {
     return out;
   }, [list, query, sort]);
 
-  /** 打开：部署这个项目再去工艺画布 / 运行页。已经部署着的就不再重新部署（重新部署会把设备重新连一遍，有流程在跑时 Runtime 也不让）。 */
+  /**
+   * 打开：去这个项目的工艺画布（能编辑，不用先部署）。
+   * 运行流程：部署这个项目再去运行页；已经部署着的就不再重新部署（重新部署会把设备重新连一遍，有流程在跑时 Runtime 也不让）。
+   */
   const open = async (p: ProjectSummaryDto, to: "canvas" | "run") => {
     setMenu(null);
+    if (to === "canvas") { goCanvas(p.id); return; }
     if (busy) return;
     if (p.deployed) { go(to); return; }
     setBusy(true);

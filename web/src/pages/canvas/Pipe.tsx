@@ -1,7 +1,7 @@
 import type { CanvasPipeDto } from "../../api/types";
 
 /**
- * 一段管道，画法照 Helm-MixCanvas 画板的管子（一层层叠的浅蓝管 + 两头的灰接头）。
+ * 一段管道（只画，不管选中和拖动），画法照 Helm-MixCanvas 画板的管子（一层层叠的浅蓝管 + 两头的灰接头）。
  * 坐标用画布坐标（外面的 svg 用 viewBox 缩放）。
  * Straight：从 (x, y) 起、长 length 的横管，绕起点转 rotation 度；
  * Elbow / ZShape：按给的横竖长度近似画成一个弯 / 两个弯。
@@ -12,7 +12,7 @@ const WIDTHS = [1, 0.9, 0.8, 0.7, 0.6, 0.48, 0.36, 0.24, 0.12];
 
 type End = { x: number; y: number; vertical: boolean };
 
-function geometry(p: CanvasPipeDto): { d: string; ends: End[] } {
+export function geometry(p: CanvasPipeDto): { d: string; ends: End[] } {
   const n = (v: number | null | undefined, dflt: number) => (v != null && Number.isFinite(v) && v > 0 ? v : dflt);
   if (p.type === "Elbow") {
     const h = n(p.horizontalLength ?? p.length, 60);
@@ -37,12 +37,47 @@ function geometry(p: CanvasPipeDto): { d: string; ends: End[] } {
   return { d: `M0 0 L${len} 0`, ends: [{ x: 0, y: 0, vertical: false }, { x: len, y: 0, vertical: false }] };
 }
 
+/** 管子画出来的粗细（画布坐标）。 */
+export function pipeThickness(p: CanvasPipeDto): number {
+  return (p.width > 0 ? p.width : 10) * 1.2;
+}
+
+/** 管子的局部坐标 → 画布坐标：起点在 (X, Y + 管宽 / 2)，绕起点转 RotationAngle 度。 */
+export function pipeOrigin(p: CanvasPipeDto): { x: number; y: number; deg: number } {
+  return { x: p.x, y: p.y + (p.width > 0 ? p.width : 10) / 2, deg: p.rotation || 0 };
+}
+
+export function pipeTransform(p: CanvasPipeDto): string {
+  const o = pipeOrigin(p);
+  return `translate(${o.x} ${o.y}) rotate(${o.deg})`;
+}
+
+/** 管子占的范围（画布坐标，含接头），算画布范围用。 */
+export function pipeExtent(p: CanvasPipeDto): [number, number, number, number] {
+  const { d } = geometry(p);
+  // 路径里的点：M / L 后面两个数，A 后面 7 个数的最后两个（端点和拐角）
+  const pts: [number, number][] = [[0, 0]];
+  const seg = d.split(/(?=[MLA])/);
+  for (const sg of seg) {
+    const n = (sg.match(/-?\d+(\.\d+)?/g) ?? []).map(Number);
+    if (sg[0] === "A") pts.push([n[5], n[6]]);
+    else if (n.length >= 2) pts.push([n[0], n[1]]);
+  }
+  const o = pipeOrigin(p);
+  const r = (o.deg * Math.PI) / 180;
+  const cos = Math.cos(r), sin = Math.sin(r);
+  const xs = pts.map(([x, y]) => o.x + x * cos - y * sin);
+  const ys = pts.map(([x, y]) => o.y + x * sin + y * cos);
+  const pad = pipeThickness(p);
+  return [Math.min(...xs) - pad, Math.min(...ys) - pad, Math.max(...xs) + pad, Math.max(...ys) + pad];
+}
+
 export function Pipe({ pipe }: { pipe: CanvasPipeDto }) {
-  const base = (pipe.width > 0 ? pipe.width : 10) * 1.2;
+  const base = pipeThickness(pipe);
   const k = base / 12; // 画板上管子外径 12，接头 5 × 19
   const { d, ends } = geometry(pipe);
   return (
-    <g transform={`translate(${pipe.x} ${pipe.y + (pipe.width > 0 ? pipe.width : 10) / 2}) rotate(${pipe.rotation || 0})`}>
+    <g transform={pipeTransform(pipe)}>
       {BLUE.map((c, i) => (
         <path key={i} d={d} fill="none" stroke={c} strokeWidth={(base * WIDTHS[i]).toFixed(2)} />
       ))}

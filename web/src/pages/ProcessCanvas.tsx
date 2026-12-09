@@ -1,19 +1,27 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { css } from "../design/css";
 import { t as tt } from "../i18n";
 import { api, ApiError } from "../api/rest";
 import { setRun, useLive } from "../api/live";
-import { TERMINAL, type CanvasLayoutDto, type DeploymentDto, type DeviceTypeDto, type FlowRunState } from "../api/types";
-import { go } from "../app/router";
-import { when } from "../app/format";
+import { TERMINAL, type DeploymentDto, type DeviceTypeDto, type FlowRunState, type ProjectSummaryDto } from "../api/types";
+import { go, goCanvas, useRouteParam } from "../app/router";
+import { clock, when } from "../app/format";
+import {
+  addDevice, addPipe, asNewProject, moveDevice, readCanvas, removeDevice, removePipe, renameDevice, resizeDevice, rotatePipe,
+  stepsUsingDevice, updatePipe, writeCanvas, type Canvas, type PipeKind, type Raw,
+} from "../canvas/archive";
 import { Library } from "./canvas/Library";
-import { Stage } from "./canvas/Stage";
+import { Stage, type DeviceDrop, type StageHandle } from "./canvas/Stage";
+import { PipePalette } from "./canvas/PipePalette";
+import { DeviceInspector, Hints, PipeInspector } from "./canvas/Inspector";
+import { PIPE_SIZE, viewDevice, viewPipe, type Sel } from "./canvas/model";
 
 /**
- * 工艺画布（#/canvas，画板 Helm-MixCanvas）：显示已部署项目的工艺画布和实时读数。
- * 这一版只看不改：拖设备、画管道、撤销重做、删除、新建 / 另存为都还没做（按钮灰着）。
+ * 工艺画布（#/canvas/<项目>，画板 Helm-Brand「工艺设计器」和 Helm-MixCanvas）：编辑一个项目的工艺画布。
+ * #/canvas 不带项目时打开当前部署的项目。
+ * 改动都经过 src/canvas/archive.ts（只换 CanvasDesign 里的设备 / 管道 / 显示名，流程部分原样写回）；撤销 / 重做存旧的 Canvas 对象。
+ * 只有部署着的项目显示实时读数，而且只给 Runtime 里有的设备显示。
  */
-type Loaded = { deployment: DeploymentDto | null; layout: CanvasLayoutDto | null };
 
 const RUN_WORD: Partial<Record<FlowRunState, string>> = {
   Starting: "正在开始", Running: "已运行", Pausing: "正在暂停", Paused: "暂停中 · 已运行", Resuming: "正在继续",
@@ -30,33 +38,182 @@ function message(e: unknown) {
   return e instanceof ApiError || e instanceof Error ? e.message : String(e);
 }
 
+function today() {
+  const d = new Date();
+  const p = (x: number) => String(x).padStart(2, "0");
+  return `${d.getFullYear()}${p(d.getMonth() + 1)}${p(d.getDate())}`;
+}
+
+/**
+ * 没保存就被顶栏切走（这页拦不住顶栏）时，画布的改动先放在这里；回到同一个项目时接着用。
+ * 只留画布部分：回来时流程部分用重新读到的存档（流程设计器可能已经改过流程）。刷新页面就没了（关页面前会提醒）。
+ */
+const drafts = new Map<string, Canvas>();
+
+function Center({ children }: { children: ReactNode }) {
+  return <main className="page" style={css("flex: 1 1 auto; min-height: 0; align-items: center; justify-content: center")}>{children}</main>;
+}
+
+function Notice({ icon, head, text, children }: { icon: string; head: string; text?: string; children?: ReactNode }) {
+  return (
+    <Center>
+      <section className="card" style={css("display: flex; flex-direction: column; align-items: center; gap: 12px; padding: 32px 40px; max-width: 480px; text-align: center")}>
+        <span className="ms line" aria-hidden="true" style={css("font-size: 32px; color: var(--faint)")}>{icon}</span>
+        <div style={css("font-size: 16px; font-weight: 600")}>{head}</div>
+        {text ? <div className="muted">{text}</div> : null}
+        {children}
+      </section>
+    </Center>
+  );
+}
+
+async function createNew(): Promise<string> {
+  const r = await api.createProject(`新建项目_${today()}`);
+  return r.id;
+}
+
 export function ProcessCanvas() {
-  const [data, setData] = useState<Loaded | null>(null);
-  const [loadError, setLoadError] = useState<string | null>(null);
+  const routeId = useRouteParam();
+  const [deployedId, setDeployedId] = useState<string | null | undefined>(undefined);
+  const [findError, setFindError] = useState<string | null>(null);
+  const [creating, setCreating] = useState(false);
+
+  useEffect(() => {
+    if (routeId) return;
+    setDeployedId(undefined);
+    setFindError(null);
+    api.projects().then(
+      (list) => setDeployedId(list.find((p) => p.deployed)?.id ?? null),
+      (e) => setFindError(message(e)),
+    );
+  }, [routeId]);
+
+  const id = routeId ?? deployedId;
+  if (!routeId && findError) {
+    return (
+      <Notice icon="link_off" head={tt("项目列表读不出来")} text={findError}>
+        <button type="button" className="btn line" onClick={() => location.reload()}>{tt("再试一次")}</button>
+      </Notice>
+    );
+  }
+  if (id === undefined) return <Center><div className="muted">{tt("正在找当前部署的项目…")}</div></Center>;
+  if (id === null) {
+    const create = async () => {
+      setCreating(true);
+      try {
+        goCanvas(await createNew());
+      } catch (e) {
+        setFindError(`没能新建：${message(e)}`);
+      } finally {
+        setCreating(false);
+      }
+    };
+    return (
+      <Notice icon="account_tree" head={tt("还没有部署项目")} text={tt("新建一个项目开始画工艺，或者去「我的项目」打开一个。")}>
+        <div style={css("display: flex; gap: 10px")}>
+          <button type="button" className="btn line" disabled={creating} onClick={() => void create()}>
+            <span className="ms" aria-hidden="true">{"note_add"}</span>
+            {creating ? tt("正在新建…") : tt("新建项目")}
+          </button>
+          <button type="button" className="btn primary" onClick={() => go("projects")}>
+            <span className="ms" aria-hidden="true">{"folder_open"}</span>
+            {tt("去我的项目")}
+          </button>
+        </div>
+      </Notice>
+    );
+  }
+  return <Editor key={id} id={id} />;
+}
+
+type Ed = { doc: Raw; canvas: Canvas; past: Canvas[]; future: Canvas[]; lastKey: string | null; lastAt: number };
+type Info = { summary: ProjectSummaryDto | null; deployment: DeploymentDto | null };
+type Busy = "save" | "saveAs" | "new" | "start" | "pause" | "stop" | "leave" | null;
+
+function Editor({ id }: { id: string }) {
+  const [ed, setEdState] = useState<Ed | null>(null);
+  /** 最新的编辑状态（同一个事件里连着改两次也不会互相盖掉） */
+  const edRef = useRef<Ed | null>(null);
+  const setEd = useCallback((next: Ed | null | ((e: Ed | null) => Ed | null)) => {
+    const v = typeof next === "function" ? next(edRef.current) : next;
+    edRef.current = v;
+    setEdState(v);
+  }, []);
+  const [saved, setSaved] = useState<Canvas | null>(null);
+  const [savedAt, setSavedAt] = useState<Date | null>(null);
+  const [restored, setRestored] = useState(false);
+  const [info, setInfo] = useState<Info | null>(null);
+  const [loadError, setLoadError] = useState<{ text: string; missing: boolean } | null>(null);
+  /** 拖动中的画布（还没记进撤销） */
+  const [draft, setDraft] = useState<Canvas | null>(null);
+  const draftRef = useRef<Canvas | null>(null);
+  const [sel, setSel] = useState<Sel>(null);
   const [types, setTypes] = useState<DeviceTypeDto[] | null>(null);
   const [typesError, setTypesError] = useState<string | null>(null);
   const [libOpen, setLibOpen] = useState(true);
+  const [paletteOpen, setPaletteOpen] = useState(true);
   const [zoom, setZoom] = useState(1);
-  const [busy, setBusy] = useState<"start" | "pause" | "stop" | null>(null);
+  const [fitKey, setFitKey] = useState(0);
+  const [busy, setBusy] = useState<Busy>(null);
   const [actionError, setActionError] = useState<string | null>(null);
+  const [deployProblems, setDeployProblems] = useState<DeploymentDto | null>(null);
+  const [leaving, setLeaving] = useState<{ label: string; go: () => void | Promise<void> } | null>(null);
+  const [confirmDel, setConfirmDel] = useState<{ id: string; name: string; steps: string[] } | null>(null);
+  const [confirmDeploy, setConfirmDeploy] = useState(false);
+  const [saveAs, setSaveAs] = useState<string | null>(null);
+  const savedThisSession = useRef(false);
+  const discard = useRef(false);
+  const stage = useRef<StageHandle | null>(null);
   const run = useLive((s) => s.run);
-  const devices = useLive((s) => s.devices);
+  const liveDevices = useLive((s) => s.devices);
   const [now, setNow] = useState(() => Date.now());
+
+  // ---- 读 ----
+  const loadInfo = useCallback(async () => {
+    const [list, deployment] = await Promise.all([api.projects(), api.deployment()]);
+    setInfo({ summary: list.find((p) => p.id === id) ?? null, deployment });
+  }, [id]);
 
   const load = useCallback(async () => {
     setLoadError(null);
     try {
-      const [deployment, layout] = await Promise.all([api.deployment(), api.deployedCanvas()]);
-      setData({ deployment, layout });
+      const [raw] = await Promise.all([api.project(id), loadInfo()]);
+      const doc = (typeof raw === "string" ? JSON.parse(raw) : raw) as Raw;
+      const fresh = readCanvas(doc);
+      // 不在这里删：开发时 StrictMode 会读两遍；离开时（下面）再按有没有改动留下或删掉
+      const kept = drafts.get(id);
+      setEd({ doc, canvas: kept ?? fresh, past: [], future: [], lastKey: null, lastAt: 0 });
+      setSaved(fresh);
+      setRestored(!!kept);
     } catch (e) {
-      setLoadError(message(e));
+      setLoadError({ text: message(e), missing: e instanceof ApiError && e.status === 404 });
     }
-  }, []);
+  }, [id, loadInfo, setEd]);
 
   useEffect(() => {
     void load();
     api.deviceTypes().then(setTypes, (e) => setTypesError(message(e)));
   }, [load]);
+
+  const dirty = !!ed && !!saved && ed.canvas !== saved;
+
+  // 关页面 / 刷新前提醒；被顶栏切走时把改动留着
+  useEffect(() => {
+    if (!dirty) return;
+    const h = (e: BeforeUnloadEvent) => {
+      e.preventDefault();
+      e.returnValue = "";
+    };
+    window.addEventListener("beforeunload", h);
+    return () => window.removeEventListener("beforeunload", h);
+  }, [dirty]);
+  const keep = useRef<{ dirty: boolean; canvas: Canvas | null }>({ dirty: false, canvas: null });
+  keep.current = { dirty, canvas: ed?.canvas ?? null };
+  useEffect(() => () => {
+    if (!keep.current.canvas) return; // 还没读完（StrictMode 的假卸载也在这时候）
+    if (!discard.current && keep.current.dirty) drafts.set(id, keep.current.canvas);
+    else drafts.delete(id);
+  }, [id]);
 
   const active = run != null && !TERMINAL.includes(run.state);
   useEffect(() => {
@@ -65,52 +222,208 @@ export function ProcessCanvas() {
     return () => clearInterval(t);
   }, [active]);
 
-  if (loadError) {
-    return (
-      <main className="page" style={css("flex: 1 1 auto; min-height: 0; align-items: center; justify-content: center")}>
-        <section className="card" style={css("display: flex; flex-direction: column; align-items: center; gap: 12px; padding: 32px 40px")}>
-          <span className="ms line" aria-hidden="true" style={css("font-size: 32px; color: var(--faint)")}>{"link_off"}</span>
-          <div>{`画布读不出来：${loadError}`}</div>
-          <button type="button" className="btn line" onClick={() => void load()}>{tt("再试一次")}</button>
-        </section>
-      </main>
-    );
-  }
-  if (!data) {
-    return (
-      <main className="page" style={css("flex: 1 1 auto; min-height: 0; align-items: center; justify-content: center")}>
-        <div className="muted">{tt("正在读画布…")}</div>
-      </main>
-    );
-  }
-  if (!data.deployment || !data.layout) {
-    return (
-      <main className="page" style={css("flex: 1 1 auto; min-height: 0; align-items: center; justify-content: center")}>
-        <section className="card" style={css("display: flex; flex-direction: column; align-items: center; gap: 12px; padding: 32px 40px; max-width: 460px; text-align: center")}>
-          <span className="ms line" aria-hidden="true" style={css("font-size: 32px; color: var(--faint)")}>{"account_tree"}</span>
-          <div style={css("font-size: 16px; font-weight: 600")}>{tt("还没有部署项目")}</div>
-          <div className="muted">{tt("先在「我的项目」里选一个项目部署，这里就会显示它的工艺画布和设备读数。")}</div>
-          <button type="button" className="btn primary" onClick={() => go("projects")}>
-            <span className="ms" aria-hidden="true">{"folder_open"}</span>
-            {tt("去我的项目")}
-          </button>
-        </section>
-      </main>
-    );
-  }
+  // ---- 改 ----
+  /** 记一步撤销。key 相同、隔得很近的连续改动（方向键一下一下挪）算一步。 */
+  const apply = useCallback((fn: (c: Canvas) => Canvas | null, key?: string) => {
+    setEd((e) => {
+      if (!e) return e;
+      const next = fn(e.canvas);
+      if (!next || next === e.canvas) return e;
+      const t = Date.now();
+      const merge = !!key && e.lastKey === key && t - e.lastAt < 1000;
+      return { ...e, canvas: next, past: merge ? e.past : [...e.past, e.canvas].slice(-200), future: [], lastKey: key ?? null, lastAt: t };
+    });
+  }, [setEd]);
+  const undo = useCallback(() => setEd((e) => (e && e.past.length ? { ...e, canvas: e.past[e.past.length - 1], past: e.past.slice(0, -1), future: [e.canvas, ...e.future], lastKey: null } : e)), [setEd]);
+  const redo = useCallback(() => setEd((e) => (e && e.future.length ? { ...e, canvas: e.future[0], past: [...e.past, e.canvas], future: e.future.slice(1), lastKey: null } : e)), [setEd]);
 
-  const { deployment, layout } = data;
-  // 运行模式（实际 / 模拟）由部署时设备的模式决定，这里只显示：先看流程用到的设备，没有就看画布上的
-  const flowDevices = devices.filter((d) => deployment.flowDeviceIds.includes(d.id));
-  const modeDevices = flowDevices.length ? flowDevices : devices.filter((d) => layout.devices.some((c) => c.id === d.id));
-  const allSim = modeDevices.length > 0 && modeDevices.every((d) => d.simulation);
-  const canStart = deployment.canRun && !active && busy == null;
-  const startWhy = active ? "流程正在运行" : !deployment.canRun ? "这个项目现在不能运行，原因见下面" : undefined;
+  const canvas = draft ?? ed?.canvas ?? null;
+  const devicesView = useMemo(() => (canvas ? canvas.devices.map((d) => viewDevice(canvas, d)) : []), [canvas]);
+  const pipesView = useMemo(() => (canvas ? canvas.pipes.map(viewPipe) : []), [canvas]);
+  const selDevice = sel?.kind === "device" ? devicesView.find((d) => d.id === sel.id) : undefined;
+  const selPipe = sel?.kind === "pipe" ? pipesView.find((p) => p.id === sel.id) : undefined;
+  const hasSel = !!selDevice || !!selPipe;
+
+  /** 放在 (x, y) 附近；那里已经有东西就往右下错开一点，免得叠在一起 */
+  const freeSpot = (x: number, y: number) => {
+    let k = 0;
+    while (k < 20 && devicesView.some((d) => Math.abs(d.x - (x + k * 24)) < 8 && Math.abs(d.y - (y + k * 24)) < 8)) k++;
+    return { x: x + k * 24, y: y + k * 24 };
+  };
+  const placeDevice = (t: DeviceDrop, cx: number, cy: number, spread: boolean) => {
+    if (!ed) return;
+    let x = Math.round((cx - 70) / 10) * 10, y = Math.round((cy - 55) / 10) * 10;
+    if (spread) ({ x, y } = freeSpot(x, y));
+    const r = addDevice(edRef.current?.canvas ?? ed.canvas, t, x, y);
+    apply(() => r.canvas);
+    setSel({ kind: "device", id: r.id });
+  };
+  const placePipe = (kind: PipeKind, cx: number, cy: number, spread: boolean) => {
+    if (!ed) return;
+    const size = PIPE_SIZE[kind];
+    let x = Math.round((cx - size.w / 2) / 10) * 10, y = Math.round((cy - size.h / 2) / 10) * 10;
+    if (spread) {
+      let k = 0;
+      while (k < 20 && pipesView.some((p) => Math.abs(p.x - (x + k * 24)) < 8 && Math.abs(p.y - (y + k * 24)) < 8)) k++;
+      x += k * 24;
+      y += k * 24;
+    }
+    const r = addPipe(edRef.current?.canvas ?? ed.canvas, kind, x, y);
+    apply(() => r.canvas);
+    setSel({ kind: "pipe", id: r.id });
+  };
+  const atCenter = () => stage.current?.center() ?? { x: 500, y: 280 };
+
+  const rename = (devId: string, name: string): string | null => {
+    if (!ed) return null;
+    const n = name.trim();
+    if (!n) return tt("名字不能空着");
+    const next = renameDevice(edRef.current?.canvas ?? ed.canvas, devId, n);
+    if (!next) return `「${n}」已经有别的设备在用了`;
+    apply(() => next);
+    return null;
+  };
+
+  const removeSelected = () => {
+    if (!ed || !sel) return;
+    if (sel.kind === "pipe") {
+      apply((c) => removePipe(c, sel.id));
+      setSel(null);
+      return;
+    }
+    const steps = stepsUsingDevice(ed.doc, sel.id);
+    if (steps.length) {
+      setConfirmDel({ id: sel.id, name: devicesView.find((d) => d.id === sel.id)?.name ?? "", steps });
+      return;
+    }
+    apply((c) => removeDevice(c, sel.id));
+    setSel(null);
+  };
+
+  const nudge = (dx: number, dy: number) => {
+    if (!sel) return;
+    const id = sel.id;
+    // 按最新的画布算（按住方向键时一次渲染里可能来好几下）
+    if (sel.kind === "device") {
+      apply((c) => {
+        const d = c.devices.find((x) => x.DeviceId === id);
+        return d ? moveDevice(c, id, (Number(d.X) || 0) + dx, (Number(d.Y) || 0) + dy) : null;
+      }, "nudge:" + id);
+    } else {
+      apply((c) => {
+        const p = c.pipes.find((x) => x.PipeId === id);
+        return p ? updatePipe(c, id, { X: (Number(p.X) || 0) + dx, Y: (Number(p.Y) || 0) + dy }) : null;
+      }, "nudge:" + id);
+    }
+  };
+
+  // ---- 存 ----
+  const doSave = async (): Promise<boolean> => {
+    const cur = edRef.current;
+    if (!cur) return false;
+    const c = cur.canvas;
+    setBusy((b) => b ?? "save");
+    setActionError(null);
+    try {
+      await api.saveProject(id, JSON.stringify(writeCanvas(cur.doc, c), null, 2));
+      setSaved(c);
+      setSavedAt(new Date());
+      setRestored(false);
+      savedThisSession.current = true;
+      void loadInfo().catch(() => { /* 只影响状态行 */ });
+      return true;
+    } catch (e) {
+      setActionError(`没存上：${message(e)}`);
+      return false;
+    } finally {
+      setBusy((b) => (b === "save" ? null : b));
+    }
+  };
+
+  /** 要离开这个项目：没保存就先问「留下 / 不保存，走 / 保存再走」 */
+  const guard = (label: string, then: () => void | Promise<void>) => {
+    if (dirty) setLeaving({ label, go: then });
+    else void then();
+  };
+  const leaveNow = async (then: () => void | Promise<void>, save: boolean) => {
+    setLeaving(null);
+    if (save) {
+      setBusy("leave");
+      const ok = await doSave();
+      setBusy(null);
+      if (!ok) return;
+    } else {
+      discard.current = true;
+    }
+    try {
+      await then();
+    } catch (e) {
+      discard.current = false;
+      setActionError(message(e));
+    }
+  };
+
+  const newProject = async () => {
+    setBusy("new");
+    try {
+      const newId = await createNew();
+      discard.current = true;
+      goCanvas(newId);
+    } catch (e) {
+      setActionError(`没能新建：${message(e)}`);
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  const doSaveAs = async (name: string) => {
+    if (!ed) return;
+    const n = name.trim();
+    if (!n) return;
+    setBusy("saveAs");
+    setActionError(null);
+    try {
+      const r = await api.createProject(n);
+      await api.saveProject(r.id, JSON.stringify(asNewProject(writeCanvas(ed.doc, ed.canvas), n), null, 2));
+      setSaveAs(null);
+      discard.current = true;
+      goCanvas(r.id);
+    } catch (e) {
+      setActionError(`没能另存：${message(e)}`);
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  // ---- 部署和运行 ----
+  const summary = info?.summary ?? null;
+  const deployment = info?.deployment ?? null;
+  const isDeployed = !!summary?.deployed;
+  const changedSinceDeploy = isDeployed && (dirty || savedThisSession.current
+    || (!!deployment && !!summary && new Date(summary.modifiedAt).getTime() > new Date(deployment.deployedAt).getTime()));
+  const needDeploy = !isDeployed || changedSinceDeploy;
 
   const start = async () => {
     setBusy("start");
     setActionError(null);
+    setDeployProblems(null);
+    setConfirmDeploy(false);
     try {
+      if (dirty && !(await doSave())) return;
+      const [list, dep] = await Promise.all([api.projects(), api.deployment()]);
+      const me = list.find((p) => p.id === id);
+      const stale = !me?.deployed || !dep || savedThisSession.current || new Date(me.modifiedAt).getTime() > new Date(dep.deployedAt).getTime();
+      let d = dep;
+      if (stale) {
+        d = await api.deployProject(id);
+        savedThisSession.current = false;
+        void loadInfo().catch(() => {});
+      }
+      if (!d || !d.canRun) {
+        if (d) setDeployProblems(d);
+        else setActionError(tt("部署以后还是不能运行"));
+        return;
+      }
       const r = await api.startRun();
       setRun(r);
       go("run");
@@ -133,21 +446,118 @@ export function ProcessCanvas() {
     }
   };
 
-  const problems = [...deployment.diagnostics.filter((d) => d.severity === "Error").map((d) => (d.nodeName ? `「${d.nodeName}」${d.message}` : d.message)), ...deployment.deviceErrors];
+  // ---- 键盘 ----
+  const keyRef = useRef<(e: KeyboardEvent) => void>(() => {});
+  keyRef.current = (e: KeyboardEvent) => {
+    const el = e.target as HTMLElement | null;
+    const typing = !!el && (el.tagName === "INPUT" || el.tagName === "TEXTAREA" || el.tagName === "SELECT" || el.isContentEditable);
+    const mod = e.metaKey || e.ctrlKey;
+    if (mod && e.key.toLowerCase() === "s") {
+      e.preventDefault();
+      if (dirty && !busy) void doSave();
+      return;
+    }
+    if (typing || draft) return;
+    if (mod && e.key.toLowerCase() === "z") {
+      e.preventDefault();
+      if (e.shiftKey) redo();
+      else undo();
+      return;
+    }
+    if (mod && e.key.toLowerCase() === "y") {
+      e.preventDefault();
+      redo();
+      return;
+    }
+    if (mod) return;
+    if (e.key === "Escape") {
+      if (confirmDel) setConfirmDel(null);
+      else if (saveAs != null) setSaveAs(null);
+      else setSel(null);
+      return;
+    }
+    if (confirmDel || saveAs != null) return;
+    if ((e.key === "Delete" || e.key === "Backspace") && hasSel) {
+      e.preventDefault();
+      removeSelected();
+      return;
+    }
+    if ((e.key === "r" || e.key === "R") && selPipe) {
+      e.preventDefault();
+      apply((c) => rotatePipe(c, selPipe.id));
+      return;
+    }
+    const step = e.shiftKey ? 10 : 1;
+    const arrows: Record<string, [number, number]> = { ArrowLeft: [-step, 0], ArrowRight: [step, 0], ArrowUp: [0, -step], ArrowDown: [0, step] };
+    if (arrows[e.key] && hasSel) {
+      e.preventDefault();
+      nudge(...arrows[e.key]);
+    }
+  };
+  useEffect(() => {
+    const h = (e: KeyboardEvent) => keyRef.current(e);
+    window.addEventListener("keydown", h);
+    return () => window.removeEventListener("keydown", h);
+  }, []);
+
+  // ---- 画 ----
+  if (loadError) {
+    return (
+      <Notice icon={loadError.missing ? "search_off" : "link_off"} head={loadError.missing ? `找不到项目「${id}」` : tt("项目读不出来")} text={loadError.missing ? tt("可能被删了，或者改了名字。") : loadError.text}>
+        <div style={css("display: flex; gap: 10px")}>
+          {loadError.missing ? null : <button type="button" className="btn line" onClick={() => void load()}>{tt("再试一次")}</button>}
+          <button type="button" className="btn primary" onClick={() => go("projects")}>{tt("去我的项目")}</button>
+        </div>
+      </Notice>
+    );
+  }
+  if (!ed || !canvas) return <Center><div className="muted">{tt("正在读项目…")}</div></Center>;
+
+  const projectName = summary?.name ?? (typeof ed.doc.Name === "string" && ed.doc.Name ? ed.doc.Name : id);
+  const nDev = devicesView.length, nPipe = pipesView.length;
+  const what = nDev === 0 && nPipe === 0 ? tt("还没放设备") : `${nDev} 台设备 · ${nPipe} 段管道`;
+  const savedWord = dirty ? null : savedAt ? `已保存 · ${clock(savedAt.toISOString())}` : summary ? `已保存 · ${when(summary.modifiedAt)}` : tt("没保存过");
+
+  // 运行模式（实际 / 模拟）由部署时设备的模式决定，这里只显示：先看流程用到的设备，没有就看画布上的
+  const flowDevices = deployment ? liveDevices.filter((d) => deployment.flowDeviceIds.includes(d.id)) : [];
+  const modeDevices = !isDeployed ? [] : flowDevices.length ? flowDevices : liveDevices.filter((d) => devicesView.some((c) => c.id === d.id));
+  const allSim = modeDevices.length > 0 && modeDevices.every((d) => d.simulation);
+  const myRun = isDeployed && active;
+  const canStart = !active && busy == null;
+  const startWhy = active ? (isDeployed ? tt("流程正在运行") : tt("别的项目的流程正在运行，停了才能开这个")) : needDeploy ? tt("要先部署：设备会重新连一遍，然后开始运行") : undefined;
+  const problems = isDeployed && deployment && !changedSinceDeploy
+    ? [...deployment.diagnostics.filter((d) => d.severity === "Error").map((d) => (d.nodeName ? `「${d.nodeName}」${d.message}` : d.message)), ...deployment.deviceErrors]
+    : [];
+
+  let status: { tone: "info" | "warn"; text: string } | null = null;
+  if (!isDeployed) status = { tone: "info", text: tt("这个项目没部署：画布上看不到实时读数。点「开启」会先部署") };
+  else if (changedSinceDeploy) status = { tone: "warn", text: tt("改过的设备要重新部署才生效。点「开启」会先部署") };
+
+  const onStartClick = () => {
+    if (needDeploy) setConfirmDeploy(true);
+    else void start();
+  };
 
   return (
-    <main className="page" style={css("flex: 1 1 auto; min-height: 0")}>
+    <main className="page" style={css("flex: 1 1 auto; min-height: 0; position: relative")}>
       <section className="card" style={css("display: flex; align-items: center; gap: 16px; flex: none")}>
         <div style={css("flex: 1; min-width: 0")}>
           <div className="muted" style={css("font-size: 11px")}>
             {tt("工艺设计 / ")}
-            <a href="#/projects" style={css("color: inherit")}>{tt("我的项目")}</a>
+            <a href="#/projects" style={css("color: inherit")} onClick={(e) => { e.preventDefault(); guard("去我的项目", () => go("projects")); }}>{tt("我的项目")}</a>
           </div>{" "}
-          <div style={css("display: flex; align-items: baseline; gap: 10px")}>
-            <span style={css("font-size: 20px; font-weight: 600")}>{deployment.projectName ?? tt("（没有名字的项目）")}</span>{" "}
-            <span className="muted" style={css("font-size: 12px")}>
-              {`${layout.devices.length} 台设备 · ${layout.pipes.length} 段管道`}
-              {active && run ? (
+          <div style={css("display: flex; align-items: baseline; gap: 10px; min-width: 0")}>
+            <span style={css("font-size: 20px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0")} title={projectName}>{projectName}</span>{" "}
+            <span className="muted" style={css("font-size: 12px; white-space: nowrap; display: inline-flex; align-items: center; gap: 6px")}>
+              {what}
+              {" · "}
+              {dirty ? (
+                <>
+                  <span style={css("width: 8px; height: 8px; border-radius: 50%; background: var(--amber)")}></span>
+                  {tt("没保存")}
+                </>
+              ) : savedWord}
+              {myRun && run ? (
                 <>
                   {` · ${RUN_WORD[run.state] ?? run.state} `}
                   <span className="mono">{hms(now - new Date(run.startedAt).getTime())}</span>
@@ -155,44 +565,59 @@ export function ProcessCanvas() {
               ) : null}
             </span>
           </div>
-          {actionError || problems.length ? (
-            <div style={css("font-size: 12px; color: var(--red); margin-top: 4px")} role="alert">
-              {actionError ?? problems.join("；")}
+          {status ? (
+            <div style={{ ...css("font-size: 12px; margin-top: 4px; display: flex; align-items: center; gap: 6px"), color: status.tone === "warn" ? "var(--amber-deep, var(--amber))" : "var(--muted)" }}>
+              <span className="ms line" aria-hidden="true" style={css("font-size: 15px")}>{status.tone === "warn" ? "sync_problem" : "info"}</span>
+              {status.text}
             </div>
           ) : null}
+          {problems.length ? (
+            <div style={css("font-size: 12px; color: var(--red); margin-top: 4px")} role="alert">{problems.join("；")}</div>
+          ) : null}
         </div>{" "}
-        <button type="button" className="tbtn " disabled title={tt("还没做")}>
+        <button type="button" className="tbtn " disabled={busy != null} title={tt("新建一个空项目")} onClick={() => guard("新建项目", newProject)}>
           <span className="tbtn-c">
             <span className="ms " aria-hidden="true" style={css("font-size: 18px;")}>{"note_add"}</span>
           </span>
-          <span className="tbtn-l">{tt("新建")}</span>
+          <span className="tbtn-l">{busy === "new" ? tt("正在新建…") : tt("新建")}</span>
         </button>
-        <button type="button" className="tbtn " onClick={() => go("projects")} title={tt("去「我的项目」选一个")}>
+        <button type="button" className="tbtn " onClick={() => guard("去我的项目", () => go("projects"))} title={tt("去「我的项目」选一个")}>
           <span className="tbtn-c">
             <span className="ms " aria-hidden="true" style={css("font-size: 18px;")}>{"folder_open"}</span>
           </span>
           <span className="tbtn-l">{tt("打开")}</span>
         </button>
-        <button type="button" className="tbtn " disabled title={tt("还没做")}>
+        <span style={css("position: relative; display: inline-flex")}>
+          <button type="button" className="tbtn " disabled={busy != null} title={tt("存成一个新项目")} onClick={() => setSaveAs((v) => (v == null ? `${projectName} 副本` : null))}>
+            <span className="tbtn-c">
+              <span className="ms " aria-hidden="true" style={css("font-size: 18px;")}>{"save_as"}</span>
+            </span>
+            <span className="tbtn-l">{tt("另存为")}</span>
+          </button>
+          {saveAs != null ? (
+            <SaveAsPop name={saveAs} setName={setSaveAs} original={projectName} busy={busy === "saveAs"} onOk={() => void doSaveAs(saveAs)} onCancel={() => setSaveAs(null)} />
+          ) : null}
+        </span>
+        <button type="button" className="tbtn " disabled={!dirty || busy != null} title={tt("存到项目文件（Ctrl+S）")} onClick={() => void doSave()}>
           <span className="tbtn-c">
-            <span className="ms " aria-hidden="true" style={css("font-size: 18px;")}>{"save_as"}</span>
+            <span className="ms " aria-hidden="true" style={css("font-size: 18px;")}>{"save"}</span>
           </span>
-          <span className="tbtn-l">{tt("另存为")}</span>
+          <span className="tbtn-l">{busy === "save" ? tt("正在存…") : tt("保存")}</span>
         </button>{" "}
         <span style={css("width: 1px; height: 28px; background: var(--line); margin: 0 4px")}></span>{" "}
-        <button type="button" className="orig" disabled={!canStart} title={startWhy} onClick={() => void start()}>
+        <button type="button" className="orig" disabled={!canStart} title={startWhy} onClick={onStartClick}>
           <span className="od" style={css("background: var(--green)")}>
             <span className="ms" aria-hidden="true" style={css("font-size: 15px; color: #fff")}>{"play_arrow"}</span>
           </span>
-          {busy === "start" ? tt("正在开始…") : tt("开启")}
+          {busy === "start" ? (needDeploy ? tt("正在部署…") : tt("正在开始…")) : tt("开启")}
         </button>
-        <button type="button" className="orig" disabled={run?.state !== "Running" || busy != null} title={run?.state === "Running" ? undefined : tt("流程在运行时才能暂停")} onClick={() => void act("pause")}>
+        <button type="button" className="orig" disabled={!myRun || run?.state !== "Running" || busy != null} title={myRun && run?.state === "Running" ? undefined : tt("这个项目的流程在运行时才能暂停")} onClick={() => void act("pause")}>
           <span className="od" style={css("background: var(--amber)")}>
             <span className="ms" aria-hidden="true" style={css("font-size: 15px; color: #fff")}>{"pause"}</span>
           </span>
           {tt("暂停")}
         </button>
-        <button type="button" className="orig" disabled={!active || run?.state === "Stopping" || busy != null} title={active ? undefined : tt("现在没有在运行的流程")} onClick={() => void act("stop")}>
+        <button type="button" className="orig" disabled={!myRun || run?.state === "Stopping" || busy != null} title={myRun ? undefined : tt("这个项目现在没有在运行的流程")} onClick={() => void act("stop")}>
           <span className="od" style={css("background: var(--red)")}>
             <span className="ms" aria-hidden="true" style={css("font-size: 15px; color: #fff")}>{"stop"}</span>
           </span>
@@ -205,9 +630,58 @@ export function ProcessCanvas() {
           </label>
         ) : null}
       </section>{" "}
+
+      {leaving ? (
+        <div className="check warn" style={css("flex: none; align-items: center")}>
+          <span className="ms" aria-hidden="true">{"warning"}</span>
+          <span style={css("flex: 1")}>{`画布改的还没保存。要${leaving.label}吗？`}</span>
+          <button type="button" className="btn line" onClick={() => setLeaving(null)}>{tt("留下")}</button>
+          <button type="button" className="btn line" onClick={() => void leaveNow(leaving.go, false)}>{tt("不保存，走")}</button>
+          <button type="button" className="btn primary" onClick={() => void leaveNow(leaving.go, true)}>{busy === "leave" ? tt("正在存…") : tt("保存再走")}</button>
+        </div>
+      ) : null}
+      {confirmDeploy ? (
+        <div className="check warn" style={css("flex: none; align-items: center")}>
+          <span className="ms" aria-hidden="true">{"sync"}</span>
+          <span style={css("flex: 1")}>
+            {dirty ? tt("先保存，") : ""}
+            {isDeployed ? tt("要先重新部署：设备会重新连一遍，然后开始运行。") : `要先部署「${projectName}」：设备会重新连一遍，现在部署着的「${deployment?.projectName ?? "别的项目"}」会被换下来，然后开始运行。`}
+          </span>
+          <button type="button" className="btn line" onClick={() => setConfirmDeploy(false)}>{tt("先不")}</button>
+          <button type="button" className="btn primary" onClick={() => void start()}>{tt("部署并开启")}</button>
+        </div>
+      ) : null}
+      {restored ? (
+        <div className="check info" style={css("flex: none; align-items: center")}>
+          <span className="ms" aria-hidden="true">{"history"}</span>
+          <span style={css("flex: 1")}>{tt("上次离开时画布改的还没保存，接着用的是那些改动。")}</span>
+          <button type="button" className="link" style={css("color: var(--text)")} onClick={() => { if (saved) setEd({ ...ed, canvas: saved, past: [], future: [], lastKey: null }); setRestored(false); setSel(null); }}>{tt("不要了，用文件里的")}</button>
+          <button type="button" className="link" style={css("color: var(--text)")} onClick={() => setRestored(false)}>{tt("知道了")}</button>
+        </div>
+      ) : null}
+      {actionError ? (
+        <div className="check err" style={css("flex: none; align-items: center")} role="alert">
+          <span className="ms" aria-hidden="true">{"error"}</span>
+          <span style={css("flex: 1")}>{actionError}</span>
+          <button type="button" className="link" onClick={() => setActionError(null)} style={css("color: var(--text)")}>{tt("知道了")}</button>
+        </div>
+      ) : null}
+      {deployProblems ? (
+        <div className="check err" style={css("flex: none")} role="alert">
+          <span className="ms" aria-hidden="true">{"error"}</span>
+          <div style={css("flex: 1")}>
+            <div style={css("font-weight: 600")}>{tt("部署了，但现在不能运行：")}</div>
+            {deployProblems.deviceErrors.map((x, i) => <div key={"d" + i}>{x}</div>)}
+            {deployProblems.diagnostics.filter((d) => d.severity === "Error").map((d, i) => <div key={"g" + i}>{d.nodeName ? `「${d.nodeName}」${d.message}` : d.message}</div>)}
+          </div>
+          <button type="button" className="link" onClick={() => setDeployProblems(null)} style={css("color: var(--text)")}>{tt("知道了")}</button>
+        </div>
+      ) : null}
+
       <div className="row" style={css("flex: 1 1 auto; min-height: 0; align-items: stretch")}>
         {libOpen ? (
-          <Library types={types} error={typesError} onCollapse={() => setLibOpen(false)} />
+          <Library types={types} error={typesError} onCollapse={() => setLibOpen(false)}
+            onAdd={(t) => { const c = atCenter(); placeDevice({ typeName: t.typeName, name: t.name, category: t.category }, c.x, c.y, true); }} />
         ) : null}{" "}
         <section className="card" aria-labelledby="h-cv" style={css("flex: 1; min-width: 0; display: flex; flex-direction: column; min-height: 0")}>
           <div style={css("display: flex; align-items: center; gap: 14px; margin-bottom: 12px")}>
@@ -217,21 +691,23 @@ export function ProcessCanvas() {
               </button>
             ) : null}
             <h3 id="h-cv" style={css("margin: 0")}>{tt("工艺画布")}</h3>{" "}
-            <span className="muted" style={css("font-size: 12px")}>{`${when(deployment.deployedAt)} 部署 · 读数是实时的`}</span>{" "}
+            <span className="muted" style={css("font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0")}>
+              {isDeployed && deployment ? `把设备拖进来，再用管道连起来 · ${when(deployment.deployedAt)} 部署 · 读数是实时的` : tt("把设备拖进来，再用管道连起来")}
+            </span>{" "}
             <span style={css("flex: 1")}></span>{" "}
-            <button type="button" className="tbtn " disabled title={tt("还没做")}>
+            <button type="button" className="tbtn " disabled={!ed.past.length || !!draft} title={tt("撤销（Ctrl+Z）")} onClick={undo}>
               <span className="tbtn-c">
                 <span className="ms " aria-hidden="true" style={css("font-size: 18px;")}>{"undo"}</span>
               </span>
               <span className="tbtn-l">{tt("撤销")}</span>
             </button>
-            <button type="button" className="tbtn " disabled title={tt("还没做")}>
+            <button type="button" className="tbtn " disabled={!ed.future.length || !!draft} title={tt("重做（Ctrl+Shift+Z）")} onClick={redo}>
               <span className="tbtn-c">
                 <span className="ms " aria-hidden="true" style={css("font-size: 18px;")}>{"redo"}</span>
               </span>
               <span className="tbtn-l">{tt("重做")}</span>
             </button>
-            <button type="button" className="tbtn danger" disabled title={tt("还没做")}>
+            <button type="button" className="tbtn danger" disabled={!hasSel} title={hasSel ? tt("删掉选中的（Delete）") : tt("先点选一台设备或一段管道")} onClick={removeSelected}>
               <span className="tbtn-c">
                 <span className="ms " aria-hidden="true" style={css("font-size: 18px;")}>{"delete"}</span>
               </span>
@@ -244,16 +720,91 @@ export function ProcessCanvas() {
               </span>
               <span className="tbtn-l">{tt("工艺区")}</span>
             </button>
-            <button type="button" className="tbtn " onClick={() => setZoom(1)} title={tt("把整张画布放进窗口")}>
+            <button type="button" className="tbtn " onClick={() => { setZoom(1); setFitKey((k) => k + 1); }} title={tt("把整张画布放进窗口")}>
               <span className="tbtn-c">
                 <span className="ms " aria-hidden="true" style={css("font-size: 18px;")}>{"fit_screen"}</span>
               </span>
               <span className="tbtn-l">{tt("适应窗口")}</span>
             </button>
           </div>{" "}
-          <Stage layout={layout} zoom={zoom} setZoom={setZoom} />
+          <Stage canvas={canvas} fitKey={fitKey} zoom={zoom} setZoom={setZoom} sel={hasSel ? sel : null} onSelect={setSel}
+            onDrag={(c) => { draftRef.current = c; setDraft(c); }}
+            onDragEnd={() => {
+              const d = draftRef.current;
+              draftRef.current = null;
+              setDraft(null);
+              if (d) apply(() => d);
+            }}
+            onDropDevice={(t, x, y) => placeDevice(t, x, y, false)}
+            onDropPipe={(k, x, y) => placePipe(k, x, y, false)}
+            onRename={rename} liveOn={isDeployed} handle={stage}
+            overlay={
+              <>
+                {paletteOpen ? (
+                  <PipePalette onCollapse={() => setPaletteOpen(false)} onAdd={(k) => { const c = atCenter(); placePipe(k, c.x, c.y, true); }} />
+                ) : (
+                  <button type="button" onPointerDown={(e) => e.stopPropagation()} onClick={() => setPaletteOpen(true)} title={tt("展开管道")} style={css("position: absolute; right: 14px; top: 14px; height: 32px; padding: 0 12px 0 8px; display: flex; align-items: center; gap: 6px; border-radius: 99px; background: #fff; font-size: 12.5px; color: var(--text-2); box-shadow: 0 0 0 1px var(--line); z-index: 3")}>
+                    <span className="ms line" aria-hidden="true" style={css("font-size: 18px")}>{"open_in_full"}</span>
+                    {tt("管道")}
+                  </button>
+                )}
+                {selDevice ? (
+                  <DeviceInspector d={selDevice} onRename={(n) => rename(selDevice.id, n)}
+                    onMove={(x, y) => apply((c) => moveDevice(c, selDevice.id, x, y))}
+                    onResize={(w, h) => apply((c) => resizeDevice(c, selDevice.id, w, h))}
+                    onDelete={removeSelected} />
+                ) : selPipe ? (
+                  <PipeInspector p={selPipe} onPatch={(patch) => apply((c) => updatePipe(c, selPipe.id, patch))}
+                    onRotate={() => apply((c) => rotatePipe(c, selPipe.id))} onDelete={removeSelected} />
+                ) : nDev + nPipe > 0 ? <Hints /> : null}
+              </>
+            } />
         </section>
       </div>
+
+      {confirmDel ? (
+        <div className="scrim" style={css("position: fixed")} onClick={() => setConfirmDel(null)}>
+          <div className="dialog dlg-in" role="dialog" aria-modal="true" aria-labelledby="del-h" style={css("width: 440px")} onClick={(e) => e.stopPropagation()}>
+            <div id="del-h" style={css("font-size: 16px; font-weight: 600")}>{`删掉「${confirmDel.name}」？`}</div>
+            <div style={css("font-size: 13px; line-height: 1.6")}>
+              {`流程里有 ${confirmDel.steps.length} 步用到「${confirmDel.name}」：${confirmDel.steps.slice(0, 6).map((x) => `「${x}」`).join("、")}${confirmDel.steps.length > 6 ? " 等" : ""}。删掉以后这些步骤要重新选设备。`}
+            </div>
+            <div style={css("display: flex; justify-content: flex-end; gap: 10px; margin-top: 6px")}>
+              <button type="button" className="btn line" autoFocus onClick={() => setConfirmDel(null)}>{tt("不删")}</button>
+              <button type="button" className="btn primary" style={css("background: var(--red)")} onClick={() => {
+                const d = confirmDel;
+                setConfirmDel(null);
+                apply((c) => removeDevice(c, d.id));
+                setSel(null);
+              }}>{tt("删掉")}</button>
+            </div>
+          </div>
+        </div>
+      ) : null}
     </main>
+  );
+}
+
+function SaveAsPop({ name, setName, original, busy, onOk, onCancel }: {
+  name: string; setName: (v: string) => void; original: string; busy: boolean; onOk: () => void; onCancel: () => void;
+}) {
+  return (
+    <div className="menu" style={css("position: absolute; top: calc(100% + 8px); left: 50%; transform: translateX(-50%); width: 300px; padding: 14px; display: flex; flex-direction: column; gap: 10px; z-index: 20")}>
+      <div style={css("font-size: 13px; font-weight: 600")}>{tt("另存为新项目")}</div>
+      <span className="pv" style={css("height: 34px; border-radius: 8px")}>
+        <input autoFocus value={name} aria-label={tt("新项目的名字")} onFocus={(e) => e.currentTarget.select()} onChange={(e) => setName(e.target.value)}
+          onKeyDown={(e) => {
+            e.stopPropagation();
+            if (e.key === "Enter" && name.trim() && !busy) onOk();
+            if (e.key === "Escape") onCancel();
+          }}
+          style={css("font-family: inherit; font-weight: 500")} />
+      </span>
+      <div style={css("font-size: 11.5px; color: var(--muted); line-height: 1.5")}>{`画布和流程都存进新项目，原来的「${original}」不动。`}</div>
+      <div style={css("display: flex; justify-content: flex-end; gap: 8px")}>
+        <button type="button" className="btn line" onClick={onCancel}>{tt("不存了")}</button>
+        <button type="button" className="btn primary" disabled={!name.trim() || busy} onClick={onOk}>{busy ? tt("正在存…") : tt("另存")}</button>
+      </div>
+    </div>
   );
 }

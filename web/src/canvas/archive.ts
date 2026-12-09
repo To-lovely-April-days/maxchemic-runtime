@@ -1,0 +1,157 @@
+/**
+ * 工艺画布（.mcp 里的 CanvasDesign）的编辑模型。画布编辑的所有改动都经过这里，写回去的格式和旧程序一样：
+ * - 设备 CanvasDesign.Devices[]：DeviceId（GUID）、DeviceName（驱动名）、DeviceType（驱动类型名）、Category、
+ *   X / Y / Width / Height（画布坐标）、ScaleX / ScaleY / RotationAngle、Parameters（连接参数等，原样保留）
+ * - 显示名 CanvasDesign.DeviceDisplayNames[DeviceId] = 「驱动名#序号」，序号存在 DeviceNameCounters[驱动名]，只增不减
+ *   （旧程序 GetDisplayNameForNewDevice 的规则；流程里「设备名.命令.输出」靠这个名字找设备）
+ * - 管道 CanvasDesign.Pipes[]：PipeId、PipeType（Straight / Elbow / ZShape）、X / Y（左上角）、PipeWidth、RotationAngle、
+ *   PipeLength（直管）、HorizontalLength / VerticalLength（弯管）、TopHorizontalLength / BottomHorizontalLength / VerticalLength（Z 形）、ZIndex
+ * 其它字段（缩放、滚动位置、监控卡片……）原样保留。所有函数都返回新对象，旧的不动：撤销 / 重做直接存旧的 Canvas。
+ */
+import { newId } from "../flow/archive";
+
+export type Raw = Record<string, unknown>;
+
+export type Canvas = {
+  /** CanvasDesign 里除了下面三样以外的全部字段 */
+  rest: Raw;
+  devices: Raw[];
+  pipes: Raw[];
+  displayNames: Record<string, string>;
+  counters: Record<string, number>;
+};
+
+export function readCanvas(doc: Raw): Canvas {
+  const c = { ...((doc.CanvasDesign ?? {}) as Raw) };
+  const devices = (Array.isArray(c.Devices) ? c.Devices : []) as Raw[];
+  const pipes = (Array.isArray(c.Pipes) ? c.Pipes : []) as Raw[];
+  const displayNames = { ...((c.DeviceDisplayNames ?? {}) as Record<string, string>) };
+  const counters = { ...((c.DeviceNameCounters ?? {}) as Record<string, number>) };
+  delete c.Devices;
+  delete c.Pipes;
+  delete c.DeviceDisplayNames;
+  delete c.DeviceNameCounters;
+  // 旧存档里没有显示名的设备：按旧程序的规则补一个（不改已有的）
+  let canvas: Canvas = { rest: c, devices, pipes, displayNames, counters };
+  for (const d of devices) {
+    const id = String(d.DeviceId ?? "");
+    if (id && !canvas.displayNames[id]) canvas = nameDevice(canvas, id, String(d.DeviceName ?? "设备"));
+  }
+  return canvas;
+}
+
+/** 写回整份存档（流程部分不动）。 */
+export function writeCanvas(doc: Raw, c: Canvas): Raw {
+  return {
+    ...doc,
+    CanvasDesign: {
+      ...c.rest,
+      Devices: c.devices,
+      Pipes: c.pipes,
+      DeviceDisplayNames: c.displayNames,
+      DeviceNameCounters: c.counters,
+      LastModifiedTime: new Date().toISOString(),
+    },
+    LastModifiedTime: new Date().toISOString(),
+  };
+}
+
+function nameDevice(c: Canvas, id: string, baseName: string): Canvas {
+  const base = baseName.trim() || "设备";
+  const n = (c.counters[base] ?? 0) + 1;
+  return { ...c, counters: { ...c.counters, [base]: n }, displayNames: { ...c.displayNames, [id]: `${base}#${n}` } };
+}
+
+// ---- 设备 ----
+
+/** 新放一台设备（旧程序默认 80 × 60；设备图按 Width / Height 画）。返回新画布和新设备的 ID。 */
+export function addDevice(c: Canvas, type: { typeName: string; name: string; category: string }, x: number, y: number, width = 140, height = 110): { canvas: Canvas; id: string } {
+  const id = newId();
+  const device: Raw = {
+    DeviceId: id, DeviceName: type.name, DeviceType: type.typeName, Category: type.category,
+    X: Math.round(x), Y: Math.round(y), Width: width, Height: height, ScaleX: 1.0, ScaleY: 1.0, RotationAngle: 0.0, Parameters: {},
+  };
+  return { canvas: nameDevice({ ...c, devices: [...c.devices, device] }, id, type.name), id };
+}
+
+export function moveDevice(c: Canvas, id: string, x: number, y: number): Canvas {
+  return { ...c, devices: c.devices.map((d) => (d.DeviceId === id ? { ...d, X: Math.round(x), Y: Math.round(y) } : d)) };
+}
+
+export function resizeDevice(c: Canvas, id: string, width: number, height: number): Canvas {
+  return { ...c, devices: c.devices.map((d) => (d.DeviceId === id ? { ...d, Width: Math.max(40, Math.round(width)), Height: Math.max(30, Math.round(height)) } : d)) };
+}
+
+/** 删掉设备。显示名的序号不回收（和旧程序一样，免得「泵#2」换成另一台）。 */
+export function removeDevice(c: Canvas, id: string): Canvas {
+  const displayNames = { ...c.displayNames };
+  delete displayNames[id];
+  return { ...c, devices: c.devices.filter((d) => d.DeviceId !== id), displayNames };
+}
+
+/** 改显示名（流程里按显示名引用设备输出的地方要跟着改，调用方提醒用户）。重名时返回 null。 */
+export function renameDevice(c: Canvas, id: string, name: string): Canvas | null {
+  const n = name.trim();
+  if (!n) return null;
+  if (Object.entries(c.displayNames).some(([k, v]) => k !== id && v === n)) return null;
+  return { ...c, displayNames: { ...c.displayNames, [id]: n } };
+}
+
+export function deviceName(c: Canvas, id: string): string {
+  return c.displayNames[id] ?? String(c.devices.find((d) => d.DeviceId === id)?.DeviceName ?? id);
+}
+
+// ---- 管道 ----
+
+export type PipeKind = "Straight" | "Elbow" | "ZShape";
+
+export function addPipe(c: Canvas, kind: PipeKind, x: number, y: number): { canvas: Canvas; id: string } {
+  const id = newId();
+  const pipe: Raw = {
+    PipeId: id, PipeType: kind, X: Math.round(x), Y: Math.round(y), PipeWidth: 10, RotationAngle: 0, ZIndex: 0,
+    ...(kind === "Straight" ? { PipeLength: 120 } : kind === "Elbow" ? { HorizontalLength: 80, VerticalLength: 80 } : { TopHorizontalLength: 60, VerticalLength: 60, BottomHorizontalLength: 60 }),
+  };
+  return { canvas: { ...c, pipes: [...c.pipes, pipe] }, id };
+}
+
+export function updatePipe(c: Canvas, id: string, patch: Raw): Canvas {
+  return { ...c, pipes: c.pipes.map((p) => (p.PipeId === id ? { ...p, ...roundAll(patch) } : p)) };
+}
+
+/** 转 90°（0 → 90 → 180 → 270）。 */
+export function rotatePipe(c: Canvas, id: string): Canvas {
+  return { ...c, pipes: c.pipes.map((p) => (p.PipeId === id ? { ...p, RotationAngle: (((Number(p.RotationAngle) || 0) + 90) % 360 + 360) % 360 } : p)) };
+}
+
+export function removePipe(c: Canvas, id: string): Canvas {
+  return { ...c, pipes: c.pipes.filter((p) => p.PipeId !== id) };
+}
+
+function roundAll(patch: Raw): Raw {
+  const o: Raw = {};
+  for (const [k, v] of Object.entries(patch)) o[k] = typeof v === "number" ? Math.round(v) : v;
+  return o;
+}
+
+// ---- 和流程的关系 ----
+
+/** 流程里有哪些步骤用到这台设备（删设备前提醒：删了以后这些步骤编译会报错）。 */
+export function stepsUsingDevice(doc: Raw, deviceId: string): string[] {
+  const out: string[] = [];
+  const visit = (nodes: unknown) => {
+    for (const n of (Array.isArray(nodes) ? nodes : []) as Raw[]) {
+      if (n.BoundDeviceId === deviceId) out.push(String(n.DisplayName ?? n.DeviceCommandName ?? ""));
+      const props = (n.LogicCommandProperties ?? {}) as Raw;
+      if (Array.isArray(props.StabilityDeviceIds) && props.StabilityDeviceIds.includes(deviceId)) out.push(String(n.DisplayName ?? "等待"));
+      visit(n.Children);
+    }
+  };
+  visit(((doc.FlowDesign ?? {}) as Raw).CommandNodes);
+  return out;
+}
+
+/** 另存为：存档里的项目 Id、流程 Id 换新（项目按存档里的 Id 认「已部署」，副本不能和原来的一样）。 */
+export function asNewProject(doc: Raw, name: string): Raw {
+  const flow = { ...((doc.FlowDesign ?? {}) as Raw), Id: newId() };
+  return { ...doc, Id: newId(), Name: name, FlowDesign: flow, CreatedTime: new Date().toISOString(), LastModifiedTime: new Date().toISOString() };
+}

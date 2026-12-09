@@ -25,6 +25,11 @@ export function useRouteParam(): string | null {
   );
 }
 
+/** 去工艺画布：不给项目就打开当前部署的那个。 */
+export function goCanvas(projectId?: string | null) {
+  location.hash = "#/canvas" + (projectId ? "/" + encodeURIComponent(projectId) : "");
+}
+
 /** 去流程设计器：不给项目就打开当前部署的那个。 */
 export function goFlow(projectId?: string | null) {
   location.hash = "#/flow" + (projectId ? "/" + encodeURIComponent(projectId) : "");

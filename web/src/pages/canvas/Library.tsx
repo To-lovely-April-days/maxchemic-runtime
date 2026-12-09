@@ -3,9 +3,10 @@ import { css } from "../../design/css";
 import { t as tt } from "../../i18n";
 import type { DeviceTypeDto } from "../../api/types";
 import { CATEGORY_NAMES, deviceIcon, deviceImage } from "../../app/deviceImages";
+import { DND_DEVICE } from "./model";
 
-/** 左边的「设备库」：Runtime 装了的驱动类型，按类别分组（从 Helm-MixCanvas 画板拿来）。拖进画布还没做。 */
-export function Library({ types, error, onCollapse }: { types: DeviceTypeDto[] | null; error: string | null; onCollapse: () => void }) {
+/** 左边的「设备库」：Runtime 装了的驱动类型，按类别分组（从 Helm-MixCanvas 画板拿来）。拖到画布上放一台，点一下放在画布中间。 */
+export function Library({ types, error, onCollapse, onAdd }: { types: DeviceTypeDto[] | null; error: string | null; onCollapse: () => void; onAdd: (t: DeviceTypeDto) => void }) {
   const [q, setQ] = useState("");
   // 默认展开前两组（和画板一样，前几组打开、后面收着）；用户点过的按用户的来
   const [open, setOpen] = useState<Record<string, boolean>>({});
@@ -61,9 +62,14 @@ export function Library({ types, error, onCollapse }: { types: DeviceTypeDto[] |
                   {list.map((t) => {
                     const img = deviceImage(t.typeName);
                     return (
-                      <button type="button" className="dsym" key={t.typeName} title={`${t.name} · ${t.manufacturer}`} style={{ cursor: "default" }}>
+                      <button type="button" className="dsym" key={t.typeName} title={`拖到画布：${t.name} · ${t.manufacturer}（点一下放在画布中间）`} draggable
+                        onDragStart={(e) => {
+                          e.dataTransfer.setData(DND_DEVICE, JSON.stringify({ typeName: t.typeName, name: t.name, category: t.category }));
+                          e.dataTransfer.effectAllowed = "copy";
+                        }}
+                        onClick={() => onAdd(t)}>
                         <span className="dc">
-                          {img ? <img src={img} alt="" /> : <span className="ms line" aria-hidden="true" style={css("font-size: 26px; color: var(--faint)")}>{deviceIcon(t.category)}</span>}
+                          {img ? <img src={img} alt="" draggable={false} /> : <span className="ms line" aria-hidden="true" style={css("font-size: 26px; color: var(--faint)")}>{deviceIcon(t.category)}</span>}
                         </span>
                         <span className="dn">{t.name}</span>
                       </button>
