@@ -19,16 +19,9 @@ public abstract class DeviceChannel : IAsyncDisposable
 {
     private readonly SemaphoreSlim _gate = new(1, 1);
     private readonly ChannelOptions _options;
-    private readonly object _stateLock = new();
+    private readonly ChannelHealthTracker _tracker;
 
     private LinkSession? _link;
-    private ChannelHealth _health = ChannelHealth.Idle;
-    private int _consecutiveFailures;
-    private string? _lastError;
-    private TimeSpan _backoff = TimeSpan.Zero;
-    private DateTimeOffset? _nextReconnectAt;
-    private long _requests;
-    private long _failures;
     private bool _disposed;
 
     protected DeviceChannel(string key, string kind, ChannelOptions options, ILogger logger)
@@ -37,6 +30,7 @@ public abstract class DeviceChannel : IAsyncDisposable
         Kind = kind;
         _options = options;
         Logger = logger;
+        _tracker = new ChannelHealthTracker(key, kind, options, logger, dto => HealthChanged?.Invoke(this, dto));
     }
 
     public string Key { get; }
@@ -46,14 +40,7 @@ public abstract class DeviceChannel : IAsyncDisposable
 
     public event EventHandler<ChannelDto>? HealthChanged;
 
-    public ChannelDto Snapshot()
-    {
-        lock (_stateLock)
-        {
-            return new ChannelDto(Key, Kind, _health, _consecutiveFailures, _lastError, _nextReconnectAt,
-                Interlocked.Read(ref _requests), Interlocked.Read(ref _failures));
-        }
-    }
+    public ChannelDto Snapshot() => _tracker.Snapshot();
 
     /// <summary>打开链路，返回可读写的流。超时或失败直接抛异常。</summary>
     protected abstract Task<Stream> OpenLinkAsync(CancellationToken ct);
@@ -112,19 +99,19 @@ public abstract class DeviceChannel : IAsyncDisposable
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
         await _gate.WaitAsync(ct).ConfigureAwait(false);
-        Interlocked.Increment(ref _requests);
+        _tracker.CountRequest();
         LinkSession? link = null;
         try
         {
             link = await EnsureLinkAsync(ct).ConfigureAwait(false);
             ApplyRequestSettings(config);
             var result = await op(link).ConfigureAwait(false);
-            RecordSuccess();
+            _tracker.RecordSuccess();
             return result;
         }
         catch (ChannelUnavailableException)
         {
-            Interlocked.Increment(ref _failures);
+            _tracker.CountFailure();
             throw;
         }
         catch (OperationCanceledException) when (ct.IsCancellationRequested)
@@ -134,15 +121,15 @@ public abstract class DeviceChannel : IAsyncDisposable
         }
         catch (TimeoutException ex)
         {
-            if (countTimeoutAsFailure) RecordNoResponse(ex);
+            if (countTimeoutAsFailure) _tracker.RecordNoResponse(ex);
             throw;
         }
         catch (Exception ex)
         {
             // IO 错误：串口被拔、网关断网、TCP 被对端关闭……按断线处理
-            Interlocked.Increment(ref _failures);
+            _tracker.CountFailure();
             DropLink();
-            MarkDisconnected(ex);
+            _tracker.MarkDisconnected(ex);
             throw;
         }
         finally
@@ -158,14 +145,7 @@ public abstract class DeviceChannel : IAsyncDisposable
     private async Task<LinkSession> EnsureLinkAsync(CancellationToken ct)
     {
         if (_link != null) return _link;
-
-        DateTimeOffset? next;
-        lock (_stateLock) next = _nextReconnectAt;
-        if (next is { } at && at > DateTimeOffset.Now)
-        {
-            throw new ChannelUnavailableException(Key,
-                $"通道 {Key} 已断开，{Math.Ceiling((at - DateTimeOffset.Now).TotalSeconds)} 秒后再试重连。上次错误：{_lastError}");
-        }
+        _tracker.EnsureCanConnect();
 
         try
         {
@@ -173,10 +153,7 @@ public abstract class DeviceChannel : IAsyncDisposable
             timeout.CancelAfter(_options.ConnectTimeoutMs);
             var stream = await OpenLinkAsync(timeout.Token).ConfigureAwait(false);
             _link = new LinkSession(stream, ZeroByteReadIsTimeout);
-            Logger.LogInformation("通道 {Channel} 已打开", Key);
-            lock (_stateLock) _nextReconnectAt = null;
-            // 退避时间不在这里清零：链路能打开但一用就断（网关接受 TCP 后立刻复位）时要继续加长等待，
-            // 等真正有一次请求成功才清零（RecordSuccess）
+            _tracker.LinkOpened();
             return _link;
         }
         catch (OperationCanceledException) when (ct.IsCancellationRequested)
@@ -186,7 +163,7 @@ public abstract class DeviceChannel : IAsyncDisposable
         catch (Exception ex)
         {
             CloseLink();
-            MarkDisconnected(ex);
+            _tracker.MarkDisconnected(ex);
             throw new ChannelUnavailableException(Key, $"通道 {Key} 打开失败：{ex.Message}", ex);
         }
     }
@@ -196,69 +173,6 @@ public abstract class DeviceChannel : IAsyncDisposable
         _link = null;
         CloseLink();
     }
-
-    private void RecordSuccess()
-    {
-        ChannelDto? changed = null;
-        lock (_stateLock)
-        {
-            _consecutiveFailures = 0;
-            _backoff = TimeSpan.Zero;
-            if (_health != ChannelHealth.Connected)
-            {
-                _health = ChannelHealth.Connected;
-                _lastError = null;
-                changed = SnapshotLocked();
-            }
-        }
-        if (changed != null)
-        {
-            Logger.LogInformation("通道 {Channel} 通讯正常", Key);
-            HealthChanged?.Invoke(this, changed);
-        }
-    }
-
-    private void RecordNoResponse(Exception ex)
-    {
-        Interlocked.Increment(ref _failures);
-        ChannelDto? changed = null;
-        lock (_stateLock)
-        {
-            _consecutiveFailures++;
-            _lastError = ex.Message;
-            if (_health != ChannelHealth.Degraded && _consecutiveFailures >= Math.Max(1, _options.DegradedAfterFailures))
-            {
-                _health = ChannelHealth.Degraded;
-                changed = SnapshotLocked();
-            }
-        }
-        if (changed != null)
-        {
-            Logger.LogWarning("通道 {Channel} 连续 {Count} 次没有应答：{Error}", Key, changed.ConsecutiveFailures, ex.Message);
-            HealthChanged?.Invoke(this, changed);
-        }
-    }
-
-    private void MarkDisconnected(Exception ex)
-    {
-        ChannelDto changed;
-        lock (_stateLock)
-        {
-            _consecutiveFailures++;
-            _lastError = ex.Message;
-            var initial = TimeSpan.FromSeconds(Math.Max(0.1, _options.InitialBackoffSeconds));
-            var max = TimeSpan.FromSeconds(Math.Max(_options.InitialBackoffSeconds, _options.MaxBackoffSeconds));
-            _backoff = _backoff == TimeSpan.Zero ? initial : TimeSpan.FromTicks(Math.Min(_backoff.Ticks * 2, max.Ticks));
-            _nextReconnectAt = DateTimeOffset.Now + _backoff;
-            _health = ChannelHealth.Disconnected;
-            changed = SnapshotLocked();
-        }
-        Logger.LogWarning("通道 {Channel} 断开，{Seconds} 秒后再试：{Error}", Key, _backoff.TotalSeconds, ex.Message);
-        HealthChanged?.Invoke(this, changed);
-    }
-
-    private ChannelDto SnapshotLocked() => new(Key, Kind, _health, _consecutiveFailures, _lastError, _nextReconnectAt,
-        Interlocked.Read(ref _requests), Interlocked.Read(ref _failures));
 
     public async ValueTask DisposeAsync()
     {

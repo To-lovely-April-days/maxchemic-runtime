@@ -1015,7 +1015,21 @@ namespace FlowMeter_ModbusTCP
         /// <summary>
         /// 智能自动控制回调
         /// </summary>
-        private async void AutoControlCallback(object state)
+        // 控制周期回调。以前是 async void：一来异常会直接打崩进程，二来上一轮没跑完（通讯慢、超时重试）
+        // 定时器照样触发下一轮，两轮同时往泵上写设定值。现在同一时刻只跑一轮，赶上了就跳过这一轮。
+        private int _controlRunning;
+
+        private void AutoControlCallback(object? state)
+        {
+            if (Interlocked.Exchange(ref _controlRunning, 1) == 1)
+            {
+                WarnLog("上一轮流量控制还没结束，跳过这一轮");
+                return;
+            }
+            _ = RunAutoControlAsync();
+        }
+
+        private async Task RunAutoControlAsync()
         {
             try
             {
@@ -1026,6 +1040,10 @@ namespace FlowMeter_ModbusTCP
                 WriteDetailedLog($"[ERROR] 密度修正防超调控制执行异常: {ex.Message}");
                 WriteDetailedLog($"[ERROR] 异常堆栈: {ex.StackTrace}");
                 ErrorLog("密度修正防超调控制执行异常", ex);
+            }
+            finally
+            {
+                Volatile.Write(ref _controlRunning, 0);
             }
         }
         private double _lastTargetFlow = 0; // 类成员变量
@@ -2859,7 +2877,12 @@ namespace FlowMeter_ModbusTCP
                             await _currentFlowPollingTask.WaitAsync(TimeSpan.FromSeconds(2));
                         }
                     }
-                    catch (Exception) { }
+                    catch (TimeoutException)
+                    {
+                        // 轮询 2 秒内没停下来：它还会继续读设备，记下来便于排查
+                        WarnLog("流量轮询 2 秒内没有停下来");
+                    }
+                    catch (Exception) { }   // 轮询任务被取消或自身出错：已经停了，不用管
 
                     _flowPollingTaskCts.Dispose();
                     _flowPollingTaskCts = null;

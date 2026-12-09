@@ -73,6 +73,9 @@ namespace PhMeter_TouchScreen
 
         private readonly object _portLock = new object();
         private SerialPort? _port;
+        // 登记占用时的串口名和占用者名，释放时原样用它们（DeviceId 之后可能被改掉）
+        private string? _ownedPortName;
+        private string? _ownedBy;
         private Thread? _rxThread;
         private volatile bool _rxRunning;
 
@@ -210,6 +213,16 @@ namespace PhMeter_TouchScreen
             CloseInternal();
 
             lock (_rawLock) { _rawPeekLen = 0; _rawTotal = 0; }
+
+            // 登记占用：和 Runtime 的串口通道或别的设备配到同一个口时，给出明确原因而不是「拒绝访问」
+            var owner = $"{GetType().Name}/{(string.IsNullOrEmpty(DeviceId) ? GetHashCode().ToString() : DeviceId)}";
+            if (!SerialPortOwnership.TryAcquire(portName, owner, out var otherOwner))
+            {
+                _logger.LogError($"[触摸屏酸度计] {portName} 已被 {otherOwner} 占用,不能打开。检查是不是两台设备配了同一个串口号。");
+                return false;
+            }
+            _ownedPortName = portName;
+            _ownedBy = owner;
 
             try
             {
@@ -358,6 +371,12 @@ namespace PhMeter_TouchScreen
                 try { _port?.Dispose(); } catch { }
                 _port = null;
             }
+            if (_ownedPortName != null && _ownedBy != null)
+            {
+                SerialPortOwnership.Release(_ownedPortName, _ownedBy);
+            }
+            _ownedPortName = null;
+            _ownedBy = null;
 
             _latest = null;
             _handshake = null;

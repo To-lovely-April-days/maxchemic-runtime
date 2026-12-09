@@ -211,7 +211,7 @@ namespace DevicePlugins.Devices
             TraceLog("设备关闭开始");
             try
             {
-                DisconnectAsync().Wait();
+                WaitBounded(DisconnectAsync(), "关闭时断开");
                 OnShutdown();
                 TraceLog("设备关闭完成");
             }
@@ -1384,9 +1384,28 @@ namespace DevicePlugins.Devices
                 {
                     StopAutoCollect();
                     StopHeartbeat();
-                    DisconnectAsync().Wait();
+                    WaitBounded(DisconnectAsync(), "释放时断开");
                 }
                 _disposed = true;
+            }
+        }
+
+        /// <summary>同步方法（Shutdown / Dispose）里等一个异步操作：最多等 SyncWaitTimeout，超时记警告后放弃，不让调用方永远卡住。</summary>
+        protected static readonly TimeSpan SyncWaitTimeout = TimeSpan.FromSeconds(10);
+
+        protected void WaitBounded(Task task, string what)
+        {
+            try
+            {
+                if (!task.Wait(SyncWaitTimeout))
+                {
+                    WarnLog($"{what}超过 {SyncWaitTimeout.TotalSeconds} 秒没有完成，不再等");
+                    _ = task.ContinueWith(t => _ = t.Exception, TaskContinuationOptions.OnlyOnFaulted);
+                }
+            }
+            catch (AggregateException ex)
+            {
+                ErrorLog($"{what}出错", ex.InnerException ?? ex);
             }
         }
 

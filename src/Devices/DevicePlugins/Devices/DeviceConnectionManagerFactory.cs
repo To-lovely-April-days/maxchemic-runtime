@@ -40,7 +40,9 @@ namespace DevicePlugins.Devices
                         _instance = DeviceConnectionConfig.CommunicationMode switch
                         {
                             CommunicationMode.PLC => PLCConnectionManager.Instance,
-                            CommunicationMode.ModbusTcp => ModbusTcpConnectionManager.Instance,
+                            // ModbusTcp：由 Runtime 的 Modbus TCP 通道（SetInstance）提供，这里没有内置实现。
+                            // 旧的 ModbusTcpConnectionManager（每次读写新建 TCP 连接、地址映射写死）已删除，
+                            // 映射搬到了 Runtime 的 config/modbus-tcp-map.json。
                             // Direct / ZLanGateway / RemoteServer 不用统一连接管理器（走字节通道）。
                             // 以前这里没有兜底分支，默认的 Direct 模式下每创建一台设备都抛异常、记一条错误日志。
                             _ => null!

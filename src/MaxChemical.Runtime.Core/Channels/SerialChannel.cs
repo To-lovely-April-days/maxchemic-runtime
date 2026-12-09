@@ -19,8 +19,13 @@ public sealed class SerialChannel : DeviceChannel
 
     protected override bool ZeroByteReadIsTimeout => true;
 
+    private string Owner => "Runtime 串口通道 " + _initial.PortName;
+
     protected override Task<Stream> OpenLinkAsync(CancellationToken ct)
     {
+        if (!SerialPortOwnership.TryAcquire(_initial.PortName, Owner, out var other))
+            throw new InvalidOperationException($"{_initial.PortName} 已被 {other} 占用。检查是不是两台设备配了同一个串口号。");
+
         var port = new SerialPort(_initial.PortName);
         try
         {
@@ -30,6 +35,7 @@ public sealed class SerialChannel : DeviceChannel
         catch
         {
             port.Dispose();
+            SerialPortOwnership.Release(_initial.PortName, Owner);
             throw;
         }
         _port = port;
@@ -43,6 +49,7 @@ public sealed class SerialChannel : DeviceChannel
         if (port == null) return;
         try { port.Close(); } catch { }
         try { port.Dispose(); } catch { }
+        SerialPortOwnership.Release(_initial.PortName, Owner);
     }
 
     protected override void DiscardInput(Stream stream)

@@ -13,15 +13,16 @@ public static class DriverDiscovery
     private static readonly Lazy<IReadOnlyDictionary<string, Type>> Drivers = new(Discover);
 
     /// <summary>
-    /// 不能在测试台里跑非模拟模式的驱动及原因。这些驱动会碰真实硬件（自己打开串口、启动外部进程），
-    /// 测试机上要是正好接着设备，测试就会真的发命令。改成走字节通道后从这里删掉（删掉后要重新录基线）。
+    /// 不能在测试台里跑非模拟模式的驱动及原因：它们会碰真实硬件（自己打开串口、启动外部进程），
+    /// 测试机上要是正好接着设备，测试就会真的发命令。
+    /// 原因只是说明，不写进基线；但从表里删掉一个驱动（它改成走字节通道了）以后要重新录基线。
     /// </summary>
     public static readonly IReadOnlyDictionary<string, string> Unsafe = new Dictionary<string, string>
     {
-        ["PeristalticPumps_CY"] = "驱动自己 new SerialPort，绕过字节通道",
-        ["WaterQualityMeter_UART"] = "驱动自己 new SerialPort，绕过字节通道",
-        ["PhMeter_TouchScreen"] = "驱动自己 new SerialPort，绕过字节通道",
-        ["SampleReactorDevice"] = "驱动自己 new SerialPort，绕过字节通道",
+        ["PhMeter_TouchScreen"] = "驱动自己开串口（仪器持续推流，用独立线程一直读），不经字节通道",
+        ["WaterQualityMeter_UART"] = "驱动自己开串口（要控制 DTR/RTS、自己做帧重同步），不经字节通道",
+        ["PeristalticPumps_CY"] = "驱动自己开串口，协议是占位的（往串口写 GBK 文本「开启指令」），待确认是否还要",
+        ["SampleReactorDevice"] = "示例驱动：读数是随机数，待确认是否删除",
         ["PenMeter_BLE"] = "蓝牙经外部代理进程 MaxChemical.Ble.Proxy.exe，测试台模拟不了",
     };
 

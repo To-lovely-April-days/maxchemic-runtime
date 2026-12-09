@@ -789,7 +789,21 @@ namespace Scales_ModbusTCP
             }
         }
 
-        private async void AutoControlCallback(object state)
+        // 控制周期回调。以前是 async void：一来异常会直接打崩进程，二来上一轮没跑完（通讯慢、超时重试）
+        // 定时器照样触发下一轮，两轮同时往泵上写设定值。现在同一时刻只跑一轮，赶上了就跳过这一轮。
+        private int _controlRunning;
+
+        private void AutoControlCallback(object? state)
+        {
+            if (Interlocked.Exchange(ref _controlRunning, 1) == 1)
+            {
+                WarnLog("上一轮天平流量控制还没结束，跳过这一轮");
+                return;
+            }
+            _ = RunAutoControlAsync();
+        }
+
+        private async Task RunAutoControlAsync()
         {
             try
             {
@@ -799,6 +813,10 @@ namespace Scales_ModbusTCP
             {
                 WriteDetailedLog($"[ERROR] 控制回调异常: {ex.Message}\n{ex.StackTrace}");
                 ErrorLog("天平流量控制执行异常", ex);
+            }
+            finally
+            {
+                Volatile.Write(ref _controlRunning, 0);
             }
         }
 

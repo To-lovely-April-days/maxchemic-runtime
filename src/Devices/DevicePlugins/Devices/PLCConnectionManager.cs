@@ -38,14 +38,34 @@ namespace DevicePlugins.Devices
         private Plc _plc;
         private bool _isConnected = false;
 
-        public PLCConnectionManager()
+        public PLCConnectionManager() : this(null)
+        {
+        }
+
+        /// <summary>
+        /// mappings 为 null 时用内置的地址映射（和以前一样）；Runtime 从配置 Channels:Plc:Mappings 传入。
+        /// 连接参数读 DeviceConnectionConfig.PLCSettings，构造前要先设置好。
+        /// </summary>
+        public PLCConnectionManager(IEnumerable<PLCDeviceMapping>? mappings)
         {
             _logger = LogManager.GetLogger<PLCConnectionManager>();
             _deviceStatuses = new Dictionary<string, DeviceConnectionStatus>();
             _deviceMappings = new Dictionary<string, PLCDeviceMapping>();
 
             InitializePLC();
-            LoadDeviceMappings();
+            if (mappings == null)
+            {
+                LoadDeviceMappings();
+            }
+            else
+            {
+                foreach (var m in mappings)
+                {
+                    if (string.IsNullOrWhiteSpace(m.ComId)) continue;
+                    _deviceMappings[m.ComId] = m;
+                }
+                _logger.LogInformation("已从配置加载 {Count} 个设备的PLC地址映射", _deviceMappings.Count);
+            }
         }
 
         private void InitializePLC()

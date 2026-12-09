@@ -1086,7 +1086,12 @@ namespace SiphonInfusionPump_ModbusTcp
                             await _dataTask.WaitAsync(TimeSpan.FromSeconds(2));
                         }
                     }
-                    catch { }
+                    catch (TimeoutException)
+                    {
+                        // 轮询 2 秒内没停下来：它还会继续读设备，记下来便于排查
+                        WarnLog("实时压力轮询 2 秒内没有停下来");
+                    }
+                    catch { }   // 轮询任务被取消或自身出错：已经停了，不用管
                     _dataCts.Dispose();
                     _dataCts = null;
                     _dataTask = null;

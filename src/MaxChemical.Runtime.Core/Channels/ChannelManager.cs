@@ -32,7 +32,25 @@ public sealed class ChannelManager : IDeviceTransportFactory, IAsyncDisposable
     /// <summary>任意通道健康状态变化。</summary>
     public event EventHandler<ChannelDto>? ChannelHealthChanged;
 
-    public IReadOnlyList<ChannelDto> GetAll() => _channels.Values.Select(c => c.Snapshot()).OrderBy(c => c.Key).ToList();
+    private ModbusTcpChannel? _modbusTcp;
+
+    public IReadOnlyList<ChannelDto> GetAll()
+    {
+        var list = _channels.Values.Select(c => c.Snapshot()).ToList();
+        if (_modbusTcp != null) list.Add(_modbusTcp.Snapshot());
+        return list.OrderBy(c => c.Kind).ThenBy(c => c.Key).ToList();
+    }
+
+    /// <summary>登记 Modbus TCP 通道：出现在通道列表里，健康变化一起推送，关闭时一起释放。</summary>
+    public void Register(ModbusTcpChannel channel)
+    {
+        _modbusTcp = channel;
+        channel.HealthChanged += (_, dto) =>
+        {
+            try { ChannelHealthChanged?.Invoke(this, dto); }
+            catch (Exception ex) { _logger.LogError(ex, "通道状态变化的订阅方出错"); }
+        };
+    }
 
     public Task<IDeviceTransport> CreateTransportAsync(string deviceTypeName, string deviceInstanceId, SerialPortConfig serialConfig, CommunicationMode mode)
     {
@@ -107,6 +125,12 @@ public sealed class ChannelManager : IDeviceTransportFactory, IAsyncDisposable
             catch (Exception ex) { _logger.LogWarning(ex, "关闭通道 {Channel} 出错", channel.Key); }
         }
         _channels.Clear();
+        if (_modbusTcp != null)
+        {
+            try { await _modbusTcp.DisposeAsync().ConfigureAwait(false); }
+            catch (Exception ex) { _logger.LogWarning(ex, "关闭 Modbus TCP 通道出错"); }
+            _modbusTcp = null;
+        }
     }
 }
 

@@ -23,6 +23,7 @@ public sealed class DeviceHostService : BackgroundService
     private readonly IOptionsMonitor<DeviceHostOptions> _options;
     private readonly IOptions<ChannelOptions> _channelOptions;
     private readonly ILogger<DeviceHostService> _logger;
+    private readonly ILoggerFactory _loggerFactory;
 
     public DeviceHostService(
         DevicePluginCatalog catalog,
@@ -32,8 +33,10 @@ public sealed class DeviceHostService : BackgroundService
         ChannelManager channels,
         IOptionsMonitor<DeviceHostOptions> options,
         IOptions<ChannelOptions> channelOptions,
+        ILoggerFactory loggerFactory,
         ILogger<DeviceHostService> logger)
     {
+        _loggerFactory = loggerFactory;
         _catalog = catalog;
         _registry = registry;
         _supervisor = supervisor;
@@ -48,6 +51,8 @@ public sealed class DeviceHostService : BackgroundService
     {
         ApplyConnectionConfig(_channelOptions.Value);
         DeviceServices.TransportFactory = _channels;
+        // 统一连接管理器要在创建任何驱动实例之前装好：驱动在构造函数里取一次就存下来了
+        InstallConnectionManager(_channelOptions.Value);
 
         _catalog.Load();
 
@@ -89,7 +94,60 @@ public sealed class DeviceHostService : BackgroundService
 
         await _channels.DisposeAsync().ConfigureAwait(false);
         if (ReferenceEquals(DeviceServices.TransportFactory, _channels)) DeviceServices.TransportFactory = null!;
+        if (_plc != null)
+        {
+            try { _plc.Dispose(); } catch (Exception ex) { _logger.LogWarning(ex, "关闭 PLC 连接出错"); }
+            _plc = null;
+        }
+        DevicePlugins.Devices.DeviceConnectionManagerFactory.SetInstance(null);
         _logger.LogInformation("设备宿主已关闭");
+    }
+
+    private DevicePlugins.Devices.PLCConnectionManager? _plc;
+
+    /// <summary>
+    /// Modbus TCP / PLC 统一连接模式的管理器。配了 Channels:ModbusTcp:IpAddress 用 Runtime 的 ModbusTcpChannel
+    /// （地址映射读 MapFile）；否则配了 Channels:Plc:IpAddress 用 PLCConnectionManager（映射读 Channels:Plc:Mappings）。
+    /// 两个都没配：没有统一连接管理器，走 Modbus TCP / PLC 的驱动读写会失败并报错。
+    /// </summary>
+    private void InstallConnectionManager(ChannelOptions o)
+    {
+        if (o.ModbusTcp is { } m && !string.IsNullOrWhiteSpace(m.IpAddress))
+        {
+            if (o.Plc is { } p0 && !string.IsNullOrWhiteSpace(p0.IpAddress))
+                _logger.LogWarning("Channels 里同时配了 ModbusTcp 和 Plc，只用 ModbusTcp（统一连接管理器只能有一个）");
+
+            var path = Path.IsPathRooted(m.MapFile) ? m.MapFile : Path.Combine(AppContext.BaseDirectory, m.MapFile);
+            IReadOnlyDictionary<string, DevicePlugins.Devices.ModbusDeviceMapping> map;
+            try
+            {
+                map = ModbusTcpChannel.LoadMap(path);
+                _logger.LogInformation("Modbus TCP 地址映射：{Count} 台设备，来自 {Path}", map.Count, path);
+            }
+            catch (Exception ex)
+            {
+                _logger.LogError(ex, "读 Modbus TCP 地址映射 {Path} 失败，Modbus TCP 驱动的读写都会报「没有配置Modbus地址映射」", path);
+                map = new Dictionary<string, DevicePlugins.Devices.ModbusDeviceMapping>();
+            }
+
+            if (DeviceConnectionConfig.CommunicationMode != CommunicationMode.ModbusTcp)
+                _logger.LogWarning("配了 Channels:ModbusTcp，但 DefaultCommunicationMode 不是 ModbusTcp：" +
+                                   "只有设备参数「通信方式」设成 ModbusTcp 的设备会用它，其余 Modbus TCP 驱动按全局设置走，不会经过这个通道");
+
+            var channel = new ModbusTcpChannel(m, map, o, _loggerFactory.CreateLogger<ModbusTcpChannel>());
+            _channels.Register(channel);
+            DevicePlugins.Devices.DeviceConnectionManagerFactory.SetInstance(channel);
+            return;
+        }
+
+        if (o.Plc is { } p && !string.IsNullOrWhiteSpace(p.IpAddress))
+        {
+            _plc = new DevicePlugins.Devices.PLCConnectionManager(p.Mappings);
+            DevicePlugins.Devices.DeviceConnectionManagerFactory.SetInstance(_plc);
+            return;
+        }
+
+        DevicePlugins.Devices.DeviceConnectionManagerFactory.SetInstance(null);
     }
 
     /// <summary>存档里的设备 + 配置里的设备（ID 相同时配置优先）。</summary>

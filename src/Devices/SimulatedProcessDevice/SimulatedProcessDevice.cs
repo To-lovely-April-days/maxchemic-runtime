@@ -532,7 +532,7 @@ namespace DevicePlugins.Simulated
         public override void Shutdown()
         {
             InfoLog("关闭模拟设备");
-            StopAllActiveStatesAsync().Wait();
+            WaitBounded(StopAllActiveStatesAsync(), "关闭时停止所有动作");
             base.Shutdown();
         }
 

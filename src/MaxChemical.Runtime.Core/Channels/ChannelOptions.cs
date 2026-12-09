@@ -47,12 +47,28 @@ public sealed class GatewayBindingOptions
     public int Port { get; set; }
 }
 
+/// <summary>
+/// Modbus TCP 统一连接模式（一台 Modbus TCP 服务器 / PLC 网关，多台设备按 ComId 映射到它的寄存器）。
+/// 配了 IpAddress 就由 Runtime 的 ModbusTcpChannel 接管所有 Modbus TCP 驱动的读写。
+/// </summary>
 public sealed class ModbusTcpOptions
 {
     public string IpAddress { get; set; } = "";
     public int Port { get; set; } = 502;
     public int ConnectTimeout { get; set; } = 3000;
     public int ReadWriteTimeout { get; set; } = 1000;
+
+    /// <summary>单次读写的超时（旧程序固定 2000ms）。</summary>
+    public int OperationTimeoutMs { get; set; } = 2000;
+
+    /// <summary>
+    /// 连接空闲超过这么久，下次读写前先重连。Modbus TCP 服务器常会把空闲连接悄悄断掉，
+    /// 写命令不自动重发，所以在写之前主动换一条新连接，避免写在一条已经死掉的连接上。
+    /// </summary>
+    public double IdleReconnectSeconds { get; set; } = 10;
+
+    /// <summary>地址映射文件（设备 ComId → 命令名 → Modbus 地址），相对路径相对于 Runtime 程序目录。</summary>
+    public string MapFile { get; set; } = "config/modbus-tcp-map.json";
 }
 
 public sealed class PlcOptions
@@ -61,6 +77,9 @@ public sealed class PlcOptions
     public int Rack { get; set; }
     public int Slot { get; set; } = 1;
     public string ConnectionType { get; set; } = "S7-1500";
+
+    /// <summary>PLC 地址映射（ComId → 命令名 → DB 地址，如 DB1.DBD10）。不配就用驱动库里内置的两条（COM2、COM4）。</summary>
+    public List<DevicePlugins.Devices.PLCDeviceMapping>? Mappings { get; set; }
 }
 
 public sealed class RemoteServerOptions
