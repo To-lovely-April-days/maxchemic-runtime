@@ -7,6 +7,7 @@ import type { CanvasDeviceDto, CommandParameterDto, DeviceCommandDto, DeviceDto,
 import { currentUser } from "../../../app/router";
 import { clock } from "../../../app/format";
 import { DOT, errText, show, stateText, VIA } from "./common";
+import { useControl } from "../../../app/control";
 
 /**
  * 「调试」（画板 Helm-DevDebug）：手动给设备发一条命令，看设备回了什么。
@@ -21,6 +22,7 @@ export function useCommandGate(id: string, live: DeviceDto | undefined, deployed
   const [history, setHistory] = useState<ManualCommandResultDto[]>([]);
   const [error, setError] = useState<string | null>(null);
   const runKey = useLive((s) => (s.run ? `${s.run.runId}:${s.run.state}` : ""));
+  const whyControl = useControl().why(); // 给设备发命令算操作：要有控制权
   const liveId = live?.id ?? null;
   const state = live?.state ?? null;
   const refresh = useCallback(async () => {
@@ -37,7 +39,7 @@ export function useCommandGate(id: string, live: DeviceDto | undefined, deployed
   useEffect(() => {
     if (active) void refresh();
   }, [refresh, runKey, state, active]);
-  const why = !deployed ? "这个项目没部署：部署以后才能给设备发命令" : !live ? "Runtime 里还没有这台设备：部署以后才能发命令" : blocked ?? error;
+  const why = whyControl ? whyControl : !deployed ? "这个项目没部署：部署以后才能给设备发命令" : !live ? "Runtime 里还没有这台设备：部署以后才能发命令" : blocked ?? error;
   return { why, history, refresh };
 }
 
@@ -81,6 +83,7 @@ export function DebugTab({ d, deployed, live, values, active, onClose }: {
   const [sending, setSending] = useState(false);
   const [result, setResult] = useState<{ r: ManualCommandResultDto | null; error: string | null } | null>(null);
   const [connBusy, setConnBusy] = useState(false);
+  const whyConn = useControl().why(); // 连接、断开设备算操作
   const [connError, setConnError] = useState<string | null>(null);
   const gate = useCommandGate(d.id, live, deployed, active);
   const [now, setNow] = useState(() => Date.now());
@@ -270,12 +273,12 @@ export function DebugTab({ d, deployed, live, values, active, onClose }: {
             {values["通信方式"] ? <div className="kv"><span>{tt("通信方式")}</span><span style={css("font-family: inherit")}>{VIA[values["通信方式"]] ?? values["通信方式"]}</span></div> : null}
             {live?.lastError ? <div className="kv"><span>{tt("上次出错")}</span><span style={css("font-family: inherit; font-weight: 500; color: var(--red); text-align: right")}>{live.lastError}</span></div> : null}
             <div style={css("display: flex; gap: 8px; padding-top: 8px")}>
-              <button type="button" className="btn line" style={css("height: 32px")} disabled={!live || canConnect || connBusy} onClick={() => void connect(false)}>
-                <span className="ms" aria-hidden="true" style={css("font-size: 16px;")}>{"link_off"}</span>
+              <button type="button" className="btn line" style={css("height: 32px")} disabled={!live || canConnect || connBusy || !!whyConn} title={whyConn ? tt(whyConn) : undefined} onClick={() => void connect(false)}>
+                <span className="ms" aria-hidden="true" style={css("font-size: 16px;")}>{whyConn ? "lock" : "link_off"}</span>
                 {tt("断开")}
               </button>
-              <button type="button" className="btn line" style={css("height: 32px")} disabled={!live || !canConnect || connBusy} onClick={() => void connect(true)}>
-                <span className="ms" aria-hidden="true" style={css("font-size: 16px;")}>{"link"}</span>
+              <button type="button" className="btn line" style={css("height: 32px")} disabled={!live || !canConnect || connBusy || !!whyConn} title={whyConn ? tt(whyConn) : undefined} onClick={() => void connect(true)}>
+                <span className="ms" aria-hidden="true" style={css("font-size: 16px;")}>{whyConn ? "lock" : "link"}</span>
                 {tt("连接")}
               </button>
             </div>

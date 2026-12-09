@@ -7,6 +7,7 @@ import { css } from "../../design/css";
 import { t as tt } from "../../i18n";
 import { C, commandText, currentIter, loopTotal, nextOf, nodeIcon, policyText, type StepCtx } from "./model";
 import { StepIcon } from "./StepStrip";
+import { useControl } from "../../app/control";
 
 /** 右边一栏：现在这一步（画板右侧卡片）、要人回复的请求、出错时怎么办、变量。 */
 
@@ -43,6 +44,9 @@ const STOPPY = /^(stop|abort|safe-stop)$/;
 
 /** 一个请求的几个选项按钮：默认的是实心主按钮，「停止」一类是安静的红字，其余是线框按钮 */
 function Options({ req }: { req: InteractionRequestDto }) {
+  const control = useControl();
+  const whyRespond = control.why("Respond");
+  const whyStop = control.why("Stop");
   const [busy, setBusy] = useState<string | null>(null);
   const [err, setErr] = useState<string | null>(null);
   const pick = async (id: string) => {
@@ -62,15 +66,17 @@ function Options({ req }: { req: InteractionRequestDto }) {
       {main.map((o) => (
         <button key={o.id} type="button" className={o.isDefault || o.id === req.defaultOptionId ? "btn primary" : "btn line"}
           style={css(o.isDefault || o.id === req.defaultOptionId ? "background: var(--text); justify-content: center" : "justify-content: center")}
-          disabled={busy != null} onClick={() => void pick(o.id)}>
+          disabled={busy != null || !!whyRespond} title={whyRespond ? tt(whyRespond) : undefined} onClick={() => void pick(o.id)}>
+          {whyRespond ? <span className="ms" aria-hidden="true" style={css("font-size: 15px")}>{"lock"}</span> : null}
           {busy === o.id ? tt("正在发送…") : o.label}
         </button>
       ))}
       {quiet.length ? (
         <div style={css("display: flex; justify-content: center; gap: 18px; padding-top: 2px")}>
           {quiet.map((o) => (
-            <button key={o.id} type="button" className="link" style={css("color: var(--red); font-size: 12.5px")} disabled={busy != null} onClick={() => void pick(o.id)}>
-              <span className="ms" aria-hidden="true" style={css("font-size: 15px;")}>{"stop_circle"}</span>
+            <button key={o.id} type="button" className="link" style={css(whyStop ? "color: var(--faint); font-size: 12.5px; cursor: default" : "color: var(--red); font-size: 12.5px")}
+              disabled={busy != null || !!whyStop} title={whyStop ? tt(whyStop) : undefined} onClick={() => void pick(o.id)}>
+              <span className="ms" aria-hidden="true" style={css("font-size: 15px;")}>{whyStop ? "lock" : "stop_circle"}</span>
               {busy === o.id ? tt("正在发送…") : o.label}
             </button>
           ))}
@@ -161,9 +167,13 @@ type Props = {
   pausedAt: number | null;
   stepNo: Record<string, number>;
   onStop: () => void;
+  /** 谁在控制那几行（流程运行页给） */
+  control?: ReactNode;
 };
 
-export function SidePanel({ flow, ctx, now, pausedAt, stepNo, onStop }: Props) {
+export function SidePanel({ flow, ctx, now, pausedAt, stepNo, onStop, control }: Props) {
+  const ctl = useControl();
+  const whyStop = ctl.why("Stop");
   const variables = useLive((s) => s.variables);
   const interactions = useLive((s) => s.interactions);
   const devices = useLive((s) => s.devices);
@@ -323,28 +333,35 @@ export function SidePanel({ flow, ctx, now, pausedAt, stepNo, onStop }: Props) {
       ) : null}
 
       <span style={css("flex: 1")}></span>
+      <div style={css("padding-top: 12px")}>{control}</div>
       <div style={css("display: flex; align-items: center; gap: 14px; padding-top: 12px; font-size: 12.5px")}>
         {(paused || decision) && run ? (
           <>
             <span style={css("flex: 1")}></span>
-            <button type="button" className="link" style={css("color: var(--red)")} onClick={onStop}>
-              <span className="ms" aria-hidden="true" style={css("font-size: 15px;")}>{"stop_circle"}</span>
+            <button type="button" className="link" style={css(whyStop ? "color: var(--faint); cursor: default" : "color: var(--red)")} onClick={onStop}
+              disabled={!!whyStop} title={whyStop ? tt(whyStop) : undefined}>
+              <span className="ms" aria-hidden="true" style={css("font-size: 15px;")}>{whyStop ? "lock" : "stop_circle"}</span>
               {tt("停掉整个流程")}
             </button>
           </>
         ) : run && !["Completed", "Stopped", "Error"].includes(run.state) ? (
           <>
             <button type="button" className="link" style={css("color: var(--text); opacity: .45; cursor: default")} disabled title={tt("还没做")}>
-              <span className="ms" aria-hidden="true" style={css("font-size: 15px;")}>{"skip_next"}</span>
+              <span className="ms" aria-hidden="true" style={css("font-size: 15px;")}>{ctl.canOperate ? "skip_next" : "lock"}</span>
               {tt("跳过这一步")}
             </button>
             <button type="button" className="link" style={css("color: var(--text); opacity: .45; cursor: default")} disabled title={tt("还没做")}>
-              <span className="ms" aria-hidden="true" style={css("font-size: 15px;")}>{"pause_circle"}</span>
+              <span className="ms" aria-hidden="true" style={css("font-size: 15px;")}>{ctl.canOperate ? "pause_circle" : "lock"}</span>
               {tt("做完这一步就暂停")}
             </button>
           </>
         ) : null}
       </div>
+      {!ctl.isField || ctl.state?.remote ? (
+        <div style={css("font-size: 11.5px; color: var(--faint); padding-top: 6px")}>
+          {tt(ctl.isField ? "点「收回控制」马上收回，不用等对方同意。" : ctl.holding ? "只能做现场同意的那几件事，现场随时能收回。急停只在现场。" : "要操作先点上面「申请控制」，现场同意后才能用。急停只在现场。")}
+        </div>
+      ) : null}
     </section>
   );
 }

@@ -6,6 +6,7 @@ import { useLive } from "../../../api/live";
 import type { CanvasDeviceDto, CommandParameterDto, DeviceDto, SerialPortDto } from "../../../api/types";
 import { deviceParams, type Canvas } from "../../../canvas/archive";
 import { connSummary, DOT, errText, paramValue, stateText, VIA } from "./common";
+import { useControl } from "../../../app/control";
 
 /**
  * 「连接设置」（画板 Helm-DevConn）：驱动的配置参数（/device-types/{类型}/parameters）。
@@ -71,6 +72,7 @@ export function ConnTab({ d, canvas, deployed, live, params, paramsError, curren
   const [ports, setPorts] = useState<SerialPortDto[] | null>(null);
   const [portsError, setPortsError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const whyEdit = useControl().whyEdit; // 连接设置存进项目：只有现场能改
   const [done, setDone] = useState<{ ok: boolean; message: string } | null>(null);
   const devices = useLive((s) => s.devices);
   const [now] = useState(() => Date.now());
@@ -258,7 +260,8 @@ export function ConnTab({ d, canvas, deployed, live, params, paramsError, curren
         </span>
         <span style={css("flex: 1")}></span>
         <button type="button" className="btn line" onClick={onClose}>{changed.length ? tt("不改") : tt("关闭")}</button>
-        <button type="button" className="btn primary" disabled={busy || changed.length === 0 || problems.length > 0 || !params} onClick={() => void save()}>
+        <button type="button" className="btn primary" disabled={busy || changed.length === 0 || problems.length > 0 || !params || !!whyEdit} title={whyEdit ? tt(whyEdit) : undefined} onClick={() => void save()}>
+          {whyEdit ? <span className="ms" aria-hidden="true" style={css("font-size: 17px;")}>{"lock"}</span> : null}
           {busy ? (redeploy.ok ? tt("正在保存、重新部署…") : tt("正在保存…")) : redeploy.ok ? tt("保存并重新部署") : tt("保存")}
         </button>
       </div>

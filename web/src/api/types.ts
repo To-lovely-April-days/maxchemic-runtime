@@ -117,3 +117,19 @@ export type AlarmRuleDto = {
   id: string; tag: string; direction: "High" | "Low"; limit: number; deadband: number; delaySeconds: number;
   priority: AlarmPriority; title: string | null; enabled: boolean;
 };
+
+// ---- 控制权 ----
+export type ControlScope = "PauseResume" | "Respond" | "Stop";
+export type ControlRequestStatus = "Pending" | "Granted" | "Denied" | "TimedOut" | "Cancelled";
+export type ControlChangeKind = "Granted" | "Denied" | "TimedOut" | "Cancelled" | "Released" | "TakenBack" | "Lost" | "Expired";
+export type RemoteControlDto = { terminalId: string; user: string | null; ip: string; scopes: ControlScope[]; since: string; until: string | null; untilRunEnds: boolean; connected: boolean };
+export type ControlRequestDto = {
+  id: string; terminalId: string; user: string | null; ip: string; scopes: ControlScope[]; minutes: number | null; untilRunEnds: boolean;
+  reason: string; requestedAt: string; deadline: string; status: ControlRequestStatus; denyReason: string | null;
+};
+export type ControlChangeDto = { kind: ControlChangeKind; at: string; by: string | null; reason: string | null; terminalId: string | null };
+export type ControlStateDto = {
+  holder: "Field" | "Remote"; remote: RemoteControlDto | null; request: ControlRequestDto | null; lastChange: ControlChangeDto | null;
+  remoteAllowed: boolean; fieldUser: string | null;
+};
+export type ControlMeDto = { terminalId: string; isField: boolean; canOperate: boolean; scopes: ControlScope[]; why: string | null };

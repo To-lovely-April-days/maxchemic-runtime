@@ -17,6 +17,7 @@ import { DeviceInspector, Hints, PipeInspector } from "./canvas/Inspector";
 import { PIPE_SIZE, viewDevice, viewPipe, type Sel } from "./canvas/model";
 import { DevicePanel, type PanelTab } from "./canvas/panel/DevicePanel";
 import { typeOf } from "./canvas/panel/common";
+import { Lock, useControl } from "../app/control";
 
 /**
  * 工艺画布（#/canvas/<项目>，画板 Helm-Brand「工艺设计器」和 Helm-MixCanvas）：编辑一个项目的工艺画布。
@@ -78,6 +79,7 @@ export function ProcessCanvas() {
   const routeId = useRouteParam();
   const [deployedId, setDeployedId] = useState<string | null | undefined>(undefined);
   const [findError, setFindError] = useState<string | null>(null);
+  const whyNew = useControl().whyEdit;
   const [creating, setCreating] = useState(false);
 
   useEffect(() => {
@@ -113,8 +115,8 @@ export function ProcessCanvas() {
     return (
       <Notice icon="account_tree" head={tt("还没有部署项目")} text={tt("新建一个项目开始画工艺，或者去「我的项目」打开一个。")}>
         <div style={css("display: flex; gap: 10px")}>
-          <button type="button" className="btn line" disabled={creating} onClick={() => void create()}>
-            <span className="ms" aria-hidden="true">{"note_add"}</span>
+          <button type="button" className="btn line" disabled={creating || !!whyNew} title={whyNew ? tt(whyNew) : undefined} style={css(whyNew ? "opacity: .6" : undefined)} onClick={() => void create()}>
+            <span className="ms" aria-hidden="true">{whyNew ? "lock" : "note_add"}</span>
             {creating ? tt("正在新建…") : tt("新建项目")}
           </button>
           <button type="button" className="btn primary" onClick={() => go("projects")}>
@@ -143,6 +145,9 @@ function Editor({ id }: { id: string }) {
   }, []);
   const [saved, setSaved] = useState<Canvas | null>(null);
   const [savedAt, setSavedAt] = useState<Date | null>(null);
+  // 控制权：存项目只有现场能做；开启（部署 + 开始）、暂停、停止要有控制权
+  const control = useControl();
+  const whyEdit = control.whyEdit;
   const [restored, setRestored] = useState(false);
   const [info, setInfo] = useState<Info | null>(null);
   const [loadError, setLoadError] = useState<{ text: string; missing: boolean } | null>(null);
@@ -459,7 +464,7 @@ function Editor({ id }: { id: string }) {
     if (panel) return; // 设备面板开着：键盘归面板（Esc 关面板；Delete 之类不能删到画布上的设备）
     if (mod && e.key.toLowerCase() === "s") {
       e.preventDefault();
-      if (dirty && !busy) void doSave();
+      if (dirty && !busy && !whyEdit) void doSave();
       return;
     }
     if (typing || draft) return;
@@ -528,8 +533,11 @@ function Editor({ id }: { id: string }) {
   const modeDevices = !isDeployed ? [] : flowDevices.length ? flowDevices : liveDevices.filter((d) => devicesView.some((c) => c.id === d.id));
   const allSim = modeDevices.length > 0 && modeDevices.every((d) => d.simulation);
   const myRun = isDeployed && active;
-  const canStart = !active && busy == null;
-  const startWhy = active ? (isDeployed ? tt("流程正在运行") : tt("别的项目的流程正在运行，停了才能开这个")) : needDeploy ? tt("要先部署：设备会重新连一遍，然后开始运行") : undefined;
+  const whyStart = control.why();
+  const whyPause = control.why("PauseResume");
+  const whyStop = control.why("Stop");
+  const canStart = !active && busy == null && !whyStart;
+  const startWhy = whyStart ? tt(whyStart) : active ? (isDeployed ? tt("流程正在运行") : tt("别的项目的流程正在运行，停了才能开这个")) : needDeploy ? tt("要先部署：设备会重新连一遍，然后开始运行") : undefined;
   const problems = isDeployed && deployment && !changedSinceDeploy
     ? [...deployment.diagnostics.filter((d) => d.severity === "Error").map((d) => (d.nodeName ? `「${d.nodeName}」${d.message}` : d.message)), ...deployment.deviceErrors]
     : [];
@@ -546,6 +554,7 @@ function Editor({ id }: { id: string }) {
   // ---- 设备面板 ----
   const panelDevice = panel ? devicesView.find((d) => d.id === panel.id) : undefined;
   const redeployState = !isDeployed ? { ok: false, why: tt("这个项目没部署") }
+    : whyStart ? { ok: false, why: tt(whyStart) }
     : active ? { ok: false, why: tt("流程正在运行，现在不能重新部署") }
       : busy != null ? { ok: false, why: tt("正在忙别的") } : { ok: true, why: null };
   /** 连接设置：改画布（一步撤销）→ 存项目 →（能的话）重新部署，Runtime 部署时才按新设置连设备。 */
@@ -604,9 +613,9 @@ function Editor({ id }: { id: string }) {
             <div style={css("font-size: 12px; color: var(--red); margin-top: 4px")} role="alert">{problems.join("；")}</div>
           ) : null}
         </div>{" "}
-        <button type="button" className="tbtn " disabled={busy != null} title={tt("新建一个空项目")} onClick={() => guard("新建项目", newProject)}>
+        <button type="button" className="tbtn " disabled={busy != null || !!whyEdit} title={whyEdit ? tt(whyEdit) : tt("新建一个空项目")} onClick={() => guard("新建项目", newProject)}>
           <span className="tbtn-c">
-            <span className="ms " aria-hidden="true" style={css("font-size: 18px;")}>{"note_add"}</span>
+            <span className="ms " aria-hidden="true" style={css("font-size: 18px;")}>{whyEdit ? "lock" : "note_add"}</span>
           </span>
           <span className="tbtn-l">{busy === "new" ? tt("正在新建…") : tt("新建")}</span>
         </button>
@@ -617,9 +626,9 @@ function Editor({ id }: { id: string }) {
           <span className="tbtn-l">{tt("打开")}</span>
         </button>
         <span style={css("position: relative; display: inline-flex")}>
-          <button type="button" className="tbtn " disabled={busy != null} title={tt("存成一个新项目")} onClick={() => setSaveAs((v) => (v == null ? `${projectName} 副本` : null))}>
+          <button type="button" className="tbtn " disabled={busy != null || !!whyEdit} title={whyEdit ? tt(whyEdit) : tt("存成一个新项目")} onClick={() => setSaveAs((v) => (v == null ? `${projectName} 副本` : null))}>
             <span className="tbtn-c">
-              <span className="ms " aria-hidden="true" style={css("font-size: 18px;")}>{"save_as"}</span>
+              <span className="ms " aria-hidden="true" style={css("font-size: 18px;")}>{whyEdit ? "lock" : "save_as"}</span>
             </span>
             <span className="tbtn-l">{tt("另存为")}</span>
           </button>
@@ -627,9 +636,9 @@ function Editor({ id }: { id: string }) {
             <SaveAsPop name={saveAs} setName={setSaveAs} original={projectName} busy={busy === "saveAs"} onOk={() => void doSaveAs(saveAs)} onCancel={() => setSaveAs(null)} />
           ) : null}
         </span>
-        <button type="button" className="tbtn " disabled={!dirty || busy != null} title={tt("存到项目文件（Ctrl+S）")} onClick={() => void doSave()}>
+        <button type="button" className="tbtn " disabled={!dirty || busy != null || !!whyEdit} title={whyEdit ? tt(whyEdit) : tt("存到项目文件（Ctrl+S）")} onClick={() => void doSave()}>
           <span className="tbtn-c">
-            <span className="ms " aria-hidden="true" style={css("font-size: 18px;")}>{"save"}</span>
+            <span className="ms " aria-hidden="true" style={css("font-size: 18px;")}>{whyEdit ? "lock" : "save"}</span>
           </span>
           <span className="tbtn-l">{busy === "save" ? tt("正在存…") : tt("保存")}</span>
         </button>{" "}
@@ -639,18 +648,21 @@ function Editor({ id }: { id: string }) {
             <span className="ms" aria-hidden="true" style={css("font-size: 15px; color: #fff")}>{"play_arrow"}</span>
           </span>
           {busy === "start" ? (needDeploy ? tt("正在部署…") : tt("正在开始…")) : tt("开启")}
+          <Lock on={!!whyStart} />
         </button>
-        <button type="button" className="orig" disabled={!myRun || run?.state !== "Running" || busy != null} title={myRun && run?.state === "Running" ? undefined : tt("这个项目的流程在运行时才能暂停")} onClick={() => void act("pause")}>
+        <button type="button" className="orig" disabled={!myRun || run?.state !== "Running" || busy != null || !!whyPause} title={whyPause ? tt(whyPause) : myRun && run?.state === "Running" ? undefined : tt("这个项目的流程在运行时才能暂停")} onClick={() => void act("pause")}>
           <span className="od" style={css("background: var(--amber)")}>
             <span className="ms" aria-hidden="true" style={css("font-size: 15px; color: #fff")}>{"pause"}</span>
           </span>
           {tt("暂停")}
+          <Lock on={!!whyPause} />
         </button>
-        <button type="button" className="orig" disabled={!myRun || run?.state === "Stopping" || busy != null} title={myRun ? undefined : tt("这个项目现在没有在运行的流程")} onClick={() => void act("stop")}>
+        <button type="button" className="orig" disabled={!myRun || run?.state === "Stopping" || busy != null || !!whyStop} title={whyStop ? tt(whyStop) : myRun ? undefined : tt("这个项目现在没有在运行的流程")} onClick={() => void act("stop")}>
           <span className="od" style={css("background: var(--red)")}>
             <span className="ms" aria-hidden="true" style={css("font-size: 15px; color: #fff")}>{"stop"}</span>
           </span>
           {tt("停止")}
+          <Lock on={!!whyStop} />
         </button>{" "}
         {modeDevices.length ? (
           <label className="mode" title={allSim ? tt("现在是模拟运行，不动真实设备。要换模式得重新部署项目") : tt("运行模式跟着部署走：要换模式得重新部署项目")} style={css("margin-left: 6px; cursor: default")}>
@@ -666,7 +678,7 @@ function Editor({ id }: { id: string }) {
           <span style={css("flex: 1")}>{`画布改的还没保存。要${leaving.label}吗？`}</span>
           <button type="button" className="btn line" onClick={() => setLeaving(null)}>{tt("留下")}</button>
           <button type="button" className="btn line" onClick={() => void leaveNow(leaving.go, false)}>{tt("不保存，走")}</button>
-          <button type="button" className="btn primary" onClick={() => void leaveNow(leaving.go, true)}>{busy === "leave" ? tt("正在存…") : tt("保存再走")}</button>
+          <button type="button" className="btn primary" disabled={!!whyEdit} title={whyEdit ? tt(whyEdit) : undefined} onClick={() => void leaveNow(leaving.go, true)}>{busy === "leave" ? tt("正在存…") : tt("保存再走")}</button>
         </div>
       ) : null}
       {confirmDeploy ? (

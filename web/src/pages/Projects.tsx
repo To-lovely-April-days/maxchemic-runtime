@@ -7,6 +7,7 @@ import { useLive } from "../api/live";
 import { when } from "../app/format";
 import { go, goCanvas, goFlow } from "../app/router";
 import { Thumb } from "./projects/Thumb";
+import { Lock, useControl } from "../app/control";
 
 /**
  * 我的项目（设计稿 Helm-Projects）。
@@ -42,6 +43,9 @@ export function Projects() {
   const [menu, setMenu] = useState<MenuState | null>(null);
   const [notice, setNotice] = useState<Notice | null>(null);
   const [busy, setBusy] = useState(false);
+  // 控制权：新建、移走是改项目（只有现场能做）；部署是操作（要有控制权）
+  const control = useControl();
+  const whyEdit = control.whyEdit;
   const run = useLive((s) => s.run);
   const running = run && !TERMINAL.includes(run.state) ? run : null;
 
@@ -75,6 +79,8 @@ export function Projects() {
     if (to === "canvas") { goCanvas(p.id); return; }
     if (busy) return;
     if (p.deployed) { go(to); return; }
+    const whyDeploy = control.why();
+    if (whyDeploy) { setNotice({ id: p.id, text: "部署不了：" + whyDeploy, bad: true }); return; }
     setBusy(true);
     setNotice({ id: p.id, text: "正在部署这个项目，设备要重新连一遍…", bad: false });
     try {
@@ -170,8 +176,9 @@ export function Projects() {
           <span className="ms" aria-hidden="true" style={css("font-size: 18px;")}>{"folder_open"}</span>
           {tt("打开文件")}
         </button>
-        <button type="button" className="btn primary" style={css("background: var(--text)")} onClick={create} disabled={busy || !list}>
-          <span className="ms" aria-hidden="true" style={css("font-size: 18px;")}>{"add"}</span>
+        <button type="button" className="btn primary" style={css(whyEdit ? "background: var(--text); opacity: .45; cursor: default" : "background: var(--text)")} onClick={create}
+          disabled={busy || !list || !!whyEdit} title={whyEdit ? tt(whyEdit) : undefined}>
+          <span className="ms" aria-hidden="true" style={css("font-size: 18px;")}>{whyEdit ? "lock" : "add"}</span>
           {tt("新建项目")}
         </button>
       </section>
@@ -261,10 +268,11 @@ export function Projects() {
                   onMore={(el) => openMenu(p, el)}
                 />
               ))}
-              <button type="button" onClick={create} disabled={busy} style={css("border-radius: 16px; border: 1.5px dashed #C9CDD3; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px; color: var(--text-2); font-size: 13px; min-height: 280px")}>
-                <span className="ms" aria-hidden="true" style={css("font-size: 24px;")}>{"add"}</span>
+              <button type="button" onClick={create} disabled={busy || !!whyEdit} title={whyEdit ? tt(whyEdit) : undefined}
+                style={css(whyEdit ? "border-radius: 16px; border: 1.5px dashed #C9CDD3; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px; color: var(--faint); font-size: 13px; min-height: 280px; cursor: default" : "border-radius: 16px; border: 1.5px dashed #C9CDD3; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px; color: var(--text-2); font-size: 13px; min-height: 280px")}>
+                <span className="ms" aria-hidden="true" style={css("font-size: 24px;")}>{whyEdit ? "lock" : "add"}</span>
                 {tt("新建项目")}
-                <span style={css("font-size: 11.5px; color: var(--faint)")}>{tt("一张空画布")}</span>
+                <span style={css("font-size: 11.5px; color: var(--faint)")}>{whyEdit ? tt("远程只能看") : tt("一张空画布")}</span>
               </button>
             </div>
           )}
@@ -311,9 +319,11 @@ export function Projects() {
                 <MenuTodo icon="group_add" label="共享给…" />
                 <MenuTodo icon="history" label="看运行记录" />
                 <div style={css(SEP)}></div>
-                <button type="button" role="menuitem" style={css("display: flex; align-items: center; gap: 12px; width: 100%; height: 38px; padding: 0 12px; border-radius: 8px; text-align: left; font-size: 13px; color: #C42626;")} onClick={() => setMenu({ ...menu, sub: false, confirm: true })}>
-                  <span className="ms line" aria-hidden="true" style={css("font-size: 18px; color: #C42626;")}>{"delete"}</span>
+                <button type="button" role="menuitem" disabled={!!whyEdit} title={whyEdit ? tt(whyEdit) : undefined}
+                  style={css(whyEdit ? "display: flex; align-items: center; gap: 12px; width: 100%; height: 38px; padding: 0 12px; border-radius: 8px; text-align: left; font-size: 13px; color: var(--faint); cursor: default" : "display: flex; align-items: center; gap: 12px; width: 100%; height: 38px; padding: 0 12px; border-radius: 8px; text-align: left; font-size: 13px; color: #C42626;")} onClick={() => setMenu({ ...menu, sub: false, confirm: true })}>
+                  <span className="ms line" aria-hidden="true" style={css(whyEdit ? "font-size: 18px; color: var(--faint);" : "font-size: 18px; color: #C42626;")}>{"delete"}</span>
                   <span style={css("flex: 1")}>{tt("移到回收站")}</span>
+                  <Lock on={!!whyEdit} />
                   <span className="mono" style={css("font-size: 11px; color: var(--faint)")}>{"Del"}</span>
                 </button>
                 <div style={css("font-size: 11px; color: var(--faint); padding: 6px 12px 4px; line-height: 1.5")}>{tt("回收站在 Runtime 的项目文件夹里，不会真的删掉")}</div>

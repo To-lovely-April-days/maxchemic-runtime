@@ -19,6 +19,7 @@ namespace MaxChemical.Runtime.Hubs;
 /// 客户端 → 服务端：
 ///   Subscribe(deviceIds, tags) 返回订阅范围内的当前快照：先订阅、后取快照，中间不会漏掉变化。
 ///   deviceIds 里写 "*" 表示订阅全部。重连以后要重新订阅（SignalR 的组不跨连接保留）。
+///   Hello(terminalId, user)：连上以后报一下自己是哪个终端、谁登录（控制权靠它知道远程还在不在）。
 ///   Unsubscribe(deviceIds, tags)：只取消对应的订阅。订阅了 "*" 以后要用 Unsubscribe(["*"]) 取消，
 ///   不能靠取消单个设备来排除它。
 /// 命令不走 SignalR，统一走 REST。
@@ -30,10 +31,28 @@ public sealed class RuntimeHub : Hub
     public static string TagGroup(string tag) => "tags:tag:" + tag;
 
     private readonly TagStore _tags;
+    private readonly MaxChemical.Runtime.Core.Control.ControlService _control;
 
-    public RuntimeHub(TagStore tags)
+    public RuntimeHub(TagStore tags, MaxChemical.Runtime.Core.Control.ControlService control)
     {
         _tags = tags;
+        _control = control;
+    }
+
+    public Task Hello(string terminalId, string? user)
+    {
+        var http = Context.GetHttpContext();
+        var ip = http?.Connection.RemoteIpAddress;
+        var isField = ip == null || System.Net.IPAddress.IsLoopback(ip);
+        if (string.IsNullOrWhiteSpace(terminalId) || terminalId.Length > 64) terminalId = "ip:" + (ip?.ToString() ?? "本机");
+        _control.Connected(Context.ConnectionId, new MaxChemical.Runtime.Core.Control.Caller(terminalId, isField, ip?.ToString() ?? "本机", user));
+        return Task.CompletedTask;
+    }
+
+    public override Task OnDisconnectedAsync(Exception? exception)
+    {
+        _control.Disconnected(Context.ConnectionId);
+        return base.OnDisconnectedAsync(exception);
     }
 
     public async Task<IReadOnlyList<TagDto>> Subscribe(string[]? deviceIds, string[]? tags)

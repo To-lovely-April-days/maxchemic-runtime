@@ -47,6 +47,10 @@ public static class DeviceHostServiceCollectionExtensions
         services.Configure<Alarms.AlarmOptions>(configuration.GetSection(Alarms.AlarmOptions.Section));
         services.AddSingleton<Alarms.AlarmService>();
         services.AddHostedService(sp => sp.GetRequiredService<Alarms.AlarmService>());
+
+        services.Configure<Control.ControlOptions>(configuration.GetSection(Control.ControlOptions.Section));
+        services.AddSingleton<Control.ControlService>();
+        services.AddHostedService(sp => sp.GetRequiredService<Control.ControlService>());
         services.AddHostedService<FlowRuntimeHost>();
 
         services.Configure<Projects.ProjectOptions>(configuration.GetSection(Projects.ProjectOptions.Section));

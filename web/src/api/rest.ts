@@ -1,6 +1,6 @@
 import type {
   CanvasLayoutDto, DeploymentDto, DeviceDto, DeviceTypeDto, FlowDefinition, FlowRunDto, InteractionRequestDto,
-  AlarmDto, AlarmRuleDto, DeviceCommandDto, FlowValidationDto, ManualCommandResultDto, SerialPortDto, CommandParameterDto, ProjectSummaryDto, RuntimeStatus, StartRunRequest, TagDto, TagHistoryDto,
+  AlarmDto, AlarmRuleDto, DeviceCommandDto, FlowValidationDto, ManualCommandResultDto, SerialPortDto, CommandParameterDto, ControlMeDto, ControlScope, ControlStateDto, ProjectSummaryDto, RuntimeStatus, StartRunRequest, TagDto, TagHistoryDto,
 } from "./types";
 
 /** Runtime 返回的错误：detail 是给人看的一句话（Runtime 里已经写成人话）。 */
@@ -10,12 +10,41 @@ export class ApiError extends Error {
   }
 }
 
+/**
+ * 这个浏览器是哪个终端：第一次打开时生成，存在本地（控制权按它认人，架构 4.5）。
+ * 每个请求都带上终端号和登录名；Runtime 按连接来自本机还是别处判断是现场还是远程。
+ */
+export function terminalId(): string {
+  try {
+    let id = localStorage.getItem("mc.terminal");
+    if (!id) {
+      id = "t-" + (crypto.randomUUID?.() ?? Math.random().toString(16).slice(2)).slice(0, 12);
+      localStorage.setItem("mc.terminal", id);
+    }
+    return id;
+  } catch {
+    return "t-session";
+  }
+}
+
+function userName(): string | null {
+  try {
+    return sessionStorage.getItem("mc.user");
+  } catch {
+    return null;
+  }
+}
+
 async function call<T>(method: string, url: string, body?: unknown, raw = false): Promise<T> {
   let res: Response;
+  const headers: Record<string, string> = { "X-Terminal-Id": terminalId() };
+  const user = userName();
+  if (user) headers["X-User"] = encodeURIComponent(user);
+  if (body !== undefined) headers["Content-Type"] = "application/json";
   try {
     res = await fetch("/api/v1" + url, {
       method,
-      headers: body === undefined ? undefined : { "Content-Type": "application/json" },
+      headers,
       body: body === undefined ? undefined : raw ? (body as string) : JSON.stringify(body),
     });
   } catch {
@@ -110,6 +139,17 @@ export const api = {
   unshelveAlarm: (id: string, operator?: string) => call<AlarmDto>("POST", `/alarms/${encodeURIComponent(id)}/unshelve`, { operator }),
   alarmRules: () => call<AlarmRuleDto[]>("GET", "/alarms/rules"),
   saveAlarmRules: (rules: AlarmRuleDto[]) => call<AlarmRuleDto[]>("PUT", "/alarms/rules", rules),
+
+  control: () => call<ControlStateDto>("GET", "/control"),
+  controlMe: () => call<ControlMeDto>("GET", "/control/me"),
+  /** 远程申请控制：想做什么、要多久（分钟，或到流程结束）、为什么 */
+  askControl: (scopes: ControlScope[], minutes: number | null, untilRunEnds: boolean, reason: string) =>
+    call<unknown>("POST", "/control/ask", { scopes, minutes, untilRunEnds, reason, user: userName() }),
+  cancelControlRequest: () => call<ControlStateDto>("POST", "/control/cancel"),
+  grantControl: (requestId: string) => call<ControlStateDto>("POST", `/control/requests/${encodeURIComponent(requestId)}/grant`, { user: userName() }),
+  denyControl: (requestId: string, reason: string) => call<ControlStateDto>("POST", `/control/requests/${encodeURIComponent(requestId)}/deny`, { user: userName(), reason }),
+  releaseControl: () => call<ControlStateDto>("POST", "/control/release"),
+  takeBackControl: (reason?: string) => call<ControlStateDto>("POST", "/control/take-back", { user: userName(), reason }),
 
   pendingInteractions: () => call<InteractionRequestDto[]>("GET", "/interactions/pending"),
   respond: (interactionId: string, optionId: string) => call<void>("POST", `/interactions/${encodeURIComponent(interactionId)}/respond`, { optionId }),

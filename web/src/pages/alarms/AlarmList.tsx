@@ -1,5 +1,6 @@
 import { css } from "../../design/css";
 import { t as tt } from "../../i18n";
+import { useControl } from "../../app/control";
 import type { AlarmDto, TagDto } from "../../api/types";
 import { clock, num, tagLook } from "../../app/format";
 import { PRIO, beyond, howLong, isUnacked, numVal, stateLook, dur } from "./model";
@@ -54,6 +55,7 @@ export function AlarmRow({ a, tag, lost, now, selected, onSelect, onAck, onShelv
   const st = stateLook(a);
   const unacked = isUnacked(a);
   const live = a.state !== "Ended";
+  const whyOp = useControl().why(); // 确认、屏蔽要有控制权
   return (
     <div role="row" aria-selected={selected} tabIndex={0} onClick={onSelect}
       onKeyDown={(e) => { if ((e.key === "Enter" || e.key === " ") && e.target === e.currentTarget) { e.preventDefault(); onSelect(); } }}
@@ -78,14 +80,15 @@ export function AlarmRow({ a, tag, lost, now, selected, onSelect, onAck, onShelv
       </div>
       <div style={css("display: flex; align-items: center; gap: 6px; justify-content: flex-end")}>
         {live && unacked ? (
-          <button type="button" className="btn line" disabled={busy} style={css("height: 32px; padding: 0 12px; font-size: 12.5px")}
+          <button type="button" className="btn line" disabled={busy || !!whyOp} title={whyOp ? tt(whyOp) : undefined}
+            style={css(whyOp ? "height: 32px; padding: 0 12px; font-size: 12.5px; opacity: .6" : "height: 32px; padding: 0 12px; font-size: 12.5px")}
             onClick={(e) => { e.stopPropagation(); onAck(); }}>
-            <span className="ms" aria-hidden="true" style={css("font-size: 16px;")}>{"done"}</span>
+            <span className="ms" aria-hidden="true" style={css("font-size: 16px;")}>{whyOp ? "lock" : "done"}</span>
             {tt("确认")}
           </button>
         ) : null}
         {live ? (
-          <button type="button" title={tt("屏蔽")} aria-label={tt("屏蔽")} onClick={(e) => { e.stopPropagation(); onShelve(); }}
+          <button type="button" title={whyOp ? tt(whyOp) : tt("屏蔽")} aria-label={tt("屏蔽")} disabled={!!whyOp} onClick={(e) => { e.stopPropagation(); onShelve(); }}
             style={css("width: 32px; height: 32px; display: inline-flex; align-items: center; justify-content: center; color: var(--slate)")}>
             <span className="ms line" aria-hidden="true" style={css("font-size: 18px;")}>{"notifications_paused"}</span>
           </button>
@@ -106,6 +109,7 @@ export function ShelvedRow({ a, now, selected, onSelect, onUnshelve, busy }: {
   a: AlarmDto; now: number; selected: boolean; onSelect: () => void; onUnshelve: () => void; busy: boolean;
 }) {
   const left = a.shelvedUntil ? new Date(a.shelvedUntil).getTime() - now : NaN;
+  const whyOp = useControl().why();
   return (
     <div role="row" aria-selected={selected} tabIndex={0} onClick={onSelect}
       onKeyDown={(e) => { if ((e.key === "Enter" || e.key === " ") && e.target === e.currentTarget) { e.preventDefault(); onSelect(); } }}
@@ -129,8 +133,9 @@ export function ShelvedRow({ a, now, selected, onSelect, onUnshelve, busy }: {
         <div style={css("color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap")} title={a.shelveReason ?? undefined}>{a.shelveReason ? `「${a.shelveReason}」` : "—"}</div>
       </div>
       <div style={css("display: flex; justify-content: flex-end")}>
-        <button type="button" className="link" disabled={busy} style={css("color: var(--text); font-size: 12.5px")}
-          onClick={(e) => { e.stopPropagation(); onUnshelve(); }}>{tt("提前恢复")}</button>
+        <button type="button" className="link" disabled={busy || !!whyOp} title={whyOp ? tt(whyOp) : undefined}
+          style={css(whyOp ? "color: var(--faint); font-size: 12.5px; cursor: default" : "color: var(--text); font-size: 12.5px")}
+          onClick={(e) => { e.stopPropagation(); onUnshelve(); }}>{whyOp ? <span className="ms" aria-hidden="true" style={css("font-size: 15px;")}>{"lock"}</span> : null}{tt("提前恢复")}</button>
       </div>
     </div>
   );

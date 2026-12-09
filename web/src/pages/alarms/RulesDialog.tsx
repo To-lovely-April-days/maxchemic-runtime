@@ -5,6 +5,7 @@ import { api } from "../../api/rest";
 import { useLive } from "../../api/live";
 import type { AlarmPriority, AlarmRuleDto } from "../../api/types";
 import { PRIO, PRIORITIES } from "./model";
+import { useControl } from "../../app/control";
 
 /**
  * 「报警规则」：读数超上限 / 下限的规则，整份存回 Runtime（PUT /alarms/rules）。
@@ -53,6 +54,7 @@ const COLS = "display: grid; grid-template-columns: minmax(0, 1.6fr) 104px 110px
 const SELECT = "appearance: none; border: 0; outline: none; background: none; font: inherit; flex: 1; min-width: 0; height: 100%; cursor: pointer";
 
 export function RulesDialog({ onClose }: { onClose: () => void }) {
+  const whyEdit = useControl().whyEdit; // 改规则只有现场能做
   const devices = useLive((s) => s.devices);
   const [drafts, setDrafts] = useState<Draft[] | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
@@ -220,10 +222,12 @@ export function RulesDialog({ onClose }: { onClose: () => void }) {
         <div style={css("display: flex; align-items: center; gap: 10px; padding-top: 10px; border-top: 1px solid var(--line-soft)")}>
           {saveError ? <span className="perr" role="alert">{saveError}</span>
             : saved ? <span style={css("font-size: 12.5px; color: var(--green)")}>{tt("存好了，马上按新规则判断")}</span>
-              : <span className="muted" style={css("font-size: 12px")}>{tt("存的时候整份替换 Runtime 里的规则。")}</span>}
+              : <span className="muted" style={css("font-size: 12px")}>{whyEdit ? tt(whyEdit) : tt("存的时候整份替换 Runtime 里的规则。")}</span>}
           <span style={css("flex: 1")}></span>
           <button type="button" className="btn line" onClick={onClose}>{dirty ? tt("不存了，关掉") : tt("关掉")}</button>
-          <button type="button" className="btn primary" disabled={!drafts || saving || !dirty} onClick={() => void save()}>
+          <button type="button" className="btn primary" disabled={!drafts || saving || !dirty || !!whyEdit} title={whyEdit ? tt(whyEdit) : undefined}
+            style={css(whyEdit ? "opacity: .45; cursor: default" : undefined)} onClick={() => void save()}>
+            {whyEdit ? <span className="ms" aria-hidden="true" style={css("font-size: 17px;")}>{"lock"}</span> : null}
             {saving ? tt("正在存…") : tt("存规则")}
           </button>
         </div>

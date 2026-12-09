@@ -5,6 +5,7 @@ import { api } from "../api/rest";
 import { useLive, useRuntimeLost, useTagSubscription } from "../api/live";
 import type { AlarmDto, AlarmPriority } from "../api/types";
 import { currentUser } from "../app/router";
+import { Lock, useControl } from "../app/control";
 import { AlarmRow, ListHead, ShelvedRow } from "./alarms/AlarmList";
 import { Detail } from "./alarms/Detail";
 import { RulesDialog } from "./alarms/RulesDialog";
@@ -84,6 +85,7 @@ export function Alarms() {
     }
   };
   const user = currentUser() ?? undefined;
+  const whyOp = useControl().why(); // 确认、屏蔽算操作：要有控制权
   const ack = (a: AlarmDto) => void run(() => api.ackAlarm(a.id, user));
   const shelve = async (a: AlarmDto, reason: string, minutes: number) => {
     if (await run(() => api.shelveAlarm(a.id, reason, minutes, user))) setShelveOpen(false);
@@ -108,9 +110,11 @@ export function Alarms() {
           {tt("报警规则")}
         </button>
         {unacked ? (
-          <button type="button" className="btn line" disabled={busy} onClick={() => void run(() => api.ackAllAlarms(user))}>
+          <button type="button" className="btn line" disabled={busy || !!whyOp} title={whyOp ? tt(whyOp) : undefined} style={css(whyOp ? "opacity: .6" : undefined)}
+            onClick={() => void run(() => api.ackAllAlarms(user))}>
             <span className="ms" aria-hidden="true" style={css("font-size: 18px;")}>{"done_all"}</span>
             {tt("全部确认")}
+            <Lock on={!!whyOp} />
           </button>
         ) : null}
       </section>

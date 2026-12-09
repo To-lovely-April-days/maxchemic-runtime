@@ -4,7 +4,9 @@ import { TERMINAL } from "../api/types";
 import { api } from "../api/rest";
 import { setRun, useLive, useTagSubscription } from "../api/live";
 import { clock, duration, NONE } from "../app/format";
-import { go } from "../app/router";
+import { currentUser, go } from "../app/router";
+import { Lock, leftText, remoteName, scopesText, useControl } from "../app/control";
+import { openAskControl, secsLeft, useAskOpen } from "../app/ControlCard";
 import { css } from "../design/css";
 import { t as tt } from "../i18n";
 import { activeOf, indexFlow, isActive, runLook, stepLook, type StepCtx } from "./run/model";
@@ -119,6 +121,15 @@ export function FlowRun() {
   };
   useEffect(() => { if (!isActive(run)) setConfirmStop(false); }, [run]);
 
+  // 控制权（画板 Helm-FlowRemote / CtrlOn / CtrlField / CtrlWait）
+  const control = useControl();
+  const askOpen = useAskOpen();
+  const [confirmTake, setConfirmTake] = useState(false);
+  const cs = control.state;
+  const remoteHolder = cs?.remote ?? null;
+  useEffect(() => { if (!remoteHolder) setConfirmTake(false); }, [remoteHolder]);
+  useEffect(() => { if (!control.can("Stop")) setConfirmStop(false); });
+
   if (!loaded) return <main className="page" style={css("flex: 1 1 auto; min-height: 0")}><div className="muted">{tt("正在读取…")}</div></main>;
 
   if (!flow) {
@@ -144,7 +155,15 @@ export function FlowRun() {
   const recovery = mine.some((i) => i.kind === "Recovery");
   const decision = mine.some((i) => i.kind === "ErrorDecision");
   const paused = r?.state === "Paused";
-  const canStart = !active && !!deployment?.canRun && !busy;
+  const whyStart = control.why();
+  const whyPause = control.why("PauseResume");
+  const whyStop = control.why("Stop");
+  const canStart = !active && !!deployment?.canRun && !busy && !whyStart;
+  const remoteView = !control.isField; // 这台是远程
+  const fieldLocked = control.isField && !!remoteHolder; // 现场，但控制在远程
+  const pendingMine = cs?.request?.status === "Pending" && cs.request.terminalId === control.me?.terminalId ? cs.request : null;
+  const holdLeft = remoteHolder ? (remoteHolder.untilRunEnds ? "到流程结束" : `还有 ${leftText(remoteHolder.until, now)}`) : "";
+  const grantedBy = cs?.lastChange?.kind === "Granted" ? cs.lastChange.by : null;
   const startedMs = r ? new Date(r.startedAt).getTime() : 0;
   const endMs = r?.endedAt ? new Date(r.endedAt).getTime() : now;
 
@@ -188,6 +207,16 @@ export function FlowRun() {
                 {r.endedAt ? ` · ${clock(r.endedAt)} ${tt("结束")}` : ""}
               </span>
             ) : null}
+            {remoteView || fieldLocked ? (
+              <span style={css("display: inline-flex; align-items: center; gap: 6px; height: 26px; padding: 0 10px 0 6px; border-radius: 99px; background: var(--track); font-size: 12px; color: var(--text-2); margin-left: 4px; align-self: center; white-space: nowrap")}>
+                <span className="ms" aria-hidden="true" style={css("font-size: 15px; color: var(--text);")}>{control.holding ? "touch_app" : "visibility"}</span>
+                {control.holding ? (
+                  <>{tt("远程 · 你在控制 ·")}{" "}<b className="mono">{tt(holdLeft)}</b></>
+                ) : fieldLocked && remoteHolder ? (
+                  <>{tt(`控制在 ${remoteName(remoteHolder)} · 远程 ·`)}{" "}<b className="mono">{tt(holdLeft)}</b></>
+                ) : tt("远程 · 只能看")}
+              </span>
+            ) : null}
           </div>
         </div>
         <span style={css("flex: 1")}></span>
@@ -207,7 +236,36 @@ export function FlowRun() {
             {tt(hint[1])}
           </span>
         ) : null}
-        {confirmStop && r ? (
+        {remoteView && !control.holding ? (
+          <span style={css("font-size: 11.5px; color: var(--muted); text-align: right; line-height: 1.35; white-space: nowrap")}>
+            {remoteHolder ? tt(`控制在 ${remoteName(remoteHolder)}`) : tt("控制在现场工作站")}
+            <br />
+            {remoteHolder ? tt("远程 · 你只能看") : cs?.fieldUser ? tt(cs.fieldUser) : tt("你只能看")}
+          </span>
+        ) : control.holding && remoteHolder ? (
+          <span style={css("font-size: 11.5px; color: var(--muted); text-align: right; line-height: 1.35; white-space: nowrap")}>
+            {tt(`${grantedBy ?? cs?.fieldUser ?? "现场"} ${clock(remoteHolder.since)} 同意的`)}
+            <br />
+            {tt("现场随时能收回")}
+          </span>
+        ) : fieldLocked ? (
+          <span style={css("font-size: 11.5px; color: var(--muted); text-align: right; line-height: 1.35; white-space: nowrap")}>
+            {tt("这台现在只能看")}
+            <br />
+            {tt("急停照常能用")}
+          </span>
+        ) : null}
+        {confirmTake && remoteHolder ? (
+          <>
+            <span style={css("font-size: 12.5px; color: var(--text-2); white-space: nowrap")}>{tt(`收回后 ${remoteName(remoteHolder)} 只能看`)}</span>
+            <button type="button" className="btn primary" style={css("background: var(--text)")} disabled={busy}
+              onClick={() => void act(() => api.takeBackControl()).then(() => setConfirmTake(false))}>
+              <span className="ms" aria-hidden="true">{"back_hand"}</span>
+              {tt("马上收回")}
+            </button>
+            <button type="button" className="btn line" onClick={() => setConfirmTake(false)}>{tt("不收回")}</button>
+          </>
+        ) : confirmStop && r ? (
           <>
             <button type="button" className="btn primary" style={css("background: var(--red)")} disabled={busy}
               onClick={() => void act(() => api.stopRun(r.runId)).then(() => setConfirmStop(false))}>
@@ -219,36 +277,70 @@ export function FlowRun() {
         ) : (
           <>
             {paused && r ? (
-              <button type="button" className="orig" disabled={busy || recovery || decision} onClick={() => void act(() => api.resumeRun(r.runId))}>
+              <button type="button" className="orig" disabled={busy || recovery || decision || !!whyPause} title={whyPause ? tt(whyPause) : undefined}
+                style={css(whyPause ? "opacity: .6" : undefined)} onClick={() => void act(() => api.resumeRun(r.runId))}>
                 <span className="od" style={css("background: var(--green)")}>
                   <span className="ms" aria-hidden="true" style={css("font-size: 15px; color: #fff;")}>{"play_arrow"}</span>
                 </span>
                 {tt("接着跑")}
+                <Lock on={!!whyPause} />
               </button>
             ) : (
-              <button type="button" className="orig" disabled={!canStart} title={cantRunWhy || (active ? tt("正在运行") : undefined)}
-                onClick={() => void act(() => api.startRun())}>
+              <button type="button" className="orig" disabled={!canStart} title={whyStart ? tt(whyStart) : cantRunWhy || (active ? tt("正在运行") : undefined)}
+                style={css(whyStart ? "opacity: .6" : undefined)} onClick={() => void act(() => api.startRun())}>
                 <span className="od" style={css("background: var(--green)")}>
                   <span className="ms" aria-hidden="true" style={css("font-size: 15px; color: #fff;")}>{"play_arrow"}</span>
                 </span>
                 {r && !active ? tt("再跑一次") : tt("开始")}
+                <Lock on={!!whyStart} />
               </button>
             )}
-            <button type="button" className="orig" disabled={busy || !r || r.state !== "Running"} onClick={() => r && void act(() => api.pauseRun(r.runId))}>
+            <button type="button" className="orig" disabled={busy || !r || r.state !== "Running" || !!whyPause} title={whyPause ? tt(whyPause) : undefined}
+              style={css(whyPause ? "opacity: .6" : undefined)} onClick={() => r && void act(() => api.pauseRun(r.runId))}>
               <span className="od" style={css("background: var(--amber)")}>
                 <span className="ms" aria-hidden="true" style={css("font-size: 15px; color: #fff;")}>{"pause"}</span>
               </span>
               {tt("暂停")}
+              <Lock on={!!whyPause} />
             </button>
-            <button type="button" className="orig" disabled={busy || !active || r?.state === "Stopping"} onClick={() => setConfirmStop(true)}>
+            <button type="button" className="orig" disabled={busy || !active || r?.state === "Stopping" || !!whyStop} title={whyStop ? tt(whyStop) : undefined}
+              style={css(whyStop ? "opacity: .6" : undefined)} onClick={() => setConfirmStop(true)}>
               <span className="od" style={css("background: var(--red)")}>
                 <span className="ms" aria-hidden="true" style={css("font-size: 15px; color: #fff;")}>{"stop"}</span>
               </span>
               {tt("停止")}
+              <Lock on={!!whyStop} />
             </button>
           </>
         )}
-        {r ? (
+        {remoteView ? (
+          control.holding ? (
+            <button type="button" className="btn line" style={css("margin-left: 4px")} disabled={busy} onClick={() => void act(() => api.releaseControl())}>
+              <span className="ms" aria-hidden="true" style={css("font-size: 18px;")}>{"undo"}</span>
+              {tt("交回控制")}
+            </button>
+          ) : pendingMine ? (
+            <button type="button" className="btn line" disabled style={css("margin-left: 4px; opacity: .7")}>
+              <span className="ms" aria-hidden="true" style={css("font-size: 18px;")}>{"hourglass_top"}</span>
+              {tt("等现场回应 ·")}{" "}
+              <span className="mono">{`${secsLeft(pendingMine.deadline, now, pendingMine.requestedAt)} s`}</span>
+            </button>
+          ) : (
+            <button type="button" className="btn line" disabled={!cs?.remoteAllowed || !!remoteHolder}
+              title={!cs?.remoteAllowed ? tt("这台 Runtime 没有开放远程控制") : remoteHolder ? tt(`控制在 ${remoteName(remoteHolder)}（远程），等他交回以后再申请`) : undefined}
+              style={css(!cs?.remoteAllowed || remoteHolder ? "margin-left: 4px; opacity: .45; cursor: default" : askOpen ? "margin-left: 4px; box-shadow: inset 0 0 0 2px var(--text)" : "margin-left: 4px")}
+              onClick={openAskControl}>
+              <span className="ms" aria-hidden="true" style={css("font-size: 18px;")}>{"front_hand"}</span>
+              {tt("申请控制")}
+            </button>
+          )
+        ) : fieldLocked && !confirmTake ? (
+          <button type="button" className="btn primary" style={css("background: var(--text); margin-left: 4px")} onClick={() => setConfirmTake(true)}>
+            <span className="ms" aria-hidden="true" style={css("font-size: 18px;")}>{"back_hand"}</span>
+            {tt("收回控制")}
+          </button>
+        ) : null}
+        {r && !remoteView && !fieldLocked ? (
           <label className="mode" title={tt("跑起来以后不能切换")} style={css("margin-left: 6px; opacity: .6; cursor: default")}>
             <span className={r.simulation ? "msw" : "msw on"} aria-hidden="true"><span></span></span>
             {r.simulation ? tt("模拟") : tt("实际运行")}
@@ -284,8 +376,50 @@ export function FlowRun() {
           </section>
           <Curves flow={flow} ctx={ctx} now={now} />
         </div>
-        <SidePanel flow={flow} ctx={ctx} now={now} pausedAt={pausedAt} stepNo={stepNo} onStop={() => setConfirmStop(true)} />
+        <SidePanel flow={flow} ctx={ctx} now={now} pausedAt={pausedAt} stepNo={stepNo} onStop={() => setConfirmStop(true)}
+          control={<ControlRows />} />
       </div>
     </main>
+  );
+}
+
+/** 右边一栏底下：谁在控制 / 你 / 到 Runtime 的连接（画板 Helm-FlowRemote / CtrlOn / CtrlField） */
+function ControlRows() {
+  const control = useControl();
+  const connection = useLive((s) => s.connection);
+  const cs = control.state;
+  if (!cs) return null;
+  const remote = cs.remote;
+  const until = remote ? (remote.untilRunEnds ? "到流程结束" : `到 ${clock(remote.until)}`) : "";
+  const conn = connection === "online" ? "正常" : connection === "connecting" ? "正在连" : "断了";
+  const connColor = connection === "online" ? undefined : "#BA7517";
+  const me = currentUser() ?? "你";
+  const rows: [string, string, string?][] = [];
+  if (control.isField) {
+    if (!remote) rows.push(["谁在控制", `这台工作站 · ${me}`]);
+    else {
+      rows.push(["谁在控制", `${remoteName(remote)} · ${remote.ip} · ${until}`]);
+      rows.push(["给了他", scopesText(remote.scopes)]);
+      if (!remote.connected) rows.push(["他那边", "断线了，20 s 没回来就自动交回这台", "#BA7517"]);
+    }
+  } else if (control.holding && remote) {
+    rows.push(["谁在控制", `你 · ${me} · ${until}`]);
+    rows.push(["现场", `${cs.fieldUser ?? "现场工作站"} · 只能看，随时能收回`]);
+    rows.push(["到 Runtime 的连接", connection === "online" ? "正常 · 断了 20 s 就自动交回" : conn, connColor]);
+  } else {
+    rows.push(["谁在控制", remote ? `${remoteName(remote)} · 远程` : `现场工作站${cs.fieldUser ? ` · ${cs.fieldUser}` : ""}`]);
+    rows.push(["你", `${me} · ${control.me?.isField === false ? "远程 · " : ""}只能看`]);
+    rows.push(["到 Runtime 的连接", conn, connColor]);
+  }
+  return (
+    <>
+      {rows.map(([k, v, c]) => (
+        <div key={k} style={css("display: flex; align-items: baseline; gap: 10px; padding: 7px 0; border-bottom: 1px solid var(--line-soft); font-size: 12.5px")}>
+          <span style={css("color: var(--muted); white-space: nowrap")}>{tt(k)}</span>
+          <span style={css("flex: 1")}></span>
+          <span style={css(`color: ${c ?? "var(--text)"}; font-weight: 500; text-align: right`)}>{tt(v)}</span>
+        </div>
+      ))}
+    </>
   );
 }

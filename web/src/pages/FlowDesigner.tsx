@@ -16,6 +16,7 @@ import { Lanes, type SlotTarget } from "./designer/Lanes";
 import { ListView } from "./designer/ListView";
 import { Overview, Panel, type Change } from "./designer/Panel";
 import { DesignerStyle } from "./designer/ui";
+import { Lock, useControl } from "../app/control";
 
 /**
  * 流程设计器（#/flow/<项目 ID>，画板 Helm-Flow / Helm-FlowList，右边按步骤类型用 Helm-DvFlow / GnWait / LgWait / LgIf / LgRepeat / LgPar / GnVar）。
@@ -93,6 +94,9 @@ function Designer({ id }: { id: string }) {
   const [loadError, setLoadError] = useState<{ text: string; missing: boolean } | null>(null);
   const [saved, setSaved] = useState<EditNode[] | null>(null);
   const [savedAt, setSavedAt] = useState<Date | null>(null);
+  // 控制权：可以照常改，但存进项目只有现场能做；跑一遍（部署 + 开始）要有控制权
+  const control = useControl();
+  const whyEdit = control.whyEdit;
   const [categories, setCategories] = useState<Record<string, { category: string; name: string }>>({});
   const [cmds, setCmds] = useState<Record<string, CmdState>>({});
   const [validation, setValidation] = useState<FlowValidationDto | null>(null);
@@ -344,7 +348,7 @@ function Designer({ id }: { id: string }) {
     const mod = e.metaKey || e.ctrlKey;
     if (mod && e.key.toLowerCase() === "s") {
       e.preventDefault();
-      if (dirty && !busy) void doSave();
+      if (dirty && !busy && !whyEdit) void doSave();
       return;
     }
     if (typing) return;
@@ -415,7 +419,8 @@ function Designer({ id }: { id: string }) {
   const flowDevs = usedDevices(ctx);
   const allSim = flowDevs.length > 0 && flowDevs.every((d) => liveDevices.find((x) => x.id === d)?.simulation === true);
   const runLabel = allSim ? "模拟跑一遍" : "保存并跑一遍";
-  const runWhy = runActive ? tt("有流程正在运行，先在运行页把它停下来")
+  const whyRun = control.why() ?? (dirty ? whyEdit : null);
+  const runWhy = whyRun ? tt(whyRun) : runActive ? tt("有流程正在运行，先在运行页把它停下来")
     : errors.length ? `有 ${errors.length} 处要改，改好了才能跑`
       : allSim ? tt("保存、部署这个项目，然后在运行页从头跑一遍（这些设备在 Runtime 里是模拟的）")
         : tt("保存、部署这个项目，然后在运行页从头跑一遍");
@@ -537,8 +542,8 @@ function Designer({ id }: { id: string }) {
           <span className="ms" aria-hidden="true" style={css("font-size: 20px;")}>{"redo"}</span>
         </button>
         <div style={css("display: flex; flex-direction: column; align-items: flex-end; gap: 2px")}>
-          <button type="button" className="btn line" disabled={!dirty || busy != null} onClick={() => void doSave()} title={tt("存到项目文件（Ctrl+S）")}>
-            <span className="ms" aria-hidden="true" style={css("font-size: 18px;")}>{"save"}</span>
+          <button type="button" className="btn line" disabled={!dirty || busy != null || !!whyEdit} onClick={() => void doSave()} title={whyEdit ? tt(whyEdit) : tt("存到项目文件（Ctrl+S）")}>
+            <span className="ms" aria-hidden="true" style={css("font-size: 18px;")}>{whyEdit ? "lock" : "save"}</span>
             {busy === "save" ? tt("正在存…") : tt("保存")}
           </button>
         </div>
@@ -552,11 +557,12 @@ function Designer({ id }: { id: string }) {
             `已保存 · ${clock(savedAt.toISOString())}`
           ) : null}
         </span>
-        <button type="button" className="btn line" disabled={runActive || errors.length > 0 || busy != null} title={runWhy} onClick={() => void runOnce()}>
+        <button type="button" className="btn line" disabled={runActive || errors.length > 0 || busy != null || !!whyRun} title={runWhy} style={css(whyRun ? "opacity: .6" : undefined)} onClick={() => void runOnce()}>
           <span className="ms" aria-hidden="true" style={css("font-size: 18px;")}>{"science"}</span>
           {busy === "run" ? tt("正在准备…") : tt(runLabel)}
+          <Lock on={!!whyRun} />
         </button>
-        <button type="button" className="btn primary" style={css("background: var(--text)")} disabled={busy != null} onClick={() => void saveAndGo("canvas")}>
+        <button type="button" className="btn primary" style={css("background: var(--text)")} disabled={busy != null || (dirty && !!whyEdit)} title={dirty && whyEdit ? tt(whyEdit) : undefined} onClick={() => void saveAndGo("canvas")}>
           <span className="ms" aria-hidden="true" style={css("font-size: 18px;")}>{"check"}</span>
           {busy === "back" ? tt("正在存…") : tt("保存，回到工艺")}
         </button>
@@ -568,7 +574,7 @@ function Designer({ id }: { id: string }) {
           <span style={css("flex: 1")}>{tt("改的还没保存。")}</span>
           <button type="button" className="btn line" onClick={() => setLeaving(null)}>{tt("留下")}</button>
           <button type="button" className="btn line" onClick={() => go(leaving)}>{tt("不保存，走")}</button>
-          <button type="button" className="btn primary" onClick={() => { const to = leaving; setLeaving(null); void saveAndGo(to); }}>{tt("保存再走")}</button>
+          <button type="button" className="btn primary" disabled={!!whyEdit} title={whyEdit ? tt(whyEdit) : undefined} onClick={() => { const to = leaving; setLeaving(null); void saveAndGo(to); }}>{tt("保存再走")}</button>
         </div>
       ) : null}
       {actionError ? (

@@ -98,7 +98,11 @@ uvicorn app.main:app --port 5090
      - Runtime 加了报警管理（`MaxChemical.Runtime.Core/Alarms`，架构 4.6 精简版）：来源是读数超限（规则带死区和延时，读数过期 / 断了时不报也不解除）、设备通讯中断（Faulted）、流程出错；状态按 ISA-18.2；存在 `State/alarms.json`、规则在 `State/alarm-rules.json`（MySQL 接上以后改存表）；接口 `GET alarms/active | history`、`POST alarms/{id}/ack | shelve | unshelve`、`POST alarms/ack-all`、`GET | PUT alarms/rules`，SignalR 推 `AlarmChanged`。
      - 和架构文档不一样：级别按设计稿分三级（严重 / 警告 / 提示），架构写的是四级。
      - 没做的：现场蜂鸣器 / 消音（没有这个硬件接口）、软联锁和「自动做了什么」、屏蔽要权限（还没有权限）。报警只是监控层的提醒，不能代替 PLC / SIS 的硬联锁。
-   - 下一批：控制权。
+   - 控制权（架构 4.5；画板 `Helm-FlowRemote` / `CtrlAsk` / `CtrlWait` / `CtrlGrant` / `CtrlDeny` / `CtrlDenied` / `CtrlTimeout` / `CtrlOn` / `CtrlField` / `CtrlTaken` / `CtrlLost`）：同一时间只有一处能操作。本机（现场工作站）默认能操作；从别的电脑打开是「远程 · 只能看」，要操作先「申请控制」（想做什么：暂停 · 接着跑 / 回复等待和确认 / 停止整个流程；要多久：15 min / 30 min / 1 h / 到流程结束；为什么），现场 60 s 内同意或不同意（写理由），包含「停止整个流程」要同意两次。远程拿着控制时只能做申请过的事，现场按钮都锁着但随时能「收回控制」；远程可以「交回控制」；到时间、流程结束（选了「到流程结束」）、远程断线超过 20 s 都自动交回现场。急停不需要控制权。
+     - Runtime 加了 `MaxChemical.Runtime.Core/Control`：接口 `GET control | control/me`、`POST control/ask | cancel | requests/{id}/grant | requests/{id}/deny | release | take-back`，SignalR 推 `ControlChanged`；所有写接口过一道检查，没有控制权回 403 和一句人话。远程控制默认关着（`appsettings.json` 的 `Control:AllowRemote`）。
+     - 界面上所有写操作按控制权灰掉并加锁，鼠标移上去写原因（开始 / 暂停 / 停止、回复等待、设备调试和连接、确认 / 屏蔽报警要有控制权；保存项目、连接设置、报警规则只有现场能做）。
+     - 和设计稿不一样 / 没做的：画板上的「跳过步骤」换成了「回复等待和确认」（Runtime 只有这三种）；同意时不能改时长；没有「多久后才能再申请」；分机号、电脑名、延迟、这段时间做了什么都没有数据，没画；远程只显示 IP。还没有登录和权限，用户名是登录页填的名字，不是真的身份验证。
+   - 下一批：待定。
 
 ## 约定
 

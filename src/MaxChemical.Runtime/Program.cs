@@ -46,6 +46,7 @@ builder.Services.AddHostedService<FlowEventBroadcaster>();
 
 var app = builder.Build();
 
+app.UseControlGate();   // 写操作先看控制权（架构 4.5）
 app.UseDefaultFiles();
 app.UseStaticFiles();   // wwwroot 放 web/ 打包出来的界面
 
@@ -65,6 +66,7 @@ app.MapDeviceEndpoints();
 app.MapFlowEndpoints();
 app.MapProjectEndpoints();
 app.MapAlarmEndpoints();
+app.MapControlEndpoints();
 app.MapHub<RuntimeHub>("/hubs/runtime");
 
 try

@@ -14,6 +14,7 @@ namespace MaxChemical.Runtime.Hubs;
 ///   VariableChanged(VariableChangedDto)    —— 变量变了
 ///   InteractionRequested(InteractionRequestDto) —— 新的交互请求，或者已有请求的内容更新（按 InteractionId 覆盖）
 ///   InteractionResolved(InteractionResolvedDto) —— 交互请求结束（有人回复 / 到点 / 条件满足 / 作废），关掉提示
+///   ControlChanged(ControlStateDto)        —— 控制权在谁手里、有没有人在申请、最近一次易手
 ///   AlarmChanged(AlarmDto)                 —— 报警新出现、恢复、被确认 / 屏蔽、结束（按 Id 覆盖；State = Ended 的从「现在的」里去掉）
 /// 引擎不等客户端：事件先进队列，由这里按顺序发出去；发送失败只记日志。
 /// 客户端连上 / 重连时先 GET /api/v1/runs/current 和 /api/v1/interactions/pending 取一次全量。
@@ -23,13 +24,15 @@ public sealed class FlowEventBroadcaster : BackgroundService
     private readonly FlowRuntime _flows;
     private readonly InteractionManager _interactions;
     private readonly AlarmService _alarms;
+    private readonly MaxChemical.Runtime.Core.Control.ControlService _control;
     private readonly IHubContext<RuntimeHub> _hub;
     private readonly ILogger<FlowEventBroadcaster> _logger;
     private readonly Channel<(string Method, object Payload)> _queue = Channel.CreateUnbounded<(string, object)>(new UnboundedChannelOptions { SingleReader = true });
     private RunProgressDto? _pendingProgress;
 
-    public FlowEventBroadcaster(FlowRuntime flows, InteractionManager interactions, AlarmService alarms, IHubContext<RuntimeHub> hub, ILogger<FlowEventBroadcaster> logger)
+    public FlowEventBroadcaster(FlowRuntime flows, InteractionManager interactions, AlarmService alarms, MaxChemical.Runtime.Core.Control.ControlService control, IHubContext<RuntimeHub> hub, ILogger<FlowEventBroadcaster> logger)
     {
+        _control = control;
         _alarms = alarms;
         _flows = flows;
         _interactions = interactions;
@@ -46,6 +49,7 @@ public sealed class FlowEventBroadcaster : BackgroundService
         _interactions.Requested += OnInteractionRequested;
         _interactions.Resolved += OnInteractionResolved;
         _alarms.Changed += OnAlarm;
+        _control.Changed += OnControl;
         return base.StartAsync(cancellationToken);
     }
 
@@ -58,6 +62,7 @@ public sealed class FlowEventBroadcaster : BackgroundService
         _interactions.Requested -= OnInteractionRequested;
         _interactions.Resolved -= OnInteractionResolved;
         _alarms.Changed -= OnAlarm;
+        _control.Changed -= OnControl;
         _queue.Writer.TryComplete();
         return base.StopAsync(cancellationToken);
     }
@@ -67,6 +72,7 @@ public sealed class FlowEventBroadcaster : BackgroundService
     private void OnVariable(object? sender, VariableChangedDto e) => Enqueue("VariableChanged", e);
     private void OnInteractionRequested(object? sender, InteractionRequestDto e) => Enqueue("InteractionRequested", e);
     private void OnInteractionResolved(object? sender, InteractionResolvedDto e) => Enqueue("InteractionResolved", e);
+    private void OnControl(object? sender, ControlStateDto e) => Enqueue("ControlChanged", e);
     private void OnAlarm(object? sender, AlarmDto e) => Enqueue("AlarmChanged", e);
     private void OnProgress(object? sender, RunProgressDto e) => Interlocked.Exchange(ref _pendingProgress, e);
 

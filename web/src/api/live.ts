@@ -1,8 +1,8 @@
 import { HubConnection, HubConnectionBuilder, HubConnectionState, LogLevel } from "@microsoft/signalr";
 import { useEffect, useSyncExternalStore } from "react";
-import { api } from "./rest";
+import { api, terminalId } from "./rest";
 import type {
-  AlarmDto, DeviceDto, DeviceStatusChangedDto, FlowRunDto, InteractionRequestDto, InteractionResolvedDto, NodeStatusChangedDto,
+  AlarmDto, ControlMeDto, ControlStateDto, DeviceDto, DeviceStatusChangedDto, FlowRunDto, InteractionRequestDto, InteractionResolvedDto, NodeStatusChangedDto,
   RunProgressDto, RuntimeHeartbeatDto, TagDto, VariableChangedDto,
 } from "./types";
 
@@ -23,12 +23,16 @@ export type LiveState = {
   tags: Record<string, TagDto>;
   /** 没结束的报警（含屏蔽中的、恢复了没确认的） */
   alarms: AlarmDto[];
+  /** 控制权在谁手里（推送 ControlChanged） */
+  control: ControlStateDto | null;
+  /** 这个终端：是不是现场、现在能不能操作、为什么不能（控制权变了以后重新取） */
+  me: ControlMeDto | null;
 };
 
 const HEARTBEAT_LOST_MS = 12000;
 
 let state: LiveState = {
-  connection: "connecting", lastHeartbeat: null, run: null, nodes: {}, variables: {}, interactions: [], devices: [], tags: {}, alarms: [],
+  connection: "connecting", lastHeartbeat: null, run: null, nodes: {}, variables: {}, interactions: [], devices: [], tags: {}, alarms: [], control: null, me: null,
 };
 const listeners = new Set<() => void>();
 function set(patch: Partial<LiveState> | ((s: LiveState) => Partial<LiveState>)) {
@@ -67,6 +71,10 @@ function connection(): HubConnection {
     set((s) => ({ devices: s.devices.map((d) => (d.id === e.deviceId ? { ...d, state: e.state, driverStatus: e.driverStatus, lastError: e.lastError } : d)) })));
   // 设备重新部署了：旧的 Tag 已经被删（TagsRemoved），重新取设备列表，并重新订阅拿一份新的快照
   conn.on("DevicesChanged", () => void refreshDevices().then(resubscribe));
+  conn.on("ControlChanged", (c: ControlStateDto) => {
+    set({ control: c });
+    void refreshMe();
+  });
   conn.on("AlarmChanged", (a: AlarmDto) =>
     set((s) => ({ alarms: a.state === "Ended" ? s.alarms.filter((x) => x.id !== a.id) : [...s.alarms.filter((x) => x.id !== a.id), a] })));
   conn.on("TagsUpdated", (tags: TagDto[]) => mergeTags(tags));
@@ -98,6 +106,12 @@ function mergeTags(tags: TagDto[]) {
   });
 }
 
+async function refreshMe() {
+  try {
+    set({ me: await api.controlMe() });
+  } catch { /* 下次再取 */ }
+}
+
 async function refreshDevices() {
   try {
     set({ devices: await api.devices() });
@@ -106,6 +120,14 @@ async function refreshDevices() {
 
 async function afterConnect() {
   set({ connection: "online", lastHeartbeat: Date.now() });
+  try {
+    // 报到：控制权靠它知道远程终端还在不在
+    let user: string | null = null;
+    try { user = sessionStorage.getItem("mc.user"); } catch { /* 没登录 */ }
+    await conn?.invoke("Hello", terminalId(), user);
+    const [control, me] = await Promise.all([api.control(), api.controlMe()]);
+    set({ control, me });
+  } catch { /* 心跳会告诉我们连没连上 */ }
   try {
     const [run, interactions, alarms] = await Promise.all([api.currentRun(), api.pendingInteractions(), api.activeAlarms()]);
     set((s) => ({ run, interactions, alarms, ...(run && s.run?.runId !== run.runId ? { nodes: {}, variables: {} } : {}) }));
