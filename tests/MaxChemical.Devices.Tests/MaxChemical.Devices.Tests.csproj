@@ -1,0 +1,33 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!--
+    驱动测试台：不接硬件，用假的字节通道 / 假的 Modbus TCP 管理器跑每个驱动的每条命令，
+    把驱动发出的每一帧和得到的结果录成文本（Golden/*.txt），重构前后比对，证明协议字节没变。
+    用法见 Golden/README.md。
+  -->
+  <PropertyGroup>
+    <TargetFramework>net8.0-windows</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <IsPackable>false</IsPackable>
+    <IsTestProject>true</IsTestProject>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Microsoft.NET.Test.Sdk" Version="17.11.1" />
+    <PackageReference Include="xunit" Version="2.9.2" />
+    <PackageReference Include="xunit.runner.visualstudio" Version="2.8.2" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- 所有驱动项目（共享的三个除外）。新加的驱动自动纳入测试。 -->
+    <ProjectReference Include="..\..\src\Devices\*\*.csproj"
+                      Exclude="..\..\src\Devices\DevicePlugins\DevicePlugins.csproj;..\..\src\Devices\MaxChemical.Core\MaxChemical.Core.csproj;..\..\src\Devices\MaxChemical.Logging\MaxChemical.Logging.csproj" />
+    <ProjectReference Include="..\..\src\Devices\DevicePlugins\DevicePlugins.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <Content Include="xunit.runner.json" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+
+</Project>

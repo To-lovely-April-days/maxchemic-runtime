@@ -10,9 +10,27 @@ namespace DevicePlugins.Devices
         private static IDeviceConnectionManager _instance;
         private static readonly object _lock = new object();
 
+        // 宿主指定的管理器（Runtime 的 Modbus TCP 通道、驱动测试台的假管理器）。设置了就一律用它。
+        private static IDeviceConnectionManager? _hostInstance;
+
+        /// <summary>
+        /// 由宿主指定统一连接管理器（Runtime 启动时、驱动测试台里调用）。传 null 恢复按通信模式自动选择。
+        /// 要在创建设备实例之前调用：驱动在构造函数里取一次就存下来了。
+        /// </summary>
+        public static void SetInstance(IDeviceConnectionManager? manager)
+        {
+            lock (_lock)
+            {
+                _hostInstance = manager;
+            }
+        }
+
         /// <summary>当前通信模式的统一连接管理器；Direct 等不需要的模式返回 null。</summary>
         public static IDeviceConnectionManager GetInstance()
         {
+            var host = _hostInstance;
+            if (host != null) return host;
+
             if (_instance == null)
             {
                 lock (_lock)
