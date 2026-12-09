@@ -34,8 +34,8 @@ uvicorn app.main:app --port 5090
 
 ## 下一步（按架构文档的顺序）
 
-1. **`MaxChemical.Core` 去掉 WPF 依赖**：`Region.cs` 用了 `System.Windows.Point/Rect`，`LogMessageCache.cs` 用了 `Dispatcher`，csproj 里有 `UseWPF`。去掉以后 Runtime 才能引用 `DevicePlugins`。
-2. 两个驱动多余的 `using System.Windows.Input`：`SiliconCarbideChip_ModbusRTU`、`TwoLiquidOneGasFeedSystem_ModbusRTU`。
+1. ~~**`MaxChemical.Core` 去掉 WPF 依赖**~~（已完成）：`Region.cs` 改用 Core 自带的 `LayoutPoint/LayoutSize/LayoutRect`（JSON 形状和原来一样，旧 `.mcp` 照常读），`LogMessageCache` 改成不依赖界面的线程安全实现，Core / Logging 改为 `net8.0`，Runtime 已引用 `DevicePlugins`。**还没在 Windows 上 `dotnet build` 验证。**
+2. ~~两个驱动多余的 `using System.Windows.Input`~~（已删）：`SiliconCarbideChip_ModbusRTU`、`TwoLiquidOneGasFeedSystem_ModbusRTU`。
 3. 设备宿主：设备注册表、通道、监督器、安全态（架构 4.2）。
 4. 实时数据中心 Tag Store + SignalR 推送（4.3、4.8.2）。
 5. 流程运行时：`.mcp` 存档编译成 `FlowDefinition`，执行器、交互请求、出错策略、检查点（4.4）。

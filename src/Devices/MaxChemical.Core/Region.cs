@@ -4,7 +4,6 @@ using System.Diagnostics;
 using System.Linq;
 using System.Text;
 using System.Threading.Tasks;
-using System.Windows;
 
 namespace MaxChemical.Core
 {
@@ -268,7 +267,7 @@ namespace MaxChemical.Core
                     continue;
 
                 visited[r, c] = true;
-                region.Cells.Add(new Point(c, r));
+                region.Cells.Add(new LayoutPoint(c, r));
 
                 // 检查四个方向的邻居
                 stack.Push((r - 1, c)); // 上
@@ -467,7 +466,7 @@ namespace MaxChemical.Core
         /// <summary>
         /// 获取指定位置的独立区域
         /// </summary>
-        public IndependentRegion GetIndependentRegionAt(Point position)
+        public IndependentRegion GetIndependentRegionAt(LayoutPoint position)
         {
             return IndependentRegions.FirstOrDefault(region => region.Contains(position));
         }
@@ -475,15 +474,15 @@ namespace MaxChemical.Core
         /// <summary>
         /// 获取总画布尺寸（独立区域模式）
         /// </summary>
-        public Size GetTotalSizeFromIndependentRegions()
+        public LayoutSize GetTotalSizeFromIndependentRegions()
         {
             if (IndependentRegions.Count == 0)
-                return new Size(800, 600);
+                return new LayoutSize(800, 600);
 
             double maxRight = IndependentRegions.Max(r => r.Right);
             double maxBottom = IndependentRegions.Max(r => r.Bottom);
 
-            return new Size(maxRight, maxBottom);
+            return new LayoutSize(maxRight, maxBottom);
         }
 
         /// <summary>
@@ -542,7 +541,7 @@ namespace MaxChemical.Core
     public class MergedRegion
     {
         public RegionType Type { get; set; }
-        public List<Point> Cells { get; set; } = new List<Point>();
+        public List<LayoutPoint> Cells { get; set; } = new List<LayoutPoint>();
 
         // 区域边界
         public int MinRow { get; private set; }
@@ -563,14 +562,14 @@ namespace MaxChemical.Core
         /// <summary>
         /// 获取区域的物理边界
         /// </summary>
-        public Rect GetPhysicalBounds(RegionLayout layout)
+        public LayoutRect GetPhysicalBounds(RegionLayout layout)
         {
             double left = layout.GetColumnStartX(MinCol);
             double top = layout.GetRowStartY(MinRow);
             double right = layout.GetColumnStartX(MaxCol) + layout.GetColumnWidth(MaxCol);
             double bottom = layout.GetRowStartY(MaxRow) + layout.GetRowHeight(MaxRow);
 
-            return new Rect(left, top, right - left, bottom - top);
+            return new LayoutRect(left, top, right - left, bottom - top);
         }
     }
     // <summary>
@@ -615,12 +614,12 @@ namespace MaxChemical.Core
             set => Bottom = Top + value;
         }
 
-        public Rect Bounds => new Rect(Left, Top, Width, Height);
+        public LayoutRect Bounds => new LayoutRect(Left, Top, Width, Height);
 
         /// <summary>
         /// 检查点是否在区域内
         /// </summary>
-        public bool Contains(Point point)
+        public bool Contains(LayoutPoint point)
         {
             return point.X >= Left && point.X <= Right &&
                    point.Y >= Top && point.Y <= Bottom;

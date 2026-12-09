@@ -6,7 +6,6 @@ using System.Collections.ObjectModel;
 using System.ComponentModel.Composition;
 using System.Diagnostics;
 using System.IO.Ports;
-using System.Windows.Input;
 
 namespace SiliconCarbideChip_ModbusRTU
 {
