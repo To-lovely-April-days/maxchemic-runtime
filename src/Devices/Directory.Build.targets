@@ -1,0 +1,30 @@
+<Project>
+
+  <!--
+    驱动编译后拷到 Runtime 输出目录的 Plugins 下（MEF 从那里加载驱动，见 DevicePluginCatalog）。
+    只对驱动项目生效；DevicePlugins / MaxChemical.Core / MaxChemical.Logging 是 Runtime 直接引用的共享程序集，不拷。
+
+    除了驱动 dll 本身，也拷驱动用到的 NuGet 包（例如 MicroReactor 的 MathNet.Numerics）——
+    Runtime 本身没有这些包，旧程序就是因为依赖到不了插件旁边而静默加载失败。
+    和 Runtime 共用的包（NModbus、Serilog……）也会被拷过去，但 Runtime 优先用自己目录里的，插件目录里的那份不会被加载。
+
+    注意：只编译 Runtime 不会编译驱动（Runtime 不引用它们）。编译整个解决方案（scripts/make-sln.ps1 生成）才会更新 Plugins。
+  -->
+  <!-- IsDevicePlugin、CopyLocalLockFileAssemblies 在 Directory.Build.props 里设置；
+       插件目录放在这里，因为读 props 时 $(Configuration) 可能还没有值。 -->
+  <PropertyGroup Condition="'$(IsDevicePlugin)' == 'true'">
+    <RuntimePluginDir>$(MSBuildThisFileDirectory)..\MaxChemical.Runtime\bin\$(Configuration)\net8.0-windows\Plugins\</RuntimePluginDir>
+  </PropertyGroup>
+
+  <Target Name="CopyToRuntimePlugins" AfterTargets="Build" Condition="'$(IsDevicePlugin)' == 'true'">
+    <ItemGroup>
+      <_PluginFiles Include="$(TargetPath)" />
+      <_PluginFiles Include="$(TargetDir)$(TargetName).pdb" Condition="Exists('$(TargetDir)$(TargetName).pdb')" />
+      <_PluginFiles Include="@(ReferenceCopyLocalPaths)"
+                    Condition="'%(ReferenceCopyLocalPaths.NuGetPackageId)' != '' AND '%(ReferenceCopyLocalPaths.DestinationSubDirectory)' == '' AND '%(ReferenceCopyLocalPaths.Extension)' == '.dll'" />
+    </ItemGroup>
+    <MakeDir Directories="$(RuntimePluginDir)" />
+    <Copy SourceFiles="@(_PluginFiles)" DestinationFolder="$(RuntimePluginDir)" SkipUnchangedFiles="true" />
+  </Target>
+
+</Project>

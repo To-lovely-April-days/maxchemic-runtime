@@ -1,0 +1,114 @@
+namespace MaxChemical.Contracts;
+
+// 设备宿主对外的数据（架构 4.2、4.8.1）。前端从 OpenAPI 生成 TypeScript 类型。
+
+/// <summary>Runtime 眼里一台设备的状态（比驱动自己的连接状态多了监督器的判断）。</summary>
+public enum DeviceRuntimeState
+{
+    // 没连，也不打算连（手动断开，或配置了不自动连接）。
+    Disconnected,
+    // 正在连接。
+    Connecting,
+    // 已连接，通讯正常。
+    Connected,
+    // 掉线了，监督器正在按退避间隔重连。
+    Reconnecting,
+    // 连续失败次数到了上限：已报通讯故障，仍在按退避间隔重试。
+    Faulted,
+}
+
+/// <summary>通道（一条物理链路）的健康状态。</summary>
+public enum ChannelHealth
+{
+    // 还没用过，链路没打开。
+    Idle,
+    Connected,
+    // 链路开着，但最近连续几次请求失败（多半是设备没应答）。
+    Degraded,
+    // 链路断了，等退避时间到了再重连；这期间的请求直接失败。
+    Disconnected,
+}
+
+/// <summary>一种已安装的驱动插件。界面上只列这些，不做「添加设备」向导。</summary>
+public sealed record DeviceTypeDto(
+    string TypeName,
+    string Name,
+    string Category,
+    string Manufacturer,
+    string Assembly,
+    bool SupportsGateway,
+    bool SupportsSafeState,
+    IReadOnlyList<string> Commands,
+    IReadOnlyList<CollectableParameterDto> CollectableParameters);
+
+public sealed record CollectableParameterDto(string Name, string DisplayName, string Unit);
+
+/// <summary>一台已部署的设备。</summary>
+public sealed record DeviceDto(
+    string Id,
+    string Name,
+    string TypeName,
+    string Category,
+    bool Simulation,
+    DeviceRuntimeState State,
+    // 驱动自己报的连接状态（Disconnected / Connecting / Connected / Error / Timeout ...）。
+    string DriverStatus,
+    int ConsecutiveFailures,
+    string? LastError,
+    DateTimeOffset? LastChangeAt,
+    DateTimeOffset? LastSampleAt,
+    // 该采到数据却超时没采到：界面不能把这些读数当正常值显示。
+    bool Stale,
+    IReadOnlyList<DeviceReadingDto> Readings,
+    IReadOnlyList<string> ActiveStates);
+
+/// <summary>最近一次采到的读数。Tag Store（下一步）上线后改由它提供。</summary>
+public sealed record DeviceReadingDto(string Name, string DisplayName, double Value, string Unit, DateTimeOffset Timestamp);
+
+/// <summary>SignalR DeviceStatusChanged 推送的内容。</summary>
+public sealed record DeviceStatusChangedDto(string DeviceId, DeviceRuntimeState State, string DriverStatus, int ConsecutiveFailures, string? LastError, DateTimeOffset At);
+
+public sealed record ChannelDto(
+    string Key,
+    string Kind,
+    ChannelHealth Health,
+    int ConsecutiveFailures,
+    string? LastError,
+    DateTimeOffset? NextReconnectAt,
+    long Requests,
+    long Failures);
+
+/// <summary>为什么要让设备进入安全态。</summary>
+public enum SafeStateRequestReason
+{
+    // 有人按了急停 / 手动要求安全停止。
+    Manual,
+    FlowAborted,
+    RuntimeShutdown,
+    CommunicationLost,
+    Recovery,
+}
+
+public sealed record SafeStateResultDto(string DeviceId, bool Succeeded, string Method, string? Error);
+
+/// <summary>GET /api/v1/system/health：各设备、各通道的概况（数据库、写库队列等以后加）。</summary>
+public sealed record SystemHealthDto(
+    bool Healthy,
+    int DeviceCount,
+    IReadOnlyDictionary<DeviceRuntimeState, int> DevicesByState,
+    IReadOnlyList<string> FaultedDevices,
+    IReadOnlyList<ChannelDto> Channels);
+
+/// <summary>
+/// 部署一台设备需要的信息：哪种驱动、叫什么、参数是多少。
+/// 来源：appsettings 的 Devices:Instances，或工艺存档（.mcp）的画布设备。
+/// </summary>
+public sealed record DeviceInstanceConfig(
+    string Id,
+    string TypeName,
+    string? Name = null,
+    // null 表示用 Runtime 的全局模拟开关。
+    bool? Simulation = null,
+    // false 表示启动时不自动连接，等人手动连。
+    bool AutoConnect = true,
+    IReadOnlyDictionary<string, string?>? Parameters = null);

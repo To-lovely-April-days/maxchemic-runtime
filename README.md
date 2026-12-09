@@ -7,6 +7,7 @@
 | 目录 | 是什么 |
 |---|---|
 | `src/MaxChemical.Runtime` | Runtime 本体：.NET 8 Generic Host，Windows 服务，REST + SignalR，不引用 WPF |
+| `src/MaxChemical.Runtime.Core` | Runtime 的核心逻辑（不依赖 ASP.NET Core）：现在有设备宿主——驱动插件目录、设备注册表、通道、监督器、安全态 |
 | `src/MaxChemical.Contracts` | 前后端共用的接口数据（DTO），前端从 OpenAPI 生成 TypeScript 类型 |
 | `src/Devices` | 从旧仓库拷过来的设备驱动：`DevicePlugins`（接口和公共代码）+ 37 个驱动项目 + 它们依赖的 `MaxChemical.Core`、`MaxChemical.Logging` |
 | `web` | 新界面：React + Vite + TypeScript，打包后放进 Runtime 的 `wwwroot` |
@@ -20,8 +21,15 @@
 
 ```powershell
 pwsh scripts/make-sln.ps1            # 第一次：生成 MaxChemic.Runtime.sln
-dotnet run --project src/MaxChemical.Runtime   # http://localhost:5080/api/v1/status
+dotnet build MaxChemic.Runtime.sln   # 编译全部，驱动 dll 会拷到 Runtime 输出目录的 Plugins 下
+dotnet run --project src/MaxChemical.Runtime --no-build   # http://localhost:5080/api/v1/status
 ```
+
+只编译 Runtime 不会更新 `Plugins`（Runtime 不引用驱动项目），改了驱动要编译整个解决方案。
+
+设备从哪来：`appsettings.json` 的 `Devices:Instances`（默认放了一台模拟反应器），或者 `Devices:ProjectFile` 指向一个旧程序存的 `.mcp`，读画布上的设备。串口、网关绑定、Modbus TCP / PLC / 云服务器的连接参数在 `Channels` 节。
+
+设备相关接口（都在 `/api/v1` 下）：`GET device-types`（已装的驱动插件）、`GET devices`、`GET devices/{id}`、`POST devices/{id}/connect`、`POST devices/{id}/disconnect`、`POST devices/{id}/safe-state`、`POST emergency-stop`、`GET channels`、`GET system/health`。SignalR `/hubs/runtime` 推 `DeviceStatusChanged`、`DevicesChanged`、`ChannelHealthChanged`。
 
 ```powershell
 cd web; npm install; npm run dev     # http://localhost:5173，/api 和 /hubs 转给 Runtime
@@ -36,7 +44,7 @@ uvicorn app.main:app --port 5090
 
 1. ~~**`MaxChemical.Core` 去掉 WPF 依赖**~~（已完成）：`Region.cs` 改用 Core 自带的 `LayoutPoint/LayoutSize/LayoutRect`（JSON 形状和原来一样，旧 `.mcp` 照常读），`LogMessageCache` 改成不依赖界面的线程安全实现，Core / Logging 改为 `net8.0`，Runtime 已引用 `DevicePlugins`。**还没在 Windows 上 `dotnet build` 验证。**
 2. ~~两个驱动多余的 `using System.Windows.Input`~~（已删）：`SiliconCarbideChip_ModbusRTU`、`TwoLiquidOneGasFeedSystem_ModbusRTU`。
-3. 设备宿主：设备注册表、通道、监督器、安全态（架构 4.2）。
+3. ~~设备宿主~~（已写完，**还没在 Windows 上编译和跑过**）：设备注册表、通道（串口常开、ZLAN 网关常开 TCP）、监督器（退避重连、Faulted、连接检查）、安全态（`ISafeStateCapable`，没实现的退回 `StopAllActiveStatesAsync`）。还没做的：Modbus TCP / PLC 换成通道模型（仍用旧的 `ModbusTcpConnectionManager` / `PLCConnectionManager`）、网关绑定从 MySQL 读、手动执行设备命令的接口（等控制权）、通讯中断时自动进安全态的策略。
 4. 实时数据中心 Tag Store + SignalR 推送（4.3、4.8.2）。
 5. 流程运行时：`.mcp` 存档编译成 `FlowDefinition`，执行器、交互请求、出错策略、检查点（4.4）。
 6. 界面按 `docs/design` 的画板一页页做：先登录、我的项目、工艺画布、流程运行。

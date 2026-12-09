@@ -1,0 +1,10 @@
+<Project>
+
+  <!-- 驱动项目的公共属性（拷贝到 Runtime 的 Plugins 目录由 Directory.Build.targets 完成）。
+       CopyLocalLockFileAssemblies 要在 SDK 计算引用之前设置，所以放在 props 里而不是 targets 里。 -->
+  <PropertyGroup Condition="'$(MSBuildProjectName)' != 'DevicePlugins' AND '$(MSBuildProjectName)' != 'MaxChemical.Core' AND '$(MSBuildProjectName)' != 'MaxChemical.Logging'">
+    <IsDevicePlugin>true</IsDevicePlugin>
+    <CopyLocalLockFileAssemblies>true</CopyLocalLockFileAssemblies>
+  </PropertyGroup>
+
+</Project>

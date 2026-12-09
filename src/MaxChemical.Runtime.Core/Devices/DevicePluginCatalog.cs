@@ -1,0 +1,192 @@
+using System.ComponentModel.Composition;
+using System.ComponentModel.Composition.Hosting;
+using System.Diagnostics.CodeAnalysis;
+using System.Reflection;
+using System.Reflection.Metadata;
+using System.Reflection.PortableExecutable;
+using System.Runtime.Loader;
+using DevicePlugins.Devices;
+using MaxChemical.Contracts;
+using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Options;
+
+namespace MaxChemical.Runtime.Core.Devices;
+
+/// <summary>
+/// 驱动插件目录：用 MEF 扫插件目录里 [Export(typeof(IDevice))] 的驱动，只提供「有哪些设备类型」，
+/// 不持有运行中的设备（那是 DeviceRegistry 的事），架构 4.2.1。逻辑沿用旧程序的 DeviceManager：
+/// 一个坏插件只丢它自己，不拖垮其余的。
+///
+/// 和旧程序不同的两点：
+/// - 只把引用了 DevicePlugins 的 dll 当插件扫；DevicePlugins、Serilog 这些共享程序集 Runtime 自己已经有，跳过，
+///   避免同一个程序集从两个路径加载。
+/// - 插件目录挂到程序集解析上：驱动自带的依赖（如 MicroReactor 的 MathNet.Numerics）放在插件目录里也能找到。
+///   旧程序这类依赖到不了主目录就会静默加载失败。
+/// </summary>
+public sealed class DevicePluginCatalog : IDisposable
+{
+    private readonly ILogger<DevicePluginCatalog> _logger;
+    private readonly string _pluginPath;
+    private readonly Dictionary<string, DeviceTypeEntry> _types = new(StringComparer.Ordinal);
+    private CompositionContainer? _container;
+    private bool _resolverAttached;
+
+    public DevicePluginCatalog(IOptions<DeviceHostOptions> options, ILogger<DevicePluginCatalog> logger)
+    {
+        _logger = logger;
+        var path = options.Value.PluginPath;
+        _pluginPath = Path.IsPathRooted(path) ? path : Path.Combine(AppContext.BaseDirectory, path);
+    }
+
+    public string PluginPath => _pluginPath;
+
+    public IReadOnlyCollection<DeviceTypeEntry> Types => _types.Values;
+
+    public bool TryGetType(string typeName, [MaybeNullWhen(false)] out DeviceTypeEntry entry) => _types.TryGetValue(typeName, out entry);
+
+    public void Load()
+    {
+        _types.Clear();
+        _container?.Dispose();
+        _container = null;
+
+        if (!Directory.Exists(_pluginPath))
+        {
+            _logger.LogWarning("驱动插件目录不存在：{Path}。没有可用的设备类型。", _pluginPath);
+            return;
+        }
+
+        AttachResolver();
+
+        var catalog = new AggregateCatalog();
+        foreach (var dll in Directory.EnumerateFiles(_pluginPath, "*.dll"))
+        {
+            var file = Path.GetFileName(dll);
+            try
+            {
+                if (!ReferencesDevicePlugins(dll)) continue;
+
+                var assemblyCatalog = new AssemblyCatalog(dll);
+                // AssemblyCatalog 是惰性的：在这里摸一下 Parts，逼它当场加载，坏插件就地丢掉
+                _ = assemblyCatalog.Parts.Count();
+                catalog.Catalogs.Add(assemblyCatalog);
+            }
+            catch (ReflectionTypeLoadException ex)
+            {
+                var detail = string.Join("; ", ex.LoaderExceptions.Where(e => e != null).Select(e => e!.Message).Distinct().Take(5));
+                _logger.LogWarning("驱动插件 {File} 加载失败：类型加载失败（{Detail}）。通常是驱动的依赖没有一起放进插件目录。", file, detail);
+            }
+            catch (Exception ex)
+            {
+                _logger.LogWarning("驱动插件 {File} 加载失败：{Error}", file, ex.Message);
+            }
+        }
+
+        // 默认的静默拒绝：某个驱动的导出组合失败时只少它一个
+        _container = new CompositionContainer(catalog);
+        IEnumerable<Lazy<IDevice>> exports;
+        try
+        {
+            exports = _container.GetExports<IDevice>().ToList();
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "枚举驱动插件失败");
+            return;
+        }
+
+        foreach (var export in exports)
+        {
+            try
+            {
+                // 模板实例：只用来读名称、分类、命令等元数据，不连接、不初始化
+                var template = export.Value;
+                var type = template.GetType();
+                if (_types.ContainsKey(type.Name))
+                {
+                    _logger.LogWarning("驱动类型名重复：{Type}（{Assembly}），后一个忽略", type.Name, type.Assembly.GetName().Name);
+                    continue;
+                }
+                if (type.GetConstructor(Type.EmptyTypes) == null)
+                {
+                    _logger.LogWarning("驱动 {Type} 没有无参构造函数，无法按存档创建实例，忽略", type.Name);
+                    continue;
+                }
+                _types[type.Name] = new DeviceTypeEntry(type, template);
+                _logger.LogInformation("驱动插件：{Name}（{Type}，{Category}）", template.Name, type.Name, template.Category);
+            }
+            catch (Exception ex)
+            {
+                _logger.LogWarning(ex, "创建驱动模板实例失败");
+            }
+        }
+
+        _logger.LogInformation("驱动插件加载完成，共 {Count} 种设备类型，目录 {Path}", _types.Count, _pluginPath);
+    }
+
+    /// <summary>不加载程序集，只读元数据，看它是否引用了 DevicePlugins。</summary>
+    private static bool ReferencesDevicePlugins(string path)
+    {
+        using var stream = File.OpenRead(path);
+        using var pe = new PEReader(stream);
+        if (!pe.HasMetadata) return false;
+        var md = pe.GetMetadataReader();
+        if (!md.IsAssembly) return false;
+        var selfName = md.GetString(md.GetAssemblyDefinition().Name);
+        if (selfName == "DevicePlugins") return false;
+        foreach (var handle in md.AssemblyReferences)
+        {
+            if (md.GetString(md.GetAssemblyReference(handle).Name) == "DevicePlugins") return true;
+        }
+        return false;
+    }
+
+    private void AttachResolver()
+    {
+        if (_resolverAttached) return;
+        AssemblyLoadContext.Default.Resolving += ResolveFromPluginFolder;
+        _resolverAttached = true;
+    }
+
+    private Assembly? ResolveFromPluginFolder(AssemblyLoadContext context, AssemblyName name)
+    {
+        if (string.IsNullOrEmpty(name.Name)) return null;
+        var candidate = Path.Combine(_pluginPath, name.Name + ".dll");
+        if (!File.Exists(candidate)) return null;
+        _logger.LogDebug("从插件目录解析依赖 {Assembly}", name.Name);
+        return context.LoadFromAssemblyPath(candidate);
+    }
+
+    public void Dispose()
+    {
+        _container?.Dispose();
+        if (_resolverAttached) AssemblyLoadContext.Default.Resolving -= ResolveFromPluginFolder;
+    }
+}
+
+/// <summary>一种设备类型：驱动类 + 一个只读元数据的模板实例。</summary>
+public sealed class DeviceTypeEntry
+{
+    public DeviceTypeEntry(Type type, IDevice template)
+    {
+        Type = type;
+        Template = template;
+    }
+
+    public Type Type { get; }
+    public IDevice Template { get; }
+
+    public IDevice CreateInstance() => (IDevice)Activator.CreateInstance(Type)!;
+
+    public DeviceTypeDto ToDto() => new(
+        Type.Name,
+        Template.Name,
+        Template.Category,
+        Template.Manufacturer,
+        Type.Assembly.GetName().Name ?? "",
+        Template.SupportsZLanGateway,
+        typeof(ISafeStateCapable).IsAssignableFrom(Type),
+        Template.Commands?.Select(c => c.Name).ToList() ?? new List<string>(),
+        (Template as Device)?.CollectableParameters.Select(p => new CollectableParameterDto(p.Name, p.DisplayName, p.Unit)).ToList()
+            ?? new List<CollectableParameterDto>());
+}

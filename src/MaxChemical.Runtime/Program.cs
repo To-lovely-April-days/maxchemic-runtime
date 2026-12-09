@@ -1,28 +1,67 @@
+using System.Text.Json.Serialization;
 using MaxChemical.Contracts;
+using MaxChemical.Logging;
+using MaxChemical.Runtime.Api;
+using MaxChemical.Runtime.Core;
+using MaxChemical.Runtime.Core.Devices;
 using MaxChemical.Runtime.Hubs;
+using Microsoft.Extensions.Options;
 using Serilog;
 
 var builder = WebApplication.CreateBuilder(args);
 
-builder.Host.UseWindowsService(o => o.ServiceName = "MaxChemical Runtime");
-builder.Host.UseSerilog((ctx, cfg) => cfg.ReadFrom.Configuration(ctx.Configuration).WriteTo.Console());
+// 日志：Runtime 先建好全局 Serilog logger，再告诉驱动用的 LogManager 直接用它，
+// 否则第一个驱动取 logger 时 LogManager 会另建一套输出、覆盖这里的配置。
+Log.Logger = new LoggerConfiguration()
+    .ReadFrom.Configuration(builder.Configuration)
+    .Enrich.FromLogContext()
+    .WriteTo.Console(outputTemplate: "[{Timestamp:HH:mm:ss} {Level:u3}] {SourceContext}: {Message:lj}{NewLine}{Exception}")
+    .WriteTo.File(Path.Combine(AppContext.BaseDirectory, "Logs", "runtime-.log"),
+        rollingInterval: RollingInterval.Day,
+        retainedFileCountLimit: 30,
+        outputTemplate: "[{Timestamp:yyyy-MM-dd HH:mm:ss.fff zzz} {Level:u3}] {SourceContext}: {Message:lj}{NewLine}{Exception}")
+    .CreateLogger();
+LogManager.UseExistingLogger();
+builder.Host.UseSerilog();
 
-builder.Services.AddSignalR();
+TaskScheduler.UnobservedTaskException += (_, e) =>
+{
+    Log.Error(e.Exception, "未观察到的任务异常");
+    e.SetObserved();
+};
+
+builder.Host.UseWindowsService(o => o.ServiceName = "MaxChemical Runtime");
+// 关闭时要先让设备进入安全态、再断开（每台最多 10 秒，并行做），留足时间
+builder.Services.Configure<HostOptions>(o => o.ShutdownTimeout = TimeSpan.FromSeconds(45));
+
+builder.Services.ConfigureHttpJsonOptions(o => o.SerializerOptions.Converters.Add(new JsonStringEnumConverter()));
+builder.Services.AddSignalR().AddJsonProtocol(o => o.PayloadSerializerOptions.Converters.Add(new JsonStringEnumConverter()));
 builder.Services.AddSingleton(new RuntimeClock(DateTimeOffset.Now));
+
+builder.Services.AddDeviceHost(builder.Configuration);
+builder.Services.AddHostedService<DeviceEventBroadcaster>();
 
 var app = builder.Build();
 
 app.UseDefaultFiles();
 app.UseStaticFiles();   // wwwroot 放 web/ 打包出来的界面
 
-app.MapGet("/api/v1/status", (RuntimeClock clock, IConfiguration cfg) => new RuntimeStatus(
+app.MapGet("/api/v1/status", (RuntimeClock clock, IConfiguration cfg, IOptionsMonitor<DeviceHostOptions> devices) => new RuntimeStatus(
     Version: typeof(Program).Assembly.GetName().Version?.ToString() ?? "0.0.0",
     Station: cfg["Runtime:Station"] ?? "未命名工作站",
-    Simulation: cfg.GetValue("Runtime:Simulation", true),
+    Simulation: devices.CurrentValue.Simulation,
     StartedAt: clock.StartedAt));
 
+app.MapDeviceEndpoints();
 app.MapHub<RuntimeHub>("/hubs/runtime");
 
-app.Run();
+try
+{
+    app.Run();
+}
+finally
+{
+    Log.CloseAndFlush();
+}
 
 public sealed record RuntimeClock(DateTimeOffset StartedAt);

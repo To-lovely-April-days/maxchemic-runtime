@@ -45,6 +45,18 @@ namespace MaxChemical.Logging
             }
         }
 
+        /// <summary>
+        /// 宿主（Runtime）已经自己配好了 Serilog.Log.Logger 时调用：驱动的日志直接写进宿主的 logger，
+        /// 不再由这里另建一套控制台 + 文件输出、也不会覆盖宿主的配置。必须在第一个驱动取 logger 之前调用。
+        /// </summary>
+        public static void UseExistingLogger()
+        {
+            lock (_lock)
+            {
+                _isInitialized = true;
+            }
+        }
+
         public static ILogService GetLogger<T>()
         {
             EnsureInitialized();

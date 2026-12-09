@@ -15,8 +15,9 @@
 
   <ItemGroup>
     <ProjectReference Include="..\MaxChemical.Contracts\MaxChemical.Contracts.csproj" />
-    <!-- 设备接口和公共代码；Core / Logging 经它间接引用，都不依赖 WPF。驱动本身由 MEF 运行时从插件目录加载，不在这里引用。 -->
-    <ProjectReference Include="..\Devices\DevicePlugins\DevicePlugins.csproj" />
+    <!-- 设备宿主等核心逻辑；DevicePlugins / Core / Logging 经它间接引用，都不依赖 WPF。
+         驱动本身不在这里引用：编译驱动时会拷到本项目输出目录的 Plugins 下（src/Devices/Directory.Build.targets），由 MEF 运行时加载。 -->
+    <ProjectReference Include="..\MaxChemical.Runtime.Core\MaxChemical.Runtime.Core.csproj" />
   </ItemGroup>
 
 </Project>

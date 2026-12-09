@@ -1,0 +1,21 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!-- 架构 5：设备宿主、通道、Tag Store、流程运行时、报警、数据记录。不依赖 ASP.NET Core，方便单元测试。 -->
+  <PropertyGroup>
+    <TargetFramework>net8.0-windows</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <RootNamespace>MaxChemical.Runtime.Core</RootNamespace>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Microsoft.Extensions.Hosting.Abstractions" Version="8.0.1" />
+    <PackageReference Include="Microsoft.Extensions.Options.ConfigurationExtensions" Version="8.0.0" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\MaxChemical.Contracts\MaxChemical.Contracts.csproj" />
+    <ProjectReference Include="..\Devices\DevicePlugins\DevicePlugins.csproj" />
+  </ItemGroup>
+
+</Project>

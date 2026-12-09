@@ -10,6 +10,7 @@ namespace DevicePlugins.Devices
         private static IDeviceConnectionManager _instance;
         private static readonly object _lock = new object();
 
+        /// <summary>当前通信模式的统一连接管理器；Direct 等不需要的模式返回 null。</summary>
         public static IDeviceConnectionManager GetInstance()
         {
             if (_instance == null)
@@ -22,8 +23,9 @@ namespace DevicePlugins.Devices
                         {
                             CommunicationMode.PLC => PLCConnectionManager.Instance,
                             CommunicationMode.ModbusTcp => ModbusTcpConnectionManager.Instance,
-                            //CommunicationMode.Direct => new DirectConnectionManager(),
-                            //_ => new DirectConnectionManager()
+                            // Direct / ZLanGateway / RemoteServer 不用统一连接管理器（走字节通道）。
+                            // 以前这里没有兜底分支，默认的 Direct 模式下每创建一台设备都抛异常、记一条错误日志。
+                            _ => null!
                         };
                     }
                 }
