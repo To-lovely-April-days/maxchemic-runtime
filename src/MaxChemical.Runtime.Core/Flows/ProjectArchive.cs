@@ -21,6 +21,9 @@ public sealed class ProjectArchive
     public IReadOnlyDictionary<string, string> DeviceDisplayNames { get; init; } = new Dictionary<string, string>();
     public IReadOnlyList<ArchiveNode> Nodes { get; init; } = Array.Empty<ArchiveNode>();
     public IReadOnlyDictionary<string, object?> FlowProperties { get; init; } = new Dictionary<string, object?>();
+    public string? Description { get; init; }
+    /// <summary>画布布局：设备位置、管道（界面画工艺画布和项目缩略图用，运行不用）。</summary>
+    public CanvasLayoutDto Canvas { get; init; } = new(1200, 800, Array.Empty<CanvasDeviceDto>(), Array.Empty<CanvasPipeDto>());
 
     private static readonly JsonDocumentOptions DocOptions = new() { AllowTrailingCommas = true, CommentHandling = JsonCommentHandling.Skip };
 
@@ -54,6 +57,8 @@ public sealed class ProjectArchive
 
         return new ProjectArchive
         {
+            Description = Str(root, "Description"),
+            Canvas = ReadCanvas(Prop(root, "CanvasDesign"), names),
             ProjectId = Str(root, "Id"),
             ProjectName = Str(root, "Name"),
             FlowId = (flow is { } f1 ? Str(f1, "Id") : null) ?? Str(root, "Id") ?? "flow",
@@ -64,6 +69,36 @@ public sealed class ProjectArchive
             FlowProperties = flow is { } f3 && Prop(f3, "FlowProperties") is { ValueKind: JsonValueKind.Object } fp ? ReadDict(fp) : new Dictionary<string, object?>(),
         };
     }
+
+    private static CanvasLayoutDto ReadCanvas(JsonElement? canvas, IReadOnlyDictionary<string, string> names)
+    {
+        if (canvas is not { ValueKind: JsonValueKind.Object } c) return new(1200, 800, Array.Empty<CanvasDeviceDto>(), Array.Empty<CanvasPipeDto>());
+        var devices = new List<CanvasDeviceDto>();
+        if (Prop(c, "Devices") is { ValueKind: JsonValueKind.Array } ds)
+        {
+            foreach (var d in ds.EnumerateArray())
+            {
+                var id = Str(d, "DeviceId");
+                if (string.IsNullOrEmpty(id)) continue;
+                devices.Add(new CanvasDeviceDto(id, names.TryGetValue(id, out var n) ? n : Str(d, "DeviceName") ?? id, Str(d, "DeviceType") ?? "",
+                    Str(d, "Category"), Num(d, "X") ?? 0, Num(d, "Y") ?? 0, Num(d, "Width") ?? 0, Num(d, "Height") ?? 0));
+            }
+        }
+        var pipes = new List<CanvasPipeDto>();
+        if (Prop(c, "Pipes") is { ValueKind: JsonValueKind.Array } ps)
+        {
+            foreach (var p in ps.EnumerateArray())
+            {
+                pipes.Add(new CanvasPipeDto(Str(p, "PipeId") ?? "", Str(p, "PipeType") ?? "Straight", Num(p, "X") ?? 0, Num(p, "Y") ?? 0,
+                    Num(p, "PipeWidth") ?? 0, Num(p, "RotationAngle") ?? 0, Num(p, "PipeLength"), Num(p, "HorizontalLength"), Num(p, "VerticalLength"),
+                    Num(p, "TopHorizontalLength"), Num(p, "BottomHorizontalLength")));
+            }
+        }
+        return new CanvasLayoutDto(Num(c, "CanvasWidth") ?? 1200, Num(c, "CanvasHeight") ?? 800, devices, pipes);
+    }
+
+    private static double? Num(JsonElement e, string name)
+        => Prop(e, name) is { ValueKind: JsonValueKind.Number } v ? v.GetDouble() : null;
 
     private static ArchiveNode ReadNode(JsonElement e)
     {

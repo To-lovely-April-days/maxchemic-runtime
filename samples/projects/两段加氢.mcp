@@ -1,0 +1,129 @@
+{
+  "Id": "d1dd0ccc-056e-55cb-b048-8577050dc09c",
+  "Name": "两段加氢",
+  "Description": "示例项目",
+  "Version": "1.0",
+  "ProjectType": "MaxChemical",
+  "CanvasDesign": {
+    "Name": "画布设计",
+    "Devices": [
+      {
+        "DeviceId": "reactor1",
+        "DeviceName": "模拟反应器",
+        "DeviceType": "SimulatedProcessDevice",
+        "X": 420,
+        "Y": 160,
+        "Width": 180,
+        "Height": 140,
+        "Parameters": {}
+      },
+      {
+        "DeviceId": "stirrer1",
+        "DeviceName": "磁力搅拌器",
+        "DeviceType": "MagneticStirrer_ModbusRTU",
+        "X": 140,
+        "Y": 180,
+        "Width": 140,
+        "Height": 110,
+        "Parameters": {}
+      }
+    ],
+    "Pipes": [
+      {
+        "PipeId": "q1",
+        "PipeType": "Straight",
+        "X": 280,
+        "Y": 230,
+        "PipeWidth": 10,
+        "RotationAngle": 0,
+        "PipeLength": 140
+      }
+    ],
+    "DeviceDisplayNames": {
+      "reactor1": "模拟反应器#1",
+      "stirrer1": "磁力搅拌器#1"
+    },
+    "CanvasWidth": 1200,
+    "CanvasHeight": 520
+  },
+  "FlowDesign": {
+    "Id": "6ef23d3a-2d21-58a1-aefe-42d73130b200",
+    "Name": "两段加氢",
+    "CommandNodes": [
+      {
+        "NodeId": "a1",
+        "DisplayName": "升温到 120 ℃",
+        "CommandType": "DeviceCommand",
+        "DeviceCommandName": "设置温度",
+        "BoundDeviceId": "reactor1",
+        "ParameterOverrides": {
+          "TargetTemperature": "120"
+        },
+        "Children": [],
+        "ExecutionProperties": {}
+      },
+      {
+        "NodeId": "a2",
+        "DisplayName": "读温度",
+        "CommandType": "DeviceCommand",
+        "DeviceCommandName": "获取温度数据",
+        "BoundDeviceId": "reactor1",
+        "ParameterOverrides": {},
+        "Children": [],
+        "ExecutionProperties": {}
+      },
+      {
+        "NodeId": "a3",
+        "DisplayName": "记温度",
+        "CommandType": "LogicCommand",
+        "LogicCommandType": "SetVariable",
+        "LogicCommandProperties": {
+          "VariableName": "${T}",
+          "VariableValue": "模拟反应器#1.获取温度数据.Temperature",
+          "VariableType": "Number"
+        },
+        "Children": [],
+        "ExecutionProperties": {}
+      },
+      {
+        "NodeId": "a4",
+        "DisplayName": "等温度到了再继续",
+        "CommandType": "LogicCommand",
+        "LogicCommandType": "Wait",
+        "LogicCommandProperties": {
+          "ConditionLeftVariable": "$T",
+          "ConditionOperator": "GreaterThan",
+          "ConditionRightValue": "0",
+          "IsInfiniteTimeout": true,
+          "CheckIntervalSeconds": 1
+        },
+        "Children": [],
+        "ExecutionProperties": {}
+      },
+      {
+        "NodeId": "a5",
+        "DisplayName": "保温",
+        "CommandType": "LogicCommand",
+        "LogicCommandType": "Wait",
+        "LogicCommandProperties": {
+          "WaitTime": 2,
+          "TimeUnit": "Minutes",
+          "ConditionLeftVariable": "",
+          "Description": "保温"
+        },
+        "Children": [],
+        "ExecutionProperties": {}
+      },
+      {
+        "NodeId": "a6",
+        "DisplayName": "停",
+        "CommandType": "DeviceCommand",
+        "DeviceCommandName": "停止",
+        "BoundDeviceId": "reactor1",
+        "ParameterOverrides": {},
+        "Children": [],
+        "ExecutionProperties": {}
+      }
+    ]
+  }
+}

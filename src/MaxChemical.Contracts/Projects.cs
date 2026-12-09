@@ -1,0 +1,30 @@
+namespace MaxChemical.Contracts;
+
+// 项目（工艺存档 .mcp）和画布布局（架构 4.8.1 的 projects 接口）。
+
+/// <summary>画布上的一台设备（存档里的位置和大小，画布坐标）。</summary>
+public sealed record CanvasDeviceDto(string Id, string Name, string TypeName, string? Category, double X, double Y, double Width, double Height);
+
+/// <summary>画布上的一段管道。Type：Straight 直管 / Elbow 弯管 / ZShape Z 形。长度字段按类型用。</summary>
+public sealed record CanvasPipeDto(
+    string Id, string Type, double X, double Y, double Width, double Rotation,
+    double? Length, double? HorizontalLength, double? VerticalLength, double? TopHorizontalLength, double? BottomHorizontalLength);
+
+public sealed record CanvasLayoutDto(double Width, double Height, IReadOnlyList<CanvasDeviceDto> Devices, IReadOnlyList<CanvasPipeDto> Pipes);
+
+/// <summary>项目列表里的一项。</summary>
+public sealed record ProjectSummaryDto(
+    // 文件名（不带 .mcp），接口里用它找项目
+    string Id,
+    string Name,
+    string? Description,
+    DateTimeOffset ModifiedAt,
+    string FlowName,
+    int NodeCount,
+    CanvasLayoutDto Canvas,
+    // 这个项目就是 Runtime 当前部署的那个
+    bool Deployed,
+    // 读存档出错时的原因（列表里照样列出来，打不开）
+    string? Error);
+
+public sealed record CreateProjectRequest(string Name);

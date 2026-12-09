@@ -1,0 +1,10 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 176 40" fill="none">
+  <!-- HTLAB 字标（临时：设计稿里的原图不在仓库里，用 Helm 的标志 + 字拼的；拿到原图后直接替换这个文件） -->
+  <g transform="translate(0 2) scale(0.5625)">
+    <rect x="8" y="12" width="9" height="40" rx="4.5" fill="#3E35A8"/>
+    <rect x="21" y="23" width="9" height="29" rx="4.5" fill="#6366F1"/>
+    <rect x="34" y="12" width="9" height="29" rx="4.5" fill="#6366F1"/>
+    <rect x="47" y="12" width="9" height="40" rx="4.5" fill="#3E35A8"/>
+  </g>
+  <text x="44" y="29" font-family="Poppins, 'Noto Sans SC', sans-serif" font-size="25" font-weight="700" letter-spacing="1.5" fill="#16181D">HTLAB</text>
+</svg>

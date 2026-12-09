@@ -12,7 +12,9 @@
 | `tests/MaxChemical.Runtime.Tests` | 流程运行时的单元测试：假设备 + 可快进的时钟，覆盖编译、表达式、各种节点、出错策略、暂停 / 停止、检查点和重启恢复 |
 | `src/MaxChemical.Contracts` | 前后端共用的接口数据（DTO），前端从 OpenAPI 生成 TypeScript 类型 |
 | `src/Devices` | 从旧仓库拷过来的设备驱动：`DevicePlugins`（接口和公共代码）+ 37 个驱动项目 + 它们依赖的 `MaxChemical.Core`、`MaxChemical.Logging` |
-| `web` | 新界面：React + Vite + TypeScript，打包后放进 Runtime 的 `wwwroot` |
+| `web` | 新界面：React + Vite + TypeScript，打包后放进 Runtime 的 `wwwroot`（不进仓库）。`src/design` 是从画板转出来的组件，`src/pages` 是接了真数据的页面，`src/api` 是接口和实时连接 |
+| `samples/projects` | 示例项目（`.mcp`，全用模拟模式能跑的驱动）：拷到 Runtime 的 `Projects` 文件夹里就能在「我的项目」里看到。`samples/make-samples.py` 重新生成 |
+| `tools/design-import.py` | 把 `docs/design/canvas` 的画板转成 `web/src/design/*.tsx`（用 htlab-helm 仓库的 `tools/dc2tsx.py`），并把画板里的图片换成 `web/public/design` 下的文件 |
 | `services/doe` | Python 服务：Ax（BoTorch / GPyTorch）出实验建议，Bluesky 排队执行 |
 | `docs/architecture` | Runtime 架构设计（从旧仓库拷来的定稿） |
 | `docs/design` | 界面设计稿：88 张画板（`docs/design/canvas/*.dc.html`）和页面清单 |
@@ -46,9 +48,14 @@ Mac / Linux 上也能编译、跑测试（Runtime 也能跑起来，只是串口
 
 SignalR `/hubs/runtime`：客户端调 `Subscribe(deviceIds, tags)`（`"*"` 表示全部，返回当前快照），之后收 `TagsUpdated`（每 250ms 一批）；另外推 `DeviceStatusChanged`、`DevicesChanged`、`ChannelHealthChanged`、`RuntimeHeartbeat`（每 5 秒），流程的 `RunStateChanged`、`NodeStatusChanged`、`ProgressChanged`（最多每 250ms 一次）、`VariableChanged`、`InteractionRequested`、`InteractionResolved`。重连后要重新订阅，并重新取 `runs/current` 和 `interactions/pending`。
 
+项目（工艺存档）放在 Runtime 程序目录下的 `Projects` 文件夹（`Projects:Folder`）：`GET projects`、`GET projects/{id}`（存档原文）、`PUT projects/{id}`、`POST projects`、`DELETE projects/{id}`（移到 `.trash`，不真删）、`POST projects/{id}/deploy`、`GET deployment/canvas`（当前部署的画布布局）。
+
 ```powershell
 cd web; npm install; npm run dev     # http://localhost:5173，/api 和 /hubs 转给 Runtime
+npm run build                         # 打包进 Runtime 的 wwwroot，之后直接开 http://localhost:5080
 ```
+
+开发时 `http://localhost:5173/#board=Helm-FlowRun` 这样的地址会原样显示设计稿画板，方便和做好的页面对照。
 
 ```powershell
 cd services/doe; python -m venv .venv; .venv\Scripts\activate; pip install -e .
@@ -69,7 +76,11 @@ uvicorn app.main:app --port 5090
    - 检查点：节点开始 / 结束时写（合并太快的变化）；设备命令发出前和做完后**同步落盘**，做完的命令记成「已做完」，续跑时无论选哪种都不会重发（加料不会加两次）。还在执行时断电的命令，「从中断的节点续跑」会重发、「从下一个节点续跑」会跳过——由人看现场决定。
    - 保留的旧行为：一个分支在等待（倒计时、等稳定、条件确认）时，其它前台分支在节点之间停住（`Flows:PauseOtherBranchesDuringWaits`，默认开）；暂停时倒计时照走，只是不调度下一个节点。
    - 还没做的：实验记录 / 节点记录 / 设备数据写 MySQL（4.7）、自定义变量从 MySQL 读（先用 `Flows:Variables` 或启动参数）、控制权和权限（4.5、4.10）、报警（4.6，现在出错只进日志和运行状态）、和旧引擎的对比测试、DOE 的停留时间动态等待（参数覆盖已支持 `节点ID.WaitTime`）。
-6. 界面按 `docs/design` 的画板一页页做：先登录、我的项目、工艺画布、流程运行。
+6. 界面（第一批）：登录、我的项目、工艺画布、流程运行四页，从画板 `Helm-Login`、`Helm-Projects`、`Helm-MixCanvas`、`Helm-FlowRun`（暂停 / 出错按 `Helm-FlowPause`、`Helm-FlowError`）转出来再接真数据；共用顶栏、和 Runtime 失联时的横幅、SignalR 实时连接（运行状态、节点状态、变量、交互请求、设备状态、Tag 实时值）。**在 Mac 上连着模拟设备的 Runtime 实际点过**：登录 → 我的项目 → 打开 → 工艺画布（实时读数）→ 开始 → 流程运行（倒计时卡片、循环第几遍、变量）→ 做完。
+   - Runtime 补了项目存储（上面的 projects 接口）。
+   - 做不到的地方都写明了，没有编数字：还没有账号系统（登录不校验密码，页面上写着）；收藏 / 共享 / 模板 / 回收站、画布编辑（拖设备、画管道、撤销）、泳道视图、跳过这一步、运行记录、报警上下限都还没做（按钮灰着，提示「还没做」）；Runtime 不保存节点历史，运行页刷新后之前做过的步骤看不到；示例流程用的模拟反应器没有能画曲线的读数。
+   - HTLAB 字标是临时拼的（设计稿里的原图不在仓库里），拿到原图替换 `web/public/design/logo-htlab.svg`。
+   - 下一批：流程设计器（`Helm-Flow` 等）、画布编辑、设备面板、报警、控制权。
 
 ## 约定
 

@@ -49,6 +49,12 @@ var app = builder.Build();
 app.UseDefaultFiles();
 app.UseStaticFiles();   // wwwroot 放 web/ 打包出来的界面
 
+// 界面还没打包进来时，打开首页给一句提示（打包后 wwwroot/index.html 由上面的静态文件接管）
+if (!File.Exists(Path.Combine(app.Environment.WebRootPath ?? Path.Combine(AppContext.BaseDirectory, "wwwroot"), "index.html")))
+    app.MapGet("/", () => Results.Content(
+        "<!doctype html><meta charset=\"utf-8\"><title>智能流程控制系统</title><p>Runtime 在跑。界面还没打包进来：在 web/ 下运行 <code>npm run build</code>，再重启 Runtime。</p>",
+        "text/html; charset=utf-8"));
+
 app.MapGet("/api/v1/status", (RuntimeClock clock, IConfiguration cfg, IOptionsMonitor<DeviceHostOptions> devices) => new RuntimeStatus(
     Version: typeof(Program).Assembly.GetName().Version?.ToString() ?? "0.0.0",
     Station: cfg["Runtime:Station"] ?? "未命名工作站",
@@ -57,6 +63,7 @@ app.MapGet("/api/v1/status", (RuntimeClock clock, IConfiguration cfg, IOptionsMo
 
 app.MapDeviceEndpoints();
 app.MapFlowEndpoints();
+app.MapProjectEndpoints();
 app.MapHub<RuntimeHub>("/hubs/runtime");
 
 try

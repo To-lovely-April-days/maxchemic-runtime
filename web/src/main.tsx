@@ -1,10 +1,12 @@
 import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 import "./tokens.css";
+import "./design/design.css";
+import { Gallery } from "./Gallery";
 import App from "./App";
 
 createRoot(document.getElementById("root")!).render(
   <StrictMode>
-    <App />
+    {location.hash.startsWith("#board=") ? <Gallery name={decodeURIComponent(location.hash.slice(7))} /> : <App />}
   </StrictMode>,
 );

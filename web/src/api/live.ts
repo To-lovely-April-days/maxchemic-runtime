@@ -1,0 +1,190 @@
+import { HubConnection, HubConnectionBuilder, HubConnectionState, LogLevel } from "@microsoft/signalr";
+import { useEffect, useSyncExternalStore } from "react";
+import { api } from "./rest";
+import type {
+  DeviceDto, DeviceStatusChangedDto, FlowRunDto, InteractionRequestDto, InteractionResolvedDto, NodeStatusChangedDto,
+  RunProgressDto, RuntimeHeartbeatDto, TagDto, VariableChangedDto,
+} from "./types";
+
+/**
+ * 和 Runtime 的实时连接（SignalR /hubs/runtime，架构 4.8.2）。整个界面共用一条连接、一份状态。
+ * 连上 / 重连后先用 REST 取全量（当前运行、待回复的交互、设备、订阅的 Tag 快照），再收增量。
+ * 心跳超过 12 秒没收到算「和 Runtime 失联」：界面上所有读数要变灰（数据可能是旧的）。
+ */
+export type LiveState = {
+  connection: "connecting" | "online" | "offline";
+  lastHeartbeat: number | null;
+  run: FlowRunDto | null;
+  /** 当前运行里每个节点最近一次的状态（按节点 ID） */
+  nodes: Record<string, NodeStatusChangedDto>;
+  variables: Record<string, unknown>;
+  interactions: InteractionRequestDto[];
+  devices: DeviceDto[];
+  tags: Record<string, TagDto>;
+};
+
+const HEARTBEAT_LOST_MS = 12000;
+
+let state: LiveState = {
+  connection: "connecting", lastHeartbeat: null, run: null, nodes: {}, variables: {}, interactions: [], devices: [], tags: {},
+};
+const listeners = new Set<() => void>();
+function set(patch: Partial<LiveState> | ((s: LiveState) => Partial<LiveState>)) {
+  state = { ...state, ...(typeof patch === "function" ? patch(state) : patch) };
+  listeners.forEach((l) => l());
+}
+
+// ---- Tag 订阅（引用计数：页面挂上时订阅，卸下时取消） ----
+const deviceSubs = new Map<string, number>();
+const tagSubs = new Map<string, number>();
+
+let conn: HubConnection | null = null;
+
+function connection(): HubConnection {
+  if (conn) return conn;
+  conn = new HubConnectionBuilder()
+    .withUrl("/hubs/runtime")
+    .withAutomaticReconnect({ nextRetryDelayInMilliseconds: (c) => Math.min(10000, 1000 * 2 ** Math.min(c.previousRetryCount, 4)) })
+    .configureLogging(LogLevel.Warning)
+    .build();
+
+  conn.on("RuntimeHeartbeat", (_: RuntimeHeartbeatDto) => set({ lastHeartbeat: Date.now() }));
+  conn.on("RunStateChanged", (run: FlowRunDto) =>
+    set((s) => (s.run && s.run.runId !== run.runId ? { run, nodes: {}, variables: {} } : { run })));
+  conn.on("ProgressChanged", (p: RunProgressDto) =>
+    set((s) => (s.run && s.run.runId === p.runId ? { run: { ...s.run, completedNodes: p.completedNodes, totalNodes: p.totalNodes } } : {})));
+  conn.on("NodeStatusChanged", (e: NodeStatusChangedDto) =>
+    set((s) => (s.run && s.run.runId !== e.runId ? {} : { nodes: { ...s.nodes, [e.nodeId]: e } })));
+  conn.on("VariableChanged", (e: VariableChangedDto) =>
+    set((s) => (s.run && s.run.runId !== e.runId ? {} : { variables: { ...s.variables, [e.name]: e.value } })));
+  conn.on("InteractionRequested", (r: InteractionRequestDto) =>
+    set((s) => ({ interactions: [...s.interactions.filter((i) => i.interactionId !== r.interactionId), r] })));
+  conn.on("InteractionResolved", (r: InteractionResolvedDto) =>
+    set((s) => ({ interactions: s.interactions.filter((i) => i.interactionId !== r.interactionId) })));
+  conn.on("DeviceStatusChanged", (e: DeviceStatusChangedDto) =>
+    set((s) => ({ devices: s.devices.map((d) => (d.id === e.deviceId ? { ...d, state: e.state, driverStatus: e.driverStatus, lastError: e.lastError } : d)) })));
+  conn.on("DevicesChanged", () => void refreshDevices());
+  conn.on("TagsUpdated", (tags: TagDto[]) => mergeTags(tags));
+  conn.on("TagsRemoved", (names: string[]) =>
+    set((s) => {
+      const t = { ...s.tags };
+      names.forEach((n) => delete t[n]);
+      return { tags: t };
+    }));
+
+  conn.onreconnecting(() => set({ connection: "connecting" }));
+  conn.onreconnected(() => void afterConnect());
+  conn.onclose(() => {
+    set({ connection: "offline" });
+    setTimeout(start, 3000);
+  });
+  return conn;
+}
+
+/** 按时间戳合并：只用比手里新的值（订阅快照和推送可能先后颠倒）。 */
+function mergeTags(tags: TagDto[]) {
+  set((s) => {
+    const t = { ...s.tags };
+    for (const x of tags) {
+      const old = t[x.tag];
+      if (!old || old.timestamp <= x.timestamp) t[x.tag] = x;
+    }
+    return { tags: t };
+  });
+}
+
+async function refreshDevices() {
+  try {
+    set({ devices: await api.devices() });
+  } catch { /* 下次连上再取 */ }
+}
+
+async function afterConnect() {
+  set({ connection: "online", lastHeartbeat: Date.now() });
+  try {
+    const [run, interactions] = await Promise.all([api.currentRun(), api.pendingInteractions()]);
+    set((s) => ({ run, interactions, ...(run && s.run?.runId !== run.runId ? { nodes: {}, variables: {} } : {}) }));
+    if (run) set({ variables: await api.runVariables(run.runId) });
+  } catch { /* 心跳会告诉我们连没连上 */ }
+  await refreshDevices();
+  await resubscribe();
+}
+
+async function resubscribe() {
+  const c = conn;
+  if (!c || c.state !== HubConnectionState.Connected) return;
+  const devices = [...deviceSubs.keys()];
+  const tags = [...tagSubs.keys()];
+  if (devices.length === 0 && tags.length === 0) return;
+  try {
+    mergeTags(await c.invoke<TagDto[]>("Subscribe", devices, tags));
+  } catch { /* 重连后会再订阅 */ }
+}
+
+function start() {
+  const c = connection();
+  if (c.state !== HubConnectionState.Disconnected) return;
+  set({ connection: "connecting" });
+  c.start().then(afterConnect, () => {
+    set({ connection: "offline" });
+    setTimeout(start, 3000);
+  });
+}
+
+function subscribe(listener: () => void) {
+  listeners.add(listener);
+  start();
+  return () => listeners.delete(listener);
+}
+
+// 心跳超时：每秒检查一下，让依赖 runtimeLost 的界面刷新
+setInterval(() => {
+  if (state.lastHeartbeat && Date.now() - state.lastHeartbeat > HEARTBEAT_LOST_MS) listeners.forEach((l) => l());
+}, 1000);
+
+/** 整份实时状态（选一部分用 selector，避免无关的刷新）。 */
+export function useLive<T>(selector: (s: LiveState) => T): T {
+  return useSyncExternalStore(subscribe, () => selector(state));
+}
+
+/** 和 Runtime 失联了（连接断了，或者心跳超时）：读数都可能是旧的。 */
+export function useRuntimeLost(): boolean {
+  return useLive((s) => s.connection !== "online" || (s.lastHeartbeat != null && Date.now() - s.lastHeartbeat > HEARTBEAT_LOST_MS));
+}
+
+/** 页面挂上时订阅这些设备 / Tag 的实时值，卸下时取消。值从 useLive(s => s.tags) 取。 */
+export function useTagSubscription(deviceIds: string[], tags: string[] = []) {
+  const key = JSON.stringify([deviceIds, tags]);
+  useEffect(() => {
+    deviceIds.forEach((d) => deviceSubs.set(d, (deviceSubs.get(d) ?? 0) + 1));
+    tags.forEach((t) => tagSubs.set(t, (tagSubs.get(t) ?? 0) + 1));
+    void resubscribe();
+    return () => {
+      const gone: string[] = [];
+      const goneTags: string[] = [];
+      deviceIds.forEach((d) => {
+        const n = (deviceSubs.get(d) ?? 1) - 1;
+        if (n <= 0) { deviceSubs.delete(d); gone.push(d); } else deviceSubs.set(d, n);
+      });
+      tags.forEach((t) => {
+        const n = (tagSubs.get(t) ?? 1) - 1;
+        if (n <= 0) { tagSubs.delete(t); goneTags.push(t); } else tagSubs.set(t, n);
+      });
+      const c = conn;
+      if (c?.state === HubConnectionState.Connected && (gone.length || goneTags.length)) void c.invoke("Unsubscribe", gone, goneTags).catch(() => {});
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [key]);
+}
+
+/**
+ * 开始运行后用接口的返回值先把新运行放进来（推送可能还没到）。
+ * 同一次运行已经有了就不覆盖：推送比接口返回新（接口返回的是 Starting，推送可能已经是 Running）。
+ */
+export function setRun(run: FlowRunDto | null) {
+  set((s) => {
+    if (!run) return { run: null };
+    if (s.run && s.run.runId === run.runId) return {};
+    return { run, nodes: {}, variables: {} };
+  });
+}

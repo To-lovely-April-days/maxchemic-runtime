@@ -1,0 +1,288 @@
+{
+  "Id": "ea3d5955-e49b-5d9c-b1d2-02c6b4d38f53",
+  "Name": "升温后连续反应",
+  "Description": "示例项目",
+  "Version": "1.0",
+  "ProjectType": "MaxChemical",
+  "CanvasDesign": {
+    "Name": "画布设计",
+    "Devices": [
+      {
+        "DeviceId": "feed1",
+        "DeviceName": "两液一气进料系统",
+        "DeviceType": "TwoLiquidOneGasFeedSystem_ModbusRTU",
+        "X": 40,
+        "Y": 160,
+        "Width": 140,
+        "Height": 120,
+        "Parameters": {}
+      },
+      {
+        "DeviceId": "pump1",
+        "DeviceName": "精睿柱塞泵",
+        "DeviceType": "JingRuiPump_ModbusRTU",
+        "X": 300,
+        "Y": 170,
+        "Width": 120,
+        "Height": 100,
+        "Parameters": {}
+      },
+      {
+        "DeviceId": "sic1",
+        "DeviceName": "碳化硅微反应器",
+        "DeviceType": "SiliconCarbideChip_ModbusRTU",
+        "X": 540,
+        "Y": 150,
+        "Width": 160,
+        "Height": 140,
+        "Parameters": {}
+      },
+      {
+        "DeviceId": "furnace1",
+        "DeviceName": "管式高温炉",
+        "DeviceType": "HighTempFurnace_ModbusRTU",
+        "X": 820,
+        "Y": 160,
+        "Width": 160,
+        "Height": 120,
+        "Parameters": {}
+      },
+      {
+        "DeviceId": "reactor1",
+        "DeviceName": "模拟反应器",
+        "DeviceType": "SimulatedProcessDevice",
+        "X": 540,
+        "Y": 360,
+        "Width": 160,
+        "Height": 120,
+        "Parameters": {}
+      }
+    ],
+    "Pipes": [
+      {
+        "PipeId": "p1",
+        "PipeType": "Straight",
+        "X": 180,
+        "Y": 215,
+        "PipeWidth": 10,
+        "RotationAngle": 0,
+        "PipeLength": 120
+      },
+      {
+        "PipeId": "p2",
+        "PipeType": "Straight",
+        "X": 420,
+        "Y": 215,
+        "PipeWidth": 10,
+        "RotationAngle": 0,
+        "PipeLength": 120
+      },
+      {
+        "PipeId": "p3",
+        "PipeType": "Straight",
+        "X": 700,
+        "Y": 215,
+        "PipeWidth": 10,
+        "RotationAngle": 0,
+        "PipeLength": 120
+      },
+      {
+        "PipeId": "p4",
+        "PipeType": "Straight",
+        "X": 615,
+        "Y": 290,
+        "PipeWidth": 10,
+        "RotationAngle": 90,
+        "PipeLength": 70
+      }
+    ],
+    "DeviceDisplayNames": {
+      "feed1": "两液一气进料系统#1",
+      "pump1": "精睿柱塞泵#1",
+      "sic1": "碳化硅微反应器#1",
+      "furnace1": "管式高温炉#1",
+      "reactor1": "模拟反应器#1"
+    },
+    "CanvasWidth": 1200,
+    "CanvasHeight": 520
+  },
+  "FlowDesign": {
+    "Id": "7f89b3e4-3a6d-5b68-9693-ab33eec05ede",
+    "Name": "升温后连续反应",
+    "CommandNodes": [
+      {
+        "NodeId": "n1",
+        "DisplayName": "设流速",
+        "CommandType": "DeviceCommand",
+        "DeviceCommandName": "设置流量",
+        "BoundDeviceId": "reactor1",
+        "ParameterOverrides": {
+          "TargetFlow": "2"
+        },
+        "Children": [],
+        "ExecutionProperties": {}
+      },
+      {
+        "NodeId": "n2",
+        "DisplayName": "两路同时",
+        "CommandType": "LogicCommand",
+        "LogicCommandType": "Parallel",
+        "LogicCommandProperties": {
+          "WaitStrategy": "WaitAll",
+          "MaxParallelCount": 2
+        },
+        "Children": [
+          {
+            "NodeId": "n3",
+            "DisplayName": "升温到 280 ℃",
+            "CommandType": "DeviceCommand",
+            "DeviceCommandName": "设置温度",
+            "BoundDeviceId": "reactor1",
+            "ParameterOverrides": {
+              "TargetTemperature": "280"
+            },
+            "Children": [],
+            "ExecutionProperties": {
+              "BranchIndex": 0
+            }
+          },
+          {
+            "NodeId": "n4",
+            "DisplayName": "设背压",
+            "CommandType": "DeviceCommand",
+            "DeviceCommandName": "设置氢气流量",
+            "BoundDeviceId": "reactor1",
+            "ParameterOverrides": {
+              "TargetH2Flow": "50"
+            },
+            "Children": [],
+            "ExecutionProperties": {
+              "BranchIndex": 1
+            }
+          }
+        ],
+        "ExecutionProperties": {}
+      },
+      {
+        "NodeId": "n5",
+        "DisplayName": "等待",
+        "CommandType": "LogicCommand",
+        "LogicCommandType": "Wait",
+        "LogicCommandProperties": {
+          "WaitTime": 10,
+          "TimeUnit": "Seconds",
+          "ConditionLeftVariable": "",
+          "Description": "等待"
+        },
+        "Children": [],
+        "ExecutionProperties": {}
+      },
+      {
+        "NodeId": "n6",
+        "DisplayName": "重复 3 次",
+        "CommandType": "LogicCommand",
+        "LogicCommandType": "Loop",
+        "LogicCommandProperties": {
+          "LoopType": "FixedCount",
+          "LoopCount": "3",
+          "WaitTime": 0
+        },
+        "Children": [
+          {
+            "NodeId": "n7",
+            "DisplayName": "读温度",
+            "CommandType": "DeviceCommand",
+            "DeviceCommandName": "获取温度数据",
+            "BoundDeviceId": "reactor1",
+            "ParameterOverrides": {},
+            "Children": [],
+            "ExecutionProperties": {
+              "LoopChildIndex": 0
+            }
+          },
+          {
+            "NodeId": "n8",
+            "DisplayName": "记一笔",
+            "CommandType": "LogicCommand",
+            "LogicCommandType": "SetVariable",
+            "LogicCommandProperties": {
+              "VariableName": "${T1}",
+              "VariableValue": "模拟反应器#1.获取温度数据.Temperature",
+              "VariableType": "Number"
+            },
+            "Children": [],
+            "ExecutionProperties": {
+              "LoopChildIndex": 1
+            }
+          },
+          {
+            "NodeId": "n9",
+            "DisplayName": "如果 T1 > 80 ℃",
+            "CommandType": "LogicCommand",
+            "LogicCommandType": "If",
+            "LogicCommandProperties": {
+              "LeftOperand": "$T1",
+              "Operator": "GreaterThan",
+              "RightOperand": "80"
+            },
+            "Children": [
+              {
+                "NodeId": "n10",
+                "DisplayName": "流速减 0.2",
+                "CommandType": "DeviceCommand",
+                "DeviceCommandName": "设置流量",
+                "BoundDeviceId": "reactor1",
+                "ParameterOverrides": {
+                  "TargetFlow": "1.8"
+                },
+                "Children": [],
+                "ExecutionProperties": {
+                  "BranchType": "True"
+                }
+              }
+            ],
+            "ExecutionProperties": {
+              "LoopChildIndex": 2
+            }
+          },
+          {
+            "NodeId": "n11",
+            "DisplayName": "稳一会儿",
+            "CommandType": "LogicCommand",
+            "LogicCommandType": "Wait",
+            "LogicCommandProperties": {
+              "WaitTime": 5,
+              "TimeUnit": "Seconds",
+              "ConditionLeftVariable": "",
+              "Description": "稳一会儿"
+            },
+            "Children": [],
+            "ExecutionProperties": {
+              "LoopChildIndex": 3
+            }
+          }
+        ],
+        "ExecutionProperties": {}
+      },
+      {
+        "NodeId": "n12",
+        "DisplayName": "停",
+        "CommandType": "DeviceCommand",
+        "DeviceCommandName": "停止",
+        "BoundDeviceId": "reactor1",
+        "ParameterOverrides": {},
+        "Children": [],
+        "ExecutionProperties": {}
+      },
+      {
+        "NodeId": "n13",
+        "DisplayName": "结束",
+        "CommandType": "LogicCommand",
+        "LogicCommandType": "End",
+        "LogicCommandProperties": {},
+        "Children": [],
+        "ExecutionProperties": {}
+      }
+    ]
+  }
+}

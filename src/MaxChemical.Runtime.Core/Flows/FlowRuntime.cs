@@ -91,6 +91,9 @@ public sealed class FlowRuntime : IRunObserver, IFlowRunControl
 
     public FlowDefinition? GetFlow() => _deployment?.Compile.Flow;
 
+    /// <summary>当前部署的存档（画布布局等，界面用）。</summary>
+    public ProjectArchive? GetDeployedArchive() => _deployment?.Archive;
+
     /// <summary>
     /// 部署一份存档：（可选）按存档重新部署设备，再把流程编译成 FlowDefinition。
     /// 有运行没结束时不允许（设备注册表也会拒绝）。编译有错误时照样保存部署结果（界面要显示错误），但不能运行。

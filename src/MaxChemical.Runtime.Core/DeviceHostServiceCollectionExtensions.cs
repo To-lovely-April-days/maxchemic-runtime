@@ -42,6 +42,9 @@ public static class DeviceHostServiceCollectionExtensions
         services.AddSingleton<CheckpointStore>();
         services.AddSingleton<FlowRuntime>();
         services.AddHostedService<FlowRuntimeHost>();
+
+        services.Configure<Projects.ProjectOptions>(configuration.GetSection(Projects.ProjectOptions.Section));
+        services.AddSingleton<Projects.ProjectStore>();
         return services;
     }
 }

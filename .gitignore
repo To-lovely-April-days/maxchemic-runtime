@@ -384,3 +384,8 @@ __pycache__/
 
 # 驱动测试台对不上时写出的本次结果
 *.actual.txt
+
+# web/ 打包出来的界面（npm run build 生成）
+src/MaxChemical.Runtime/wwwroot/
+# 本机的预览启动配置（里面是本机的 node 路径）
+.claude/launch.json

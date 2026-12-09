@@ -1,0 +1,78 @@
+import { css } from "../design/css";
+import { t as tt } from "../i18n";
+import { useLive, useRuntimeLost } from "../api/live";
+import { currentUser, go, signOut, type Route } from "./router";
+
+/** 顶栏（从设计稿画板的 header 原样拿来）。还没做的页面按钮是灰的，点不了。 */
+type Item = { label: string; icon: string; route?: Route; match?: Route[] };
+const ITEMS: Item[] = [
+  { label: "工艺设计", icon: "account_tree", route: "projects", match: ["projects", "canvas"] },
+  { label: "流程设计", icon: "schema", route: "run", match: ["run"] },
+  { label: "DOE", icon: "experiment" },
+  { label: "3D 实验室", icon: "view_in_ar" },
+  { label: "历史实验", icon: "history" },
+  { label: "数据", icon: "monitoring" },
+  { label: "工具", icon: "settings" },
+];
+
+export function TopBar({ route }: { route: Route }) {
+  const devices = useLive((s) => s.devices);
+  const lost = useRuntimeLost();
+  const online = devices.filter((d) => d.state === "Connected").length;
+  const user = currentUser();
+
+  return (
+    <header className="top" style={css("flex: none")}>
+      <div className="brand">
+        <img src="/design/logo-htlab.svg" alt="HTLAB" />
+        <b>{tt("智能流程控制系统")}</b>
+      </div>{" "}
+      <nav className="nav" aria-label={tt("页面")}>
+        {ITEMS.map((it) => {
+          const on = it.match?.includes(route) ?? false;
+          return (
+            <button
+              key={it.label}
+              type="button"
+              className={on ? "on" : undefined}
+              disabled={!it.route}
+              title={it.route ? undefined : tt("这一页还没做")}
+              style={it.route ? undefined : css("opacity: .45; cursor: default")}
+              onClick={() => it.route && go(it.route)}
+            >
+              <span className="ic">
+                <span className={on ? "ms " : "ms line"} aria-hidden="true" style={css(on ? "font-size: 18px;" : "font-size: 20px;")}>{it.icon}</span>
+              </span>
+              {tt(it.label)}
+            </button>
+          );
+        })}
+      </nav>{" "}
+      <span style={css("flex: 1")}></span>{" "}
+      <span style={css("display: flex; align-items: center; gap: 6px; font-size: 12px; color: var(--text-2)")} title={lost ? tt("和 Runtime 失联：读数可能是旧的") : undefined}>
+        <span
+          className="dot"
+          style={css(lost ? "width: 7px; height: 7px; background: var(--red); box-shadow: 0 0 0 3px rgba(196,38,38,0.14)" : "width: 7px; height: 7px; background: var(--green); box-shadow: 0 0 0 3px rgba(8,122,69,0.14)")}
+        ></span>
+        {lost ? tt("和 Runtime 失联") : `${online}/${devices.length} ${tt("在线")}`}
+      </span>{" "}
+      <button type="button" title={tt("投放到大屏（还没做）")} aria-label={tt("投放到大屏")} disabled style={css("color: var(--slate); opacity: .45")}>
+        <span className="ms line" aria-hidden="true" style={css("font-size: 22px;")}>{"cast"}</span>
+      </button>{" "}
+      <button type="button" title={tt("语言（还没做）")} aria-label={tt("语言")} disabled style={css("color: var(--slate); opacity: .45")}>
+        <span className="ms line" aria-hidden="true" style={css("font-size: 22px;")}>{"translate"}</span>
+      </button>{" "}
+      <button type="button" title={tt("帮助（还没做）")} aria-label={tt("帮助")} disabled style={css("color: var(--slate); opacity: .45")}>
+        <span className="ms line" aria-hidden="true" style={css("font-size: 22px;")}>{"help"}</span>
+      </button>{" "}
+      <button
+        type="button"
+        onClick={() => { signOut(); go("login"); }}
+        style={css("width: 36px; height: 36px; border-radius: 50%; background: var(--ind-soft); color: var(--ind-deep); display: flex; align-items: center; justify-content: center; font-weight: 600")}
+        title={user ? `${user} · ${tt("点一下退出")}` : tt("未登录")}
+      >
+        {user ? user.slice(0, 1) : <span className="ms " aria-hidden="true" style={css("font-size: 20px;")}>{"person"}</span>}
+      </button>
+    </header>
+  );
+}
