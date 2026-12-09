@@ -1,0 +1,15 @@
+[project]
+name = "maxchemic-doe"
+version = "0.1.0"
+description = "DOE 和调度服务：Ax（BoTorch / GPyTorch）出实验建议，Bluesky 负责排队执行，由 C# Runtime 调用"
+requires-python = ">=3.11"
+dependencies = [
+  "ax-platform>=0.4",
+  "bluesky>=1.13",
+  "fastapi>=0.115",
+  "uvicorn>=0.32",
+]
+
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"

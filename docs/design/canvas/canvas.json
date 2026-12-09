@@ -1,0 +1,722 @@
+{
+ "v": 3,
+ "createdOnFiles": {
+  "v": 1,
+  "at": "2026-12-09T08:00:00Z"
+ },
+ "title": "MaxChemic 界面重设计",
+ "launch": {
+  "view": "canvas"
+ },
+ "pages": [],
+ "boards": {
+  "Helm-Brand.dc.html": {
+   "x": 1804,
+   "y": 1275,
+   "w": 1704,
+   "h": 1015,
+   "title": "工艺 2 · 工艺设计器（空画布）"
+  },
+  "Helm-MixCanvas.dc.html": {
+   "x": 3608,
+   "y": 1275,
+   "w": 1704,
+   "h": 1015,
+   "title": "工艺 3 · 工艺画布 · 运行中，每台设备用自己的读数排法"
+  },
+  "Helm-Curve.dc.html": {
+   "x": 5412,
+   "y": 1275,
+   "w": 1704,
+   "h": 1015,
+   "title": "工艺 4 · 点一个读数，弹出曲线"
+  },
+  "Helm-Flow.dc.html": {
+   "x": 0,
+   "y": 5100,
+   "w": 1704,
+   "h": 1015,
+   "title": "流程设计 1 · 泳道 · 指令 / 泳道 / 这一步的参数"
+  },
+  "Helm-StyleLib.dc.html": {
+   "x": 7216,
+   "y": 1275,
+   "w": 1704,
+   "h": 1015,
+   "title": "工艺 5 · 读数排法库 · 8 种"
+  },
+  "Helm-DevShow.dc.html": {
+   "x": 0,
+   "y": 2550,
+   "w": 1704,
+   "h": 1015,
+   "title": "设备属性 1 · 画布上显示（选参数、主读数、排法）"
+  },
+  "Helm-DevDebug.dc.html": {
+   "x": 1804,
+   "y": 2550,
+   "w": 1704,
+   "h": 1015,
+   "title": "设备属性 2 · 调试"
+  },
+  "Helm-DevConn.dc.html": {
+   "x": 3608,
+   "y": 2550,
+   "w": 1704,
+   "h": 1015,
+   "title": "设备属性 3 · 连接设置"
+  },
+  "Helm-FlowRun.dc.html": {
+   "x": 0,
+   "y": 11195,
+   "w": 1704,
+   "h": 1015,
+   "title": "流程运行 1 · 运行中 · 步骤条 / 带阶段的曲线 / 这一步和自动停下的条件"
+  },
+  "Helm-FlowPause.dc.html": {
+   "x": 5412,
+   "y": 11195,
+   "w": 1704,
+   "h": 1015,
+   "title": "流程运行 4 · 自己暂停 · 设备断了，自己停下"
+  },
+  "Helm-FlowError.dc.html": {
+   "x": 7216,
+   "y": 11195,
+   "w": 1704,
+   "h": 1015,
+   "title": "流程运行 5 · 出错 · 一步没做成，等人处理"
+  },
+  "Helm-FlowList.dc.html": {
+   "x": 1804,
+   "y": 5100,
+   "w": 1704,
+   "h": 1015,
+   "title": "流程设计 2 · 列表视图"
+  },
+  "Helm-FlowTime.dc.html": {
+   "x": 3608,
+   "y": 5100,
+   "w": 1704,
+   "h": 1015,
+   "title": "流程设计 3 · 时间线视图"
+  },
+  "Helm-FlowRemote.dc.html": {
+   "x": 0,
+   "y": 17495,
+   "w": 1704,
+   "h": 1015,
+   "title": "控制权 1 · 远程打开运行中的流程 · 只能看"
+  },
+  "Helm-CtrlAsk.dc.html": {
+   "x": 1804,
+   "y": 17495,
+   "w": 1704,
+   "h": 1015,
+   "title": "控制权 2 · 申请控制 · 远程填申请"
+  },
+  "Helm-CtrlGrant.dc.html": {
+   "x": 5412,
+   "y": 17495,
+   "w": 1704,
+   "h": 1015,
+   "title": "控制权 4 · 申请控制 · 现场收到，同意或不同意"
+  },
+  "Helm-CtrlOn.dc.html": {
+   "x": 0,
+   "y": 18630,
+   "w": 1704,
+   "h": 1015,
+   "title": "控制权 8 · 申请控制 · 远程在控制，现场随时能收回"
+  },
+  "Helm-CtrlField.dc.html": {
+   "x": 1804,
+   "y": 18630,
+   "w": 1704,
+   "h": 1015,
+   "title": "控制权 9 · 现场 · 控制在远程，随时能收回"
+  },
+  "Helm-CtrlTaken.dc.html": {
+   "x": 3608,
+   "y": 18630,
+   "w": 1704,
+   "h": 1015,
+   "title": "控制权 10 · 远程 · 现场收回了控制"
+  },
+  "Helm-CtrlLost.dc.html": {
+   "x": 5412,
+   "y": 18630,
+   "w": 1704,
+   "h": 1015,
+   "title": "控制权 11 · 远程 · 断线，控制自动交回现场"
+  },
+  "Helm-BigScreen.dc.html": {
+   "x": 9020,
+   "y": 11195,
+   "w": 1920,
+   "h": 1080,
+   "title": "流程运行 6 · 投放到大屏 · 1920×1080，只显示"
+  },
+  "Helm-CtrlWait.dc.html": {
+   "x": 3608,
+   "y": 17495,
+   "w": 1704,
+   "h": 1015,
+   "title": "控制权 3 · 申请控制 · 远程等现场回应"
+  },
+  "Helm-CtrlDenied.dc.html": {
+   "x": 9020,
+   "y": 17495,
+   "w": 1704,
+   "h": 1015,
+   "title": "控制权 6 · 申请控制 · 现场没同意"
+  },
+  "Helm-CtrlTimeout.dc.html": {
+   "x": 10824,
+   "y": 17495,
+   "w": 1704,
+   "h": 1015,
+   "title": "控制权 7 · 申请控制 · 现场 60 s 没回应"
+  },
+  "Helm-CtrlDeny.dc.html": {
+   "x": 7216,
+   "y": 17495,
+   "w": 1704,
+   "h": 1015,
+   "title": "控制权 5 · 申请控制 · 现场点了不同意，写理由"
+  },
+  "Helm-PauseAsk.dc.html": {
+   "x": 1804,
+   "y": 11195,
+   "w": 1704,
+   "h": 1015,
+   "title": "流程运行 2 · 手动暂停 · 点暂停后确认怎么停"
+  },
+  "Helm-PauseManual.dc.html": {
+   "x": 3608,
+   "y": 11195,
+   "w": 1704,
+   "h": 1015,
+   "title": "流程运行 3 · 手动暂停中 · 数据照常，等人接着跑"
+  },
+  "Helm-Data.dc.html": {
+   "w": 1704,
+   "h": 1015,
+   "title": "数据 1 · 一起看 · 从运行里挑多个字段，同单位一格，时间轴对齐",
+   "x": 1804,
+   "y": 12535
+  },
+  "Helm-DoeNew.dc.html": {
+   "w": 1704,
+   "h": 1015,
+   "title": "DOE 2 · 新建 · 从流程里挑变量、定范围和目标",
+   "x": 1804,
+   "y": 13810
+  },
+  "Helm-DoeRun.dc.html": {
+   "w": 1704,
+   "h": 1015,
+   "title": "DOE 3 · 进行中 · 每一次、下一组建议、模型觉得哪里好",
+   "x": 3608,
+   "y": 13810
+  },
+  "Helm-DoeDone.dc.html": {
+   "x": 7216,
+   "y": 13810,
+   "w": 1704,
+   "h": 1015,
+   "title": "DOE 5 · 做完了 · 最好参数、变量影响、模型靠不靠谱"
+  },
+  "Helm-DoeList.dc.html": {
+   "w": 1704,
+   "h": 1015,
+   "title": "DOE 1 · 列表 · 所有 DOE 的进度",
+   "x": 0,
+   "y": 13810
+  },
+  "Helm-DoeFill.dc.html": {
+   "w": 1704,
+   "h": 1015,
+   "title": "DOE 4 · 填结果 · 一次填几个分析值、检查、算不算进模型",
+   "x": 5412,
+   "y": 13810
+  },
+  "Helm-DataCompare.dc.html": {
+   "x": 3608,
+   "y": 12535,
+   "w": 1704,
+   "h": 1015,
+   "title": "数据 2 · 两次运行对比 · A 实线、B 虚线，参数差在哪"
+  },
+  "Helm-Alarm.dc.html": {
+   "w": 1704,
+   "h": 1015,
+   "title": "报警 1 · 报警中心 · 按级别排、确认、屏蔽、看详情",
+   "x": 0,
+   "y": 12535
+  },
+  "Helm-Queue.dc.html": {
+   "w": 1704,
+   "h": 1015,
+   "title": "流程设计 4 · 排队和无人值守 · DOE 自动接上、原料检查、夜里的规则",
+   "x": 5412,
+   "y": 5100
+  },
+  "Helm-History.dc.html": {
+   "w": 1704,
+   "h": 1015,
+   "title": "历史实验 1 · 每一次运行 · 按天列出、概要、结果、操作记录",
+   "x": 5412,
+   "y": 12535
+  },
+  "Helm-Users.dc.html": {
+   "w": 1704,
+   "h": 1015,
+   "title": "系统 1 · 用户和权限 · 人、角色、每种角色能做什么",
+   "x": 0,
+   "y": 19905
+  },
+  "Helm-SignStop.dc.html": {
+   "x": 9020,
+   "y": 19905,
+   "w": 1704,
+   "h": 1015,
+   "title": "系统 6 · 签名 · 停止整个流程前要签名"
+  },
+  "Helm-Audit.dc.html": {
+   "x": 10824,
+   "y": 19905,
+   "w": 1704,
+   "h": 1015,
+   "title": "系统 7 · 审计记录 · 只能看，签名、改前改后、校验"
+  },
+  "Helm-Xiaotong.dc.html": {
+   "w": 1704,
+   "h": 1015,
+   "title": "小桐 1 · 问 T1 为什么超了：对数据、给看法、动设备要确认",
+   "x": 0,
+   "y": 16220
+  },
+  "Helm-XtFlow.dc.html": {
+   "x": 1804,
+   "y": 16220,
+   "w": 1704,
+   "h": 1015,
+   "title": "小桐 2 · 一句话写流程：草稿、替你定的、检查"
+  },
+  "Helm-XtDoe.dc.html": {
+   "x": 3608,
+   "y": 16220,
+   "w": 1704,
+   "h": 1015,
+   "title": "小桐 3 · 解释 DOE 为什么这样建议"
+  },
+  "Helm-Projects.dc.html": {
+   "w": 1704,
+   "h": 1015,
+   "title": "工艺 1 · 我的项目 · 没有流程在跑时打开软件就是这页",
+   "x": 0,
+   "y": 1275
+  },
+  "Helm-LgIf.dc.html": {
+   "w": 1704,
+   "h": 1015,
+   "title": "指令属性 1 · 如果 · 条件、读数旧了怎么办、两条去路",
+   "x": 0,
+   "y": 6375
+  },
+  "Helm-LgRepeat.dc.html": {
+   "w": 1704,
+   "h": 1015,
+   "title": "指令属性 2 · 重复 · 次数、提前结束、每遍都能接着跑",
+   "x": 1804,
+   "y": 6375
+  },
+  "Helm-LgPar.dc.html": {
+   "w": 1704,
+   "h": 1015,
+   "title": "指令属性 3 · 两路同时 · 什么时候往下走、一路出错",
+   "x": 3608,
+   "y": 6375
+  },
+  "Helm-LgWait.dc.html": {
+   "w": 1704,
+   "h": 1015,
+   "title": "指令属性 4 · 等到条件成立 · 最多等、等不到、读数断了",
+   "x": 5412,
+   "y": 6375
+  },
+  "Helm-GnWait.dc.html": {
+   "w": 1704,
+   "h": 1015,
+   "title": "指令属性 5 · 等待 · 等多久、倒计时、接着跑怎么算",
+   "x": 0,
+   "y": 7510
+  },
+  "Helm-GnVar.dc.html": {
+   "w": 1704,
+   "h": 1015,
+   "title": "指令属性 6 · 设变量 · 算式、不能超出、用在哪",
+   "x": 1804,
+   "y": 7510
+  },
+  "Helm-GnLog.dc.html": {
+   "w": 1704,
+   "h": 1015,
+   "title": "指令属性 7 · 记一笔 · 记哪些、怎么记、当成 DOE 结果",
+   "x": 3608,
+   "y": 7510
+  },
+  "Helm-GnNote.dc.html": {
+   "w": 1704,
+   "h": 1015,
+   "title": "指令属性 8 · 发通知 · 发给谁、说什么、夜里",
+   "x": 5412,
+   "y": 7510
+  },
+  "Helm-DvFlow.dc.html": {
+   "w": 1704,
+   "h": 1015,
+   "title": "指令属性 9 · 柱塞泵 · 设流速（驱动给范围和完成判断）",
+   "x": 0,
+   "y": 8645
+  },
+  "Helm-DvRead.dc.html": {
+   "w": 1704,
+   "h": 1015,
+   "title": "指令属性 10 · 碳化硅 · 读温度（读哪几路、存进变量）",
+   "x": 1804,
+   "y": 8645
+  },
+  "Helm-DvBp.dc.html": {
+   "w": 1704,
+   "h": 1015,
+   "title": "指令属性 11 · 碳化硅 · 设背压（驱动的模式选项）",
+   "x": 3608,
+   "y": 8645
+  },
+  "Helm-DvP8.dc.html": {
+   "w": 1704,
+   "h": 1015,
+   "title": "指令属性 12 · 八通道 · 设各通道（驱动按通道生成表）",
+   "x": 5412,
+   "y": 8645
+  },
+  "Helm-Interlock.dc.html": {
+   "w": 1704,
+   "h": 1015,
+   "title": "联锁 1 · 因果表，画布只标编号",
+   "x": 0,
+   "y": 3825
+  },
+  "Helm-InterlockEdit.dc.html": {
+   "w": 1704,
+   "h": 1015,
+   "title": "联锁 2 · 在因果表里加一行",
+   "x": 1804,
+   "y": 3825
+  },
+  "Helm-IlBypass.dc.html": {
+   "x": 3608,
+   "y": 3825,
+   "w": 1704,
+   "h": 1015,
+   "title": "联锁 3 · 旁路要两个人签、到时间自动恢复"
+  },
+  "Helm-IlReset.dc.html": {
+   "x": 5412,
+   "y": 3825,
+   "w": 1704,
+   "h": 1015,
+   "title": "联锁 4 · 现场复位：先查、再签"
+  },
+  "Helm-FlowPublish.dc.html": {
+   "w": 1704,
+   "h": 1015,
+   "title": "流程审核 2 · 审核发布 · 起草人签了、审核人再签",
+   "x": 1804,
+   "y": 9920
+  },
+  "Helm-FlowSubmit.dc.html": {
+   "w": 1704,
+   "h": 1015,
+   "title": "流程审核 1 · 提交审核 · 每处改动写为什么、签名",
+   "x": 0,
+   "y": 9920
+  },
+  "Helm-FlowReturned.dc.html": {
+   "w": 1704,
+   "h": 1015,
+   "title": "流程审核 3 · 被退回 · 一处一处看意见、改完再提交",
+   "x": 3608,
+   "y": 9920
+  },
+  "Helm-DevScreen.dc.html": {
+   "w": 1704,
+   "h": 1015,
+   "title": "设备属性 4 · 设备屏幕（和机器面板一样）",
+   "x": 5412,
+   "y": 2550
+  },
+  "Helm-Login.dc.html": {
+   "x": 0,
+   "y": 0,
+   "w": 960,
+   "h": 600,
+   "title": "登录 1 · 登录窗口 · 黑白小窗口，机械臂暗纹"
+  },
+  "Helm-UserMenu.dc.html": {
+   "x": 1060,
+   "y": 0,
+   "w": 1704,
+   "h": 1015,
+   "title": "登录 2 · 账号菜单 · 锁屏、换人、改密码"
+  },
+  "Helm-Lock.dc.html": {
+   "x": 2864,
+   "y": 0,
+   "w": 1704,
+   "h": 1015,
+   "title": "登录 3 · 锁屏 · 流程照常跑，只能看，报警不挡"
+  },
+  "Helm-FirstRun.dc.html": {
+   "x": 4668,
+   "y": 0,
+   "w": 1704,
+   "h": 1015,
+   "title": "登录 4 · 第一次打开 · 三步引导和示例项目"
+  },
+  "Helm-FlowReply.dc.html": {
+   "x": 5412,
+   "y": 9920,
+   "w": 1704,
+   "h": 1015,
+   "title": "流程审核 4 · 回复审核意见 · 来回记录、说明理由"
+  },
+  "Helm-DoeEdit.dc.html": {
+   "x": 0,
+   "y": 14945,
+   "w": 1704,
+   "h": 1015,
+   "title": "DOE 8 · 中途改 · 改范围、加变量、停掉"
+  },
+  "Helm-Materials.dc.html": {
+   "x": 7216,
+   "y": 5100,
+   "w": 1704,
+   "h": 1015,
+   "title": "流程设计 5 · 原料和试剂 · 余量、够不够、补料"
+  },
+  "Helm-SetNotify.dc.html": {
+   "x": 1804,
+   "y": 21040,
+   "w": 1704,
+   "h": 1015,
+   "title": "系统 9 · 设置 · 通知（发给谁、夜里）"
+  },
+  "Helm-SetData.dc.html": {
+   "x": 3608,
+   "y": 21040,
+   "w": 1704,
+   "h": 1015,
+   "title": "系统 10 · 设置 · 数据和备份"
+  },
+  "Helm-SetDrivers.dc.html": {
+   "x": 5412,
+   "y": 21040,
+   "w": 1704,
+   "h": 1015,
+   "title": "系统 11 · 设置 · 设备驱动（插件）"
+  },
+  "Helm-ReportExport.dc.html": {
+   "x": 7216,
+   "y": 12535,
+   "w": 1704,
+   "h": 1015,
+   "title": "历史实验 2 · 导出实验报告 · 选内容、预览、带校验码"
+  },
+  "Helm-FlowDiff.dc.html": {
+   "x": 7216,
+   "y": 9920,
+   "w": 1704,
+   "h": 1015,
+   "title": "流程审核 5 · 版本对比 · v7 和 v8 一步一步对"
+  },
+  "Helm-MatNew.dc.html": {
+   "x": 9020,
+   "y": 5100,
+   "w": 1704,
+   "h": 1015,
+   "title": "流程设计 6 · 登记新原料"
+  },
+  "Helm-DoeEditVar.dc.html": {
+   "x": 1804,
+   "y": 14945,
+   "w": 1704,
+   "h": 1015,
+   "title": "DOE 9 · 中途改 · 加或去掉变量"
+  },
+  "Helm-DoeEditGoal.dc.html": {
+   "x": 3608,
+   "y": 14945,
+   "w": 1704,
+   "h": 1015,
+   "title": "DOE 10 · 中途改 · 次数和目标"
+  },
+  "Helm-DoeStop.dc.html": {
+   "x": 5412,
+   "y": 14945,
+   "w": 1704,
+   "h": 1015,
+   "title": "DOE 11 · 中途改 · 停掉"
+  },
+  "Helm-UserAdd.dc.html": {
+   "x": 1804,
+   "y": 19905,
+   "w": 1704,
+   "h": 1015,
+   "title": "系统 2 · 加一个人"
+  },
+  "Helm-UserRole.dc.html": {
+   "x": 3608,
+   "y": 19905,
+   "w": 1704,
+   "h": 1015,
+   "title": "系统 3 · 改角色 · 可临时提权"
+  },
+  "Helm-UserReset.dc.html": {
+   "x": 5412,
+   "y": 19905,
+   "w": 1704,
+   "h": 1015,
+   "title": "系统 4 · 重设密码"
+  },
+  "Helm-UserOff.dc.html": {
+   "x": 7216,
+   "y": 19905,
+   "w": 1704,
+   "h": 1015,
+   "title": "系统 5 · 停用账号 · 手上的事交给谁"
+  },
+  "Helm-SetGeneral.dc.html": {
+   "x": 0,
+   "y": 21040,
+   "w": 1704,
+   "h": 1015,
+   "title": "系统 8 · 设置 · 通用（语言、单位）"
+  },
+  "Helm-SetAbout.dc.html": {
+   "x": 7216,
+   "y": 21040,
+   "w": 1704,
+   "h": 1015,
+   "title": "系统 12 · 设置 · 关于（版本、许可）"
+  },
+  "Helm-DoeWriteBack.dc.html": {
+   "x": 9020,
+   "y": 13810,
+   "w": 1704,
+   "h": 1015,
+   "title": "DOE 6 · 做完以后 · 把最好的参数写回流程"
+  },
+  "Helm-DoeNarrow.dc.html": {
+   "x": 10824,
+   "y": 13810,
+   "w": 1704,
+   "h": 1015,
+   "title": "DOE 7 · 做完以后 · 缩小范围再做一轮"
+  }
+ },
+ "order": [
+  "Helm-Login.dc.html",
+  "Helm-UserMenu.dc.html",
+  "Helm-Lock.dc.html",
+  "Helm-FirstRun.dc.html",
+  "Helm-Projects.dc.html",
+  "Helm-Brand.dc.html",
+  "Helm-MixCanvas.dc.html",
+  "Helm-Curve.dc.html",
+  "Helm-StyleLib.dc.html",
+  "Helm-DevShow.dc.html",
+  "Helm-DevDebug.dc.html",
+  "Helm-DevConn.dc.html",
+  "Helm-DevScreen.dc.html",
+  "Helm-Interlock.dc.html",
+  "Helm-InterlockEdit.dc.html",
+  "Helm-IlBypass.dc.html",
+  "Helm-IlReset.dc.html",
+  "Helm-Flow.dc.html",
+  "Helm-FlowList.dc.html",
+  "Helm-FlowTime.dc.html",
+  "Helm-Queue.dc.html",
+  "Helm-Materials.dc.html",
+  "Helm-MatNew.dc.html",
+  "Helm-LgIf.dc.html",
+  "Helm-LgRepeat.dc.html",
+  "Helm-LgPar.dc.html",
+  "Helm-LgWait.dc.html",
+  "Helm-GnWait.dc.html",
+  "Helm-GnVar.dc.html",
+  "Helm-GnLog.dc.html",
+  "Helm-GnNote.dc.html",
+  "Helm-DvFlow.dc.html",
+  "Helm-DvRead.dc.html",
+  "Helm-DvBp.dc.html",
+  "Helm-DvP8.dc.html",
+  "Helm-FlowSubmit.dc.html",
+  "Helm-FlowPublish.dc.html",
+  "Helm-FlowReturned.dc.html",
+  "Helm-FlowReply.dc.html",
+  "Helm-FlowDiff.dc.html",
+  "Helm-FlowRun.dc.html",
+  "Helm-PauseAsk.dc.html",
+  "Helm-PauseManual.dc.html",
+  "Helm-FlowPause.dc.html",
+  "Helm-FlowError.dc.html",
+  "Helm-BigScreen.dc.html",
+  "Helm-Alarm.dc.html",
+  "Helm-Data.dc.html",
+  "Helm-DataCompare.dc.html",
+  "Helm-History.dc.html",
+  "Helm-ReportExport.dc.html",
+  "Helm-DoeList.dc.html",
+  "Helm-DoeNew.dc.html",
+  "Helm-DoeRun.dc.html",
+  "Helm-DoeFill.dc.html",
+  "Helm-DoeDone.dc.html",
+  "Helm-DoeWriteBack.dc.html",
+  "Helm-DoeNarrow.dc.html",
+  "Helm-DoeEdit.dc.html",
+  "Helm-DoeEditVar.dc.html",
+  "Helm-DoeEditGoal.dc.html",
+  "Helm-DoeStop.dc.html",
+  "Helm-Xiaotong.dc.html",
+  "Helm-XtFlow.dc.html",
+  "Helm-XtDoe.dc.html",
+  "Helm-FlowRemote.dc.html",
+  "Helm-CtrlAsk.dc.html",
+  "Helm-CtrlWait.dc.html",
+  "Helm-CtrlGrant.dc.html",
+  "Helm-CtrlDeny.dc.html",
+  "Helm-CtrlDenied.dc.html",
+  "Helm-CtrlTimeout.dc.html",
+  "Helm-CtrlOn.dc.html",
+  "Helm-CtrlField.dc.html",
+  "Helm-CtrlTaken.dc.html",
+  "Helm-CtrlLost.dc.html",
+  "Helm-Users.dc.html",
+  "Helm-UserAdd.dc.html",
+  "Helm-UserRole.dc.html",
+  "Helm-UserReset.dc.html",
+  "Helm-UserOff.dc.html",
+  "Helm-SignStop.dc.html",
+  "Helm-Audit.dc.html",
+  "Helm-SetGeneral.dc.html",
+  "Helm-SetNotify.dc.html",
+  "Helm-SetData.dc.html",
+  "Helm-SetDrivers.dc.html",
+  "Helm-SetAbout.dc.html"
+ ],
+ "notes": {},
+ "designSystems": []
+}

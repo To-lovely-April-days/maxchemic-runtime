@@ -1,0 +1,29 @@
+/* 颜色和字体，和 docs/design 里的画板一致（Helm 冷灰 + 黑色主按钮 + 品牌红只给 Logo）。 */
+:root {
+  --bg: #ECEDF1;
+  --panel: #FFFFFF;
+  --well: #F7F8FA;
+  --track: #F2F3F6;
+  --line: #E2E4E9;
+  --line-soft: #F0F1F4;
+  --edge: #DADDE3;
+  --text: #16181D;
+  --text-2: #3F4450;
+  --slate: #4B5160;
+  --muted: #6B7280;
+  --faint: #9AA1AC;
+  --brand: #A41626;
+  --green: #1D9E75;
+  --amber: #BA7517;
+  --red: #C42626;
+  --mono: "JetBrains Mono", ui-monospace, monospace;
+}
+* { box-sizing: border-box; }
+body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--text);
+  font: 13px/1.45 Poppins, "Noto Sans SC", system-ui, sans-serif;
+  font-variant-numeric: tabular-nums;
+}
+.ms { font-family: "Material Symbols Rounded"; font-variation-settings: "FILL" 1, "wght" 500; }

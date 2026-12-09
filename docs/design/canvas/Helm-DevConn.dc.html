@@ -1,0 +1,378 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<title>设备属性 · 连接设置</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Poppins:wght@400;500;600;700&amp;family=Noto+Sans+SC:wght@400;500;600;700&amp;family=JetBrains+Mono:wght@400;500;600;700&amp;display=swap" rel="stylesheet">
+<link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Rounded:opsz,wght,FILL,GRAD@24,100..700,0..1,0&amp;display=block" rel="stylesheet">
+<style>/* HTLab Helm 的样子 —— 单独的 HTML 稿子直接引这份；数值和 htlab-helm/app/src/styles.css 一致。
+   字体（放在 <head> 里，离线用时改成内嵌，见 SKILL.md）：
+   <link href="https://fonts.googleapis.com/css2?family=Poppins:wght@400;500;600;700&family=Noto+Sans+SC:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600;700&display=swap" rel="stylesheet">
+   <link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Rounded:opsz,wght,FILL,GRAD@24,100..700,0..1,0&display=block" rel="stylesheet"> */
+
+:root {
+  /* 底和面 */
+  --bg: #ECEDF1;          /* 工作区灰底 */
+  --panel: #FFFFFF;       /* 面板、顶栏 */
+  --well: #F7F8FA;        /* 面板里的浅灰块：表头、说明条、没选中的列表卡 */
+  --track: #F2F3F6;       /* 分段开关、设备标签的槽 */
+  --line: #E2E4E9;        /* 面板边、分隔线 */
+  --line-soft: #F0F1F4;   /* 行与行之间的细线 */
+  --edge: #DADDE3;        /* 输入框、线框按钮的边（用 inset 阴影画） */
+  /* 字 */
+  --text: #16181D;
+  --text-2: #3F4450;
+  --slate: #4B5160;       /* 没选中的导航字、通用指令的实心底 */
+  --muted: #6B7280;       /* 说明、单位、表头 */
+  --faint: #9AA1AC;       /* 更淡：范围提示、停用 */
+  /* 品牌色：只有这一种主色 */
+  --ind: #3B33A6;
+  --ind-deep: #28227A;
+  --ind-wash: #F3F2FC;    /* 选中行的底 */
+  --ind-soft: #E7E5F6;    /* 头像、淡紫块 */
+  --ind-line: #CFCBF1;    /* 设备指令圆的细圈 */
+  /* 第二种点缀色：只给仪器、夹套 / 冷媒、压力线用 */
+  --teal: #0E6F8A;
+  --cyan: #1AA3C8;
+  /* 状态色：只表示状态，不当装饰 */
+  --green: #087A45;
+  --amber: #B7791F;
+  --amber-deep: #9A6212;
+  --amber-wash: #FFF6E5;
+  --orange: #E07A1F;
+  --red: #C8262B;
+  --red-wash: #FDECEC;
+  --mono: "JetBrains Mono", ui-monospace, monospace;
+}
+
+* { box-sizing: border-box; }
+html, body { margin: 0; }
+body {
+  background: var(--bg); color: var(--text);
+  font-family: Poppins, "Noto Sans SC", system-ui, sans-serif;
+  font-size: 13px; line-height: 1.45;
+  font-variant-numeric: tabular-nums;
+  -webkit-font-smoothing: antialiased;
+}
+button { font: inherit; color: inherit; cursor: pointer; border: 0; background: none; padding: 0; }
+input, select, textarea { font: inherit; color: inherit; }
+button:disabled { opacity: 0.45; cursor: default; }
+
+/* 图标：Material Symbols Rounded。默认实心；导航里没选中的、次要的用 .line */
+.ms {
+  font-family: "Material Symbols Rounded"; font-weight: normal; font-style: normal; line-height: 1;
+  letter-spacing: normal; text-transform: none; display: inline-block; white-space: nowrap; direction: ltr;
+  -webkit-font-smoothing: antialiased; font-feature-settings: "liga"; font-size: 20px;
+  font-variation-settings: "FILL" 1, "wght" 500, "GRAD" 0, "opsz" 24;
+}
+.ms.line { font-variation-settings: "FILL" 0, "wght" 400, "GRAD" 0, "opsz" 24; }
+.mono { font-family: var(--mono); }
+.muted { color: var(--muted); }
+.faint { color: var(--faint); }
+
+/* ── 顶栏：白底 64 高，一条细线 ── */
+.top { display: flex; align-items: center; gap: 20px; min-height: 64px; padding: 8px 24px; background: var(--panel); border-bottom: 1px solid var(--line); box-shadow: 0 1px 2px rgba(16,24,40,0.04); }
+.logo { display: flex; align-items: center; gap: 10px; font-family: Poppins, sans-serif; font-size: 24px; font-weight: 600; letter-spacing: -0.035em; white-space: nowrap; }
+.logo img { width: 28px; height: 28px; }
+.logo b { color: var(--ind); font-weight: 700; }
+.logo span { margin-left: 0.24em; font-weight: 500; }
+.nav { display: flex; gap: 2px; }
+.nav button { display: flex; align-items: center; gap: 6px; height: 40px; padding: 0 8px 0 4px; color: var(--slate); white-space: nowrap; }
+.nav button .ic { width: 30px; height: 30px; display: flex; align-items: center; justify-content: center; border-radius: 50%; }
+.nav button.on { color: var(--text); font-weight: 600; }
+.nav button.on .ic { background: var(--ind); color: #fff; box-shadow: 0 4px 10px -4px rgba(164,22,38,0.55); }
+.nav button.on .ic .ms { font-size: 18px; font-variation-settings: "FILL" 1, "wght" 500, "GRAD" 0, "opsz" 24; }
+.devtabs { display: flex; gap: 2px; padding: 4px; border-radius: 12px; background: var(--track); }
+.devtabs button { display: flex; align-items: center; gap: 8px; height: 36px; padding: 0 10px; border-radius: 9px; white-space: nowrap; color: #2A2E37; }
+.devtabs button.on { background: #fff; font-weight: 600; box-shadow: 0 1px 3px rgba(16,24,40,0.12); }
+.dot { width: 8px; height: 8px; border-radius: 50%; display: inline-block; flex: none; }
+/* 状态牌：24 的实心圆，里面 8px 等宽粗体白字（ALM / RUN / WRN） */
+.tag { width: 24px; height: 24px; flex: none; border-radius: 50%; display: inline-flex; align-items: center; justify-content: center; color: #fff; font-family: var(--mono); font-size: 8px; font-weight: 700; }
+.tag.red { background: var(--red); } .tag.ind { background: var(--ind); } .tag.amb { background: var(--amber-deep); }
+
+/* ── 布局 ── */
+.page { padding: 18px 24px 24px; display: flex; flex-direction: column; gap: 16px; }
+.row { display: flex; gap: 16px; align-items: flex-start; }
+/* 面板：白底、1px 细边、18 圆角；面板套面板时里面那层用 14 / 12 / 10 */
+.card { background: var(--panel); border: 1px solid var(--line); border-radius: 18px; padding: 16px 18px; }
+.card h3 { margin: 0 0 4px; font-size: 15px; font-weight: 600; }
+.card-head { display: flex; align-items: center; gap: 12px; padding-bottom: 12px; margin-bottom: 12px; border-bottom: 1px solid var(--line-soft); }
+.card-head h2 { margin: 0; font-size: 18px; font-weight: 600; }
+.card-head .sub { font-size: 12px; color: var(--muted); }
+
+/* ── 按钮 ── */
+/* 圆按钮：主要动作。40 的圆 + 下面一行小字；主色的带一圈淡紫晕 */
+.round { width: 40px; height: 40px; border-radius: 50%; display: flex; align-items: center; justify-content: center; flex: none; }
+.round.primary { background: var(--ind); color: #fff; box-shadow: 0 0 0 4px rgba(164,22,38,0.14); }
+.round.line { background: #fff; box-shadow: inset 0 0 0 1.5px var(--edge); color: #2A2E37; }
+.round.danger { background: #fff; box-shadow: inset 0 0 0 1.5px #F2BCBE; color: var(--red); }
+.round.stop { background: var(--red); color: #fff; box-shadow: 0 0 0 4px rgba(200,38,43,0.14); }
+.rnd { display: inline-flex; flex-direction: column; align-items: center; gap: 4px; font-size: 10px; color: var(--text-2); }
+.rnd.primary { color: var(--ind-deep); font-weight: 600; } .rnd.danger { color: var(--red); }
+/* 小圆 + 右边字：工具条里成排的动作（复制 / 改名 / 删除） */
+.tbtn { display: inline-flex; align-items: center; gap: 7px; flex: none; }
+.tbtn-c { width: 32px; height: 32px; border-radius: 50%; display: flex; align-items: center; justify-content: center; background: #fff; color: #2A2E37; box-shadow: inset 0 0 0 1.5px #D5D9E0; }
+.tbtn-c .ms { font-size: 18px; }
+.tbtn-l { font-size: 12px; color: #2A2E37; white-space: nowrap; }
+.tbtn.primary .tbtn-c { background: var(--ind); color: #fff; box-shadow: 0 0 0 3px rgba(164,22,38,0.14); }
+.tbtn.primary .tbtn-l { color: var(--ind-deep); font-weight: 600; }
+.tbtn.danger .tbtn-c { color: var(--red); box-shadow: inset 0 0 0 1.5px #F2BCBE; } .tbtn.danger .tbtn-l { color: var(--red); }
+/* 方按钮：一句话的确认动作（「启动工位 B」「完成，回到调度」）。实心靛蓝或白底线框 */
+.btn { display: inline-flex; align-items: center; gap: 6px; height: 36px; padding: 0 14px; border-radius: 8px; font-size: 13px; font-weight: 600; white-space: nowrap; }
+.btn.primary { background: var(--ind); color: #fff; }
+.btn.line { background: #fff; box-shadow: inset 0 0 0 1.5px var(--edge); font-weight: 500; }
+.btn .ms { font-size: 18px; }
+.link { display: inline-flex; align-items: center; gap: 4px; color: var(--ind); font-size: 12px; }
+.link .ms { font-size: 16px; }
+
+/* ── 分段开关 ── */
+.seg { display: inline-flex; padding: 3px; border-radius: 10px; background: var(--track); font-size: 12px; }
+.seg button { flex: 1; padding: 6px 14px; border-radius: 8px; color: var(--slate); white-space: nowrap; }
+.seg button.on { background: #fff; color: var(--text); font-weight: 600; box-shadow: 0 1px 2px rgba(16,24,40,0.12); }
+/* 下划线标签：一个面板里换分组（我的程序 / 内置模板 / 已删除） */
+.tabs { display: flex; gap: 22px; }
+.tabs button { padding: 8px 0; color: var(--muted); border-bottom: 2px solid transparent; font-size: 14px; }
+.tabs button.on { color: var(--text); font-weight: 600; border-bottom-color: var(--ind); }
+
+/* ── 表单 ── */
+.field { display: flex; flex-direction: column; gap: 6px; }
+.field label { display: flex; justify-content: space-between; font-size: 12px; color: var(--text-2); }
+.field label .range { color: var(--faint); font-family: var(--mono); font-size: 11px; }
+/* 输入框：边用 inset 阴影画，不用 border；数值等宽，单位灰字靠右 */
+.pv { display: flex; align-items: center; gap: 8px; height: 38px; padding: 0 12px; border-radius: 10px; box-shadow: inset 0 0 0 1px var(--edge); background: #fff; }
+.pv input { flex: 1; min-width: 0; border: 0; outline: none; background: none; height: 100%; font-family: var(--mono); font-weight: 600; }
+.pv .unit { color: var(--muted); font-size: 12px; }
+.pv:focus-within { box-shadow: inset 0 0 0 1.5px var(--ind), 0 0 0 3px rgba(164,22,38,0.14); }
+.pv.bad { box-shadow: inset 0 0 0 1.5px var(--red); }
+.perr { font-size: 11.5px; color: var(--red); }
+.sw { width: 44px; height: 26px; border-radius: 13px; background: var(--edge); position: relative; transition: background 0.15s; flex: none; }
+.sw span { position: absolute; top: 3px; left: 3px; width: 20px; height: 20px; border-radius: 50%; background: #fff; box-shadow: 0 1px 2px rgba(0,0,0,0.2); transition: left 0.15s; }
+.sw.on { background: var(--ind); } .sw.on span { left: 21px; }
+.chk { width: 16px; height: 16px; border-radius: 4px; box-shadow: inset 0 0 0 1.5px #B4BAC4; display: inline-flex; align-items: center; justify-content: center; flex: none; color: #fff; }
+.chk.on { background: var(--ind); box-shadow: none; } .chk .ms { font-size: 14px; }
+
+/* ── 数字和清单 ── */
+/* 关键数字不放进一排方块里：用「名字 — 值」两列清单 */
+.kv { display: flex; justify-content: space-between; gap: 12px; padding: 7px 0; border-top: 1px solid var(--line-soft); }
+.kv > span:first-child { color: var(--muted); }
+.kv > span:last-child { font-family: var(--mono); font-weight: 600; }
+/* 大读数：数字 Poppins 500，单位小一号灰字 */
+.big { font-size: 28px; font-weight: 500; letter-spacing: -0.01em; line-height: 1.1; }
+.big small { font-size: 11px; font-weight: 400; color: var(--muted); margin-left: 2px; }
+table.t { width: 100%; border-collapse: collapse; font-size: 12px; }
+table.t th { text-align: left; font-weight: 500; color: var(--muted); padding: 7px 10px; background: var(--well); }
+table.t td { padding: 7px 10px; border-top: 1px solid var(--line-soft); }
+table.t td.num { font-family: var(--mono); text-align: right; }
+
+/* ── 列表行 / 卡 ── */
+/* 步骤行：白底细圈；选中换成淡紫底 + 靛蓝圈，不另加色块 */
+.steprow { display: flex; align-items: center; gap: 10px; padding: 9px 10px; border-radius: 12px; background: #fff; box-shadow: inset 0 0 0 1px #ECEEF2; font-size: 12.5px; text-align: left; width: 100%; }
+.steprow.on { background: var(--ind-wash); box-shadow: inset 0 0 0 1.5px var(--ind); }
+.steprow b { font-weight: 600; white-space: nowrap; }
+.snum { width: 24px; height: 24px; flex: none; border-radius: 50%; display: flex; align-items: center; justify-content: center; font-family: var(--mono); font-size: 10px; font-weight: 700; background: var(--track); color: var(--slate); }
+.steprow.on .snum { background: var(--ind); color: #fff; }
+.prog { display: flex; flex-direction: column; align-items: flex-start; gap: 5px; padding: 10px 12px; border-radius: 14px; background: var(--well); text-align: left; font-size: 12px; width: 100%; }
+.prog b { font-size: 13px; font-weight: 600; }
+.prog.on { background: var(--ind-wash); } .prog.on b { color: var(--ind-deep); }
+
+/* ── 提示条 ── */
+.check { display: flex; gap: 8px; align-items: flex-start; padding: 9px 12px; border-radius: 10px; font-size: 12.5px; line-height: 1.5; }
+.check .ms { font-size: 16px; margin-top: 1px; }
+.check.info { background: var(--well); } .check.info .ms { color: var(--muted); }
+.check.warn { background: var(--amber-wash); } .check.warn .ms { color: var(--amber); }
+.check.err { background: var(--red-wash); } .check.err .ms { color: var(--red); }
+.pill { display: inline-flex; align-items: center; gap: 4px; height: 22px; padding: 0 9px; border-radius: 99px; background: var(--track); color: var(--slate); font-size: 11px; white-space: nowrap; }
+
+/* ── 浮层 ── */
+.menu { background: #fff; border-radius: 16px; padding: 8px; box-shadow: 0 16px 40px -12px rgba(16,24,40,0.28), 0 0 0 1px rgba(16,24,40,0.06); }
+.menu button { display: flex; align-items: center; gap: 10px; width: 100%; min-height: 40px; padding: 4px 10px; border-radius: 10px; text-align: left; }
+.menu button:hover { background: var(--well); } .menu button.on { background: var(--ind-wash); }
+.scrim { position: absolute; inset: 0; background: rgba(22,24,29,0.32); display: flex; align-items: center; justify-content: center; z-index: 10; }
+.dialog { width: 620px; max-width: calc(100vw - 32px); max-height: calc(100vh - 48px); overflow: auto; background: #fff; border-radius: 20px; padding: 20px 22px; display: flex; flex-direction: column; gap: 10px; box-shadow: 0 24px 60px -20px rgba(16,24,40,0.4); }
+.toast { width: 380px; display: flex; gap: 12px; padding: 14px 16px; background: #fff; border-radius: 14px; box-shadow: 0 16px 40px -12px rgba(16,24,40,0.28), 0 0 0 1px rgba(16,24,40,0.06); font-size: 13px; }
+
+/* ── 进度和动效（都短、都有「减少动态效果」的退路）── */
+.bar { height: 4px; border-radius: 2px; background: #ECEEF2; overflow: hidden; }
+.bar span { display: block; height: 100%; background: var(--ind); border-radius: 2px; }
+@keyframes blink { 50% { opacity: 0.25; } }
+.blink { animation: blink 1s steps(2) infinite; }          /* 只给报警的点、牌子 */
+@keyframes halo { 0% { box-shadow: 0 0 0 0 rgba(8,122,69,0.38); } 100% { box-shadow: 0 0 0 11px rgba(8,122,69,0); } }
+.halo { animation: halo 1.6s ease-out infinite; }                /* 正在做的那一步 */
+@keyframes dlgIn { from { opacity: 0; transform: translateY(12px) scale(0.98); } }
+.dlg-in { animation: dlgIn 240ms cubic-bezier(0.2,0.8,0.2,1) backwards; }
+@media (prefers-reduced-motion: reduce) { .blink, .halo, .dlg-in { animation: none; } }
+@keyframes pflow { to { transform: translateX(32px); } }
+.pflow { animation: pflow 1.6s linear infinite; transform-box: view-box; }
+@media (prefers-reduced-motion: reduce) { .pflow { animation: none; } }
+@keyframes bubA { to { stroke-dashoffset: -48; } }
+.bub { animation: bubA 2.4s linear infinite; }
+.bub.b { animation-duration: 2.4s; }
+@media (prefers-reduced-motion: reduce) { .bub { animation: none; } }
+
+.dlgx{width:1120px;height:704px;background:#fff;border-radius:20px;display:flex;flex-direction:column;overflow:hidden;box-shadow:0 24px 60px -20px rgba(16,24,40,0.4)}
+.dlgx .col{display:flex;flex-direction:column;min-height:0}
+.dlgx .colh{font-size:12px;color:var(--muted);padding:0 0 8px;display:flex;align-items:center;gap:8px}
+.cmd{display:flex;align-items:center;gap:8px;width:100%;height:36px;padding:0 10px;border-radius:10px;font-size:13px;color:var(--text-2);text-align:left}
+.cmd:hover{background:var(--well)}
+.cmd.on{background:var(--ind-wash);color:var(--ind-deep);font-weight:600}
+.cmd .n{margin-left:auto;font-family:var(--mono);font-size:11px;color:var(--faint);font-weight:500}
+.cmd.on .n{color:var(--ind)}
+.cmdg{font-size:11px;color:var(--faint);padding:10px 10px 4px}
+.cbx{width:16px;height:16px;border-radius:4px;box-shadow:inset 0 0 0 1.5px #BFC4CC;display:flex;align-items:center;justify-content:center;flex:none;background:#fff}
+.cbx.on{background:var(--ind);box-shadow:none}
+.prow{display:grid;grid-template-columns:16px 92px 1fr auto;align-items:center;gap:12px;height:40px;padding:0 12px;border-radius:10px;cursor:pointer}
+.prow:hover{background:var(--well)}
+.prow + .prow{box-shadow:0 -1px 0 var(--line-soft)}
+.prow .pk{font-family:var(--mono);font-weight:600;font-size:12.5px}
+.prow .pd{color:var(--muted);font-size:12.5px}
+.prow .pv2{font-family:var(--mono);font-size:12.5px;color:var(--text-2);text-align:right}
+.orow{display:flex;align-items:center;gap:8px;height:34px;padding:0 6px 0 2px;border-top:1px solid var(--line-soft);font-size:12.5px}
+.orow:first-child{border-top:0}
+.orow .v{margin-left:auto;font-family:var(--mono);font-weight:600}
+.fld{display:flex;align-items:center;height:38px;padding:0 12px;border-radius:10px;box-shadow:inset 0 0 0 1px var(--edge);font-family:var(--mono);font-weight:600;font-size:14px}
+.logr{display:grid;grid-template-columns:62px 1fr auto;gap:8px;padding:7px 0;border-top:1px solid var(--line-soft);font-size:12px;align-items:center}
+.dlgx .cmd.on{background:var(--text);color:#fff;font-weight:600}
+.dlgx .cmd.on .n{color:rgba(255,255,255,.72)}
+.dlgx .cbx.on{background:var(--text)}
+.dlgx .btn.primary{background:var(--text);color:#fff}
+.dlgx .tabs button.on{border-bottom-color:var(--text)}
+.dlgx .link{color:var(--text)}
+
+.dlgx .seg button.on{background:var(--text);color:#fff;box-shadow:none}
+.fl{display:flex;justify-content:space-between;font-size:12px;color:var(--text-2);padding-bottom:6px}
+.fl .r{font-family:var(--mono);font-size:11px;color:var(--faint)}
+.sel{display:flex;align-items:center;height:38px;padding:0 10px 0 12px;border-radius:10px;box-shadow:inset 0 0 0 1px var(--edge);font-family:var(--mono);font-weight:600;font-size:13px;background:#fff}
+.sel .ms{margin-left:auto;color:var(--muted)}
+.sel.off{background:var(--well);color:var(--faint);box-shadow:inset 0 0 0 1px var(--line)}
+.sec{font-size:14px;font-weight:600;padding:2px 0 10px}
+.g2{display:grid;grid-template-columns:repeat(3,1fr);gap:14px 16px}
+
+.dsym{display:flex;flex-direction:column;align-items:center;gap:8px;padding:12px 4px 10px;border-radius:12px;cursor:grab;min-width:0}
+.dsym:hover{background:var(--well)}
+.dc{position:relative;width:64px;height:64px;border-radius:50%;background:#fff;box-shadow:inset 0 0 0 1.5px var(--ind-line);display:flex;align-items:center;justify-content:center}
+.dc img{max-width:46px;max-height:44px;object-fit:contain}
+.dn{font-size:12px;line-height:1.35;color:var(--text-2);text-align:center;max-width:96px;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+.grp{border-top:1px solid var(--line-soft)}
+.ghead{display:flex;align-items:center;gap:8px;padding:11px 4px 9px}
+.ghead b{font-size:13.5px;font-weight:600}
+.gsub{margin-left:8px;font-size:12px;color:var(--faint);font-family:var(--mono)}
+.dgrid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:2px;padding:0 0 8px}
+.psym{display:flex;flex-direction:column;align-items:center;gap:5px;padding:6px 2px;border-radius:10px;cursor:grab}
+.psym:hover{background:var(--well)}
+.pc{width:48px;height:44px;display:flex;align-items:center;justify-content:center}
+.board{position:relative;flex:1 1 auto;min-height:0;border-radius:12px;background:var(--well);overflow:hidden;box-shadow:inset 0 0 0 1px #ECEEF2;display:flex;align-items:center;justify-content:center}
+.rnd .round{width:40px;height:40px}
+
+:root{--bg:#ECEDF1;--panel:#FFFFFF;--well:#F7F8FA;--track:#F2F3F6;--line:#E2E4E9;--line-soft:#F0F1F4;--edge:#DADDE3;
+--text:#16181D;--text-2:#3F4450;--slate:#4B5160;--muted:#6B7280;--faint:#9AA1AC;
+--ind:#A41626;--ind-deep:#6B0E1A;--ind-wash:#FCEAEC;--ind-soft:#FCEAEC;--ind-line:#DADDE3;
+--green:#1D9E75;--amber:#BA7517;--amber-deep:#BA7517;--amber-wash:#FAEEDA;--red:#C42626;--red-wash:#FCEBEB}
+.round.go{background:var(--green);color:#fff;box-shadow:0 0 0 4px rgba(29,158,117,0.16)}
+.rnd.go{color:#0F6B4F;font-weight:600}
+.brand{display:flex;align-items:center;gap:10px;white-space:nowrap}
+.brand img{width:44px;height:24px;object-fit:contain}
+.brand b{font-size:17px;font-weight:600;color:#16181D;letter-spacing:.02em}
+.runbar{display:flex;align-items:stretch;height:40px;border-radius:10px;background:#fff;box-shadow:inset 0 0 0 1px var(--edge);overflow:hidden;flex:none}
+.runbar .rb{display:flex;align-items:center;gap:6px;padding:0 16px 0 12px;font-size:13px;font-weight:500;color:var(--text-2);border-left:1px solid var(--line);opacity:1}
+.runbar .rb:first-child{border-left:0}
+.runbar .rb:hover{background:var(--well)}
+.runbar .rb.go{background:var(--green);color:#fff;font-weight:600}
+.runbar .rb.go:hover{background:#178562}
+.runbar .rb:disabled{color:var(--faint);background:#fff;cursor:default}
+.mode{display:flex;align-items:center;gap:8px;font-size:12.5px;color:var(--text-2);white-space:nowrap;cursor:pointer;margin-right:4px}
+.msw{width:30px;height:18px;border-radius:9px;background:var(--edge);position:relative;flex:none}
+.msw span{position:absolute;top:2px;left:2px;width:14px;height:14px;border-radius:50%;background:#fff;box-shadow:0 1px 2px rgba(0,0,0,.2)}
+.msw.on{background:var(--text)}.msw.on span{left:14px}
+.orig{height:34px;padding:0 14px 0 5px;border-radius:99px;display:inline-flex;align-items:center;gap:8px;font-size:13px;background:#fff;box-shadow:inset 0 0 0 1px var(--edge);color:var(--text);flex:none}
+.orig:hover{box-shadow:inset 0 0 0 1px var(--text-2)}
+.od{width:24px;height:24px;border-radius:50%;display:flex;align-items:center;justify-content:center}
+.orig:disabled{opacity:.45;cursor:default}
+</style>
+</helmet>
+<div style="position: relative; width: 1704px; height: 1015px; overflow: hidden; background: var(--bg); color: var(--text); font-family: Poppins, 'Noto Sans SC', system-ui, sans-serif; font-size: 13px; line-height: 1.45; font-variant-numeric: tabular-nums; display: flex; flex-direction: column">
+
+<header class="top" style="flex: none">
+<div class="brand"><img src="/_blob/57b2c29ad8cc0f762a5e607462f2cd20" alt="HTLAB"><b>智能流程控制系统</b></div>
+<nav class="nav" aria-label="页面">
+<button type="button" class="on"><span class="ic"><span class="ms " aria-hidden="true" style="font-size: 18px;">account_tree</span></span>工艺设计</button><button type="button"><span class="ic"><span class="ms line" aria-hidden="true" style="font-size: 20px;">schema</span></span>流程设计</button><button type="button"><span class="ic"><span class="ms line" aria-hidden="true" style="font-size: 20px;">experiment</span></span>DOE</button><button type="button"><span class="ic"><span class="ms line" aria-hidden="true" style="font-size: 20px;">view_in_ar</span></span>3D 实验室</button><button type="button"><span class="ic"><span class="ms line" aria-hidden="true" style="font-size: 20px;">history</span></span>历史实验</button><button type="button"><span class="ic"><span class="ms line" aria-hidden="true" style="font-size: 20px;">monitoring</span></span>数据</button><button type="button"><span class="ic"><span class="ms line" aria-hidden="true" style="font-size: 20px;">settings</span></span>工具</button>
+</nav>
+<span style="flex: 1"></span>
+<span style="display: flex; align-items: center; gap: 6px; font-size: 12px; color: var(--text-2)"><span class="dot" style="width: 7px; height: 7px; background: var(--green); box-shadow: 0 0 0 3px rgba(8,122,69,0.14)"></span>10/12 在线</span>
+<button type="button" title="投放到大屏" aria-label="投放到大屏" style="color: var(--slate)"><span class="ms line" aria-hidden="true" style="font-size: 22px;">cast</span></button>
+<button type="button" title="语言" aria-label="语言" style="color: var(--slate)"><span class="ms line" aria-hidden="true" style="font-size: 22px;">translate</span></button>
+<button type="button" title="帮助" aria-label="帮助" style="color: var(--slate)"><span class="ms line" aria-hidden="true" style="font-size: 22px;">help</span></button>
+<span style="width: 36px; height: 36px; border-radius: 50%; background: var(--ind-soft); color: var(--ind-deep); display: flex; align-items: center; justify-content: center; font-weight: 600" title="未登录"><span class="ms " aria-hidden="true" style="font-size: 20px;">person</span></span>
+</header>
+
+<main class="page" style="flex: 1 1 auto; min-height: 0">
+
+<section class="card" style="display: flex; align-items: center; gap: 16px; flex: none">
+<div style="flex: 1; min-width: 0">
+<div class="muted" style="font-size: 11px">工艺设计 / 我的项目</div>
+<div style="display: flex; align-items: baseline; gap: 10px">
+<span style="font-size: 20px; font-weight: 600">新建项目_20261209</span>
+<span class="muted" style="font-size: 12px">6 台设备 · 6 段管道 · 已运行 <span class="mono">00:12:40</span></span>
+</div>
+</div>
+<button type="button" class="tbtn "><span class="tbtn-c"><span class="ms " aria-hidden="true" style="font-size: 18px;">note_add</span></span><span class="tbtn-l">新建</span></button><button type="button" class="tbtn "><span class="tbtn-c"><span class="ms " aria-hidden="true" style="font-size: 18px;">folder_open</span></span><span class="tbtn-l">打开</span></button><button type="button" class="tbtn "><span class="tbtn-c"><span class="ms " aria-hidden="true" style="font-size: 18px;">save_as</span></span><span class="tbtn-l">另存为</span></button>
+<span style="width: 1px; height: 28px; background: var(--line); margin: 0 4px"></span>
+<button type="button" class="orig" disabled><span class="od" style="background: var(--green)"><span class="ms" aria-hidden="true" style="font-size: 15px; color: #fff">play_arrow</span></span>开启</button><button type="button" class="orig"><span class="od" style="background: var(--amber)"><span class="ms" aria-hidden="true" style="font-size: 15px; color: #fff">pause</span></span>暂停</button><button type="button" class="orig"><span class="od" style="background: var(--red)"><span class="ms" aria-hidden="true" style="font-size: 15px; color: #fff">stop</span></span>停止</button>
+<label class="mode" title="关掉就是模拟运行，不动真实设备" style="margin-left: 6px"><span class="msw on" aria-hidden="true"><span></span></span>实际运行</label>
+</section>
+
+<div class="row" style="flex: 1 1 auto; min-height: 0; align-items: stretch">
+
+<section class="card" aria-labelledby="h-lib" style="width: 356px; flex: none; display: flex; flex-direction: column; min-height: 0; padding-bottom: 0">
+<div style="display: flex; align-items: center; gap: 8px; margin-bottom: 10px">
+<h3 id="h-lib" style="margin: 0; flex: 1">设备库</h3>
+<span class="muted" style="font-size: 12px">38 台</span>
+<button type="button" class="round line" style="width: 32px; height: 32px" title="收起设备库" aria-label="收起设备库"><span class="ms line" aria-hidden="true" style="font-size: 18px;">left_panel_close</span></button>
+</div>
+<div class="pv" style="margin-bottom: 6px"><span class="ms line" aria-hidden="true" style="font-size: 18px; color: var(--muted)">search</span><input placeholder="搜设备" aria-label="搜设备" style="font-family: inherit; font-weight: 400"></div>
+<div style="flex: 1 1 auto; min-height: 0; overflow: hidden"><div class="grp"><div class="ghead"><span style="flex: 1; min-width: 0"><b>泵设备</b><span class="gsub">7</span></span><span class="ms line" aria-hidden="true" style="font-size: 20px; color: var(--muted)">expand_more</span></div><div class="dgrid"><button type="button" class="dsym" title="拖到画布：HT-CFP100 柱塞泵"><span class="dc"><img src="/_blob/cf756d04a4f5553cf4ebe655c8804d93" alt=""></span><span class="dn">HT-CFP100 柱塞泵</span></button><button type="button" class="dsym" title="拖到画布：YT600-1J 蠕动泵"><span class="dc"><img src="/_blob/28e497567dacff2d19161ca179efc950" alt=""></span><span class="dn">YT600-1J 蠕动泵</span></button><button type="button" class="dsym" title="拖到画布：八通道蠕动泵"><span class="dc"><img src="/_blob/cfdaba3c6fb96abe62cb8427f0a6ffbd" alt=""></span><span class="dn">八通道蠕动泵</span></button><button type="button" class="dsym" title="拖到画布：精睿柱塞泵"><span class="dc"><img src="/_blob/7c87b85ac8ca0c26e14f503b3383ec10" alt=""></span><span class="dn">精睿柱塞泵</span></button><button type="button" class="dsym" title="拖到画布：SN100CQ 蠕动泵"><span class="dc"><img src="/_blob/c99fb603f2f6974543ecd1846af07480" alt=""></span><span class="dn">SN100CQ 蠕动泵</span></button><button type="button" class="dsym" title="拖到画布：LC 蠕动泵"><span class="dc"><img src="/_blob/d02d2eda462424550ff8ffe7f95bb17a" alt=""></span><span class="dn">LC 蠕动泵</span></button><button type="button" class="dsym" title="拖到画布：注射泵 C3000"><span class="dc"><img src="/_blob/c2ceb7b6680f7f1cbf6f57a2e04fccfb" alt=""></span><span class="dn">注射泵 C3000</span></button></div></div><div class="grp"><div class="ghead"><span style="flex: 1; min-width: 0"><b>反应设备</b><span class="gsub">5</span></span><span class="ms line" aria-hidden="true" style="font-size: 20px; color: var(--muted)">expand_more</span></div><div class="dgrid"><button type="button" class="dsym" title="拖到画布：碳化硅微反应器"><span class="dc"><img src="/_blob/a8d0ec29b3ff48d35d4df8793de0f9c7" alt=""></span><span class="dn">碳化硅微反应器</span></button><button type="button" class="dsym" title="拖到画布：动态管式反应器"><span class="dc"><img src="/_blob/74133e1cc795d56bd88223e7c2a73813" alt=""></span><span class="dn">动态管式反应器</span></button><button type="button" class="dsym" title="拖到画布：高压反应釜"><span class="dc"><img src="/_blob/e36f716b205e5a27b42d31606be3cb5b" alt=""></span><span class="dn">高压反应釜</span></button><button type="button" class="dsym" title="拖到画布：管式高温炉"><span class="dc"><img src="/_blob/884a4f95b07af21159df1635deca100d" alt=""></span><span class="dn">管式高温炉</span></button></div></div><div class="grp"><div class="ghead"><span style="flex: 1; min-width: 0"><b>公用工具</b><span class="gsub">3</span></span><span class="ms line" aria-hidden="true" style="font-size: 20px; color: var(--muted)">expand_more</span></div><div class="dgrid"><button type="button" class="dsym" title="拖到画布：两液一气进料系统"><span class="dc"><img src="/_blob/7a83c97c9d3b3728031cfb7d2accc6aa" alt=""></span><span class="dn">两液一气进料系统</span></button><button type="button" class="dsym" title="拖到画布：磁力搅拌器"><span class="dc"><img src="/_blob/52d204226dfbfbe5206343b78fe8b734" alt=""></span><span class="dn">磁力搅拌器</span></button></div></div><div class="grp"><div class="ghead"><span style="flex: 1; min-width: 0"><b>储罐</b><span class="gsub">1</span></span><span class="ms line" aria-hidden="true" style="font-size: 20px; color: var(--muted)">chevron_right</span></div></div><div class="grp"><div class="ghead"><span style="flex: 1; min-width: 0"><b>传感器设备</b><span class="gsub">1</span></span><span class="ms line" aria-hidden="true" style="font-size: 20px; color: var(--muted)">chevron_right</span></div></div><div class="grp"><div class="ghead"><span style="flex: 1; min-width: 0"><b>电子秤</b><span class="gsub">1</span></span><span class="ms line" aria-hidden="true" style="font-size: 20px; color: var(--muted)">chevron_right</span></div></div><div class="grp"><div class="ghead"><span style="flex: 1; min-width: 0"><b>阀门设备</b><span class="gsub">4</span></span><span class="ms line" aria-hidden="true" style="font-size: 20px; color: var(--muted)">chevron_right</span></div></div><div class="grp"><div class="ghead"><span style="flex: 1; min-width: 0"><b>在线监测</b><span class="gsub">3</span></span><span class="ms line" aria-hidden="true" style="font-size: 20px; color: var(--muted)">chevron_right</span></div></div></div>
+</section>
+
+<section class="card" aria-labelledby="h-cv" style="flex: 1; min-width: 0; display: flex; flex-direction: column; min-height: 0">
+<div style="display: flex; align-items: center; gap: 14px; margin-bottom: 12px">
+<h3 id="h-cv" style="margin: 0">工艺画布</h3>
+<span class="muted" style="font-size: 12px">选中「碳化硅微反应器」 · 工艺区 1 × 1</span>
+<span style="flex: 1"></span>
+<button type="button" class="tbtn " disabled><span class="tbtn-c"><span class="ms " aria-hidden="true" style="font-size: 18px;">undo</span></span><span class="tbtn-l">撤销</span></button><button type="button" class="tbtn " disabled><span class="tbtn-c"><span class="ms " aria-hidden="true" style="font-size: 18px;">redo</span></span><span class="tbtn-l">重做</span></button><button type="button" class="tbtn danger" disabled><span class="tbtn-c"><span class="ms " aria-hidden="true" style="font-size: 18px;">delete</span></span><span class="tbtn-l">删除</span></button>
+<span style="width: 1px; height: 24px; background: var(--line)"></span>
+<button type="button" class="tbtn "><span class="tbtn-c"><span class="ms " aria-hidden="true" style="font-size: 18px;">grid_view</span></span><span class="tbtn-l">工艺区</span></button><button type="button" class="tbtn "><span class="tbtn-c"><span class="ms " aria-hidden="true" style="font-size: 18px;">fit_screen</span></span><span class="tbtn-l">适应窗口</span></button>
+</div>
+<div class="board">
+<svg width="1246" height="736" viewBox="0 0 1246 736" style="position: absolute; left: 0; top: 0" aria-hidden="true"><g><path d="M196 197 L300 197" fill="none" stroke="#6D7679" stroke-width="12.00"></path><path d="M196 197 L300 197" fill="none" stroke="#62808A" stroke-width="10.80"></path><path d="M196 197 L300 197" fill="none" stroke="#588A9A" stroke-width="9.60"></path><path d="M196 197 L300 197" fill="none" stroke="#4D94AA" stroke-width="8.40"></path><path d="M196 197 L300 197" fill="none" stroke="#439EBB" stroke-width="7.20"></path><path d="M196 197 L300 197" fill="none" stroke="#38A8CB" stroke-width="5.76"></path><path d="M196 197 L300 197" fill="none" stroke="#30B0D8" stroke-width="4.32"></path><path d="M196 197 L300 197" fill="none" stroke="#28B7E4" stroke-width="2.88"></path><path d="M196 197 L300 197" fill="none" stroke="#22BEEE" stroke-width="1.44"></path><path class="bub a" d="M196 197 L300 197" fill="none" stroke="#fff" stroke-opacity=".7" stroke-width="2.6" stroke-linecap="round" stroke-dasharray="0 16"></path><path class="bub b" d="M196 197 L300 197" fill="none" stroke="#fff" stroke-opacity=".55" stroke-width="1.6" stroke-linecap="round" stroke-dasharray="0 12" stroke-dashoffset="5"></path><rect x="193.5" y="187.5" width="5" height="19" rx="2.5" fill="#D9D9D9" stroke="#727171" stroke-width=".8"></rect><rect x="297.5" y="187.5" width="5" height="19" rx="2.5" fill="#D9D9D9" stroke="#727171" stroke-width=".8"></rect></g><g><path d="M470 200 L538 200 A22 22 0 0 1 560 222 L560 336" fill="none" stroke="#6D7679" stroke-width="12.00"></path><path d="M470 200 L538 200 A22 22 0 0 1 560 222 L560 336" fill="none" stroke="#62808A" stroke-width="10.80"></path><path d="M470 200 L538 200 A22 22 0 0 1 560 222 L560 336" fill="none" stroke="#588A9A" stroke-width="9.60"></path><path d="M470 200 L538 200 A22 22 0 0 1 560 222 L560 336" fill="none" stroke="#4D94AA" stroke-width="8.40"></path><path d="M470 200 L538 200 A22 22 0 0 1 560 222 L560 336" fill="none" stroke="#439EBB" stroke-width="7.20"></path><path d="M470 200 L538 200 A22 22 0 0 1 560 222 L560 336" fill="none" stroke="#38A8CB" stroke-width="5.76"></path><path d="M470 200 L538 200 A22 22 0 0 1 560 222 L560 336" fill="none" stroke="#30B0D8" stroke-width="4.32"></path><path d="M470 200 L538 200 A22 22 0 0 1 560 222 L560 336" fill="none" stroke="#28B7E4" stroke-width="2.88"></path><path d="M470 200 L538 200 A22 22 0 0 1 560 222 L560 336" fill="none" stroke="#22BEEE" stroke-width="1.44"></path><path class="bub a" d="M470 200 L538 200 A22 22 0 0 1 560 222 L560 336" fill="none" stroke="#fff" stroke-opacity=".7" stroke-width="2.6" stroke-linecap="round" stroke-dasharray="0 16"></path><path class="bub b" d="M470 200 L538 200 A22 22 0 0 1 560 222 L560 336" fill="none" stroke="#fff" stroke-opacity=".55" stroke-width="1.6" stroke-linecap="round" stroke-dasharray="0 12" stroke-dashoffset="5"></path><rect x="467.5" y="190.5" width="5" height="19" rx="2.5" fill="#D9D9D9" stroke="#727171" stroke-width=".8"></rect></g><g><path d="M210 500 L538 500 A22 22 0 0 0 560 478 L560 364" fill="none" stroke="#7B7A7A" stroke-width="12.00"></path><path d="M210 500 L538 500 A22 22 0 0 0 560 478 L560 364" fill="none" stroke="#8C8C8C" stroke-width="10.80"></path><path d="M210 500 L538 500 A22 22 0 0 0 560 478 L560 364" fill="none" stroke="#9E9D9D" stroke-width="9.60"></path><path d="M210 500 L538 500 A22 22 0 0 0 560 478 L560 364" fill="none" stroke="#B0AFAF" stroke-width="8.40"></path><path d="M210 500 L538 500 A22 22 0 0 0 560 478 L560 364" fill="none" stroke="#C1C1C1" stroke-width="7.20"></path><path d="M210 500 L538 500 A22 22 0 0 0 560 478 L560 364" fill="none" stroke="#D3D3D3" stroke-width="5.76"></path><path d="M210 500 L538 500 A22 22 0 0 0 560 478 L560 364" fill="none" stroke="#E0E0E0" stroke-width="4.32"></path><path d="M210 500 L538 500 A22 22 0 0 0 560 478 L560 364" fill="none" stroke="#EEEDED" stroke-width="2.88"></path><path d="M210 500 L538 500 A22 22 0 0 0 560 478 L560 364" fill="none" stroke="#F9F9F9" stroke-width="1.44"></path><rect x="207.5" y="490.5" width="5" height="19" rx="2.5" fill="#D9D9D9" stroke="#727171" stroke-width=".8"></rect></g><g><path d="M574 350 L650 350" fill="none" stroke="#6D7679" stroke-width="12.00"></path><path d="M574 350 L650 350" fill="none" stroke="#62808A" stroke-width="10.80"></path><path d="M574 350 L650 350" fill="none" stroke="#588A9A" stroke-width="9.60"></path><path d="M574 350 L650 350" fill="none" stroke="#4D94AA" stroke-width="8.40"></path><path d="M574 350 L650 350" fill="none" stroke="#439EBB" stroke-width="7.20"></path><path d="M574 350 L650 350" fill="none" stroke="#38A8CB" stroke-width="5.76"></path><path d="M574 350 L650 350" fill="none" stroke="#30B0D8" stroke-width="4.32"></path><path d="M574 350 L650 350" fill="none" stroke="#28B7E4" stroke-width="2.88"></path><path d="M574 350 L650 350" fill="none" stroke="#22BEEE" stroke-width="1.44"></path><path class="bub a" d="M574 350 L650 350" fill="none" stroke="#fff" stroke-opacity=".7" stroke-width="2.6" stroke-linecap="round" stroke-dasharray="0 16"></path><path class="bub b" d="M574 350 L650 350" fill="none" stroke="#fff" stroke-opacity=".55" stroke-width="1.6" stroke-linecap="round" stroke-dasharray="0 12" stroke-dashoffset="5"></path><rect x="647.5" y="340.5" width="5" height="19" rx="2.5" fill="#D9D9D9" stroke="#727171" stroke-width=".8"></rect></g><g><path d="M830 350 L900 350" fill="none" stroke="#6D7679" stroke-width="12.00"></path><path d="M830 350 L900 350" fill="none" stroke="#62808A" stroke-width="10.80"></path><path d="M830 350 L900 350" fill="none" stroke="#588A9A" stroke-width="9.60"></path><path d="M830 350 L900 350" fill="none" stroke="#4D94AA" stroke-width="8.40"></path><path d="M830 350 L900 350" fill="none" stroke="#439EBB" stroke-width="7.20"></path><path d="M830 350 L900 350" fill="none" stroke="#38A8CB" stroke-width="5.76"></path><path d="M830 350 L900 350" fill="none" stroke="#30B0D8" stroke-width="4.32"></path><path d="M830 350 L900 350" fill="none" stroke="#28B7E4" stroke-width="2.88"></path><path d="M830 350 L900 350" fill="none" stroke="#22BEEE" stroke-width="1.44"></path><path class="bub a" d="M830 350 L900 350" fill="none" stroke="#fff" stroke-opacity=".7" stroke-width="2.6" stroke-linecap="round" stroke-dasharray="0 16"></path><path class="bub b" d="M830 350 L900 350" fill="none" stroke="#fff" stroke-opacity=".55" stroke-width="1.6" stroke-linecap="round" stroke-dasharray="0 12" stroke-dashoffset="5"></path><rect x="827.5" y="340.5" width="5" height="19" rx="2.5" fill="#D9D9D9" stroke="#727171" stroke-width=".8"></rect><rect x="897.5" y="340.5" width="5" height="19" rx="2.5" fill="#D9D9D9" stroke="#727171" stroke-width=".8"></rect></g><g opacity=".6"><path d="M1080 350 L1128 350 A22 22 0 0 1 1150 372 L1150 466" fill="none" stroke="#777777" stroke-width="12.00"></path><path d="M1080 350 L1128 350 A22 22 0 0 1 1150 372 L1150 466" fill="none" stroke="#828283" stroke-width="10.80"></path><path d="M1080 350 L1128 350 A22 22 0 0 1 1150 372 L1150 466" fill="none" stroke="#8D8E90" stroke-width="9.60"></path><path d="M1080 350 L1128 350 A22 22 0 0 1 1150 372 L1150 466" fill="none" stroke="#98999C" stroke-width="8.40"></path><path d="M1080 350 L1128 350 A22 22 0 0 1 1150 372 L1150 466" fill="none" stroke="#A3A5A8" stroke-width="7.20"></path><path d="M1080 350 L1128 350 A22 22 0 0 1 1150 372 L1150 466" fill="none" stroke="#AEB0B5" stroke-width="5.76"></path><path d="M1080 350 L1128 350 A22 22 0 0 1 1150 372 L1150 466" fill="none" stroke="#B6B9BE" stroke-width="4.32"></path><path d="M1080 350 L1128 350 A22 22 0 0 1 1150 372 L1150 466" fill="none" stroke="#BEC2C7" stroke-width="2.88"></path><path d="M1080 350 L1128 350 A22 22 0 0 1 1150 372 L1150 466" fill="none" stroke="#C5C9CF" stroke-width="1.44"></path><rect x="1077.5" y="340.5" width="5" height="19" rx="2.5" fill="#D9D9D9" stroke="#727171" stroke-width=".8"></rect><rect x="1140.5" y="463.5" width="19" height="5" rx="2.5" fill="#D9D9D9" stroke="#727171" stroke-width=".8"></rect></g><rect x="547" y="335" width="27" height="30" rx="6" fill="#E4E5E7" stroke="#727171" stroke-width=".8"></rect><rect x="551" y="339" width="19" height="22" rx="4" fill="#F2F3F4"></rect></svg>
+<div style="position: absolute; left: 70px; top: 112px; width: 126px; height: 170px"><img src="/_blob/7a83c97c9d3b3728031cfb7d2accc6aa" alt="两液一气进料系统" style="width: 100%; height: 100%; object-fit: contain;"><div style="position: absolute; left: 50%; top: calc(100% + 10px); transform: translateX(-50%); white-space: nowrap; text-align: center"><div style="display: flex; align-items: center; justify-content: center; gap: 6px; font-size: 12px; color: var(--text-2)"><span style="width: 8px; height: 8px; border-radius: 50%; background: var(--green)"></span>两液一气进料系统</div><div class="mono" style="font-size: 11px; color: var(--muted); margin-top: 2px">A 液 · B 液 · N₂</div></div></div><div style="position: absolute; left: 300px; top: 140px; width: 170px; height: 121px"><img src="/_blob/cf756d04a4f5553cf4ebe655c8804d93" alt="HT-CFP100 柱塞泵" style="width: 100%; height: 100%; object-fit: contain;"><div style="position: absolute; left: 50%; top: calc(100% + 10px); transform: translateX(-50%); white-space: nowrap; text-align: center"><div style="display: flex; align-items: center; justify-content: center; gap: 6px; font-size: 12px; color: var(--text-2)"><span style="width: 8px; height: 8px; border-radius: 50%; background: var(--green)"></span>HT-CFP100 柱塞泵</div><div class="mono" style="font-size: 11px; color: var(--muted); margin-top: 2px">2.000 mL/min · 3.1 MPa</div></div></div><div style="position: absolute; left: 60px; top: 434px; width: 150px; height: 132px"><img src="/_blob/cfdaba3c6fb96abe62cb8427f0a6ffbd" alt="八通道蠕动泵" style="width: 100%; height: 100%; object-fit: contain;"><div style="position: absolute; left: 50%; top: calc(100% + 10px); transform: translateX(-50%); white-space: nowrap; text-align: center"><div style="display: flex; align-items: center; justify-content: center; gap: 6px; font-size: 12px; color: var(--text-2)"><span style="width: 8px; height: 8px; border-radius: 50%; background: var(--faint)"></span>八通道蠕动泵</div><div class="mono" style="font-size: 11px; color: var(--muted); margin-top: 2px">停了</div></div></div><div style="position: absolute; left: 650px; top: 271px; width: 180px; height: 158px"><span style="position: absolute; left: -10px; top: -10px; right: -10px; bottom: -10px; border-radius: 14px; box-shadow: inset 0 0 0 1.5px var(--ind), 0 0 0 3px rgba(164,22,38,0.12)"></span><img src="/_blob/a8d0ec29b3ff48d35d4df8793de0f9c7" alt="碳化硅微反应器" style="width: 100%; height: 100%; object-fit: contain;"><div style="position: absolute; left: 50%; top: calc(100% + 10px); transform: translateX(-50%); white-space: nowrap; text-align: center"><div style="display: flex; align-items: center; justify-content: center; gap: 6px; font-size: 12px; color: var(--text-2)"><span style="width: 8px; height: 8px; border-radius: 50%; background: var(--green)"></span>碳化硅微反应器</div><div class="mono" style="font-size: 11px; color: var(--muted); margin-top: 2px">45.2 ℃</div></div></div><div style="position: absolute; left: 900px; top: 297px; width: 180px; height: 107px"><img src="/_blob/884a4f95b07af21159df1635deca100d" alt="管式高温炉" style="width: 100%; height: 100%; object-fit: contain;"><div style="position: absolute; left: 50%; top: calc(100% + 10px); transform: translateX(-50%); white-space: nowrap; text-align: center"><div style="display: flex; align-items: center; justify-content: center; gap: 6px; font-size: 12px; color: var(--text-2)"><span style="width: 8px; height: 8px; border-radius: 50%; background: var(--green)"></span>管式高温炉</div><div class="mono" style="font-size: 11px; color: var(--muted); margin-top: 2px">320 ℃ · 设定 320 ℃</div></div></div><div style="position: absolute; left: 1105px; top: 466px; width: 90px; height: 149px"><img src="/_blob/e36f716b205e5a27b42d31606be3cb5b" alt="高压反应釜" style="width: 100%; height: 100%; object-fit: contain; opacity: .45; filter: grayscale(1);"><div style="position: absolute; left: 50%; top: calc(100% + 10px); transform: translateX(-50%); white-space: nowrap; text-align: center"><div style="display: flex; align-items: center; justify-content: center; gap: 6px; font-size: 12px; color: var(--faint)"><span style="width: 8px; height: 8px; border-radius: 50%; background: var(--faint)"></span>高压反应釜</div><div class="mono" style="font-size: 11px; color: var(--faint); margin-top: 2px"><span style="color: var(--amber); font-family: inherit">通讯中断 · 12 s 前</span></div></div></div>
+<button type="button" title="展开管道面板" style="position: absolute; right: 14px; top: 14px; height: 32px; padding: 0 12px 0 8px; display: flex; align-items: center; gap: 6px; border-radius: 99px; background: #fff; font-size: 12.5px; color: var(--text-2); box-shadow: 0 0 0 1px var(--line)"><span class="ms line" aria-hidden="true" style="font-size: 18px">open_in_full</span>管道</button>
+<div style="position: absolute; left: 14px; bottom: 14px; display: flex; align-items: center; gap: 16px; padding: 7px 14px; border-radius: 99px; background: #fff; box-shadow: 0 0 0 1px var(--line); font-size: 12px; color: var(--muted)"><span style="display: flex; align-items: center; gap: 6px"><span style="width: 18px; height: 6px; border-radius: 3px; background: #1EC1F4"></span>在流动</span><span style="display: flex; align-items: center; gap: 6px"><span style="width: 18px; height: 6px; border-radius: 3px; background: #fff; box-shadow: inset 0 0 0 1px #9A9A9A"></span>空管</span><span style="display: flex; align-items: center; gap: 6px"><span style="width: 18px; height: 6px; border-radius: 3px; background: #DADDE3"></span>通讯中断</span></div>
+<div style="position: absolute; right: 14px; bottom: 14px; display: flex; align-items: center; gap: 8px; padding: 4px; border-radius: 99px; background: #fff; box-shadow: 0 0 0 1px var(--line)">
+<button type="button" class="round line" style="width: 32px; height: 32px" title="缩小" aria-label="缩小"><span class="ms " aria-hidden="true" style="font-size: 18px;">remove</span></button>
+<span class="mono" style="font-size: 12px; font-weight: 600; width: 42px; text-align: center">100%</span>
+<button type="button" class="round line" style="width: 32px; height: 32px" title="放大" aria-label="放大"><span class="ms " aria-hidden="true" style="font-size: 18px;">add</span></button>
+</div>
+</div>
+</section>
+</div>
+</main>
+
+<button type="button" style="position: absolute; left: 22px; bottom: 18px; display: flex; align-items: center; gap: 8px" title="小桐助手">
+<svg data-xt width="40" height="56" viewBox="0 0 40 56" shape-rendering="crispEdges" role="img" aria-label="小桐" style="display: block"><rect x="12" y="0" width="16" height="2" fill="#16181D"/><rect x="8" y="2" width="4" height="2" fill="#16181D"/><rect x="12" y="2" width="2" height="2" fill="#3A3D44"/><rect x="14" y="2" width="12" height="2" fill="#16181D"/><rect x="26" y="2" width="2" height="2" fill="#3A3D44"/><rect x="28" y="2" width="4" height="2" fill="#16181D"/><rect x="6" y="4" width="4" height="2" fill="#16181D"/><rect x="10" y="4" width="20" height="2" fill="#C8262B"/><rect x="30" y="4" width="4" height="2" fill="#16181D"/><rect x="4" y="6" width="4" height="2" fill="#16181D"/><rect x="8" y="6" width="2" height="2" fill="#C8262B"/><rect x="10" y="6" width="20" height="2" fill="#16181D"/><rect x="30" y="6" width="2" height="2" fill="#C8262B"/><rect x="32" y="6" width="4" height="2" fill="#16181D"/><rect x="0" y="8" width="2" height="2" fill="#16181D"/><rect x="4" y="8" width="4" height="2" fill="#16181D"/><rect x="8" y="8" width="2" height="2" fill="#C8262B"/><rect x="10" y="8" width="2" height="2" fill="#16181D"/><rect x="12" y="8" width="2" height="2" fill="#FFFFFF"/><rect x="14" y="8" width="2" height="2" fill="#16181D"/><rect x="16" y="8" width="2" height="2" fill="#FFFFFF"/><rect x="18" y="8" width="2" height="2" fill="#16181D"/><rect x="20" y="8" width="2" height="2" fill="#FFFFFF"/><rect x="22" y="8" width="2" height="2" fill="#16181D"/><rect x="24" y="8" width="4" height="2" fill="#FFFFFF"/><rect x="28" y="8" width="2" height="2" fill="#16181D"/><rect x="30" y="8" width="2" height="2" fill="#C8262B"/><rect x="32" y="8" width="4" height="2" fill="#16181D"/><rect x="38" y="8" width="2" height="2" fill="#16181D"/><rect x="0" y="10" width="2" height="2" fill="#16181D"/><rect x="4" y="10" width="4" height="2" fill="#16181D"/><rect x="8" y="10" width="2" height="2" fill="#C8262B"/><rect x="10" y="10" width="20" height="2" fill="#16181D"/><rect x="30" y="10" width="2" height="2" fill="#C8262B"/><rect x="32" y="10" width="4" height="2" fill="#16181D"/><rect x="38" y="10" width="2" height="2" fill="#16181D"/><rect x="2" y="12" width="6" height="2" fill="#16181D"/><rect x="8" y="12" width="24" height="2" fill="#C8262B"/><rect x="32" y="12" width="6" height="2" fill="#16181D"/><rect x="0" y="14" width="2" height="2" fill="#C8262B"/><rect x="2" y="14" width="6" height="2" fill="#16181D"/><rect x="8" y="14" width="26" height="2" fill="#F4CDAE"/><rect x="34" y="14" width="4" height="2" fill="#16181D"/><rect x="38" y="14" width="2" height="2" fill="#C8262B"/><rect x="0" y="16" width="2" height="2" fill="#C8262B"/><rect x="2" y="16" width="4" height="2" fill="#16181D"/><rect x="6" y="16" width="2" height="2" fill="#F4CDAE"/><rect x="8" y="16" width="6" height="2" fill="#16181D"/><rect x="14" y="16" width="12" height="2" fill="#F4CDAE"/><rect x="26" y="16" width="6" height="2" fill="#16181D"/><rect x="32" y="16" width="2" height="2" fill="#F4CDAE"/><rect x="34" y="16" width="4" height="2" fill="#16181D"/><rect x="38" y="16" width="2" height="2" fill="#C8262B"/><rect x="0" y="18" width="2" height="2" fill="#C8262B"/><rect x="2" y="18" width="4" height="2" fill="#16181D"/><rect x="6" y="18" width="4" height="2" fill="#F4CDAE"/><rect x="10" y="18" width="2" height="2" fill="#1E1A1A"/><rect x="12" y="18" width="2" height="2" fill="#FFFFFF"/><rect x="14" y="18" width="12" height="2" fill="#F4CDAE"/><rect x="26" y="18" width="2" height="2" fill="#1E1A1A"/><rect x="28" y="18" width="2" height="2" fill="#FFFFFF"/><rect x="30" y="18" width="4" height="2" fill="#F4CDAE"/><rect x="34" y="18" width="4" height="2" fill="#16181D"/><rect x="38" y="18" width="2" height="2" fill="#C8262B"/><rect x="0" y="20" width="2" height="2" fill="#C8262B"/><rect x="2" y="20" width="4" height="2" fill="#16181D"/><rect x="6" y="20" width="4" height="2" fill="#F4CDAE"/><rect x="10" y="20" width="4" height="2" fill="#1E1A1A"/><rect x="14" y="20" width="12" height="2" fill="#F4CDAE"/><rect x="26" y="20" width="4" height="2" fill="#1E1A1A"/><rect x="30" y="20" width="4" height="2" fill="#F4CDAE"/><rect x="34" y="20" width="4" height="2" fill="#16181D"/><rect x="38" y="20" width="2" height="2" fill="#C8262B"/><rect x="0" y="22" width="2" height="2" fill="#C8262B"/><rect x="2" y="22" width="4" height="2" fill="#16181D"/><rect x="6" y="22" width="2" height="2" fill="#E2A98A"/><rect x="8" y="22" width="12" height="2" fill="#F4CDAE"/><rect x="20" y="22" width="2" height="2" fill="#E2A98A"/><rect x="22" y="22" width="10" height="2" fill="#F4CDAE"/><rect x="32" y="22" width="2" height="2" fill="#E2A98A"/><rect x="34" y="22" width="4" height="2" fill="#16181D"/><rect x="38" y="22" width="2" height="2" fill="#C8262B"/><rect x="2" y="24" width="6" height="2" fill="#16181D"/><rect x="8" y="24" width="10" height="2" fill="#F4CDAE"/><rect x="18" y="24" width="4" height="2" fill="#E2A98A"/><rect x="22" y="24" width="10" height="2" fill="#F4CDAE"/><rect x="32" y="24" width="6" height="2" fill="#16181D"/><rect x="4" y="26" width="8" height="2" fill="#16181D"/><rect x="12" y="26" width="18" height="2" fill="#F4CDAE"/><rect x="30" y="26" width="6" height="2" fill="#16181D"/><rect x="8" y="28" width="24" height="2" fill="#16181D"/><rect x="14" y="30" width="2" height="2" fill="#16181D"/><rect x="16" y="30" width="8" height="2" fill="#C8262B"/><rect x="24" y="30" width="2" height="2" fill="#16181D"/><rect x="10" y="32" width="8" height="2" fill="#16181D"/><rect x="18" y="32" width="4" height="2" fill="#C8262B"/><rect x="22" y="32" width="10" height="2" fill="#16181D"/><rect x="6" y="34" width="12" height="2" fill="#16181D"/><rect x="18" y="34" width="4" height="2" fill="#C8262B"/><rect x="22" y="34" width="2" height="2" fill="#16181D"/><rect x="24" y="34" width="2" height="2" fill="#FFFFFF"/><rect x="26" y="34" width="2" height="2" fill="#C8262B"/><rect x="28" y="34" width="2" height="2" fill="#FFFFFF"/><rect x="30" y="34" width="6" height="2" fill="#16181D"/><rect x="4" y="36" width="14" height="2" fill="#16181D"/><rect x="18" y="36" width="4" height="2" fill="#C8262B"/><rect x="22" y="36" width="16" height="2" fill="#16181D"/><rect x="4" y="38" width="6" height="2" fill="#16181D"/><rect x="12" y="38" width="6" height="2" fill="#16181D"/><rect x="18" y="38" width="4" height="2" fill="#C8262B"/><rect x="22" y="38" width="8" height="2" fill="#16181D"/><rect x="32" y="38" width="6" height="2" fill="#16181D"/><rect x="4" y="40" width="6" height="2" fill="#C8262B"/><rect x="12" y="40" width="18" height="2" fill="#C8262B"/><rect x="32" y="40" width="6" height="2" fill="#C8262B"/><rect x="4" y="42" width="6" height="2" fill="#7A7F88"/><rect x="12" y="42" width="18" height="2" fill="#16181D"/><rect x="32" y="42" width="6" height="2" fill="#7A7F88"/><rect x="4" y="44" width="2" height="2" fill="#7A7F88"/><rect x="6" y="44" width="2" height="2" fill="#3A3D44"/><rect x="8" y="44" width="2" height="2" fill="#7A7F88"/><rect x="12" y="44" width="18" height="2" fill="#16181D"/><rect x="32" y="44" width="2" height="2" fill="#7A7F88"/><rect x="34" y="44" width="2" height="2" fill="#3A3D44"/><rect x="36" y="44" width="2" height="2" fill="#7A7F88"/><rect x="12" y="46" width="8" height="2" fill="#16181D"/><rect x="22" y="46" width="8" height="2" fill="#16181D"/><rect x="12" y="48" width="4" height="2" fill="#C8262B"/><rect x="16" y="48" width="4" height="2" fill="#16181D"/><rect x="22" y="48" width="4" height="2" fill="#16181D"/><rect x="26" y="48" width="4" height="2" fill="#C8262B"/><rect x="10" y="50" width="10" height="2" fill="#C8262B"/><rect x="22" y="50" width="10" height="2" fill="#C8262B"/><rect x="10" y="52" width="8" height="2" fill="#C8262B"/><rect x="18" y="52" width="2" height="2" fill="#16181D"/><rect x="22" y="52" width="2" height="2" fill="#16181D"/><rect x="24" y="52" width="8" height="2" fill="#C8262B"/><rect x="10" y="54" width="10" height="2" fill="#16181D"/><rect x="22" y="54" width="10" height="2" fill="#16181D"/></svg>
+<span style="height: 30px; padding: 0 12px; border-radius: 99px; background: #fff; box-shadow: 0 0 0 1px var(--line); font-size: 12px; color: var(--text-2); display: flex; align-items: center">问点什么</span>
+</button>
+<div style="position: absolute; inset: 0; background: rgba(22,24,29,0.32); display: flex; align-items: center; justify-content: center; z-index: 50"><div class="dlgx"><div style="display: flex; align-items: center; gap: 14px; padding: 18px 22px 0"><span style="width: 56px; height: 56px; border-radius: 50%; background: #fff; box-shadow: inset 0 0 0 1.5px var(--edge); display: flex; align-items: center; justify-content: center; flex: none"><img src="/_blob/a8d0ec29b3ff48d35d4df8793de0f9c7" alt="" style="max-width: 42px; max-height: 38px; object-fit: contain"></span><div style="min-width: 0"><div style="display: flex; align-items: center; gap: 10px"><span style="font-size: 18px; font-weight: 600">碳化硅微反应器</span><span style="display: inline-flex; align-items: center; gap: 6px; font-size: 12px; color: var(--text-2)"><span style="width: 8px; height: 8px; border-radius: 50%; background: var(--green)"></span>已连接</span></div><div style="font-size: 12px; color: var(--muted); margin-top: 2px">进料系统集成碳化硅芯片 · ModbusRTU · <span class="mono">COM1 · 9600 · 站号 1</span></div></div><span style="flex: 1"></span><button type="button" class="round line" title="关闭" aria-label="关闭"><span class="ms" aria-hidden="true" style="font-size: 20px;">close</span></button></div><div style="padding: 6px 22px 0; border-bottom: 1px solid var(--line-soft)"><div class="tabs"><button type="button" class="">画布上显示</button><button type="button" class="">调试</button><button type="button" class="on">连接设置</button><button type="button" class="">设备屏幕</button></div></div><div style="flex: 1; min-height: 0; display: flex; gap: 0"><div class="col" style="flex: 1; padding: 18px 26px 14px; gap: 20px; overflow: auto"><div><div class="sec">怎么连</div><div class="seg" style="display: flex"><button type="button" class="on">直连串口</button><button type="button" class="">经 PLC</button><button type="button" class="">Modbus TCP</button><button type="button" class="">ZLAN 网关</button><button type="button" class="">远程服务器</button></div><div style="font-size: 12px; color: var(--muted); padding-top: 8px">电脑的串口直接接设备，下面填串口参数。</div></div><div><div class="sec">串口</div><div class="g2"><div><div class="fl"><span>串口号</span></div><div class="sel">COM1<span class="ms" aria-hidden="true" style="font-size: 20px;">expand_more</span></div></div><div><div class="fl"><span>波特率</span></div><div class="sel">9600<span class="ms" aria-hidden="true" style="font-size: 20px;">expand_more</span></div></div><div><div class="fl"><span>停止位</span></div><div class="sel">1<span class="ms" aria-hidden="true" style="font-size: 20px;">expand_more</span></div></div><div><div class="fl"><span>数据位</span></div><div class="seg" style="display: flex"><button type="button" class="">5</button><button type="button" class="">6</button><button type="button" class="">7</button><button type="button" class="on">8</button></div></div><div><div class="fl"><span>校验位</span></div><div class="sel">None · 不校验<span class="ms" aria-hidden="true" style="font-size: 20px;">expand_more</span></div></div></div></div><div><div class="sec">设备</div><div class="g2"><div><div class="fl"><span>设备编号</span></div><div class="sel">SCC0001<span class="ms" aria-hidden="true" style="font-size: 20px;">expand_more</span></div></div><div><div class="fl"><span>Modbus 站号</span><span class="r">1–254</span></div><div class="sel">1</div></div><div><div class="fl"><span>DTU 序列号</span><span class="r">远程服务器才用</span></div><div class="sel off">HT4M6YBAMKW2</div></div></div></div></div><div class="col" style="width: 340px; padding: 18px 22px 12px; background: var(--well); border-left: 1px solid var(--line-soft)"><div class="colh">现在的连接</div><div style="background: #fff; border-radius: 14px; box-shadow: inset 0 0 0 1px #ECEEF2; padding: 4px 14px 12px"><div class="kv" style="border-top: 0"><span>状态</span><span style="display: inline-flex; align-items: center; gap: 6px; font-family: inherit"><span style="width: 8px; height: 8px; border-radius: 50%; background: var(--green)"></span>已连接 · <span class="mono">11 min</span></span></div><div class="kv"><span>实际在用</span><span>COM1 · 9600 · 8N1</span></div><div class="kv"><span>上次回包</span><span>14:32:41 · 38 ms</span></div><div class="kv"><span>现在谁在用</span><span style="font-family: inherit; font-weight: 500; display: inline-flex; align-items: center; gap: 6px"><span style="width: 8px; height: 8px; border-radius: 50%; background: var(--green)"></span>「新建项目_20261209」</span></div><div style="display: flex; gap: 8px; padding-top: 10px"><button type="button" class="btn line" style="height: 32px"><span class="ms" aria-hidden="true" style="font-size: 16px;">network_check</span>试一下能不能连上</button></div></div><div class="colh" style="padding-top: 18px">这台电脑上的串口</div><div style="background: #fff; border-radius: 14px; box-shadow: inset 0 0 0 1px #ECEEF2; padding: 4px 14px 6px"><div class="kv" style="border-top: 0"><span>COM1</span><span style="font-family: inherit; font-weight: 500">本设备在用</span></div><div class="kv"><span>COM3</span><span style="font-family: inherit; font-weight: 500">柱塞泵在用</span></div><div class="kv"><span>COM4</span><span style="font-family: inherit; font-weight: 500; color: var(--muted)">空着</span></div><div class="kv"><span>COM2、5–7</span><span style="font-family: inherit; font-weight: 500; color: var(--faint)">没插</span></div></div></div></div><div style="display: flex; align-items: center; gap: 10px; padding: 14px 22px; border-top: 1px solid var(--line-soft)"><span style="font-size: 12.5px; color: var(--muted)">保存后会断开再按新设置连一次</span><span style="flex: 1"></span><button type="button" class="btn line">不改</button><button type="button" class="btn primary">保存并重新连接</button></div></div></div>
+<style data-bell>.page{padding-bottom:78px !important}</style><button type="button" data-bell title="报警中心" aria-label="报警中心，3 条没确认" style="position: absolute; right: 22px; bottom: 18px; display: flex; align-items: center; gap: 8px; z-index: 6"><span style="height: 30px; padding: 0 12px; border-radius: 99px; background: #fff; box-shadow: 0 0 0 1px var(--line); font-size: 12px; color: #C42626; font-weight: 600; display: flex; align-items: center">3 条没确认</span><span style="position: relative; width: 44px; height: 44px; border-radius: 50%; background: #fff; box-shadow: 0 0 0 1px var(--line); display: flex; align-items: center; justify-content: center"><span class="ms" aria-hidden="true" style="font-size: 22px; color: #C42626">notifications_active</span><span style="position: absolute; right: -3px; top: -3px; min-width: 18px; height: 18px; border-radius: 9px; background: #C42626; color: #fff; font-size: 11px; font-weight: 600; display: flex; align-items: center; justify-content: center; box-shadow: 0 0 0 2px #fff">3</span></span></button></div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1704,"height":1015}}'>
+class Component extends DCLogic {
+  renderVals() { return {}; }
+}
+</script>
+</body>
+</html>
