@@ -28,6 +28,39 @@ public static class DeviceEndpoints
             return entry != null ? Results.Ok(entry.Commands()) : Results.Problem($"没有驱动「{typeName}」", statusCode: StatusCodes.Status404NotFound);
         });
 
+        // 一种驱动的配置参数（连接设置：串口号、波特率、站号……）
+        api.MapGet("/device-types/{typeName}/parameters", (string typeName, DevicePluginCatalog catalog) =>
+        {
+            var entry = catalog.TryGetType(typeName, out var e) ? e : catalog.Types.FirstOrDefault(t => t.Template.Name == typeName);
+            return entry != null ? Results.Ok(entry.ConfigParameters()) : Results.Problem($"没有驱动「{typeName}」", statusCode: StatusCodes.Status404NotFound);
+        });
+
+        // 一台已部署设备现在实际用的配置参数（Default 字段就是当前值）
+        api.MapGet("/devices/{id}/parameters", (string id, IDeviceRegistry registry) =>
+            registry.TryGet(id, out var device) ? Results.Ok(DeviceTypeEntry.CurrentParameters(device)) : NotFound(id));
+
+        // 手动执行一条命令（设备面板的「调试」）。流程正在用这台设备、设备没连上时返回 409，原因是人话。
+        api.MapPost("/devices/{id}/commands/{name}", async (string id, string name, ManualCommandRequest? body, ManualCommandService manual, CancellationToken ct) =>
+        {
+            try
+            {
+                return Results.Ok(await manual.ExecuteAsync(id, name, body ?? new ManualCommandRequest(), ct));
+            }
+            catch (FlowRuntimeException ex)
+            {
+                return Results.Problem(ex.Message, statusCode: ex.Status);
+            }
+        });
+
+        // 最近手动发过的命令（每台设备 30 条，Runtime 重启后清空）和现在能不能发
+        api.MapGet("/devices/{id}/commands/history", (string id, IDeviceRegistry registry, ManualCommandService manual) =>
+            registry.Get(id) == null ? NotFound(id) : Results.Ok(new { blocked = manual.Blocked(id), history = manual.History(id) }));
+
+        // 这台电脑上的串口和现在谁在用
+        api.MapGet("/system/serial-ports", () =>
+            System.IO.Ports.SerialPort.GetPortNames().Distinct().OrderBy(p => p)
+                .Select(p => new SerialPortDto(p, MaxChemical.Core.SerialPortOwnership.OwnerOf(p))).ToList());
+
         api.MapGet("/devices", (IDeviceRegistry registry, TagStore tags) =>
             registry.GetAll().Select(d => WithTags(d, tags)).ToList());
 

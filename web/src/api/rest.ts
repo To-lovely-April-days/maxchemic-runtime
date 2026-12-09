@@ -1,6 +1,6 @@
 import type {
   CanvasLayoutDto, DeploymentDto, DeviceDto, DeviceTypeDto, FlowDefinition, FlowRunDto, InteractionRequestDto,
-  DeviceCommandDto, FlowValidationDto, ProjectSummaryDto, RuntimeStatus, StartRunRequest, TagDto, TagHistoryDto,
+  DeviceCommandDto, FlowValidationDto, ManualCommandResultDto, SerialPortDto, CommandParameterDto, ProjectSummaryDto, RuntimeStatus, StartRunRequest, TagDto, TagHistoryDto,
 } from "./types";
 
 /** Runtime 返回的错误：detail 是给人看的一句话（Runtime 里已经写成人话）。 */
@@ -63,6 +63,17 @@ export const api = {
   /** 一种驱动的命令和参数表（属性面板用），按驱动类型名缓存 */
   commands: (typeName: string) => cached("cmd:" + typeName, () => call<DeviceCommandDto[]>("GET", `/device-types/${encodeURIComponent(typeName)}/commands`)),
   emergencyStop: () => call<unknown>("POST", "/emergency-stop"),
+  connectDevice: (id: string) => call<DeviceDto>("POST", `/devices/${encodeURIComponent(id)}/connect`),
+  disconnectDevice: (id: string) => call<DeviceDto>("POST", `/devices/${encodeURIComponent(id)}/disconnect`),
+  /** 驱动的配置参数（连接设置）；default 是驱动的默认值 */
+  typeParameters: (typeName: string) => cached("par:" + typeName, () => call<CommandParameterDto[]>("GET", `/device-types/${encodeURIComponent(typeName)}/parameters`)),
+  /** 已部署设备现在实际用的配置参数（default 字段是当前值） */
+  deviceParameters: (id: string) => call<CommandParameterDto[]>("GET", `/devices/${encodeURIComponent(id)}/parameters`),
+  /** 手动执行一条命令（设备面板的「调试」）；流程在用这台设备、设备没连上时 409 */
+  runCommand: (id: string, command: string, parameters: Record<string, string>, operator?: string) =>
+    call<ManualCommandResultDto>("POST", `/devices/${encodeURIComponent(id)}/commands/${encodeURIComponent(command)}`, { parameters, operator }),
+  commandHistory: (id: string) => call<{ blocked: string | null; history: ManualCommandResultDto[] }>("GET", `/devices/${encodeURIComponent(id)}/commands/history`),
+  serialPorts: () => call<SerialPortDto[]>("GET", "/system/serial-ports"),
 
   tagSnapshot: (devices?: string[], tags?: string[]) =>
     call<TagDto[]>("GET", `/tags/snapshot?${new URLSearchParams({ ...(devices ? { devices: devices.join(",") } : {}), ...(tags ? { tags: tags.join(",") } : {}) })}`),

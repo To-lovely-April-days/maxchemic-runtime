@@ -178,6 +178,12 @@ public sealed class DeviceTypeEntry
 
     public IDevice CreateInstance() => (IDevice)Activator.CreateInstance(Type)!;
 
+    /// <summary>驱动的配置参数（串口号、站号……，部署时按存档里设备的 Parameters 套上去）。</summary>
+    public IReadOnlyList<CommandParameterDto> ConfigParameters() => Params(Template.Parameters);
+
+    /// <summary>一台已部署设备现在实际用的配置参数值。</summary>
+    public static IReadOnlyList<CommandParameterDto> CurrentParameters(IDevice device) => Params(device.Parameters);
+
     /// <summary>命令和参数表（来自模板实例，只读）。</summary>
     public IReadOnlyList<DeviceCommandDto> Commands()
         => (Template.Commands ?? new List<DeviceCommand>()).Where(c => c != null).Select(c => new DeviceCommandDto(

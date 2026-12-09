@@ -22,6 +22,11 @@ export type CommandParameterDto = {
   min: number | null; max: number | null; decimals: number | null; unit: string; options: string[];
 };
 export type DeviceCommandDto = { name: string; helpText: string; inputs: CommandParameterDto[]; outputs: CommandParameterDto[] };
+export type ManualCommandResultDto = {
+  deviceId: string; command: string; parameters: Record<string, string>; success: boolean;
+  outputs: Record<string, unknown> | null; error: string | null; at: string; durationMs: number; operator: string | null;
+};
+export type SerialPortDto = { name: string; usedBy: string | null };
 export type DeviceStatusChangedDto = { deviceId: string; state: DeviceRuntimeState; driverStatus: string; consecutiveFailures: number; lastError: string | null; at: string };
 export type RuntimeStatus = { version: string; station: string; simulation: boolean; startedAt: string };
 export type RuntimeHeartbeatDto = { at: string; startedAt: string };

@@ -4,12 +4,13 @@ import { t as tt } from "../../i18n";
 import type { CanvasDeviceDto, DeviceDto, TagDto } from "../../api/types";
 import { tagLook } from "../../app/format";
 import { deviceIcon, deviceImage } from "../../app/deviceImages";
+import type { DisplayOptions } from "../../canvas/archive";
 
 /**
- * 画布上的一台设备：平面设备画 + 名字和状态点 + 下面的实时读数（照 Helm-MixCanvas 画板的几种读数排法）。
- * 读数怎么排（画板里是在属性框里选的，Runtime 没存这个，这里按读数的个数自动挑）：
- *   1 个 → 只有主读数；2–3 个 → 一排关键数；4 个以上、有温度 → 主读数（第一个温度）+ 网格；4 个以上、没温度 → 两列清单。
- * 过期 / 断了的值用 tagLook 变灰，并在下面写一句为什么。
+ * 画布上的一台设备：平面设备画 + 名字和状态点 + 实时读数（照 Helm-MixCanvas / Helm-StyleLib 画板的 8 种读数排法）。
+ * 显示哪些读数、哪个是主读数、怎么排，在设备面板「画布上显示」里选，存在画布存档里（archive.displayOf）；
+ * 没选过的设备按读数的个数自动挑（autoLayout）。
+ * 过期 / 断了的值用 tagLook 变灰，并在下面写一句为什么。部署着的项目里点一个读数弹出它的曲线（onPick）。
  */
 const NUM = "font-family: Poppins, 'Noto Sans SC', sans-serif; font-variant-numeric: tabular-nums; letter-spacing: -0.02em; font-weight: 500";
 
@@ -25,7 +26,7 @@ export function visibleTags(tags: TagDto[]): TagDto[] {
   return tags.filter((t) => !(t.displayName === t.name && !t.unit));
 }
 
-type Shown = { tag: TagDto; text: string; color: string; note: string | null };
+export type Shown = { tag: TagDto; text: string; color: string; note: string | null };
 
 /**
  * mode：live = 部署着的项目里、Runtime 有这台设备（显示状态点和读数）；
@@ -33,9 +34,11 @@ type Shown = { tag: TagDto; text: string; color: string; note: string | null };
  */
 export type NodeMode = "live" | "new" | "plain";
 
-export function DeviceNode({ d, x, y, w, h, live, tags, lost, mode, place = "below", room = Infinity, selected = false, onPointerDown, renaming = false, onStartRename, onRename, onCancelRename }: {
+export function DeviceNode({ d, x, y, w, h, live, tags, lost, mode, display, place = "below", room = Infinity, selected = false, onPointerDown, renaming = false, onStartRename, onRename, onCancelRename, onOpenPanel, onPick }: {
   d: CanvasDeviceDto; x: number; y: number; w: number; h: number; place?: "below" | "above"; room?: number;
-  live: DeviceDto | undefined; tags: TagDto[]; lost: boolean; mode: NodeMode;
+  /** 这台设备的全部读数（还没按「画布上显示」筛） */
+  live: DeviceDto | undefined; tags: TagDto[]; lost: boolean; mode: NodeMode; display: DisplayOptions;
+  onOpenPanel?: () => void; onPick?: Pick;
   selected?: boolean; onPointerDown?: (e: React.PointerEvent) => void;
   renaming?: boolean; onStartRename?: () => void; onRename?: (name: string) => string | null; onCancelRename?: () => void;
 }) {
@@ -43,7 +46,9 @@ export function DeviceNode({ d, x, y, w, h, live, tags, lost, mode, place = "bel
   const state = live?.state ?? "Disconnected";
   const isLive = mode === "live";
   const down = isLive && (!live || state === "Disconnected" || state === "Faulted");
-  const shown: Shown[] = isLive ? tags.map((t) => ({ tag: t, ...tagLook(t, lost) })) : [];
+  const shown: Shown[] = isLive ? shownTags(tags, display.selected).map((t) => ({ tag: t, ...tagLook(t, lost) })) : [];
+  const layout = isLayout(display.layout) ? display.layout : null;
+  const side = isSide(layout);
   const note = shown.map((s) => s.note).find((n) => n && n !== "模拟") ?? null;
   const simulated = isLive && (live?.simulation ?? false);
 
@@ -54,9 +59,10 @@ export function DeviceNode({ d, x, y, w, h, live, tags, lost, mode, place = "bel
     <div style={{ ...css("position: absolute; cursor: move; touch-action: none"), left: x, top: y, width: w, height: h }} onPointerDown={onPointerDown} data-device={d.id}>
       {selected ? <div aria-hidden="true" style={css("position: absolute; inset: -6px; border-radius: 12px; box-shadow: 0 0 0 1.5px var(--ind); background: rgba(164,22,38,0.04); pointer-events: none")}></div> : null}
       {img ? (
-        <img src={img} alt="" draggable={false} style={{ ...css("object-fit: contain; display: block; position: relative"), width: w, height: h, ...(down ? css("opacity: .45; filter: grayscale(1);") : {}) }} />
+        <img src={img} alt="" draggable={false} title={tt("双击打开设备面板")} onDoubleClick={(e) => { e.stopPropagation(); onOpenPanel?.(); }} style={{ ...css("object-fit: contain; display: block; position: relative"), width: w, height: h, ...(down ? css("opacity: .45; filter: grayscale(1);") : {}) }} />
       ) : (
-        <div style={{ ...css("position: relative; display: flex; align-items: center; justify-content: center; border-radius: 12px; box-shadow: inset 0 0 0 1.5px var(--edge); background: #fff"), width: w, height: h, opacity: down ? 0.45 : 1 }} title={tt("这种设备还没有设备画")}>
+        <div style={{ ...css("position: relative; display: flex; align-items: center; justify-content: center; border-radius: 12px; box-shadow: inset 0 0 0 1.5px var(--edge); background: #fff"), width: w, height: h, opacity: down ? 0.45 : 1 }} title={tt("这种设备还没有设备画 · 双击打开设备面板")}
+          onDoubleClick={(e) => { e.stopPropagation(); onOpenPanel?.(); }}>
           <span className="ms line" aria-hidden="true" style={{ fontSize: Math.max(20, Math.min(w, h) * 0.4), color: "var(--faint)" }}>{deviceIcon(live?.category ?? d.category)}</span>
         </div>
       )}
@@ -76,11 +82,16 @@ export function DeviceNode({ d, x, y, w, h, live, tags, lost, mode, place = "bel
           </div>
         )}
         {mode === "new" ? <div style={css("font-size: 10.5px; color: #B4B9C2; margin-top: 4px; white-space: nowrap")}>{tt("还没部署")}</div> : null}
-        {isLive && !down ? <Readings shown={shown} room={room} /> : null}
+        {isLive && !down && !side ? <ReadingsBlock shown={shown} layout={layout} main={display.main} room={room} onPick={onPick} /> : null}
         {down && live ? <LastReadings shown={shown} /> : null}
         {stateLine ? <div style={{ ...css("font-size: 10.5px; margin-top: 6px; white-space: nowrap; max-width: 260px; overflow: hidden; text-overflow: ellipsis"), color: state === "Faulted" ? "var(--red)" : "var(--amber)" }} title={stateLine}>{stateLine}</div> : null}
         {isLive && !down && note ? <div style={css("font-size: 10.5px; color: var(--amber); margin-top: 6px; white-space: nowrap")}>{note}</div> : null}
       </div>
+      {isLive && !down && side ? (
+        <div style={css("position: absolute; left: calc(100% + 16px); top: 50%; transform: translateY(-50%); width: max-content")} onPointerDown={(e) => e.stopPropagation()}>
+          <ReadingsBlock shown={shown} layout={layout} main={display.main} onPick={onPick} />
+        </div>
+      ) : null}
     </div>
   );
 }
@@ -113,7 +124,7 @@ function RenameBox({ name, onRename, onCancel }: { name: string; onRename: (name
   );
 }
 
-function label(t: TagDto) {
+export function label(t: TagDto) {
   return t.displayName || t.name;
 }
 
@@ -124,50 +135,182 @@ function LastReadings({ shown }: { shown: Shown[] }) {
   return <div style={css("font-size: 10px; color: #B4B9C2; white-space: nowrap; margin-top: 4px")}>{`上次 ${label(first.tag)} ${first.text}${first.tag.unit ? " " + first.tag.unit : ""}`}</div>;
 }
 
-function Readings({ shown, room }: { shown: Shown[]; room: number }) {
-  if (shown.length === 0) return <div style={css("font-size: 11px; color: #B4B9C2; margin-top: 4px")}>{tt("这台设备没有可读的数")}</div>;
+// ---- 读数排法（画板 Helm-StyleLib 的 8 种；存档里 DeviceDisplayOptions[设备].Layout 存 key） ----
 
-  if (shown.length === 1) {
-    const s = shown[0];
+export type LayoutKey = "grid" | "line" | "main" | "row" | "list" | "side-list" | "side-main" | "side-stack";
+export const LAYOUTS: { key: LayoutKey; name: string; hint: string }[] = [
+  { key: "grid", name: "主读数 + 网格", hint: "一个放大，其余小字成网格" },
+  { key: "line", name: "主读数 + 一行", hint: "一个放大，其余挤成一行" },
+  { key: "main", name: "只有主读数", hint: "最干净，其余点开再看" },
+  { key: "row", name: "一排关键数", hint: "三个中号数横排" },
+  { key: "list", name: "两列清单", hint: "名字和数字左右对齐" },
+  { key: "side-list", name: "侧边数列", hint: "细线靠着设备，数字右对齐" },
+  { key: "side-main", name: "侧边主读数", hint: "数字放设备右边" },
+  { key: "side-stack", name: "侧边堆叠", hint: "三个中号数竖着叠" },
+];
+export function isLayout(k: string | null | undefined): k is LayoutKey {
+  return !!k && LAYOUTS.some((l) => l.key === k);
+}
+export function isSide(k: LayoutKey | null): boolean {
+  return k === "side-list" || k === "side-main" || k === "side-stack";
+}
+
+/** 没设过排法时按读数个数自动挑（原来画布的规则）：1 个只有主读数；2–3 个一排；4 个以上有温度（或选了主读数）主读数 + 网格；否则两列清单。 */
+export function autoLayout(shown: Shown[], main: string | null): LayoutKey {
+  if (shown.length <= 1) return "main";
+  if (shown.length <= 3) return "row";
+  if ((main && shown.some((s) => s.tag.name === main)) || shown.some((s) => s.tag.unit === "℃")) return "grid";
+  return "list";
+}
+
+/** 主读数：选过的那个；没选过就是第一个温度，没有温度就是第一个。 */
+export function pickMain(shown: Shown[], main: string | null): Shown | undefined {
+  return shown.find((s) => s.tag.name === main) ?? shown.find((s) => s.tag.unit === "℃") ?? shown[0];
+}
+
+/** 画布上这台设备显示哪些读数：选过的按选的（包括驱动里没中文名的量）；没选过就按自动规则（visibleTags）。 */
+export function shownTags(tags: TagDto[], selected: string[] | null): TagDto[] {
+  return selected ? tags.filter((t) => selected.includes(t.name)) : visibleTags(tags);
+}
+
+export type Pick = (tag: TagDto, at: DOMRect) => void;
+
+function pickable(s: Shown, onPick: Pick | undefined) {
+  if (!onPick) return {};
+  return {
+    onClick: (e: React.MouseEvent<HTMLElement>) => {
+      e.stopPropagation();
+      const r = e.currentTarget.getBoundingClientRect();
+      onPick(s.tag, r.width ? r : (e.target as HTMLElement).getBoundingClientRect());
+    },
+    title: `${label(s.tag)} · 点开看曲线`,
+    style: { cursor: "pointer" } as React.CSSProperties,
+  };
+}
+
+function Unit({ s, main = false }: { s: Shown; main?: boolean }) {
+  return s.tag.unit ? <span style={{ ...css("font-size: 10px; margin-left: 2px"), color: main && s.color !== "var(--text)" ? s.color : "#8A909B" }}>{s.tag.unit}</span> : null;
+}
+
+/** 读数那一块（画布上的设备和「画布上显示」的预览共用）。 */
+export function ReadingsBlock({ shown, layout, main, room = Infinity, onPick }: {
+  shown: Shown[]; layout: LayoutKey | null; main: string | null; room?: number; onPick?: Pick;
+}) {
+  if (shown.length === 0) return <div style={css("font-size: 11px; color: #B4B9C2; margin-top: 4px")}>{tt("这台设备没有可读的数")}</div>;
+  const kind = layout ?? autoLayout(shown, main);
+  const m = pickMain(shown, main)!;
+  const rest = shown.filter((s) => s !== m);
+  const ordered = [m, ...rest];
+  const p = (s: Shown) => pickable(s, onPick);
+
+  if (kind === "main") {
     return (
       <div style={css("text-align: center; margin-top: 6px")}>
-        <div style={css("font-size: 10px; color: #B4B9C2; white-space: nowrap")}>{label(s.tag)}</div>
-        <span style={{ ...css(NUM + "; font-size: 30px; line-height: 1"), color: s.color }}>{s.text}</span>
-        {s.tag.unit ? <span style={css("font-size: 10px; color: #8A909B; margin-left: 2px")}>{s.tag.unit}</span> : null}
+        <div {...p(m)}>
+          <div style={css("font-size: 10px; color: #B4B9C2; white-space: nowrap")}>{label(m.tag)}</div>
+          <span style={{ ...css(NUM + "; font-size: 30px; line-height: 1"), color: m.color }}>{m.text}</span>
+          <Unit s={m} main />
+        </div>
       </div>
     );
   }
 
-  if (shown.length <= 3) {
-    return (
-      <div style={css("display: flex; gap: 20px; margin-top: 8px")}>
-        {shown.map((s) => (
-          <div style={css("text-align: center")} key={s.tag.tag}>
-            <span style={{ ...css(NUM + "; font-size: 20px; line-height: 1"), color: s.color }}>{s.text}</span>
-            {s.tag.unit ? <span style={css("font-size: 10px; color: #8A909B; margin-left: 2px")}>{s.tag.unit}</span> : null}
-            <div style={css("font-size: 10px; color: #B4B9C2; white-space: nowrap")}>{label(s.tag)}</div>
-          </div>
-        ))}
-      </div>
-    );
-  }
-
-  const main = shown.find((s) => s.tag.unit === "℃");
-  if (main) {
-    const rest = shown.filter((s) => s !== main);
+  if (kind === "grid" || kind === "line") {
     return (
       <div style={css("margin-top: 6px")}>
-        <div style={css("font-size: 10px; color: #B4B9C2; white-space: nowrap")}>{label(main.tag)}</div>
-        <span style={{ ...css(NUM + "; font-size: 28px; line-height: 1"), color: main.color }}>{main.text}</span>
-        <span style={css("font-size: 10px; color: #8A909B; margin-left: 2px")}>{main.tag.unit}</span>
-        <div style={css("display: grid; grid-template-columns: repeat(4, auto); gap: 6px 14px; margin-top: 8px")}>
-          {rest.map((s) => (
-            <div style={css("display: flex; flex-direction: column")} key={s.tag.tag}>
-              <span style={css("font-size: 9.5px; color: #B4B9C2; white-space: nowrap")}>{label(s.tag) + (s.tag.unit && s.tag.unit !== "℃" ? " " + s.tag.unit : "")}</span>
-              <span style={{ ...css(NUM + "; font-size: 12px"), color: s.color }}>{s.text}</span>
+        <div {...p(m)}>
+          <div style={css("font-size: 10px; color: #B4B9C2; white-space: nowrap")}>{label(m.tag)}</div>
+          <span style={{ ...css(NUM + "; font-size: 28px; line-height: 1"), color: m.color }}>{m.text}</span>
+          <Unit s={m} main />
+        </div>
+        {kind === "grid" ? (
+          rest.length ? (
+            <div style={css("display: grid; grid-template-columns: repeat(4, auto); gap: 6px 14px; margin-top: 8px")}>
+              {rest.map((s) => (
+                <div {...p(s)} key={s.tag.tag}>
+                  <div style={css("display: flex; flex-direction: column")}>
+                    <span style={css("font-size: 9.5px; color: #B4B9C2; white-space: nowrap")}>{label(s.tag) + (s.tag.unit && s.tag.unit !== m.tag.unit ? " " + s.tag.unit : "")}</span>
+                    <span style={{ ...css(NUM + "; font-size: 12px"), color: s.color }}>{s.text}</span>
+                  </div>
+                </div>
+              ))}
+            </div>
+          ) : null
+        ) : rest.length ? (
+          <div style={css("font-size: 11.5px; margin-top: 6px; white-space: nowrap")}>
+            {rest.slice(0, 4).map((s, i) => (
+              <span key={s.tag.tag}>
+                {i > 0 ? " · " : ""}
+                <span {...p(s)}>
+                  <span style={css("color: #B4B9C2")}>{label(s.tag)}</span>{" "}
+                  <span style={{ ...css(NUM), color: s.color }}>{s.text}</span>
+                </span>
+              </span>
+            ))}
+            {rest.length > 4 ? <span style={css("color: #B4B9C2")}>{` +${rest.length - 4}`}</span> : null}
+          </div>
+        ) : null}
+      </div>
+    );
+  }
+
+  if (kind === "row" || kind === "side-stack") {
+    const top = ordered.slice(0, 3);
+    const more = ordered.length - top.length;
+    const side = kind === "side-stack";
+    return (
+      <div style={css(side ? "" : "margin-top: 8px")}>
+        <div style={css(side ? "display: flex; flex-direction: column; gap: 8px" : "display: flex; gap: 20px")}>
+          {top.map((s) => (
+            <div {...p(s)} key={s.tag.tag}>
+              {side ? <div style={css("font-size: 10px; color: #B4B9C2; white-space: nowrap")}>{label(s.tag)}</div> : null}
+              <div style={css(side ? "" : "text-align: center")}>
+                <span style={{ ...css(NUM + "; font-size: 20px; line-height: 1"), color: s.color }}>{s.text}</span>
+                <Unit s={s} />
+                {side ? null : <div style={css("font-size: 10px; color: #B4B9C2; white-space: nowrap")}>{label(s.tag)}</div>}
+              </div>
             </div>
           ))}
         </div>
+        {more > 0 ? <div style={css(side ? "font-size: 10.5px; color: #B4B9C2; margin-top: 8px" : "font-size: 10.5px; color: #B4B9C2; text-align: center; margin-top: 6px")}>{`还有 ${more} 个`}</div> : null}
+      </div>
+    );
+  }
+
+  if (kind === "side-main") {
+    return (
+      <div>
+        <div {...p(m)}>
+          <div style={css("font-size: 10px; color: #B4B9C2; white-space: nowrap")}>{label(m.tag)}</div>
+          <span style={{ ...css(NUM + "; font-size: 32px; line-height: 1"), color: m.color }}>{m.text}</span>
+          <Unit s={m} main />
+        </div>
+        {rest.length ? (
+          <div style={css("display: grid; grid-template-columns: repeat(3, auto); gap: 6px 14px; margin-top: 10px")}>
+            {rest.map((s) => (
+              <div {...p(s)} key={s.tag.tag}>
+                <div style={css("display: flex; flex-direction: column")}>
+                  <span style={css("font-size: 9.5px; color: #B4B9C2; white-space: nowrap")}>{label(s.tag) + (s.tag.unit && s.tag.unit !== m.tag.unit ? " " + s.tag.unit : "")}</span>
+                  <span style={{ ...css(NUM + "; font-size: 12px"), color: s.color }}>{s.text}</span>
+                </div>
+              </div>
+            ))}
+          </div>
+        ) : null}
+      </div>
+    );
+  }
+
+  if (kind === "side-list") {
+    return (
+      <div style={css("border-left: 1px solid #E2E4E9; padding-left: 12px; display: grid; grid-template-columns: auto auto auto; column-gap: 8px; align-items: baseline")}>
+        {ordered.map((s) => (
+          <div {...p(s)} key={s.tag.tag} style={{ display: "contents", cursor: onPick ? "pointer" : undefined }}>
+            <span style={css("font-size: 10.5px; color: #B4B9C2; white-space: nowrap; line-height: 19px")}>{label(s.tag)}</span>
+            <span style={{ ...css(NUM + "; font-size: 13px; text-align: right; line-height: 19px"), color: s.color }}>{s.text}</span>
+            <span style={css("font-size: 9.5px; color: #B4B9C2; line-height: 19px")}>{s.tag.unit}</span>
+          </div>
+        ))}
       </div>
     );
   }
@@ -175,10 +318,12 @@ function Readings({ shown, room }: { shown: Shown[]; room: number }) {
   return (
     // 两列清单太宽、和旁边设备的读数会叠上时排成一列
     <div style={css(room < 380 ? "display: grid; grid-template-columns: 1fr; gap: 0 16px; margin-top: 6px" : "display: grid; grid-template-columns: 1fr 1fr; gap: 0 16px; margin-top: 6px")}>
-      {shown.map((s) => (
-        <div style={css("display: flex; justify-content: space-between; gap: 10px; font-size: 11.5px; line-height: 20px")} key={s.tag.tag}>
-          <span style={css("color: #B4B9C2; white-space: nowrap")}>{label(s.tag) + (s.tag.unit ? " " + s.tag.unit : "")}</span>
-          <span style={{ ...css(NUM), color: s.color }}>{s.text}</span>
+      {ordered.map((s) => (
+        <div {...p(s)} key={s.tag.tag}>
+          <div style={css("display: flex; justify-content: space-between; gap: 10px; font-size: 11.5px; line-height: 20px")}>
+            <span style={css("color: #B4B9C2; white-space: nowrap")}>{label(s.tag) + (s.tag.unit ? " " + s.tag.unit : "")}</span>
+            <span style={{ ...css(NUM), color: s.color }}>{s.text}</span>
+          </div>
         </div>
       ))}
     </div>

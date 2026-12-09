@@ -5,7 +5,7 @@ import type { CanvasDeviceDto, CanvasPipeDto } from "../../api/types";
 import { PIPE_NAMES, pipeKind } from "./model";
 
 /**
- * 选中一台设备 / 一段管道时，画布左下角的小卡片：改名字、位置、大小 / 长度，转 90°，删掉。
+ * 选中一台设备 / 一段管道时，画布左下角的小卡片：改名字、位置、大小 / 长度，转 90°，删掉；设备的卡片上能打开设备面板。
  * 数字都是画布上的长度（不是真实尺寸）。输入框回车或点开以后才改（一次改动算一步撤销）。
  */
 const CARD = "position: absolute; left: 14px; bottom: 14px; width: 272px; padding: 12px 14px; background: #fff; border-radius: 16px; box-shadow: 0 16px 40px -12px rgba(16,24,40,0.28), 0 0 0 1px rgba(16,24,40,0.06); display: flex; flex-direction: column; gap: 10px; z-index: 3";
@@ -61,9 +61,9 @@ function DeleteButton({ onClick }: { onClick: () => void }) {
   );
 }
 
-export function DeviceInspector({ d, onRename, onMove, onResize, onDelete }: {
+export function DeviceInspector({ d, onRename, onMove, onResize, onDelete, onOpenPanel }: {
   d: CanvasDeviceDto; onRename: (name: string) => string | null; onMove: (x: number, y: number) => void;
-  onResize: (w: number, h: number) => void; onDelete: () => void;
+  onResize: (w: number, h: number) => void; onDelete: () => void; onOpenPanel: () => void;
 }) {
   const [name, setName] = useState(d.name);
   const [why, setWhy] = useState<string | null>(null);
@@ -104,6 +104,11 @@ export function DeviceInspector({ d, onRename, onMove, onResize, onDelete }: {
         <NumField label={tt("宽")} value={d.width} min={40} onApply={(w) => onResize(w, d.height)} />
         <NumField label={tt("高")} value={d.height} min={30} onApply={(h) => onResize(d.width, h)} />
       </div>
+      <button type="button" className="btn line" style={css("height: 32px; justify-content: center")} onClick={onOpenPanel}
+        title={tt("画布上显示哪些读数、调试、连接设置、设备屏幕（也可以双击设备画）")}>
+        <span className="ms" aria-hidden="true" style={css("font-size: 16px;")}>{"tune"}</span>
+        {tt("打开设备面板")}
+      </button>
     </div>
   );
 }

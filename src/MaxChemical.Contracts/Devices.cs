@@ -129,3 +129,20 @@ public sealed record CommandParameterDto(
     IReadOnlyList<string> Options);
 
 public sealed record DeviceCommandDto(string Name, string HelpText, IReadOnlyList<CommandParameterDto> Inputs, IReadOnlyList<CommandParameterDto> Outputs);
+
+/// <summary>POST /devices/{id}/commands/{name}：手动执行一条命令（设备面板的「调试」）。参数是字符串，和存档里的参数覆盖同样的写法，空着用默认值。</summary>
+public sealed record ManualCommandRequest(Dictionary<string, string>? Parameters = null, string? Operator = null);
+
+public sealed record ManualCommandResultDto(
+    string DeviceId,
+    string Command,
+    IReadOnlyDictionary<string, string> Parameters,
+    bool Success,
+    IReadOnlyDictionary<string, object?>? Outputs,
+    string? Error,
+    DateTimeOffset At,
+    long DurationMs,
+    string? Operator);
+
+/// <summary>这台电脑上的一个串口，和现在谁在用。</summary>
+public sealed record SerialPortDto(string Name, string? UsedBy);

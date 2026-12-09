@@ -8,13 +8,15 @@ import { go, goCanvas, useRouteParam } from "../app/router";
 import { clock, when } from "../app/format";
 import {
   addDevice, addPipe, asNewProject, moveDevice, readCanvas, removeDevice, removePipe, renameDevice, resizeDevice, rotatePipe,
-  stepsUsingDevice, updatePipe, writeCanvas, type Canvas, type PipeKind, type Raw,
+  setDeviceParams, setDisplay, stepsUsingDevice, updatePipe, writeCanvas, type Canvas, type PipeKind, type Raw,
 } from "../canvas/archive";
 import { Library } from "./canvas/Library";
 import { Stage, type DeviceDrop, type StageHandle } from "./canvas/Stage";
 import { PipePalette } from "./canvas/PipePalette";
 import { DeviceInspector, Hints, PipeInspector } from "./canvas/Inspector";
 import { PIPE_SIZE, viewDevice, viewPipe, type Sel } from "./canvas/model";
+import { DevicePanel, type PanelTab } from "./canvas/panel/DevicePanel";
+import { typeOf } from "./canvas/panel/common";
 
 /**
  * 工艺画布（#/canvas/<项目>，画板 Helm-Brand「工艺设计器」和 Helm-MixCanvas）：编辑一个项目的工艺画布。
@@ -161,6 +163,8 @@ function Editor({ id }: { id: string }) {
   const [confirmDel, setConfirmDel] = useState<{ id: string; name: string; steps: string[] } | null>(null);
   const [confirmDeploy, setConfirmDeploy] = useState(false);
   const [saveAs, setSaveAs] = useState<string | null>(null);
+  /** 打开着的设备面板 */
+  const [panel, setPanel] = useState<{ id: string; tab: PanelTab } | null>(null);
   const savedThisSession = useRef(false);
   const discard = useRef(false);
   const stage = useRef<StageHandle | null>(null);
@@ -452,6 +456,7 @@ function Editor({ id }: { id: string }) {
     const el = e.target as HTMLElement | null;
     const typing = !!el && (el.tagName === "INPUT" || el.tagName === "TEXTAREA" || el.tagName === "SELECT" || el.isContentEditable);
     const mod = e.metaKey || e.ctrlKey;
+    if (panel) return; // 设备面板开着：键盘归面板（Esc 关面板；Delete 之类不能删到画布上的设备）
     if (mod && e.key.toLowerCase() === "s") {
       e.preventDefault();
       if (dirty && !busy) void doSave();
@@ -537,6 +542,30 @@ function Editor({ id }: { id: string }) {
     if (needDeploy) setConfirmDeploy(true);
     else void start();
   };
+
+  // ---- 设备面板 ----
+  const panelDevice = panel ? devicesView.find((d) => d.id === panel.id) : undefined;
+  const redeployState = !isDeployed ? { ok: false, why: tt("这个项目没部署") }
+    : active ? { ok: false, why: tt("流程正在运行，现在不能重新部署") }
+      : busy != null ? { ok: false, why: tt("正在忙别的") } : { ok: true, why: null };
+  /** 连接设置：改画布（一步撤销）→ 存项目 →（能的话）重新部署，Runtime 部署时才按新设置连设备。 */
+  const saveParams = async (devId: string, values: Record<string, string | null>, redeploy: boolean): Promise<{ ok: boolean; message: string }> => {
+    apply((c) => setDeviceParams(c, devId, values));
+    if (!(await doSave())) return { ok: false, message: tt("没存上，看页面上面的提示") };
+    if (!redeploy) return { ok: true, message: isDeployed ? tt("已保存。重新部署以后按新设置连") : tt("已保存。下次部署时生效") };
+    try {
+      const d = await api.deployProject(id);
+      savedThisSession.current = false;
+      void loadInfo().catch(() => {});
+      if (!d.canRun) setDeployProblems(d);
+      return d.deviceErrors.length
+        ? { ok: false, message: `已保存并重新部署，但有设备没连上：${d.deviceErrors.join("；")}` }
+        : { ok: true, message: tt("已保存并重新部署") };
+    } catch (e) {
+      return { ok: false, message: `已保存，但没能重新部署：${message(e)}` };
+    }
+  };
+  const closePanel = () => setPanel(null);
 
   return (
     <main className="page" style={css("flex: 1 1 auto; min-height: 0; position: relative")}>
@@ -738,6 +767,7 @@ function Editor({ id }: { id: string }) {
             onDropDevice={(t, x, y) => placeDevice(t, x, y, false)}
             onDropPipe={(k, x, y) => placePipe(k, x, y, false)}
             onRename={rename} liveOn={isDeployed} handle={stage}
+            onOpenPanel={(devId) => { setSel({ kind: "device", id: devId }); setPanel({ id: devId, tab: "show" }); }}
             overlay={
               <>
                 {paletteOpen ? (
@@ -752,7 +782,7 @@ function Editor({ id }: { id: string }) {
                   <DeviceInspector d={selDevice} onRename={(n) => rename(selDevice.id, n)}
                     onMove={(x, y) => apply((c) => moveDevice(c, selDevice.id, x, y))}
                     onResize={(w, h) => apply((c) => resizeDevice(c, selDevice.id, w, h))}
-                    onDelete={removeSelected} />
+                    onDelete={removeSelected} onOpenPanel={() => setPanel({ id: selDevice.id, tab: "show" })} />
                 ) : selPipe ? (
                   <PipeInspector p={selPipe} onPatch={(patch) => apply((c) => updatePipe(c, selPipe.id, patch))}
                     onRotate={() => apply((c) => rotatePipe(c, selPipe.id))} onDelete={removeSelected} />
@@ -762,6 +792,12 @@ function Editor({ id }: { id: string }) {
         </section>
       </div>
 
+      {panel && panelDevice ? (
+        <DevicePanel d={panelDevice} type={typeOf(types, panelDevice.typeName)} canvas={canvas} deployed={isDeployed} dirty={dirty}
+          redeploy={redeployState} tab={panel.tab} onTab={(tab) => setPanel({ ...panel, tab })} onClose={closePanel}
+          onSaveDisplay={(opts) => apply((c) => setDisplay(c, panelDevice.id, opts))}
+          onSaveParams={async (values, redeploy) => saveParams(panelDevice.id, values, redeploy)} />
+      ) : null}
       {confirmDel ? (
         <div className="scrim" style={css("position: fixed")} onClick={() => setConfirmDel(null)}>
           <div className="dialog dlg-in" role="dialog" aria-modal="true" aria-labelledby="del-h" style={css("width: 440px")} onClick={(e) => e.stopPropagation()}>

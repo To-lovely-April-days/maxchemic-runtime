@@ -155,3 +155,57 @@ export function asNewProject(doc: Raw, name: string): Raw {
   const flow = { ...((doc.FlowDesign ?? {}) as Raw), Id: newId() };
   return { ...doc, Id: newId(), Name: name, FlowDesign: flow, CreatedTime: new Date().toISOString(), LastModifiedTime: new Date().toISOString() };
 }
+
+// ---- 画布上显示什么（设备面板「画布上显示」） ----
+// 选了哪些读数：旧存档就有的 DeviceMonitoringSelections[DeviceId] = 参数名列表（旧程序是 HashSet，存成数组）。
+// 主读数和排法是新加的：DeviceDisplayOptions[DeviceId] = { Main, Layout }，旧程序读档时会忽略。
+// 都没设过的设备：画布按读数个数自动排（工艺画布页的规则）。
+
+export type DisplayOptions = { selected: string[] | null; main: string | null; layout: string | null };
+
+export function displayOf(c: Canvas, id: string): DisplayOptions {
+  const sel = ((c.rest.DeviceMonitoringSelections ?? {}) as Record<string, unknown>)[id];
+  const opt = ((c.rest.DeviceDisplayOptions ?? {}) as Record<string, Raw>)[id] ?? {};
+  return {
+    selected: Array.isArray(sel) ? sel.map(String) : null,
+    main: typeof opt.Main === "string" ? opt.Main : null,
+    layout: typeof opt.Layout === "string" ? opt.Layout : null,
+  };
+}
+
+export function setDisplay(c: Canvas, id: string, d: DisplayOptions): Canvas {
+  const sel = { ...((c.rest.DeviceMonitoringSelections ?? {}) as Record<string, unknown>) };
+  if (d.selected) sel[id] = d.selected;
+  else delete sel[id];
+  const opts = { ...((c.rest.DeviceDisplayOptions ?? {}) as Record<string, Raw>) };
+  if (d.main || d.layout) opts[id] = { ...(d.main ? { Main: d.main } : {}), ...(d.layout ? { Layout: d.layout } : {}) };
+  else delete opts[id];
+  return { ...c, rest: { ...c.rest, DeviceMonitoringSelections: sel, DeviceDisplayOptions: opts } };
+}
+
+// ---- 连接设置（设备面板「连接设置」） ----
+// 存在设备的 Parameters 里（名字是驱动的配置参数名，比如「串口号」「Modbus站号」），部署时套到驱动上。值统一存字符串。
+
+export function deviceParams(c: Canvas, id: string): Record<string, string> {
+  const d = c.devices.find((x) => x.DeviceId === id);
+  const p = (d?.Parameters ?? {}) as Record<string, unknown>;
+  const out: Record<string, string> = {};
+  for (const [k, v] of Object.entries(p)) if (v !== null && v !== undefined) out[k] = String(v);
+  return out;
+}
+
+/** 改连接参数。值为空表示用驱动的默认值（从存档里去掉）。 */
+export function setDeviceParams(c: Canvas, id: string, values: Record<string, string | null>): Canvas {
+  return {
+    ...c,
+    devices: c.devices.map((d) => {
+      if (d.DeviceId !== id) return d;
+      const p = { ...((d.Parameters ?? {}) as Raw) };
+      for (const [k, v] of Object.entries(values)) {
+        if (v === null || v === "") delete p[k];
+        else p[k] = v;
+      }
+      return { ...d, Parameters: p };
+    }),
+  };
+}
