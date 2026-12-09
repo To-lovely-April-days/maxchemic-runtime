@@ -40,6 +40,7 @@ builder.Services.AddSingleton(new RuntimeClock(DateTimeOffset.Now));
 
 builder.Services.AddDeviceHost(builder.Configuration);
 builder.Services.AddHostedService<DeviceEventBroadcaster>();
+builder.Services.AddHostedService<TagBroadcaster>();
 
 var app = builder.Build();
 

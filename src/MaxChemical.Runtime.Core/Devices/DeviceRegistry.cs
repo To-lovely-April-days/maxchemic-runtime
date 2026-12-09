@@ -55,7 +55,6 @@ public sealed class DeviceRegistry : IDeviceRegistry, IDisposable
         _factory = factory;
         _options = options;
         _logger = logger;
-        DeviceSampleHub.SampleCollected += OnSampleCollected;
     }
 
     public event EventHandler? Changed;
@@ -64,9 +63,10 @@ public sealed class DeviceRegistry : IDeviceRegistry, IDisposable
     /// <summary>给监督器和安全态服务用：当前所有设备槽。</summary>
     internal IReadOnlyCollection<DeviceSlot> Slots => _slots.Values.ToList();
 
-    public IReadOnlyList<DeviceDto> GetAll() => _slots.Values.Select(s => s.ToDto(StaleAfter(s))).OrderBy(d => d.Id).ToList();
+    /// <summary>设备列表。读数、Stale、LastSampleAt 不在这里填（在 Tag Store 里），由 API 层合起来。</summary>
+    public IReadOnlyList<DeviceDto> GetAll() => _slots.Values.Select(s => s.ToDto()).OrderBy(d => d.Id).ToList();
 
-    public DeviceDto? Get(string deviceId) => _slots.TryGetValue(deviceId, out var s) ? s.ToDto(StaleAfter(s)) : null;
+    public DeviceDto? Get(string deviceId) => _slots.TryGetValue(deviceId, out var s) ? s.ToDto() : null;
 
     public bool TryGet(string deviceId, out IDevice device)
     {
@@ -222,12 +222,6 @@ public sealed class DeviceRegistry : IDeviceRegistry, IDisposable
         catch (Exception ex) { _logger.LogError(ex, "设备状态变化的订阅方出错"); }
     }
 
-    private void OnSampleCollected(object? sender, DeviceSampleEventArgs e)
-    {
-        if (string.IsNullOrEmpty(e.DeviceId) || !_slots.TryGetValue(e.DeviceId, out var slot)) return;
-        slot.RecordSample(e);
-    }
-
     internal TimeSpan StaleAfter(DeviceSlot slot)
     {
         var configured = _options.CurrentValue.Supervisor.StaleAfterSeconds;
@@ -238,7 +232,6 @@ public sealed class DeviceRegistry : IDeviceRegistry, IDisposable
 
     public void Dispose()
     {
-        DeviceSampleHub.SampleCollected -= OnSampleCollected;
     }
 
     private sealed class RunLease : IDisposable
@@ -267,8 +260,6 @@ internal sealed class DeviceSlot
 {
     private readonly Action<DeviceSlot, DeviceStatusChangedDto> _onStatusChanged;
     private readonly object _gate = new();
-    private readonly ConcurrentDictionary<string, DeviceReadingDto> _readings = new();
-    private readonly Dictionary<string, CollectableParameter> _collectables;
 
     public DeviceSlot(DeviceInstanceConfig config, IDevice device, bool simulation, Action<DeviceSlot, DeviceStatusChangedDto> onStatusChanged)
     {
@@ -277,8 +268,6 @@ internal sealed class DeviceSlot
         Simulation = simulation;
         WantConnected = config.AutoConnect;
         _onStatusChanged = onStatusChanged;
-        _collectables = ((device as Device)?.CollectableParameters ?? Array.Empty<CollectableParameter>())
-            .GroupBy(p => p.Name).ToDictionary(g => g.Key, g => g.First());
         device.ConnectionStatusChanged += OnDriverStatusChanged;
     }
 
@@ -286,7 +275,6 @@ internal sealed class DeviceSlot
     public DeviceInstanceConfig Config { get; }
     public IDevice Device { get; }
     public bool Simulation { get; }
-    public bool HasCollectables => _collectables.Count > 0;
 
     /// <summary>监督器串行处理一台设备：同一时刻只有一个连接 / 检查操作在跑。</summary>
     public SemaphoreSlim OperationLock { get; } = new(1, 1);
@@ -300,7 +288,6 @@ internal sealed class DeviceSlot
     public DateTimeOffset? NextAttemptAt { get; private set; }
     public TimeSpan Backoff { get; private set; }
     public DateTimeOffset? LastHealthCheckAt { get; set; }
-    public DateTimeOffset? LastSampleAt { get; private set; }
     public bool Retired { get; private set; }
 
     public void SetWantConnected(bool want)
@@ -365,38 +352,9 @@ internal sealed class DeviceSlot
         }
     }
 
-    public void RecordSample(DeviceSampleEventArgs e)
+    /// <summary>设备的运行状态。Tags / Stale / LastSampleAt 留空，由 API 层从 Tag Store 补上。</summary>
+    public DeviceDto ToDto()
     {
-        var at = new DateTimeOffset(e.Timestamp);
-        var variables = e.Output?.Variables;
-        if (variables == null) return;
-        foreach (var v in variables)
-        {
-            if (v?.Value == null) continue;
-            double value;
-            try { value = Convert.ToDouble(v.Value, System.Globalization.CultureInfo.InvariantCulture); }
-            catch { continue; }
-            var display = _collectables.TryGetValue(v.Name, out var cp) ? cp.DisplayName : (string.IsNullOrEmpty(v.HelpText) ? v.Name : v.HelpText);
-            var unit = !string.IsNullOrEmpty(v.Unit) ? v.Unit : cp?.Unit ?? "";
-            _readings[v.Name] = new DeviceReadingDto(v.Name, display, value, unit, at);
-        }
-        lock (_gate) LastSampleAt = at;
-    }
-
-    public bool IsStale(TimeSpan staleAfter)
-    {
-        if (!HasCollectables) return false;
-        lock (_gate)
-        {
-            if (State != DeviceRuntimeState.Connected) return LastSampleAt != null;
-            var since = LastSampleAt ?? LastChangeAt;
-            return since != null && DateTimeOffset.Now - since.Value > staleAfter;
-        }
-    }
-
-    public DeviceDto ToDto(TimeSpan staleAfter)
-    {
-        var stale = IsStale(staleAfter);
         List<string> active;
         try { active = Device.ActiveStates?.Select(s => s.StateName).ToList() ?? new List<string>(); }
         catch { active = new List<string>(); }
@@ -413,9 +371,9 @@ internal sealed class DeviceSlot
                 ConsecutiveFailures,
                 LastError,
                 LastChangeAt,
-                LastSampleAt,
-                stale,
-                _readings.Values.OrderBy(r => r.Name).ToList(),
+                LastSampleAt: null,
+                Stale: false,
+                Tags: Array.Empty<TagDto>(),
                 active);
         }
     }

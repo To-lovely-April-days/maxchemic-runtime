@@ -1,6 +1,7 @@
 using MaxChemical.Contracts;
 using MaxChemical.Runtime.Core.Channels;
 using MaxChemical.Runtime.Core.Devices;
+using MaxChemical.Runtime.Core.Tags;
 
 namespace MaxChemical.Runtime.Api;
 
@@ -19,19 +20,20 @@ public static class DeviceEndpoints
         api.MapGet("/device-types", (DevicePluginCatalog catalog) =>
             catalog.Types.Select(t => t.ToDto()).OrderBy(t => t.Category).ThenBy(t => t.Name).ToList());
 
-        api.MapGet("/devices", (IDeviceRegistry registry) => registry.GetAll());
+        api.MapGet("/devices", (IDeviceRegistry registry, TagStore tags) =>
+            registry.GetAll().Select(d => WithTags(d, tags)).ToList());
 
-        api.MapGet("/devices/{id}", (string id, IDeviceRegistry registry) =>
-            registry.Get(id) is { } d ? Results.Ok(d) : NotFound(id));
+        api.MapGet("/devices/{id}", (string id, IDeviceRegistry registry, TagStore tags) =>
+            registry.Get(id) is { } d ? Results.Ok(WithTags(d, tags)) : NotFound(id));
 
-        api.MapPost("/devices/{id}/connect", (string id, DeviceSupervisor supervisor) =>
-            supervisor.RequestConnect(id) is { } d ? Results.Accepted($"/api/v1/devices/{id}", d) : NotFound(id));
+        api.MapPost("/devices/{id}/connect", (string id, DeviceSupervisor supervisor, TagStore tags) =>
+            supervisor.RequestConnect(id) is { } d ? Results.Accepted($"/api/v1/devices/{id}", WithTags(d, tags)) : NotFound(id));
 
-        api.MapPost("/devices/{id}/disconnect", async (string id, DeviceSupervisor supervisor, CancellationToken ct) =>
+        api.MapPost("/devices/{id}/disconnect", async (string id, DeviceSupervisor supervisor, TagStore tags, CancellationToken ct) =>
         {
             try
             {
-                return await supervisor.DisconnectAsync(id, ct) is { } d ? Results.Ok(d) : NotFound(id);
+                return await supervisor.DisconnectAsync(id, ct) is { } d ? Results.Ok(WithTags(d, tags)) : NotFound(id);
             }
             catch (TimeoutException ex)
             {
@@ -62,8 +64,39 @@ public static class DeviceEndpoints
             return new SystemHealthDto(healthy, devices.Count, byState, faulted, channelList);
         });
 
+        // ---- 实时数据（架构 4.3） ----
+
+        // 快照：devices、tags 用逗号分隔；都不给就是全部。客户端连上 / 重连时先取一次，再收 TagsUpdated 增量。
+        api.MapGet("/tags/snapshot", (string? devices, string? tags, TagStore store) =>
+            store.Snapshot(SplitList(devices), SplitList(tags)));
+
+        // 最近一段时间的数值（趋势曲线）：默认最近 30 分钟，最多 600 个点（超出时每段保留最小和最大值）
+        api.MapGet("/tags/history", (string tag, double? minutes, int? maxPoints, TagStore store) =>
+        {
+            var to = DateTimeOffset.Now;
+            var from = to - TimeSpan.FromMinutes(Math.Clamp(minutes ?? 30, 0.1, 24 * 60));
+            return store.History(tag, from, to, Math.Clamp(maxPoints ?? 600, 2, 20000)) is { } h
+                ? Results.Ok(h)
+                : Results.Problem($"没有 Tag「{tag}」", statusCode: StatusCodes.Status404NotFound);
+        });
+
         return app;
     }
+
+    /// <summary>设备 + 它在 Tag Store 里的 Tag、最后更新时间、是否有过期的值。</summary>
+    private static DeviceDto WithTags(DeviceDto d, TagStore store)
+    {
+        var tags = store.ForDevice(d.Id);
+        return d with
+        {
+            Tags = tags,
+            LastSampleAt = tags.Count == 0 ? null : tags.Max(t => t.Timestamp),
+            Stale = tags.Any(t => t.Quality == TagQuality.Stale),
+        };
+    }
+
+    private static string[]? SplitList(string? csv)
+        => string.IsNullOrWhiteSpace(csv) ? null : csv.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
 
     private static IResult NotFound(string id) => Results.Problem($"没有设备「{id}」", statusCode: StatusCodes.Status404NotFound);
 }

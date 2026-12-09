@@ -56,14 +56,14 @@ public sealed record DeviceDto(
     int ConsecutiveFailures,
     string? LastError,
     DateTimeOffset? LastChangeAt,
+    // 这台设备的 Tag 最近一次更新的时间
     DateTimeOffset? LastSampleAt,
-    // 该采到数据却超时没采到：界面不能把这些读数当正常值显示。
+    // 有 Tag 过期了（该采到数据却超时没采到）：界面不能把这些读数当正常值显示
     bool Stale,
-    IReadOnlyList<DeviceReadingDto> Readings,
+    // 这台设备在 Tag Store 里的全部 Tag（每个都带质量）
+    IReadOnlyList<TagDto> Tags,
     IReadOnlyList<string> ActiveStates);
 
-/// <summary>最近一次采到的读数。Tag Store（下一步）上线后改由它提供。</summary>
-public sealed record DeviceReadingDto(string Name, string DisplayName, double Value, string Unit, DateTimeOffset Timestamp);
 
 /// <summary>SignalR DeviceStatusChanged 推送的内容。</summary>
 public sealed record DeviceStatusChangedDto(string DeviceId, DeviceRuntimeState State, string DriverStatus, int ConsecutiveFailures, string? LastError, DateTimeOffset At);

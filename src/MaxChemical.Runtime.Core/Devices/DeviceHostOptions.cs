@@ -59,7 +59,7 @@ public sealed class SupervisorOptions
     public double MaxBackoffSeconds { get; set; } = 30;
 
     /// <summary>
-    /// 声明了可采集参数的设备，超过多久没采到数据算过期（Stale）。
+    /// 自动采集的 Tag 超过多久没更新算过期（Tag 质量变成 Stale）。
     /// 0 表示按设备采集周期的 3 倍、至少 5 秒自动算。
     /// </summary>
     public double StaleAfterSeconds { get; set; } = 0;

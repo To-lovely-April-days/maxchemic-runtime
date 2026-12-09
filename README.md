@@ -30,7 +30,11 @@ dotnet run --project src/MaxChemical.Runtime --no-build   # http://localhost:508
 
 设备从哪来：`appsettings.json` 的 `Devices:Instances`（默认放了一台模拟反应器），或者 `Devices:ProjectFile` 指向一个旧程序存的 `.mcp`，读画布上的设备。串口、网关绑定、Modbus TCP / PLC / 云服务器的连接参数在 `Channels` 节。
 
-设备相关接口（都在 `/api/v1` 下）：`GET device-types`（已装的驱动插件）、`GET devices`、`GET devices/{id}`、`POST devices/{id}/connect`、`POST devices/{id}/disconnect`、`POST devices/{id}/safe-state`、`POST emergency-stop`、`GET channels`、`GET system/health`。SignalR `/hubs/runtime` 推 `DeviceStatusChanged`、`DevicesChanged`、`ChannelHealthChanged`。
+设备相关接口（都在 `/api/v1` 下）：`GET device-types`（已装的驱动插件）、`GET devices`、`GET devices/{id}`（带这台设备的全部 Tag）、`POST devices/{id}/connect`、`POST devices/{id}/disconnect`、`POST devices/{id}/safe-state`、`POST emergency-stop`、`GET channels`、`GET system/health`。
+
+实时数据（Tag Store）：`GET tags/snapshot?devices=a,b&tags=x`、`GET tags/history?tag=a.Temp&minutes=30&maxPoints=600`。Tag 名是 `{设备ID}.{参数名}`，每个值带时间戳和质量（`Good` / `Stale` / `Bad` / `Simulated`），**界面不能把 `Stale`、`Bad` 当正常值显示**。
+
+SignalR `/hubs/runtime`：客户端调 `Subscribe(deviceIds, tags)`（`"*"` 表示全部，返回当前快照），之后收 `TagsUpdated`（每 250ms 一批）；另外推 `DeviceStatusChanged`、`DevicesChanged`、`ChannelHealthChanged`、`RuntimeHeartbeat`（每 5 秒）。重连后要重新订阅。
 
 ```powershell
 cd web; npm install; npm run dev     # http://localhost:5173，/api 和 /hubs 转给 Runtime
@@ -48,7 +52,7 @@ uvicorn app.main:app --port 5090
 3. ~~设备宿主~~（已写完，**还没在 Windows 上编译和跑过**）：设备注册表、通道（串口常开、ZLAN 网关常开 TCP、Modbus TCP 常开连接）、监督器（退避重连、Faulted、连接检查）、安全态（`ISafeStateCapable`，没实现的退回 `StopAllActiveStatesAsync`）。还没做的：网关绑定从 MySQL 读、手动执行设备命令的接口（等控制权）、通讯中断时自动进安全态的策略。
    - 驱动整理（第一批）：Modbus TCP 地址映射搬到 `src/MaxChemical.Runtime/config/modbus-tcp-map.json`，由 Runtime 的 `ModbusTcpChannel` 接管（旧的 `ModbusTcpConnectionManager` 已删）；PLC 映射可在配置里给；两个控制回路的 `async void` 改成不重入；`Shutdown`/`Dispose` 里的同步等待加了上限；串口占用登记（`SerialPortOwnership`）。两个占位驱动 `PeristalticPumps_CY`（协议没实现）、`SampleReactorDevice`（读数是随机数）不再导出为插件，代码暂留。
    - 驱动测试台先在 `driver-baseline` 标签（重构前）上录基线：`pwsh scripts/record-driver-baseline.ps1`，再 `dotnet test tests/MaxChemical.Devices.Tests` 比对。
-4. 实时数据中心 Tag Store + SignalR 推送（4.3、4.8.2）。
+4. ~~实时数据中心 Tag Store + SignalR 推送~~（已写完，**还没在 Windows 上编译和跑过**）：当前值 + 质量、每个数值 Tag 一个环形缓冲（默认 7200 点）、过期检测、按设备 / Tag 订阅、250ms 合并推送、心跳。数据来自驱动的自动采集和状态变化事件。还没做的：变量（`var.*`）和系统状态（`sys.*`）Tag（随流程运行时一起做）、写 MySQL（4.7 数据记录）。
 5. 流程运行时：`.mcp` 存档编译成 `FlowDefinition`，执行器、交互请求、出错策略、检查点（4.4）。
 6. 界面按 `docs/design` 的画板一页页做：先登录、我的项目、工艺画布、流程运行。
 
