@@ -21,6 +21,13 @@ public static class DeviceEndpoints
         api.MapGet("/device-types", (DevicePluginCatalog catalog) =>
             catalog.Types.Select(t => t.ToDto()).OrderBy(t => t.Category).ThenBy(t => t.Name).ToList());
 
+        // 一种驱动的命令和参数表（流程设计器的属性面板用）。类型名或驱动的显示名都认。
+        api.MapGet("/device-types/{typeName}/commands", (string typeName, DevicePluginCatalog catalog) =>
+        {
+            var entry = catalog.TryGetType(typeName, out var e) ? e : catalog.Types.FirstOrDefault(t => t.Template.Name == typeName);
+            return entry != null ? Results.Ok(entry.Commands()) : Results.Problem($"没有驱动「{typeName}」", statusCode: StatusCodes.Status404NotFound);
+        });
+
         api.MapGet("/devices", (IDeviceRegistry registry, TagStore tags) =>
             registry.GetAll().Select(d => WithTags(d, tags)).ToList());
 

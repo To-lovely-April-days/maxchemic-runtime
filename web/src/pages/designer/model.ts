@@ -1,0 +1,396 @@
+import type { CommandParameterDto, DeviceCommandDto, FlowDiagnosticDto, FlowValidationDto } from "../../api/types";
+import { props, str, waitMode, walk, type EditNode, type Raw } from "../../flow/archive";
+
+/**
+ * 流程设计器里「怎么说一步」的小工具：图标、谁来做、参数摘要、什么时候算做完。
+ * 摘要只用存档里真有的属性和驱动给的参数表，不估时长、不编数。
+ */
+
+/** 工艺画布上的一台设备（CanvasDesign.Devices + DeviceDisplayNames） */
+export type CanvasDevice = { id: string; type: string; name: string; category: string | null; driverName: string | null };
+
+/** 一种驱动的命令表：还在读 / 读到了 / 读不出来 */
+export type CmdState = { list: DeviceCommandDto[] | null; error: string | null };
+
+export type Ctx = {
+  devices: CanvasDevice[];
+  deviceById: Map<string, CanvasDevice>;
+  cmds: Record<string, CmdState>;
+  /** 按节点 ID 的检查结果 */
+  diag: Map<string, FlowDiagnosticDto[]>;
+  /** 节点 ID → 第几步（深度优先，从 1 开始） */
+  numbers: Map<string, number>;
+  nodes: EditNode[];
+  validation: FlowValidationDto | null;
+};
+
+export function readCanvas(doc: Raw, categories: Record<string, { category: string; name: string }>): CanvasDevice[] {
+  const canvas = (doc.CanvasDesign ?? {}) as Raw;
+  const list = (Array.isArray(canvas.Devices) ? canvas.Devices : []) as Raw[];
+  const names = (canvas.DeviceDisplayNames ?? {}) as Record<string, string>;
+  return list.map((d) => {
+    const id = str(d.DeviceId);
+    const type = str(d.DeviceType);
+    return {
+      id, type,
+      name: names[id] || str(d.DeviceName) || id,
+      category: categories[type]?.category ?? null,
+      driverName: categories[type]?.name ?? null,
+    };
+  });
+}
+
+export function nodeId(n: EditNode): string {
+  return str(n.raw.NodeId);
+}
+
+export function title(n: EditNode): string {
+  const d = str(n.raw.DisplayName).trim();
+  if (d) return d;
+  if (n.kind === "device") return str(n.raw.DeviceCommandName, "设备命令");
+  return KIND_NAME[n.kind];
+}
+
+export const KIND_NAME: Record<EditNode["kind"], string> = {
+  device: "设备命令", if: "如果", loop: "重复", parallel: "两路同时", wait: "等待", setVariable: "设变量", end: "结束", unknown: "不认识的步骤",
+};
+
+// ---- 图标 ----
+
+/** 设备命令的图标：按命令名里的字挑（驱动没有给图标） */
+export function commandIcon(name: string): string {
+  const s = name;
+  if (/停/.test(s)) return "stop";
+  if (/启动|开启|开始/.test(s)) return "play_arrow";
+  if (/(设置|设).*温/.test(s)) return "device_thermostat";
+  if (/温/.test(s)) return "thermostat";
+  if (/氢|气/.test(s)) return "air";
+  if (/定量|体积/.test(s)) return "water_drop";
+  if (/流量|流速/.test(s)) return "speed";
+  if (/背压/.test(s)) return "tune";
+  if (/压/.test(s)) return "compress";
+  if (/校零|零点/.test(s)) return "exposure_zero";
+  if (/故障|复位|报警/.test(s)) return "restart_alt";
+  if (/色谱|信号/.test(s)) return "monitoring";
+  if (/搅拌|转速/.test(s)) return "cyclone";
+  if (/阀/.test(s)) return "valve";
+  if (/读|获取|查询/.test(s)) return "sensors";
+  return "bolt";
+}
+
+/** 一步的符号：设备命令 = 白圆；逻辑 = 黑圆 / 黑菱形；通用 = 灰圆角方块（和画板一样） */
+export type Sym = { shape: "dev" | "logic" | "diamond" | "general"; icon: string };
+
+export function symbolOf(n: EditNode): Sym {
+  switch (n.kind) {
+    case "device": return { shape: "dev", icon: commandIcon(str(n.raw.DeviceCommandName)) };
+    case "if": return { shape: "diamond", icon: "question_mark" };
+    case "loop": return { shape: "logic", icon: "repeat" };
+    case "parallel": return { shape: "logic", icon: "call_split" };
+    case "wait": return waitMode(n) === "Condition" ? { shape: "logic", icon: "hourglass_top" } : { shape: "general", icon: "timer" };
+    case "setVariable": return { shape: "general", icon: "data_object" };
+    case "end": return { shape: "general", icon: "flag" };
+    default: return { shape: "general", icon: "help" };
+  }
+}
+
+/** 谁来做：设备命令 = 那台设备；其它 = 电脑（逻辑是「电脑判断」，通用是「电脑做」） */
+export function whoDoes(n: EditNode): string {
+  if (n.kind === "device") return "";
+  return symbolOf(n).shape === "general" ? "电脑做" : "电脑判断";
+}
+
+// ---- 数和单位 ----
+
+const UNIT_WORD: Record<string, string> = { Milliseconds: "ms", Seconds: "s", Minutes: "min", Hours: "h" };
+export const TIME_UNITS: { value: string; label: string }[] = [
+  { value: "Milliseconds", label: "ms" }, { value: "Seconds", label: "s" }, { value: "Minutes", label: "min" }, { value: "Hours", label: "h" },
+];
+
+/** 「$T1」「${T1}」→「T1」；不是变量返回 null */
+export function varName(s: string): string | null {
+  const t = s.trim();
+  const m = /^\$\{([^}]+)\}$/.exec(t) ?? /^\$([^\s{}]+)$/.exec(t);
+  return m ? m[1] : null;
+}
+
+export function isExpr(v: string): boolean {
+  return v.trim().startsWith("$") || v.includes("${");
+}
+
+/** 变量写成「流速」；常数原样 */
+export function operand(s: string): string {
+  const v = varName(s);
+  return v ? `「${v}」` : s;
+}
+
+export function waitDuration(n: EditNode): string {
+  const p = props(n);
+  const v = str(p.WaitTime, "5");
+  const unit = UNIT_WORD[str(p.TimeUnit, "Seconds")] ?? str(p.TimeUnit);
+  return `${isExpr(v) ? operand(v) : v} ${unit}`;
+}
+
+/** 毫秒 → 「0 ms」「5 s」「2 min」「1.5 h」 */
+export function humanMs(ms: number): string {
+  if (!Number.isFinite(ms)) return "—";
+  if (ms < 1000) return `${ms} ms`;
+  const s = ms / 1000;
+  if (s < 60) return `${trim(s)} s`;
+  if (s < 3600) return `${trim(s / 60)} min`;
+  return `${trim(s / 3600)} h`;
+}
+
+export function humanSeconds(sec: number): string {
+  return humanMs(sec * 1000);
+}
+
+function trim(x: number): string {
+  return String(Math.round(x * 100) / 100);
+}
+
+export const OPS: { value: string; label: string }[] = [
+  { value: "GreaterThan", label: ">" }, { value: "GreaterThanOrEqual", label: "≥" }, { value: "LessThan", label: "<" },
+  { value: "LessThanOrEqual", label: "≤" }, { value: "Equal", label: "=" }, { value: "NotEqual", label: "≠" },
+];
+const OP_EXTRA: Record<string, string> = {
+  Equals: "=", Contains: "包含", NotContains: "不包含", StartsWith: "开头是", EndsWith: "结尾是", IsTrue: "是真", IsFalse: "是假", IsEmpty: "是空的", IsNotEmpty: "不是空的",
+};
+export function opLabel(op: string): string {
+  return OPS.find((o) => o.value === op)?.label ?? OP_EXTRA[op] ?? op;
+}
+
+// ---- 设备命令 ----
+
+export function deviceOf(ctx: Ctx, n: EditNode): CanvasDevice | null {
+  return ctx.deviceById.get(str(n.raw.BoundDeviceId)) ?? null;
+}
+
+export function deviceName(ctx: Ctx, n: EditNode): string {
+  return deviceOf(ctx, n)?.name ?? (str(n.raw.BoundDeviceName) || str(n.raw.BoundDeviceId) || "没选设备");
+}
+
+export function commandOf(ctx: Ctx, n: EditNode): DeviceCommandDto | null {
+  const dev = deviceOf(ctx, n);
+  if (!dev) return null;
+  return ctx.cmds[dev.type]?.list?.find((c) => c.name === str(n.raw.DeviceCommandName)) ?? null;
+}
+
+export function overrides(n: EditNode): Record<string, string> {
+  return (n.raw.ParameterOverrides ?? {}) as Record<string, string>;
+}
+
+/** 参数值显示：变量写成「x」，数带单位 */
+export function paramText(p: CommandParameterDto, v: string): string {
+  if (isExpr(v)) return `${operand(v)}${p.unit ? " " + p.unit : ""}`;
+  if (p.kind === "boolean") return v.toLowerCase() === "true" ? "是" : "否";
+  return `${v}${p.unit ? " " + p.unit : ""}`;
+}
+
+/** 参数摘要的一段：改过的值（normal）和用默认值的（muted） */
+export type Part = { text: string; muted: boolean };
+
+export function deviceParts(ctx: Ctx, n: EditNode): Part[] {
+  const cmd = commandOf(ctx, n);
+  const ov = overrides(n);
+  if (!cmd) {
+    // 参数表还没读到 / 读不出来：只说存档里写了的
+    return Object.entries(ov).map(([k, v]) => ({ text: `${k} ${v}`, muted: false }));
+  }
+  if (cmd.inputs.length === 0) {
+    const outs = cmd.outputs.filter((o) => !/^(Status|Success|Message)$/.test(o.name)).map((o) => o.label || o.name);
+    return [{ text: outs.length ? `读回 ${outs.join("、")}` : "没有参数", muted: true }];
+  }
+  return cmd.inputs.map((p) => {
+    const v = ov[p.name];
+    if (v !== undefined && v !== "") return { text: `「${p.label || p.name}」 ${paramText(p, v)}`, muted: false };
+    return { text: `${p.label || p.name} ${p.default != null && p.default !== "" ? paramText(p, p.default) : "—"}`, muted: true };
+  });
+}
+
+// ---- 一个操作数的单位（条件右边显示用）----
+
+/** 「设备显示名.命令.输出名」→ 那个输出（带单位、名字） */
+export function outputOf(ctx: Ctx, path: string): { device: CanvasDevice; command: DeviceCommandDto; output: CommandParameterDto } | null {
+  const parts = path.trim().split(".");
+  if (parts.length < 3) return null;
+  const outName = parts[parts.length - 1];
+  const cmdName = parts[parts.length - 2];
+  const devName = parts.slice(0, -2).join(".");
+  const device = ctx.devices.find((d) => d.name === devName);
+  if (!device) return null;
+  const command = ctx.cmds[device.type]?.list?.find((c) => c.name === cmdName);
+  const output = command?.outputs.find((o) => o.name === outName);
+  return command && output ? { device, command, output } : null;
+}
+
+/** 操作数的单位：设备输出的单位；变量就看是哪一步从哪个设备输出设的 */
+export function unitOf(ctx: Ctx, s: string): string {
+  const out = outputOf(ctx, s);
+  if (out) return out.output.unit;
+  const v = varName(s);
+  if (!v) return "";
+  let unit = "";
+  walk(ctx.nodes, (n) => {
+    if (unit || n.kind !== "setVariable") return;
+    const p = props(n);
+    if (varName("$" + str(p.VariableName).replace(/^\$/, "")) === v || str(p.VariableName) === v) {
+      const o = outputOf(ctx, str(p.VariableValue));
+      if (o) unit = o.output.unit;
+    }
+  });
+  return unit;
+}
+
+export function condText(ctx: Ctx, left: string, op: string, right: string): string {
+  if (!left.trim()) return "条件还没写";
+  const unit = unitOf(ctx, left);
+  const l = varName(left) ?? left;
+  const r = right.trim() === "" ? "—" : isExpr(right) ? operand(right) : right;
+  return `${l} ${opLabel(op)} ${r}${unit && !isExpr(right) ? " " + unit : ""}`;
+}
+
+/** 变量名统一成不带 $ 和 {} 的样子 */
+export function cleanVar(s: string): string {
+  return varName(s.startsWith("$") ? s : "$" + s) ?? s;
+}
+
+// ---- 摘要 ----
+
+export function summary(ctx: Ctx, n: EditNode): Part[] {
+  const p = props(n);
+  switch (n.kind) {
+    case "device":
+      return deviceParts(ctx, n);
+    case "wait": {
+      const mode = waitMode(n);
+      if (mode === "Condition") return [{ text: `等 ${condText(ctx, str(p.ConditionLeftVariable), str(p.ConditionOperator), str(p.ConditionRightValue))}`, muted: false }];
+      if (mode === "Stability") {
+        const ids = (Array.isArray(p.StabilityDeviceIds) ? p.StabilityDeviceIds : []) as string[];
+        return [{ text: `等 ${ids.length} 台设备稳定后停 ${waitDuration(n)}`, muted: false }];
+      }
+      const desc = str(p.Description).trim();
+      const extra = desc && desc !== title(n) && !/^等待(指定时间)?$/.test(desc) ? ` · ${desc}` : "";
+      return [{ text: waitDuration(n) + extra, muted: false }];
+    }
+    case "loop":
+      return [{ text: loopText(ctx, n), muted: false }];
+    case "if": {
+      const yes = n.slots[0]?.nodes.length ?? 0;
+      const no = n.slots[1]?.nodes.length ?? 0;
+      return [{ text: `${condText(ctx, str(p.LeftOperand), str(p.Operator), str(p.RightOperand))} → 是 ${yes} 步 / 否 ${no ? no + " 步" : "跳过"}`, muted: false }];
+    }
+    case "parallel":
+      return [{ text: parallelText(n), muted: false }];
+    case "setVariable": {
+      const name = cleanVar(str(p.VariableName));
+      return [{ text: name ? `${name} = ${str(p.VariableValue) || "—"}` : "还没写变量名", muted: false }];
+    }
+    case "end":
+      return [{ text: "后面不再做", muted: true }];
+    default:
+      return [{ text: `存档里的类型「${str(n.raw.LogicCommandType || n.raw.CommandType)}」这里不认识`, muted: true }];
+  }
+}
+
+export function loopText(ctx: Ctx, n: EditNode): string {
+  const p = props(n);
+  const gap = `每遍之间等 ${humanMs(Number(p.WaitTime ?? 0) || 0)}`;
+  const bg = str(p.ExecutionMode) === "Asynchronous" ? " · 后台跑" : "";
+  switch (str(p.LoopType, "FixedCount")) {
+    case "Conditional":
+      return `${p.IsDoWhile === true ? "先做一遍，" : ""}${condText(ctx, str(p.LeftOperand), str(p.Operator), str(p.RightOperand))} 就再做 · ${gap}${bg}`;
+    case "Infinite":
+      return `一直重复 · ${gap}${bg}`;
+    default: {
+      const c = str(p.LoopCount, "1");
+      return `${isExpr(c) ? operand(c) : c} 次 · ${gap}${bg}`;
+    }
+  }
+}
+
+export function parallelText(n: EditNode): string {
+  const w = str(props(n).WaitStrategy, "WaitAll");
+  const k = n.slots.filter((s) => s.nodes.length).length;
+  const who = k <= 2 ? "两路" : `${k} 路`;
+  if (w === "WaitAny") return "任一路做完就往下";
+  if (w === "NoWait") return "不等，后台跑";
+  return `${who}都做完再往下`;
+}
+
+/** 列表视图「什么时候算做完」 */
+export function doneWhen(ctx: Ctx, n: EditNode): string {
+  const p = props(n);
+  switch (n.kind) {
+    case "device": return "命令返回就算做完";
+    case "wait": {
+      const mode = waitMode(n);
+      if (mode === "Condition") {
+        const to = p.IsInfiniteTimeout === true ? "一直等" : `最多等 ${humanSeconds(Number(p.TimeoutSeconds ?? 30) || 0)}`;
+        return `${condText(ctx, str(p.ConditionLeftVariable), str(p.ConditionOperator), str(p.ConditionRightValue))} · ${to}`;
+      }
+      if (mode === "Stability") return `稳定后再过 ${waitDuration(n)}`;
+      return `过了 ${waitDuration(n)}`;
+    }
+    case "loop": {
+      const t = str(p.LoopType, "FixedCount");
+      if (t === "FixedCount") {
+        const c = str(p.LoopCount, "1");
+        return `做完 ${isExpr(c) ? operand(c) : c} 遍`;
+      }
+      if (t === "Infinite") return "不会自己做完";
+      return "条件不成立时";
+    }
+    case "if": return "走的那一支做完";
+    case "parallel": {
+      const w = str(p.WaitStrategy, "WaitAll");
+      return w === "WaitAny" ? "任一路做完" : w === "NoWait" ? "立刻（各路在后台）" : "各路都做完";
+    }
+    case "setVariable": return "立刻";
+    case "end": return "流程到这里结束";
+    default: return "";
+  }
+}
+
+/** 节点里引用到的变量（找「这个变量用在」用） */
+export function mentions(n: EditNode, name: string): boolean {
+  const re = new RegExp(`\\$\\{?${name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}\\}?(?![\\w])`);
+  const vals: string[] = [];
+  Object.values(overrides(n)).forEach((v) => vals.push(String(v)));
+  const p = props(n);
+  for (const k of ["LeftOperand", "RightOperand", "ConditionLeftVariable", "ConditionRightValue", "LoopCount", "WaitTime", "VariableValue"]) vals.push(str(p[k]));
+  return vals.some((v) => re.test(v));
+}
+
+/** 流程里用到的设备 ID（按画布上的顺序；画布上没有的排在后面） */
+export function usedDevices(ctx: Ctx): string[] {
+  const used = new Set<string>();
+  walk(ctx.nodes, (n) => {
+    if (n.kind === "device" && str(n.raw.BoundDeviceId)) used.add(str(n.raw.BoundDeviceId));
+  });
+  const ordered = ctx.devices.map((d) => d.id).filter((id) => used.has(id));
+  used.forEach((id) => {
+    if (!ordered.includes(id)) ordered.push(id);
+  });
+  return ordered;
+}
+
+/** 条件 / 变量输入框的候选：流程变量和设备命令的输出 */
+export function suggestions(ctx: Ctx): { value: string; label: string }[] {
+  const out: { value: string; label: string }[] = [];
+  const seen = new Set<string>();
+  const add = (value: string, label: string) => {
+    if (seen.has(value)) return;
+    seen.add(value);
+    out.push({ value, label });
+  };
+  ctx.validation?.variables.forEach((v) => add("$" + v.name, `流程变量 · ${v.type}`));
+  walk(ctx.nodes, (n) => {
+    if (n.kind !== "device") return;
+    const dev = deviceOf(ctx, n);
+    const cmd = commandOf(ctx, n);
+    if (!dev || !cmd) return;
+    cmd.outputs.forEach((o) => add(`${dev.name}.${cmd.name}.${o.name}`, `${o.label || o.name}${o.unit ? " · " + o.unit : ""}`));
+  });
+  return out;
+}

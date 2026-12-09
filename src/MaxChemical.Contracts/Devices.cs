@@ -112,3 +112,20 @@ public sealed record DeviceInstanceConfig(
     // false 表示启动时不自动连接，等人手动连。
     bool AutoConnect = true,
     IReadOnlyDictionary<string, string?>? Parameters = null);
+
+/// <summary>命令的一个参数（流程设计器的属性面板按它画输入框）。Kind：number / boolean / enum / text。</summary>
+public sealed record CommandParameterDto(
+    string Name,
+    // 驱动写的说明（多半就是界面上的名字，比如「目标温度」）
+    string Label,
+    string Kind,
+    // 默认值（字符串，和存档里参数覆盖的写法一样）
+    string? Default,
+    double? Min,
+    double? Max,
+    int? Decimals,
+    string Unit,
+    // enum / 带可选项的 text：可选的值
+    IReadOnlyList<string> Options);
+
+public sealed record DeviceCommandDto(string Name, string HelpText, IReadOnlyList<CommandParameterDto> Inputs, IReadOnlyList<CommandParameterDto> Outputs);

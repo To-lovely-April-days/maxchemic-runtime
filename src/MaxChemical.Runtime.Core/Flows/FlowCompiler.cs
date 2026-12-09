@@ -222,6 +222,8 @@ public sealed class FlowCompiler
             ReadOperator(props.TryGetValue("Operator", out var op) ? op : "Equal", ctx, id, name),
             Values.Str(props, "RightOperand", "") ?? "");
 
+        if (string.IsNullOrWhiteSpace(condition.Left))
+            ctx.Warning(id, name, "条件判断还没写条件（左边是空的），执行时按「不成立」走");
         var then = new List<ArchiveNode>();
         var @else = new List<ArchiveNode>();
         foreach (var child in a.Children)
@@ -335,6 +337,12 @@ public sealed class FlowCompiler
         var leftVariable = Values.Str(props, "ConditionLeftVariable", "") ?? "";
         var stability = Values.ToBool(props.TryGetValue("WaitForStability", out var wfs) ? wfs : null, false);
         var mode = !string.IsNullOrWhiteSpace(leftVariable) ? WaitMode.Condition : stability ? WaitMode.Stability : WaitMode.Fixed;
+        // 新设计器会写 WaitMode（旧存档没有）：「等到条件成立」还没填条件时不能悄悄当成固定等待
+        if (Values.Str(props, "WaitMode") is { } declared && string.Equals(declared, "Condition", StringComparison.OrdinalIgnoreCase) && mode != WaitMode.Condition)
+        {
+            ctx.Error(id, name, "「等到条件成立」还没写条件");
+            mode = WaitMode.Condition;
+        }
 
         FlowCondition? until = null;
         double? conditionTimeout = null;

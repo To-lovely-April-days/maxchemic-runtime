@@ -178,6 +178,35 @@ public sealed class DeviceTypeEntry
 
     public IDevice CreateInstance() => (IDevice)Activator.CreateInstance(Type)!;
 
+    /// <summary>命令和参数表（来自模板实例，只读）。</summary>
+    public IReadOnlyList<DeviceCommandDto> Commands()
+        => (Template.Commands ?? new List<DeviceCommand>()).Where(c => c != null).Select(c => new DeviceCommandDto(
+            c.Name, c.HelpText ?? "", Params(c.InputParameters), Params(c.OutputParameters))).ToList();
+
+    private static IReadOnlyList<CommandParameterDto> Params(DeviceParameters? p)
+        => (p?.Variables ?? new System.Collections.ObjectModel.ObservableCollection<ParameterBase>()).Where(v => v != null).Select(v => v switch
+        {
+            NumberParameter n => new CommandParameterDto(n.Name, Label(n), "number", Raw(n.Value),
+                double.IsFinite(n.MinValue) && n.MinValue > double.MinValue ? n.MinValue : null,
+                double.IsFinite(n.MaxValue) && n.MaxValue < double.MaxValue ? n.MaxValue : null, n.DecimalPlaces, n.Unit, Array.Empty<string>()),
+            BooleanParameter b => new CommandParameterDto(b.Name, Label(b), "boolean", b.Value is true ? "true" : "false", null, null, null, b.Unit, Array.Empty<string>()),
+            EnumParameter e => new CommandParameterDto(e.Name, Label(e), "enum", e.Value?.ToString(), null, null, null, e.Unit,
+                e.EnumType == null ? Array.Empty<string>() : Enum.GetNames(e.EnumType)),
+            StringParameter s => new CommandParameterDto(s.Name, Label(s), "text", s.Value?.ToString(), null, null, null, s.Unit,
+                s.Options?.ToList() ?? new List<string>()),
+            _ => new CommandParameterDto(v.Name, Label(v), "text", v.Value?.ToString(), null, null, null, v.Unit, Array.Empty<string>()),
+        }).ToList();
+
+    private static string Label(ParameterBase p) => string.IsNullOrWhiteSpace(p.HelpText) ? p.Name : p.HelpText;
+
+    private static string? Raw(object? v) => v switch
+    {
+        null => null,
+        double d => d.ToString(System.Globalization.CultureInfo.InvariantCulture),
+        IFormattable f => f.ToString(null, System.Globalization.CultureInfo.InvariantCulture),
+        _ => v.ToString(),
+    };
+
     public DeviceTypeDto ToDto() => new(
         Type.Name,
         Template.Name,

@@ -1,0 +1,654 @@
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { css } from "../design/css";
+import { t as tt } from "../i18n";
+import { api, ApiError } from "../api/rest";
+import { setRun, useLive } from "../api/live";
+import { TERMINAL, type DeploymentDto, type FlowDiagnosticDto, type FlowValidationDto } from "../api/types";
+import { go, useRouteParam } from "../app/router";
+import { clock } from "../app/format";
+import {
+  cloneNode, countNodes, find, insertAfter, insertAt, move, newDeviceCommand, newLogic, parseProject, remove, serializeProject, str, update, walk,
+  type EditNode, type Raw,
+} from "../flow/archive";
+import { nodeId, readCanvas, title, usedDevices, type CmdState, type Ctx } from "./designer/model";
+import { Library, type AddWhat } from "./designer/Library";
+import { Lanes, type SlotTarget } from "./designer/Lanes";
+import { ListView } from "./designer/ListView";
+import { Overview, Panel, type Change } from "./designer/Panel";
+import { DesignerStyle } from "./designer/ui";
+
+/**
+ * 流程设计器（#/flow/<项目 ID>，画板 Helm-Flow / Helm-FlowList，右边按步骤类型用 Helm-DvFlow / GnWait / LgWait / LgIf / LgRepeat / LgPar / GnVar）。
+ * 读项目存档（.mcp）→ 改 FlowDesign.CommandNodes（flow/archive.ts）→ 存回去。每改一下，停 0.4 秒后让 Runtime 检查一遍（不部署）。
+ * 没给项目 ID 时打开当前部署的那个项目。
+ */
+
+type Ed = { doc: Raw; nodes: EditNode[]; past: EditNode[][]; future: EditNode[][]; lastKey: string | null; lastAt: number };
+type Target = SlotTarget | "end";
+
+function message(e: unknown) {
+  return e instanceof ApiError || e instanceof Error ? e.message : String(e);
+}
+
+function Center({ children }: { children: ReactNode }) {
+  return (
+    <main className="page" style={css("flex: 1 1 auto; min-height: 0; align-items: center; justify-content: center")}>
+      {children}
+    </main>
+  );
+}
+
+function Notice({ icon, head, text, children }: { icon: string; head: string; text?: string; children?: ReactNode }) {
+  return (
+    <Center>
+      <section className="card" style={css("display: flex; flex-direction: column; align-items: center; gap: 12px; padding: 32px 40px; max-width: 480px; text-align: center")}>
+        <span className="ms line" aria-hidden="true" style={css("font-size: 32px; color: var(--faint)")}>{icon}</span>
+        <div style={css("font-size: 16px; font-weight: 600")}>{head}</div>
+        {text ? <div className="muted">{text}</div> : null}
+        {children}
+      </section>
+    </Center>
+  );
+}
+
+export function FlowDesigner() {
+  const routeId = useRouteParam();
+  const [deployedId, setDeployedId] = useState<string | null | undefined>(undefined);
+  const [findError, setFindError] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (routeId) return;
+    setDeployedId(undefined);
+    setFindError(null);
+    api.projects().then(
+      (list) => setDeployedId(list.find((p) => p.deployed)?.id ?? null),
+      (e) => setFindError(message(e)),
+    );
+  }, [routeId]);
+
+  const id = routeId ?? deployedId;
+  if (!routeId && findError) {
+    return (
+      <Notice icon="link_off" head={tt("项目列表读不出来")} text={findError}>
+        <button type="button" className="btn line" onClick={() => location.reload()}>{tt("再试一次")}</button>
+      </Notice>
+    );
+  }
+  if (id === undefined) return <Center><div className="muted">{tt("正在找当前部署的项目…")}</div></Center>;
+  if (id === null) {
+    return (
+      <Notice icon="schema" head={tt("还没有部署项目")} text={tt("在「我的项目」里打开一个项目的流程，或者先部署一个项目，这里就会打开它的流程。")}>
+        <button type="button" className="btn primary" onClick={() => go("projects")}>
+          <span className="ms" aria-hidden="true">{"folder_open"}</span>
+          {tt("去我的项目")}
+        </button>
+      </Notice>
+    );
+  }
+  return <Designer key={id} id={id} />;
+}
+
+function Designer({ id }: { id: string }) {
+  const [ed, setEd] = useState<Ed | null>(null);
+  const [loadError, setLoadError] = useState<{ text: string; missing: boolean } | null>(null);
+  const [saved, setSaved] = useState<EditNode[] | null>(null);
+  const [savedAt, setSavedAt] = useState<Date | null>(null);
+  const [categories, setCategories] = useState<Record<string, { category: string; name: string }>>({});
+  const [cmds, setCmds] = useState<Record<string, CmdState>>({});
+  const [validation, setValidation] = useState<FlowValidationDto | null>(null);
+  const [valError, setValError] = useState<string | null>(null);
+  const [checking, setChecking] = useState(false);
+  const [view, setView] = useState<"lanes" | "list">("lanes");
+  const [selected, setSelected] = useState<string | null>(null);
+  const [target, setTarget] = useState<Target | null>(null);
+  const [confirming, setConfirming] = useState(false);
+  const [busy, setBusy] = useState<"save" | "run" | "back" | null>(null);
+  const [actionError, setActionError] = useState<string | null>(null);
+  const [deployProblems, setDeployProblems] = useState<DeploymentDto | null>(null);
+  const [showDiags, setShowDiags] = useState(false);
+  const [leaving, setLeaving] = useState<null | "projects" | "canvas">(null);
+  const savedThisSession = useRef(false);
+  const run = useLive((s) => s.run);
+  const liveDevices = useLive((s) => s.devices);
+
+  // ---- 读 ----
+  const load = useCallback(async () => {
+    setLoadError(null);
+    try {
+      const json = await api.project(id);
+      const p = parseProject(typeof json === "string" ? json : JSON.stringify(json));
+      setEd({ doc: p.doc, nodes: p.nodes, past: [], future: [], lastKey: null, lastAt: 0 });
+      setSaved(p.nodes);
+    } catch (e) {
+      setLoadError({ text: message(e), missing: e instanceof ApiError && e.status === 404 });
+    }
+  }, [id]);
+
+  useEffect(() => {
+    void load();
+    api.deviceTypes().then(
+      (types) => setCategories(Object.fromEntries(types.map((t) => [t.typeName, { category: t.category, name: t.name }]))),
+      () => { /* 只影响图标和驱动名 */ },
+    );
+  }, [load]);
+
+  const doc = ed?.doc;
+  const canvasTypes = useMemo(() => {
+    if (!doc) return [] as string[];
+    return [...new Set(readCanvas(doc, {}).map((d) => d.type).filter(Boolean))];
+  }, [doc]);
+
+  useEffect(() => {
+    canvasTypes.forEach((t) => {
+      setCmds((c) => (c[t] ? c : { ...c, [t]: { list: null, error: null } }));
+      api.commands(t).then(
+        (list) => setCmds((c) => ({ ...c, [t]: { list, error: null } })),
+        (e) => setCmds((c) => ({ ...c, [t]: { list: null, error: message(e) } })),
+      );
+    });
+  }, [canvasTypes]);
+
+  // ---- 检查（每次改完停 0.4 秒） ----
+  const valSeq = useRef(0);
+  const nodes = ed?.nodes;
+  useEffect(() => {
+    if (!doc || !nodes) return;
+    const seq = ++valSeq.current;
+    setChecking(true);
+    const timer = setTimeout(() => {
+      api.validateFlow(serializeProject({ doc, nodes })).then(
+        (r) => {
+          if (seq !== valSeq.current) return;
+          setValidation(r);
+          setValError(null);
+          setChecking(false);
+        },
+        (e) => {
+          if (seq !== valSeq.current) return;
+          setValError(message(e));
+          setChecking(false);
+        },
+      );
+    }, 400);
+    return () => clearTimeout(timer);
+  }, [doc, nodes]);
+
+  const dirty = !!ed && ed.nodes !== saved;
+
+  useEffect(() => {
+    if (!dirty) return;
+    const h = (e: BeforeUnloadEvent) => {
+      e.preventDefault();
+      e.returnValue = "";
+    };
+    window.addEventListener("beforeunload", h);
+    return () => window.removeEventListener("beforeunload", h);
+  }, [dirty]);
+
+  // ---- 上下文 ----
+  const ctx: Ctx | null = useMemo(() => {
+    if (!ed) return null;
+    const devices = readCanvas(ed.doc, categories);
+    const diag = new Map<string, FlowDiagnosticDto[]>();
+    validation?.diagnostics.forEach((d) => {
+      if (d.nodeId) diag.set(d.nodeId, [...(diag.get(d.nodeId) ?? []), d]);
+    });
+    const numbers = new Map<string, number>();
+    let k = 0;
+    walk(ed.nodes, (n) => numbers.set(nodeId(n), ++k));
+    return { devices, deviceById: new Map(devices.map((d) => [d.id, d])), cmds, diag, numbers, nodes: ed.nodes, validation };
+  }, [ed, categories, cmds, validation]);
+
+  // ---- 改 ----
+  const apply = useCallback((f: (nodes: EditNode[]) => EditNode[], key?: string) => {
+    setEd((e) => {
+      if (!e) return e;
+      const next = f(e.nodes);
+      if (next === e.nodes) return e;
+      const now = Date.now();
+      const merge = !!key && e.lastKey === key && now - e.lastAt < 1500;
+      return { ...e, nodes: next, past: merge ? e.past : [...e.past, e.nodes].slice(-200), future: [], lastKey: key ?? null, lastAt: now };
+    });
+  }, []);
+
+  const undo = useCallback(() => {
+    setEd((e) => (e && e.past.length ? { ...e, nodes: e.past[e.past.length - 1], past: e.past.slice(0, -1), future: [e.nodes, ...e.future], lastKey: null } : e));
+    setConfirming(false);
+  }, []);
+  const redo = useCallback(() => {
+    setEd((e) => (e && e.future.length ? { ...e, nodes: e.future[0], past: [...e.past, e.nodes], future: e.future.slice(1), lastKey: null } : e));
+    setConfirming(false);
+  }, []);
+
+  const sel = ed && selected && find(ed.nodes, selected) ? selected : null;
+  const selHit = ed && sel ? find(ed.nodes, sel) : null;
+
+  const select = useCallback((nid: string | null) => {
+    setSelected(nid);
+    setConfirming(false);
+    setTarget(null);
+  }, []);
+
+  const order = useMemo(() => {
+    const out: string[] = [];
+    if (ed) walk(ed.nodes, (n) => out.push(nodeId(n)));
+    return out;
+  }, [ed]);
+
+  const add = (w: AddWhat) => {
+    if (!ed) return;
+    const node = "device" in w ? newDeviceCommand(w.device.id, w.device.name, w.command.name) : newLogic(w.logic);
+    const t = target;
+    apply((ns) => {
+      if (t && t !== "end") {
+        const parent = find(ns, t.parentId);
+        const slot = parent?.node.slots.find((s) => s.key === t.slot);
+        if (parent && slot) return insertAt(ns, { parentId: t.parentId, slot: t.slot, index: slot.nodes.length }, node);
+      }
+      if (t === "end") return [...ns, node];
+      return insertAfter(ns, sel, node);
+    });
+    setSelected(nodeId(node));
+    setTarget(null);
+    setConfirming(false);
+  };
+
+  const change: Change = (f, key) => {
+    if (!sel) return;
+    apply((ns) => update(ns, sel, f), key ? `${sel}:${key}` : undefined);
+  };
+
+  const doDelete = () => {
+    if (!sel || !ed) return;
+    const i = order.indexOf(sel);
+    const inside = new Set<string>();
+    const hit = find(ed.nodes, sel);
+    if (hit) walk([hit.node], (n) => inside.add(nodeId(n)));
+    const next = order.slice(i + 1).find((x) => !inside.has(x)) ?? order.slice(0, i).reverse().find((x) => !inside.has(x)) ?? null;
+    apply((ns) => remove(ns, sel));
+    setSelected(next);
+    setConfirming(false);
+  };
+
+  const copy = () => {
+    if (!selHit) return;
+    const c = cloneNode(selHit.node);
+    apply((ns) => insertAfter(ns, sel, c));
+    setSelected(nodeId(c));
+  };
+
+  // ---- 存 ----
+  const doSave = async (): Promise<boolean> => {
+    if (!ed) return false;
+    setBusy((b) => b ?? "save");
+    setActionError(null);
+    try {
+      await api.saveProject(id, serializeProject({ doc: ed.doc, nodes: ed.nodes }));
+      setSaved(ed.nodes);
+      setSavedAt(new Date());
+      savedThisSession.current = true;
+      return true;
+    } catch (e) {
+      setActionError(`没存上：${message(e)}`);
+      return false;
+    } finally {
+      setBusy((b) => (b === "save" ? null : b));
+    }
+  };
+
+  const saveAndGo = async (to: "projects" | "canvas") => {
+    setBusy(to === "canvas" ? "back" : "save");
+    const ok = !dirty || (await doSave());
+    setBusy(null);
+    if (ok) go(to);
+  };
+
+  const runActive = run != null && !TERMINAL.includes(run.state);
+  const errors = validation?.diagnostics.filter((d) => d.severity === "Error") ?? [];
+  const warnings = validation?.diagnostics.filter((d) => d.severity === "Warning") ?? [];
+
+  const runOnce = async () => {
+    setBusy("run");
+    setActionError(null);
+    setDeployProblems(null);
+    try {
+      if (dirty && !(await doSave())) return;
+      const [list, dep] = await Promise.all([api.projects(), api.deployment()]);
+      const me = list.find((p) => p.id === id);
+      const stale = !me?.deployed || !dep || savedThisSession.current || new Date(me.modifiedAt).getTime() > new Date(dep.deployedAt).getTime();
+      let d = dep;
+      if (stale) {
+        d = await api.deployProject(id);
+        savedThisSession.current = false;
+      }
+      if (!d || !d.canRun) {
+        if (d) setDeployProblems(d);
+        else setActionError(tt("部署以后还是不能运行"));
+        return;
+      }
+      const r = await api.startRun();
+      setRun(r);
+      go("run");
+    } catch (e) {
+      setActionError(`没能开始：${message(e)}`);
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  // ---- 键盘 ----
+  const keyRef = useRef<(e: KeyboardEvent) => void>(() => {});
+  keyRef.current = (e: KeyboardEvent) => {
+    const el = e.target as HTMLElement | null;
+    const typing = !!el && (el.tagName === "INPUT" || el.tagName === "TEXTAREA" || el.tagName === "SELECT" || el.isContentEditable);
+    const mod = e.metaKey || e.ctrlKey;
+    if (mod && e.key.toLowerCase() === "s") {
+      e.preventDefault();
+      if (dirty && !busy) void doSave();
+      return;
+    }
+    if (typing) return;
+    if (mod && e.key.toLowerCase() === "z") {
+      e.preventDefault();
+      if (e.shiftKey) redo();
+      else undo();
+      return;
+    }
+    if (mod && e.key.toLowerCase() === "y") {
+      e.preventDefault();
+      redo();
+      return;
+    }
+    if (e.key === "Escape") {
+      if (confirming) setConfirming(false);
+      else if (target) setTarget(null);
+      else if (showDiags) setShowDiags(false);
+      return;
+    }
+    if ((e.key === "Delete" || e.key === "Backspace") && sel) {
+      e.preventDefault();
+      setConfirming(true);
+      return;
+    }
+    if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+      if (!order.length) return;
+      e.preventDefault();
+      const i = sel ? order.indexOf(sel) : -1;
+      const j = e.key === "ArrowDown" ? Math.min(order.length - 1, i + 1) : i < 0 ? order.length - 1 : Math.max(0, i - 1);
+      select(order[j]);
+    }
+  };
+  useEffect(() => {
+    const h = (e: KeyboardEvent) => keyRef.current(e);
+    window.addEventListener("keydown", h);
+    return () => window.removeEventListener("keydown", h);
+  }, []);
+
+  // 选中的那一步滚到看得见的地方
+  useEffect(() => {
+    if (!sel) return;
+    const el = document.querySelector(`[data-fd-node="${CSS.escape(sel)}"]`);
+    el?.scrollIntoView({ block: "nearest", inline: "nearest" });
+  }, [sel, view]);
+
+  // ---- 画 ----
+  if (loadError) {
+    return (
+      <Notice icon={loadError.missing ? "search_off" : "link_off"} head={loadError.missing ? `找不到项目「${id}」` : tt("项目读不出来")} text={loadError.missing ? tt("可能被删了，或者改了名字。") : loadError.text}>
+        <div style={css("display: flex; gap: 10px")}>
+          {loadError.missing ? null : <button type="button" className="btn line" onClick={() => void load()}>{tt("再试一次")}</button>}
+          <button type="button" className="btn primary" onClick={() => go("projects")}>{tt("去我的项目")}</button>
+        </div>
+      </Notice>
+    );
+  }
+  if (!ed || !ctx) return <Center><div className="muted">{tt("正在读流程…")}</div></Center>;
+
+  const flowName = str((ed.doc.FlowDesign as Raw | undefined)?.Name) || str(ed.doc.Name) || id;
+  const projectName = str(ed.doc.Name) || id;
+  const steps = countNodes(ed.nodes);
+  const openSlots = new Set<string>();
+  if (sel && selHit && selHit.node.slots.length) openSlots.add(sel);
+  if (target && target !== "end") openSlots.add(target.parentId);
+
+  // 「模拟跑一遍」只在流程用到的设备在 Runtime 里都是模拟的时候这么叫
+  const flowDevs = usedDevices(ctx);
+  const allSim = flowDevs.length > 0 && flowDevs.every((d) => liveDevices.find((x) => x.id === d)?.simulation === true);
+  const runLabel = allSim ? "模拟跑一遍" : "保存并跑一遍";
+  const runWhy = runActive ? tt("有流程正在运行，先在运行页把它停下来")
+    : errors.length ? `有 ${errors.length} 处要改，改好了才能跑`
+      : allSim ? tt("保存、部署这个项目，然后在运行页从头跑一遍（这些设备在 Runtime 里是模拟的）")
+        : tt("保存、部署这个项目，然后在运行页从头跑一遍");
+
+  const firstProblem = (errors[0] ?? warnings[0])?.nodeId ?? null;
+  const loc = selHit?.loc;
+  const siblings = loc ? (loc.parentId ? find(ed.nodes, loc.parentId)?.node.slots.find((s) => s.key === loc.slot)?.nodes ?? [] : ed.nodes) : [];
+
+  let targetHint: ReactNode;
+  if (target === "end") targetHint = tt("接下来点的指令加在最后");
+  else if (target) {
+    const p = find(ed.nodes, target.parentId)?.node;
+    const s = p?.slots.find((x) => x.key === target.slot);
+    targetHint = p && s ? `接下来点的指令放进「${title(p)}」的「${s.label}」里` : null;
+  }
+
+  const views = (
+    <div className="seg" style={css("font-size: 12px")}>
+      {(["lanes", "list"] as const).map((v) => (
+        <button key={v} type="button" className={view === v ? "on" : ""} onClick={() => setView(v)} style={css(view === v ? "background: var(--text); color: #fff; box-shadow: none" : "")}>
+          {v === "lanes" ? tt("泳道") : tt("列表")}
+        </button>
+      ))}
+      <button type="button" disabled title={tt("还没做")}>{tt("时间线")}</button>
+    </div>
+  );
+
+  const viewProps = {
+    ctx, selected: sel, onSelect: (x: string) => select(x), openSlots,
+    onSlot: (t: SlotTarget) => { setTarget(t); setConfirming(false); },
+    slotTarget: target && target !== "end" ? target : null,
+    onAddHere: () => { setSelected(null); setTarget(target === "end" ? null : "end"); },
+    addHereOn: target === "end",
+  };
+
+  return (
+    <main className="page" style={css("flex: 1 1 auto; min-height: 0")}>
+      <DesignerStyle />
+      <section className="card" style={css("display: flex; align-items: center; gap: 16px; flex: none; position: relative")}>
+        <button type="button" className="round line" title={tt("返回我的项目")} aria-label={tt("返回")} onClick={() => (dirty ? setLeaving("projects") : go("projects"))}>
+          <span className="ms" aria-hidden="true" style={css("font-size: 20px;")}>{"arrow_back"}</span>
+        </button>
+        <div style={css("min-width: 0")}>
+          <div className="muted" style={css("font-size: 11px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis")}>{`流程设计 / ${projectName}`}</div>
+          <div style={css("font-size: 20px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis")}>{flowName}</div>
+        </div>
+        <span style={css("display: inline-flex; align-items: center; gap: 8px; height: 32px; padding: 0 12px 0 6px; border-radius: 99px; background: var(--track); font-size: 12px; color: var(--text-2); margin-left: 8px; white-space: nowrap")}>
+          <span style={css("width: 22px; height: 22px; border-radius: 50%; background: #fff; display: inline-flex; align-items: center; justify-content: center")}>
+            <span className="ms" aria-hidden="true" style={css("font-size: 14px; color: #16181D;")}>{"account_tree"}</span>
+          </span>
+          {`用的设备来自工艺画布 · ${ctx.devices.length} 台`}
+        </span>
+        <span style={css("flex: 1")}></span>
+        <div style={css("font-size: 12px; line-height: 1.7; position: relative; white-space: nowrap")}>
+          <div style={css("display: flex; align-items: center; gap: 6px")}>
+            <span className="ms line" aria-hidden="true" style={css("font-size: 16px; color: var(--muted);")}>{"format_list_numbered"}</span>
+            <b className="mono">{`${steps} 步`}</b>
+            <span className="muted">{validation ? `· ${validation.variables.length} 个变量` : "· —"}</span>
+          </div>
+          {valError ? (
+            <div style={css("display: flex; align-items: center; gap: 6px; color: var(--text-2)")} title={valError}>
+              <span className="ms" aria-hidden="true" style={css("font-size: 16px; color: var(--faint);")}>{"cloud_off"}</span>
+              {tt("检查不了：连不上 Runtime")}
+            </div>
+          ) : !validation ? (
+            <div style={css("display: flex; align-items: center; gap: 6px; color: var(--muted)")}>
+              <span className="ms line" aria-hidden="true" style={css("font-size: 16px;")}>{"hourglass_empty"}</span>
+              {tt("正在检查…")}
+            </div>
+          ) : (
+            <button
+              type="button"
+              onClick={() => {
+                if (firstProblem && ctx.numbers.has(firstProblem)) select(firstProblem);
+                setShowDiags(!showDiags && validation.diagnostics.length > 0);
+              }}
+              title={validation.diagnostics.length ? tt("点一下看是哪几处") : undefined}
+              style={{ ...css("display: flex; align-items: center; gap: 6px; color: var(--text-2)"), opacity: checking ? 0.6 : 1 }}
+            >
+              {errors.length ? (
+                <>
+                  <span className="ms" aria-hidden="true" style={css("font-size: 16px; color: var(--red);")}>{"error"}</span>
+                  <span style={css("color: var(--red); font-weight: 600")}>{`有 ${errors.length} 处要改`}</span>
+                </>
+              ) : (
+                <>
+                  <span className="ms" aria-hidden="true" style={css("font-size: 16px; color: var(--green);")}>{"check_circle"}</span>
+                  {tt("检查通过")}
+                </>
+              )}
+              {warnings.length ? <span style={css("color: var(--amber-deep)")}>{`· ${warnings.length} 处提醒`}</span> : null}
+            </button>
+          )}
+          {showDiags && validation?.diagnostics.length ? (
+            <div className="menu" style={css("position: absolute; right: 0; top: calc(100% + 8px); width: 420px; max-height: 360px; overflow: auto; z-index: 20; white-space: normal")}>
+              {validation.diagnostics.map((d, i) => (
+                <button
+                  key={i}
+                  type="button"
+                  onClick={() => {
+                    if (d.nodeId && ctx.numbers.has(d.nodeId)) select(d.nodeId);
+                    setShowDiags(false);
+                  }}
+                >
+                  <span className="ms" aria-hidden="true" style={{ ...css("font-size: 16px; flex: none"), color: d.severity === "Error" ? "var(--red)" : "var(--amber)" }}>{d.severity === "Error" ? "error" : "warning"}</span>
+                  <span style={css("font-size: 12.5px; line-height: 1.5")}>
+                    {d.nodeId && ctx.numbers.has(d.nodeId) ? <b style={css("font-weight: 600")}>{`第 ${ctx.numbers.get(d.nodeId)} 步「${d.nodeName ?? ""}」 `}</b> : d.nodeName ? <b style={css("font-weight: 600")}>{`「${d.nodeName}」 `}</b> : null}
+                    {d.message}
+                  </span>
+                </button>
+              ))}
+            </div>
+          ) : null}
+        </div>
+        <button type="button" className="round line" title={tt("撤销（Ctrl+Z）")} aria-label={tt("撤销")} disabled={!ed.past.length} onClick={undo} style={ed.past.length ? undefined : css("opacity: .45")}>
+          <span className="ms" aria-hidden="true" style={css("font-size: 20px;")}>{"undo"}</span>
+        </button>
+        <button type="button" className="round line" title={tt("重做（Ctrl+Shift+Z）")} aria-label={tt("重做")} disabled={!ed.future.length} onClick={redo} style={ed.future.length ? undefined : css("opacity: .45")}>
+          <span className="ms" aria-hidden="true" style={css("font-size: 20px;")}>{"redo"}</span>
+        </button>
+        <div style={css("display: flex; flex-direction: column; align-items: flex-end; gap: 2px")}>
+          <button type="button" className="btn line" disabled={!dirty || busy != null} onClick={() => void doSave()} title={tt("存到项目文件（Ctrl+S）")}>
+            <span className="ms" aria-hidden="true" style={css("font-size: 18px;")}>{"save"}</span>
+            {busy === "save" ? tt("正在存…") : tt("保存")}
+          </button>
+        </div>
+        <span style={css("font-size: 11.5px; color: var(--muted); display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; margin-left: -8px")}>
+          {dirty ? (
+            <>
+              <span className="dot" style={css("width: 8px; height: 8px; border-radius: 50%; background: var(--amber)")}></span>
+              {tt("没保存")}
+            </>
+          ) : savedAt ? (
+            `已保存 · ${clock(savedAt.toISOString())}`
+          ) : null}
+        </span>
+        <button type="button" className="btn line" disabled={runActive || errors.length > 0 || busy != null} title={runWhy} onClick={() => void runOnce()}>
+          <span className="ms" aria-hidden="true" style={css("font-size: 18px;")}>{"science"}</span>
+          {busy === "run" ? tt("正在准备…") : tt(runLabel)}
+        </button>
+        <button type="button" className="btn primary" style={css("background: var(--text)")} disabled={busy != null} onClick={() => void saveAndGo("canvas")}>
+          <span className="ms" aria-hidden="true" style={css("font-size: 18px;")}>{"check"}</span>
+          {busy === "back" ? tt("正在存…") : tt("保存，回到工艺")}
+        </button>
+      </section>
+
+      {leaving ? (
+        <div className="check warn" style={css("flex: none; align-items: center")}>
+          <span className="ms" aria-hidden="true">{"warning"}</span>
+          <span style={css("flex: 1")}>{tt("改的还没保存。")}</span>
+          <button type="button" className="btn line" onClick={() => setLeaving(null)}>{tt("留下")}</button>
+          <button type="button" className="btn line" onClick={() => go(leaving)}>{tt("不保存，走")}</button>
+          <button type="button" className="btn primary" onClick={() => { const to = leaving; setLeaving(null); void saveAndGo(to); }}>{tt("保存再走")}</button>
+        </div>
+      ) : null}
+      {actionError ? (
+        <div className="check err" style={css("flex: none; align-items: center")}>
+          <span className="ms" aria-hidden="true">{"error"}</span>
+          <span style={css("flex: 1")}>{actionError}</span>
+          <button type="button" className="link" onClick={() => setActionError(null)} style={css("color: var(--text)")}>{tt("知道了")}</button>
+        </div>
+      ) : null}
+      {deployProblems ? (
+        <div className="check err" style={css("flex: none")}>
+          <span className="ms" aria-hidden="true">{"error"}</span>
+          <div style={css("flex: 1")}>
+            <div style={css("font-weight: 600")}>{tt("部署了，但现在不能运行：")}</div>
+            {deployProblems.deviceErrors.map((x, i) => <div key={"d" + i}>{x}</div>)}
+            {deployProblems.diagnostics.filter((d) => d.severity === "Error").map((d, i) => <div key={"g" + i}>{d.nodeName ? `「${d.nodeName}」${d.message}` : d.message}</div>)}
+          </div>
+          <button type="button" className="link" onClick={() => setDeployProblems(null)} style={css("color: var(--text)")}>{tt("知道了")}</button>
+        </div>
+      ) : null}
+
+      <div className="row" style={css("flex: 1 1 auto; min-height: 0; align-items: stretch")}>
+        <Library
+          devices={ctx.devices}
+          cmds={cmds}
+          onAdd={add}
+          target={
+            <div style={css("display: flex; align-items: center; gap: 6px; min-height: 26px; font-size: 11.5px; color: var(--muted); padding: 4px 2px 0")}>
+              <span className="ms line" aria-hidden="true" style={css("font-size: 15px;")}>{"subdirectory_arrow_right"}</span>
+              <span style={{ ...css("flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap"), ...(target ? { color: "var(--ind)", fontWeight: 600 } : {}) }}>
+                {targetHint ?? (sel && selHit ? `点一下就加在「${title(selHit.node)}」后面` : tt("点一下就加在最后"))}
+              </span>
+              {target ? <button type="button" className="link" onClick={() => setTarget(null)} style={css("color: var(--text)")}>{tt("取消")}</button> : null}
+            </div>
+          }
+        />
+        <section className="card" style={css("flex: 1; min-width: 0; display: flex; flex-direction: column; min-height: 0; padding-bottom: 0")}>
+          <div style={css("display: flex; align-items: center; gap: 12px; margin-bottom: 10px")}>
+            <h3 style={css("margin: 0")}>{tt("步骤")}</h3>
+            <span className="muted" style={css("font-size: 12px; white-space: nowrap")}>{`开始 → ${steps} 步 → 结束`}</span>
+            <span style={css("flex: 1")}></span>
+            {views}
+          </div>
+          {ed.nodes.length === 0 ? (
+            <div style={css("padding: 8px 4px 0; font-size: 12.5px; color: var(--muted)")}>{tt("还没有步骤。点左边的指令，就加进来。")}</div>
+          ) : null}
+          {view === "lanes" ? (
+            <div style={css("flex: 1; min-height: 0; overflow: auto; border-radius: 12px; background: #fff; box-shadow: inset 0 0 0 1px #ECEEF2; margin-bottom: 16px")}>
+              <Lanes {...viewProps} />
+            </div>
+          ) : (
+            <div style={css("flex: 1; min-height: 0; overflow: auto")}>
+              <ListView {...viewProps} />
+            </div>
+          )}
+        </section>
+        <section className="card" style={css("width: clamp(340px, 26vw, 430px); flex: none; display: flex; flex-direction: column; min-height: 0; overflow: hidden")}>
+          {selHit ? (
+            <Panel
+              key={sel!}
+              ctx={ctx}
+              node={selHit.node}
+              number={ctx.numbers.get(sel!)}
+              change={change}
+              canUp={selHit.loc.index > 0}
+              canDown={selHit.loc.index < siblings.length - 1}
+              onMove={(d) => apply((ns) => move(ns, sel!, d))}
+              onCopy={copy}
+              confirming={confirming}
+              setConfirming={setConfirming}
+              onDelete={doDelete}
+              slotTarget={target && target !== "end" ? target : null}
+              onSlot={(t) => setTarget(t)}
+              onSelect={(x) => select(x)}
+            />
+          ) : (
+            <Overview ctx={ctx} onSelect={(x) => select(x)} />
+          )}
+        </section>
+      </div>
+    </main>
+  );
+}

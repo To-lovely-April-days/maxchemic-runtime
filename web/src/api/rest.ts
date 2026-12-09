@@ -1,6 +1,6 @@
 import type {
   CanvasLayoutDto, DeploymentDto, DeviceDto, DeviceTypeDto, FlowDefinition, FlowRunDto, InteractionRequestDto,
-  ProjectSummaryDto, RuntimeStatus, StartRunRequest, TagDto, TagHistoryDto,
+  DeviceCommandDto, FlowValidationDto, ProjectSummaryDto, RuntimeStatus, StartRunRequest, TagDto, TagHistoryDto,
 } from "./types";
 
 /** Runtime 返回的错误：detail 是给人看的一句话（Runtime 里已经写成人话）。 */
@@ -34,6 +34,17 @@ async function call<T>(method: string, url: string, body?: unknown, raw = false)
   return (text ? JSON.parse(text) : undefined) as T;
 }
 
+const cache = new Map<string, Promise<unknown>>();
+function cached<T>(key: string, load: () => Promise<T>): Promise<T> {
+  let p = cache.get(key) as Promise<T> | undefined;
+  if (!p) {
+    p = load();
+    cache.set(key, p);
+    p.catch(() => cache.delete(key));
+  }
+  return p;
+}
+
 /** 404 时返回 null（「还没有」不算错）。 */
 async function maybe<T>(p: Promise<T>): Promise<T | null> {
   try {
@@ -49,6 +60,8 @@ export const api = {
 
   devices: () => call<DeviceDto[]>("GET", "/devices"),
   deviceTypes: () => call<DeviceTypeDto[]>("GET", "/device-types"),
+  /** 一种驱动的命令和参数表（属性面板用），按驱动类型名缓存 */
+  commands: (typeName: string) => cached("cmd:" + typeName, () => call<DeviceCommandDto[]>("GET", `/device-types/${encodeURIComponent(typeName)}/commands`)),
   emergencyStop: () => call<unknown>("POST", "/emergency-stop"),
 
   tagSnapshot: (devices?: string[], tags?: string[]) =>
@@ -66,6 +79,8 @@ export const api = {
   deployment: () => maybe(call<DeploymentDto>("GET", "/deployment")),
   deployedCanvas: () => maybe(call<CanvasLayoutDto>("GET", "/deployment/canvas")),
   flow: () => maybe(call<FlowDefinition>("GET", "/flow")),
+  /** 只校验不部署：请求体是整份 .mcp 存档 */
+  validateFlow: (projectJson: string) => call<FlowValidationDto>("POST", "/flows/validate", projectJson, true),
 
   runs: () => call<FlowRunDto[]>("GET", "/runs"),
   currentRun: () => maybe(call<FlowRunDto>("GET", "/runs/current")),

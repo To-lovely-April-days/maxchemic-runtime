@@ -104,6 +104,17 @@ public class CompilerTests
     }
 
     [Fact]
+    public void Condition_wait_from_the_new_designer_without_a_condition_is_an_error()
+    {
+        var json = Project(new[] { "pump1" },
+            Logic("w", "Wait", new() { ["WaitMode"] = "Condition", ["ConditionLeftVariable"] = "", ["WaitTime"] = 5 }),
+            Logic("i", "If", new() { ["LeftOperand"] = "", ["Operator"] = "Equal", ["RightOperand"] = "1" }));
+        var (r, _) = Compile(json);
+        Assert.Contains(r.Diagnostics, d => d.NodeId == "w" && d.Severity == FlowDiagnosticSeverity.Error);
+        Assert.Contains(r.Diagnostics, d => d.NodeId == "i" && d.Severity == FlowDiagnosticSeverity.Warning);
+    }
+
+    [Fact]
     public void Definition_round_trips_through_checkpoint_json()
     {
         var json = Project(new[] { "pump1" },

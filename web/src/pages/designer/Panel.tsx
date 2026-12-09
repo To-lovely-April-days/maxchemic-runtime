@@ -1,0 +1,751 @@
+import { useState, type ReactNode } from "react";
+import { css } from "../../design/css";
+import { t as tt } from "../../i18n";
+import { deviceIcon, deviceImage } from "../../app/deviceImages";
+import type { CommandParameterDto } from "../../api/types";
+import { policyOf, props, setParam, setPolicy, setProps, str, walk, waitMode, type EditNode, type Policy, type Raw } from "../../flow/archive";
+import {
+  cleanVar, commandOf, deviceName, deviceOf, isExpr, mentions, nodeId, OPS, overrides, suggestions, symbolOf, TIME_UNITS, title, whoDoes, type Ctx,
+} from "./model";
+import { Box, Check, DeviceDot, Hint, KV, Label, NOT_YET, Section, Seg, Select, StepSym, UnitSelect } from "./ui";
+import type { SlotTarget } from "./Lanes";
+
+/**
+ * 右边的属性面板：按选中那一步的类型，照对应的画板（Helm-DvFlow / GnWait / LgWait / LgIf / LgRepeat / LgPar / GnVar）摆，
+ * 只放 Runtime 认的属性（FlowCompiler 按这些名字读）。画板上有、Runtime 做不了的，按钮灰着，鼠标移上去写「还没做」。
+ */
+
+export type Change = (f: (n: EditNode) => EditNode, coalesce?: string) => void;
+
+type Props = {
+  ctx: Ctx;
+  node: EditNode;
+  number: number | undefined;
+  change: Change;
+  canUp: boolean;
+  canDown: boolean;
+  onMove: (d: -1 | 1) => void;
+  onCopy: () => void;
+  confirming: boolean;
+  setConfirming: (v: boolean) => void;
+  onDelete: () => void;
+  slotTarget: SlotTarget;
+  onSlot: (t: SlotTarget) => void;
+  onSelect: (id: string) => void;
+};
+
+/** 数：规范写法存成数（和旧程序的存档一样），打到一半（「1.」）或变量存成字符串 */
+function numOrStr(v: string): number | string {
+  const t = v.trim();
+  if (t !== "" && /^-?\d+(\.\d+)?$/.test(t) && String(Number(t)) === t) return Number(t);
+  return v;
+}
+
+function isNumberLike(v: string) {
+  return v.trim() !== "" && Number.isFinite(Number(v.trim()));
+}
+
+/** 输入时先留着打的字（「1.」），离开再按存的值显示 */
+function NumBox(p: { value: string; onChange: (v: string) => void } & Omit<Parameters<typeof Box>[0], "value" | "onChange">) {
+  const [draft, setDraft] = useState<string | null>(null);
+  return (
+    <span style={css("display: contents")} onBlur={() => setDraft(null)}>
+      <Box {...p} value={draft ?? p.value} onChange={(v) => { setDraft(v); p.onChange(v); }} />
+    </span>
+  );
+}
+
+function Diags({ ctx, id }: { ctx: Ctx; id: string }) {
+  const list = ctx.diag.get(id) ?? [];
+  if (!list.length) return null;
+  return (
+    <div style={css("display: flex; flex-direction: column; gap: 6px; margin-top: 12px")}>
+      {list.map((d, i) => (
+        <div key={i} className={d.severity === "Error" ? "check err" : "check warn"}>
+          <span className="ms" aria-hidden="true">{d.severity === "Error" ? "error" : "warning"}</span>
+          <span>{d.message}</span>
+        </div>
+      ))}
+    </div>
+  );
+}
+
+// ---- 跑的时候：出错了 ----
+
+function PolicyBox({ node, change }: { node: EditNode; change: Change }) {
+  const p = policyOf(node);
+  const set = (q: Partial<Policy>, key?: string) => change((n) => setPolicy(n, { ...policyOf(n), ...q }), key);
+  const retryN = p.kind === "Retry" ? p.retryCount : 2;
+  return (
+    <Section title={tt("跑的时候")} sub={tt("调度按这几条处理这一步")}>
+      <Label>{tt("出错了")}</Label>
+      <Seg
+        value={p.kind}
+        onChange={(k) => set({ kind: k as Policy["kind"], ...(k === "Retry" ? { retryCount: p.retryCount > 0 ? p.retryCount : 2, retryIntervalSeconds: p.retryIntervalSeconds } : {}) })}
+        options={[
+          { value: "PauseForOperator", label: "停下等人" },
+          { value: "Retry", label: `重试 ${retryN} 次` },
+          { value: "Continue", label: "跳过" },
+          { value: "Abort", label: "中止", title: "整个流程停下，设备进安全态" },
+        ]}
+      />
+      {p.kind === "Retry" ? (
+        <div style={css("display: grid; grid-template-columns: 1fr 1fr; gap: 10px")}>
+          <div>
+            <Label>{tt("重试几次")}</Label>
+            <NumBox value={String(p.retryCount)} unit={tt("次")} bad={!(Number(p.retryCount) >= 1)} onChange={(v) => set({ retryCount: Math.max(0, Math.round(Number(v) || 0)) }, "retry-n")} />
+          </div>
+          <div>
+            <Label>{tt("每次隔")}</Label>
+            <NumBox value={String(p.retryIntervalSeconds)} unit="s" onChange={(v) => set({ retryIntervalSeconds: Math.max(0, Number(v) || 0) }, "retry-s")} />
+          </div>
+        </div>
+      ) : null}
+      <Hint>
+        {p.kind === "Abort" ? tt("整个流程中止，设备进安全态（不改就是这样）")
+          : p.kind === "PauseForOperator" ? tt("流程停在这一步，等人在运行页决定重试、跳过还是中止")
+            : p.kind === "Continue" ? tt("记下出错，当这一步做完了，接着往下走")
+              : tt("重试都不行，就中止整个流程")}
+      </Hint>
+    </Section>
+  );
+}
+
+// ---- 条件（如果 / 等到条件成立 / 按条件重复） ----
+
+function CondRow({ ctx, left, op, right, onLeft, onOp, onRight }: { ctx: Ctx; left: string; op: string; right: string; onLeft: (v: string) => void; onOp: (v: string) => void; onRight: (v: string) => void }) {
+  const unit = left ? unitHint(ctx, left) : "";
+  return (
+    <>
+      <div style={css("display: flex; align-items: center; gap: 6px; margin-bottom: 6px")}>
+        <Box value={left} onChange={onLeft} mono={false} list="fd-sugg" placeholder={tt("$变量 或 设备.命令.输出")} width="auto" bad={!left.trim()} />
+        <Select value={op === "Equals" ? "Equal" : op} onChange={onOp} mono width="64px" options={OPS} />
+        <Box value={right} onChange={onRight} width="110px" unit={unit} list="fd-sugg" placeholder={tt("值")} />
+      </div>
+      <button type="button" className="link" disabled title={NOT_YET} style={css("color: var(--text); font-size: 12.5px")}>
+        <span className="ms" aria-hidden="true" style={css("font-size: 15px;")}>{"add"}</span>
+        {tt("再加一条（且 / 或）")}
+      </button>
+    </>
+  );
+}
+
+function unitHint(ctx: Ctx, left: string): string {
+  // 和摘要里一样：设备输出的单位，或者变量从哪个输出来的
+  const parts = left.trim().split(".");
+  if (parts.length >= 3) {
+    const dev = ctx.devices.find((d) => d.name === parts.slice(0, -2).join("."));
+    const cmd = dev ? ctx.cmds[dev.type]?.list?.find((c) => c.name === parts[parts.length - 2]) : null;
+    const out = cmd?.outputs.find((o) => o.name === parts[parts.length - 1]);
+    if (out) return out.unit;
+  }
+  let unit = "";
+  const v = cleanVar(left.replace(/^\$/, ""));
+  walk(ctx.nodes, (n) => {
+    if (unit || n.kind !== "setVariable") return;
+    const p = props(n);
+    if (cleanVar(str(p.VariableName)) !== v) return;
+    const src = str(p.VariableValue).trim().split(".");
+    if (src.length < 3) return;
+    const dev = ctx.devices.find((d) => d.name === src.slice(0, -2).join("."));
+    const cmd = dev ? ctx.cmds[dev.type]?.list?.find((c) => c.name === src[src.length - 2]) : null;
+    unit = cmd?.outputs.find((o) => o.name === src[src.length - 1])?.unit ?? "";
+  });
+  return unit;
+}
+
+// ---- 放进里面（容器的分支） ----
+
+function SlotLine({ label, count, first, on, onPick }: { label: string; count: number; first: string | null; on: boolean; onPick: () => void }) {
+  return (
+    <div style={css("display: flex; align-items: baseline; gap: 10px; padding: 5px 0; font-size: 12.5px; border-top: 1px solid var(--line-soft)")}>
+      <span style={css("color: var(--muted); white-space: nowrap")}>{label}</span>
+      <span style={css("flex: 1; min-width: 0; color: var(--text); font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap")}>
+        {count ? `${count} 步${first ? " · 从「" + first + "」开始" : ""}` : <span className="muted" style={css("font-weight: 400")}>{tt("还没有步骤")}</span>}
+      </span>
+      <button type="button" className="link" onClick={onPick} style={{ ...css("color: var(--text); white-space: nowrap"), ...(on ? { color: "var(--ind)", fontWeight: 600 } : {}) }}>
+        <span className="ms" aria-hidden="true" style={css("font-size: 15px;")}>{on ? "check" : "add"}</span>
+        {on ? tt("加到这里 · 再点左边的指令") : tt("往这里加")}
+      </button>
+    </div>
+  );
+}
+
+function Slots({ node, slotTarget, onSlot }: { node: EditNode; slotTarget: SlotTarget; onSlot: (t: SlotTarget) => void }) {
+  const id = nodeId(node);
+  return (
+    <div>
+      {node.slots.map((s) => {
+        const on = slotTarget?.parentId === id && slotTarget.slot === s.key;
+        return (
+          <SlotLine
+            key={s.key}
+            label={node.kind === "if" ? `${s.label === "是" ? "成立时" : "不成立时"}（${s.label}）` : node.kind === "loop" ? tt("每一遍做") : s.label}
+            count={s.nodes.length}
+            first={s.nodes[0] ? title(s.nodes[0]) : null}
+            on={on}
+            onPick={() => onSlot(on ? null : { parentId: id, slot: s.key })}
+          />
+        );
+      })}
+    </div>
+  );
+}
+
+// ---- 每种步骤 ----
+
+function DevicePanel({ ctx, node, change }: { ctx: Ctx; node: EditNode; change: Change }) {
+  const [help, setHelp] = useState(false);
+  const dev = deviceOf(ctx, node);
+  const cmd = commandOf(ctx, node);
+  const st = dev ? ctx.cmds[dev.type] : undefined;
+  const ov = overrides(node);
+  const cmdName = str(node.raw.DeviceCommandName);
+  const setP = (name: string, v: string | null) => change((n) => setParam(n, name, v), "p:" + name);
+  return (
+    <>
+      <div style={css("display: flex; align-items: center; gap: 6px; font-size: 11.5px; color: var(--muted); padding: 7px 0 0")}>
+        <span className="ms line" aria-hidden="true" style={css("font-size: 14px; color: var(--muted);")}>{"memory"}</span>
+        <span style={css("min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap")}>
+          {tt("来自驱动")}{" "}
+          <b style={css("color: var(--text-2); font-weight: 500")}>{dev?.driverName || dev?.type || "—"}</b>
+          {" "}{tt("· 命令")}{" "}
+          <span className="mono">{cmdName}</span>
+        </span>
+        <span style={css("flex: 1")}></span>
+        {cmd?.helpText ? (
+          <button type="button" className="link" onClick={() => setHelp(!help)} style={css("color: var(--text); font-size: 11.5px")}>{help ? tt("收起") : tt("说明")}</button>
+        ) : null}
+      </div>
+      {help && cmd?.helpText ? <div style={css("margin-top: 8px; padding: 8px 10px; border-radius: 10px; background: var(--well); font-size: 12px; color: var(--text-2)")}>{cmd.helpText}</div> : null}
+      {!dev ? (
+        <div className="check err" style={css("margin-top: 12px")}>
+          <span className="ms" aria-hidden="true">{"error"}</span>
+          <span>{`这一步用的设备「${deviceName(ctx, node)}」不在工艺画布上。删掉这一步，或者先在工艺画布里放上这台设备。`}</span>
+        </div>
+      ) : st?.error ? (
+        <div className="check err" style={css("margin-top: 12px")}>
+          <span className="ms" aria-hidden="true">{"error"}</span>
+          <span>{`这个驱动的参数表读不出来：${st.error}`}</span>
+        </div>
+      ) : !st?.list ? (
+        <Hint>{tt("正在读这个驱动的参数表…")}</Hint>
+      ) : !cmd ? (
+        <div className="check err" style={css("margin-top: 12px")}>
+          <span className="ms" aria-hidden="true">{"error"}</span>
+          <span>{`驱动里没有「${cmdName}」这个命令。`}</span>
+        </div>
+      ) : cmd.inputs.length === 0 ? (
+        <Hint>{tt("这个命令不用填参数。")}</Hint>
+      ) : (
+        <div style={css("display: grid; grid-template-columns: 1fr 1fr; gap: 0 10px")}>
+          {cmd.inputs.map((p) => (
+            <ParamField key={p.name} p={p} value={ov[p.name] ?? ""} onChange={(v) => setP(p.name, v)} wide={p.kind === "enum" && p.options.length > 2} />
+          ))}
+        </div>
+      )}
+      {cmd && cmd.outputs.length ? (
+        <Section title={tt("读回来的值")} sub={tt("后面的步骤可以用这些名字")}>
+          <div style={css("margin-top: 6px")}>
+            {cmd.outputs.map((o) => (
+              <KV key={o.name} k={`${o.label || o.name}${o.unit ? " · " + o.unit : ""}`}>
+                <span className="mono" style={css("font-size: 11.5px")}>{`${dev?.name}.${cmd.name}.${o.name}`}</span>
+              </KV>
+            ))}
+          </div>
+        </Section>
+      ) : null}
+      <Label hint={tt("· 驱动没有给别的判断")}>{tt("什么时候算做完")}</Label>
+      <div style={css("font-size: 12.5px")}>{tt("命令返回就算做完")}</div>
+    </>
+  );
+}
+
+function rangeText(p: CommandParameterDto): string {
+  const u = p.unit ? ` ${p.unit}` : "";
+  if (p.min != null && p.max != null) return `${p.min}–${p.max}${u}`;
+  if (p.min != null) return `≥ ${p.min}${u}`;
+  if (p.max != null) return `≤ ${p.max}${u}`;
+  return "";
+}
+
+function ParamField({ p, value, onChange, wide }: { p: CommandParameterDto; value: string; onChange: (v: string | null) => void; wide: boolean }) {
+  const label = p.label || p.name;
+  const range = rangeText(p);
+  const def = p.default ?? "";
+  let field: ReactNode;
+  let problem: string | null = null;
+  if (p.kind === "boolean") {
+    const on = (value || def).toLowerCase() === "true";
+    field = <Check on={on} onChange={(v) => onChange(String(v))}>{on ? tt("是") : tt("否")}</Check>;
+  } else if (p.kind === "enum") {
+    const cur = value || def;
+    field = p.options.length <= 3 ? (
+      <Seg value={cur} onChange={(v) => onChange(v === def ? null : v)} options={p.options.map((o) => ({ value: o, label: o }))} />
+    ) : (
+      <Select value={cur} onChange={(v) => onChange(v === def ? null : v)} options={p.options.map((o) => ({ value: o, label: o === def ? `${o}（默认）` : o }))} />
+    );
+  } else {
+    if (value !== "" && !isExpr(value) && p.kind === "number") {
+      if (!isNumberLike(value)) problem = tt("要填数，或者 $变量");
+      else {
+        const n = Number(value);
+        if ((p.min != null && n < p.min) || (p.max != null && n > p.max)) problem = `超出范围 ${range}`;
+        else if (p.decimals != null && (value.split(".")[1]?.length ?? 0) > p.decimals) problem = `最多 ${p.decimals} 位小数`;
+      }
+    }
+    field = <NumBox value={value} onChange={(v) => onChange(v)} unit={p.unit} mono={p.kind === "number"} placeholder={def} bad={!!problem} />;
+  }
+  return (
+    <div style={wide ? css("grid-column: 1 / -1") : undefined}>
+      <Label hint={range ? `· ${range}` : undefined}>{label}</Label>
+      {field}
+      {problem ? <div className="perr" style={css("margin-top: 4px")}>{problem}</div>
+        : p.kind !== "boolean" && p.kind !== "enum" && value === "" ? <Hint>{def !== "" ? `不填就用默认值 ${def}${p.unit ? " " + p.unit : ""}` : tt("不填就用驱动的默认值")}</Hint>
+          : null}
+    </div>
+  );
+}
+
+function WaitPanel({ ctx, node, change }: { ctx: Ctx; node: EditNode; change: Change }) {
+  const p = props(node);
+  const set = (q: Raw, key?: string) => change((n) => setProps(n, q), key);
+  const stab = waitMode(node) === "Stability";
+  const ids = (Array.isArray(p.StabilityDeviceIds) ? p.StabilityDeviceIds : []) as string[];
+  const wt = str(p.WaitTime, "5");
+  return (
+    <>
+      <Label>{tt("等到什么时候")}</Label>
+      <Seg
+        value="time"
+        onChange={() => {}}
+        options={[{ value: "time", label: "等一段时间" }, { value: "clock", label: "等到某个钟点", disabled: true }, { value: "person", label: "等人点继续", disabled: true }]}
+      />
+      <div style={css("display: grid; grid-template-columns: 1fr 1fr; gap: 10px")}>
+        <div>
+          <Label>{tt("等多久")}</Label>
+          <NumBox
+            value={wt}
+            bad={!isExpr(wt) && !(isNumberLike(wt) && Number(wt) >= 0)}
+            onChange={(v) => set({ WaitTime: numOrStr(v) }, "wt")}
+            suffix={<UnitSelect value={str(p.TimeUnit, "Seconds")} options={TIME_UNITS} onChange={(v) => set({ TimeUnit: v })} />}
+          />
+        </div>
+        <div>
+          <Label>{tt("倒计时上写什么")}</Label>
+          <Box value={str(p.Description)} mono={false} onChange={(v) => set({ Description: v }, "desc")} placeholder={title(node)} />
+        </div>
+      </div>
+      <div style={css("margin-top: 12px")}>
+        <Check on={stab} onChange={(v) => set({ WaitForStability: v, WaitMode: "Fixed" })} sub={tt("每秒看一次选的设备，都稳了才开始倒计时")}>{tt("先等设备稳定，再开始计时")}</Check>
+        <Check on={false} disabled sub={tt("比如提前 1 min 通知要取样的人")}>{tt("快等完时提醒一下")}</Check>
+      </div>
+      {stab ? (
+        <>
+          <Label hint={tt("· 驱动没给「稳没稳」的设备当作稳了")}>{tt("等哪几台设备稳定")}</Label>
+          {ctx.devices.length === 0 ? <Hint>{tt("工艺画布上没有设备")}</Hint> : null}
+          {ctx.devices.map((d) => (
+            <Check key={d.id} on={ids.includes(d.id)} onChange={(v) => set({ StabilityDeviceIds: v ? [...ids, d.id] : ids.filter((x) => x !== d.id) })}>
+              <span style={css("display: inline-flex; align-items: center; gap: 8px")}>
+                <DeviceDot image={deviceImage(d.type)} icon={deviceIcon(d.category)} size={20} />
+                {d.name}
+              </span>
+            </Check>
+          ))}
+          <div style={css("display: grid; grid-template-columns: 1fr 1fr; gap: 10px")}>
+            <div>
+              <Label hint={tt("· 超过算出错")}>{tt("最多等稳定")}</Label>
+              <NumBox value={str(p.StabilityTimeoutSeconds, "600")} unit="s" onChange={(v) => set({ StabilityTimeoutSeconds: numOrStr(v) }, "st")} />
+            </div>
+          </div>
+        </>
+      ) : null}
+    </>
+  );
+}
+
+function UntilPanel({ ctx, node, change }: { ctx: Ctx; node: EditNode; change: Change }) {
+  const p = props(node);
+  const set = (q: Raw, key?: string) => change((n) => setProps(n, q), key);
+  const infinite = p.IsInfiniteTimeout === true;
+  return (
+    <>
+      <Label>{tt("等什么")}</Label>
+      <CondRow
+        ctx={ctx}
+        left={str(p.ConditionLeftVariable)}
+        op={str(p.ConditionOperator, "GreaterThanOrEqual")}
+        right={str(p.ConditionRightValue)}
+        onLeft={(v) => set({ ConditionLeftVariable: v, WaitMode: "Condition" }, "cl")}
+        onOp={(v) => set({ ConditionOperator: v })}
+        onRight={(v) => set({ ConditionRightValue: v }, "cr")}
+      />
+      <div style={css("display: grid; grid-template-columns: 1fr 1fr; gap: 10px")}>
+        <div>
+          <Label>{tt("多久看一次")}</Label>
+          <NumBox value={str(p.CheckIntervalSeconds, "1")} unit="s" onChange={(v) => set({ CheckIntervalSeconds: numOrStr(v) }, "ci")} />
+        </div>
+        <div>
+          <Label>{tt("最多等")}</Label>
+          <NumBox value={infinite ? "" : str(p.TimeoutSeconds, "30")} placeholder={infinite ? tt("一直等") : ""} disabled={infinite} unit="s" onChange={(v) => set({ TimeoutSeconds: numOrStr(v) }, "to")} />
+        </div>
+      </div>
+      <div style={css("margin-top: 8px")}>
+        <Check on={infinite} onChange={(v) => set({ IsInfiniteTimeout: v })}>{tt("一直等，等到条件成立为止")}</Check>
+      </div>
+      <Label>{tt("等不到")}</Label>
+      <Seg
+        value="go"
+        onChange={() => {}}
+        options={[{ value: "person", label: "停下等人", disabled: true }, { value: "timeout", label: "走「超时」", disabled: true }, { value: "go", label: "不管，接着往下" }]}
+      />
+      <Hint>{tt("条件成立后，运行页会请人点「继续执行」再往下走。")}</Hint>
+      <Label>{tt("运行页上写什么")}</Label>
+      <Box value={str(p.Description)} mono={false} onChange={(v) => set({ Description: v }, "desc")} placeholder={title(node)} />
+    </>
+  );
+}
+
+function IfPanel({ ctx, node, change, slotTarget, onSlot }: { ctx: Ctx; node: EditNode; change: Change; slotTarget: SlotTarget; onSlot: (t: SlotTarget) => void }) {
+  const p = props(node);
+  const set = (q: Raw, key?: string) => change((n) => setProps(n, q), key);
+  return (
+    <>
+      <Label>{tt("条件")}</Label>
+      <CondRow
+        ctx={ctx}
+        left={str(p.LeftOperand)}
+        op={str(p.Operator, "GreaterThan")}
+        right={str(p.RightOperand)}
+        onLeft={(v) => set({ LeftOperand: v }, "l")}
+        onOp={(v) => set({ Operator: v })}
+        onRight={(v) => set({ RightOperand: v }, "r")}
+      />
+      <Label>{tt("读数旧了怎么办")}</Label>
+      <Seg value="" onChange={() => {}} options={[{ value: "a", label: "当成不成立", disabled: true }, { value: "b", label: "停下等人", disabled: true }, { value: "c", label: "等它更新", disabled: true }]} />
+      <Label>{tt("成立 / 不成立时做什么")}</Label>
+      <Slots node={node} slotTarget={slotTarget} onSlot={onSlot} />
+      <Hint>{tt("「否」里没有步骤就是跳过，接着往下走。")}</Hint>
+    </>
+  );
+}
+
+const MS_UNITS = [{ value: "1", label: "ms" }, { value: "1000", label: "s" }, { value: "60000", label: "min" }];
+
+function MsBox({ ms, onChange }: { ms: number; onChange: (ms: number) => void }) {
+  const [unit, setUnit] = useState(() => (ms >= 60000 && ms % 60000 === 0 ? "60000" : ms >= 1000 && ms % 1000 === 0 ? "1000" : "1"));
+  const f = Number(unit);
+  return (
+    <NumBox
+      value={String(ms / f)}
+      bad={!(ms >= 0)}
+      onChange={(v) => isNumberLike(v) && onChange(Math.round(Number(v) * f))}
+      suffix={<UnitSelect value={unit} options={MS_UNITS} onChange={setUnit} />}
+    />
+  );
+}
+
+function LoopPanel({ ctx, node, change, slotTarget, onSlot }: { ctx: Ctx; node: EditNode; change: Change; slotTarget: SlotTarget; onSlot: (t: SlotTarget) => void }) {
+  const p = props(node);
+  const set = (q: Raw, key?: string) => change((n) => setProps(n, q), key);
+  const type = str(p.LoopType, "FixedCount");
+  const count = str(p.LoopCount, "1");
+  const countBad = !isExpr(count) && !(/^\d+$/.test(count.trim()) && Number(count) > 0);
+  const lv = str(p.LoopVariable, "i");
+  return (
+    <>
+      <Label>{tt("怎么重复")}</Label>
+      <Seg
+        value={type}
+        onChange={(v) => set({ LoopType: v })}
+        options={[{ value: "FixedCount", label: "固定次数" }, { value: "Conditional", label: "按条件" }, { value: "Infinite", label: "一直重复" }, { value: "table", label: "按一张表", disabled: true }]}
+      />
+      {type === "Conditional" ? (
+        <>
+          <Label hint={tt("· 成立就再做一遍")}>{tt("条件")}</Label>
+          <CondRow
+            ctx={ctx}
+            left={str(p.LeftOperand)}
+            op={str(p.Operator, "Equal")}
+            right={str(p.RightOperand)}
+            onLeft={(v) => set({ LeftOperand: v }, "l")}
+            onOp={(v) => set({ Operator: v })}
+            onRight={(v) => set({ RightOperand: v }, "r")}
+          />
+          <div style={css("margin-top: 8px")}>
+            <Check on={p.IsDoWhile === true} onChange={(v) => set({ IsDoWhile: v })}>{tt("先做一遍再判断")}</Check>
+          </div>
+        </>
+      ) : null}
+      <div style={css("display: grid; grid-template-columns: 1fr 1fr; gap: 10px")}>
+        {type === "FixedCount" ? (
+          <div>
+            <Label hint={tt("· 写数，或者 $变量")}>{tt("次数")}</Label>
+            <NumBox value={count} unit={tt("次")} list="fd-sugg" bad={countBad} onChange={(v) => set({ LoopCount: v }, "lc")} />
+          </div>
+        ) : null}
+        <div>
+          <Label>{tt("每遍之间等")}</Label>
+          <MsBox ms={Number(p.WaitTime ?? 0) || 0} onChange={(ms) => set({ WaitTime: ms }, "lw")} />
+        </div>
+      </div>
+      {type === "Infinite" ? <Hint color="var(--amber-deep)">{tt("只能靠「结束」步骤，或者在运行页停下来，才会出来。")}</Hint> : null}
+      <Label>{tt("跑法")}</Label>
+      <Seg
+        value={str(p.ExecutionMode, "Synchronous") === "Asynchronous" ? "Asynchronous" : "Synchronous"}
+        onChange={(v) => set({ ExecutionMode: v })}
+        options={[{ value: "Synchronous", label: "做完再往下" }, { value: "Asynchronous", label: "后台跑" }]}
+      />
+      {str(p.ExecutionMode) === "Asynchronous" ? <Hint>{tt("主流程不等它，接着往下走；流程结束前会等它做完。")}</Hint> : null}
+      <Label>{tt("提前结束")}</Label>
+      <Check on={false} disabled sub={tt("剩下的遍数跳过，接着往下走")}>{tt("满足某个条件就不再重复")}</Check>
+      <Label>{tt("里面可以用")}</Label>
+      <div style={css("display: flex; align-items: center; gap: 10px; font-size: 12.5px")}>
+        <span style={css("color: var(--muted); white-space: nowrap")}>{tt("第几遍存进")}</span>
+        <Box value={lv} mono onChange={(v) => set({ LoopVariable: v }, "lv")} width="120px" />
+        <span style={css("color: var(--text); font-weight: 500")}>{tt("从 0 开始")}</span>
+      </div>
+      {lv.trim() ? <Hint>{`后面的步骤里写 $${lv.trim()} 就是第几遍`}</Hint> : null}
+      <Label>{tt("里面的步骤")}</Label>
+      <Slots node={node} slotTarget={slotTarget} onSlot={onSlot} />
+    </>
+  );
+}
+
+function ParallelPanel({ ctx, node, change, slotTarget, onSlot }: { ctx: Ctx; node: EditNode; change: Change; slotTarget: SlotTarget; onSlot: (t: SlotTarget) => void }) {
+  const p = props(node);
+  const set = (q: Raw, key?: string) => change((n) => setProps(n, q), key);
+  const w = str(p.WaitStrategy, "WaitAll");
+  // 几路用到的设备有没有重叠
+  const perBranch = node.slots.map((s) => {
+    const ids = new Set<string>();
+    walk(s.nodes, (n) => {
+      if (n.kind === "device") ids.add(str(n.raw.BoundDeviceId));
+    });
+    return ids;
+  });
+  const shared: string[] = [];
+  perBranch.forEach((a, i) => perBranch.slice(i + 1).forEach((b) => a.forEach((id) => b.has(id) && !shared.includes(id) && shared.push(id))));
+  const nonEmpty = node.slots.filter((s) => s.nodes.length).length;
+  const addBranch = () =>
+    change((n) => ({ ...n, slots: [...n.slots, { key: `b${n.slots.length}`, label: `第 ${n.slots.length + 1} 路`, nodes: [] }] }));
+  return (
+    <>
+      <Label>{tt("这几路")}</Label>
+      <Slots node={node} slotTarget={slotTarget} onSlot={onSlot} />
+      <button type="button" className="link" onClick={addBranch} style={css("color: var(--text); font-size: 12.5px; margin-top: 4px")}>
+        <span className="ms" aria-hidden="true" style={css("font-size: 15px;")}>{"add"}</span>
+        {tt("加一路")}
+      </button>
+      {nonEmpty >= 2 ? (
+        shared.length ? (
+          <div style={css("display: flex; align-items: center; gap: 6px; font-size: 12px; color: var(--text-2); margin-top: 6px")}>
+            <span className="ms" aria-hidden="true" style={css("font-size: 15px; color: var(--amber);")}>{"info"}</span>
+            {`几路都用到 ${shared.map((id) => "「" + (ctx.deviceById.get(id)?.name ?? id) + "」").join("")}`}
+          </div>
+        ) : (
+          <div style={css("display: flex; align-items: center; gap: 6px; font-size: 12px; color: var(--text-2); margin-top: 6px")}>
+            <span className="ms" aria-hidden="true" style={css("font-size: 15px; color: #1D9E75;")}>{"check"}</span>
+            {tt("几路用的设备不重叠，可以同时做")}
+          </div>
+        )
+      ) : null}
+      <Hint>{tt("空着的那一路保存时会去掉。")}</Hint>
+      <Label>{tt("什么时候往下走")}</Label>
+      <Seg value={w} onChange={(v) => set({ WaitStrategy: v })} options={[{ value: "WaitAll", label: "都做完" }, { value: "WaitAny", label: "任一路做完" }, { value: "NoWait", label: "不等，后台跑" }]} />
+      <Hint>
+        {w === "WaitAny" ? tt("选「任一路做完」时，没做完的那路转到后台接着做")
+          : w === "NoWait" ? tt("各路都在后台跑，主流程马上往下走")
+            : tt("各路都做完了才往下走")}
+      </Hint>
+      <Label>{tt("一路出错了")}</Label>
+      <Seg value="rest" onChange={() => {}} options={[{ value: "all", label: "都停", disabled: true }, { value: "rest", label: "别的路接着做完" }]} />
+      <div style={css("display: grid; grid-template-columns: 1fr 1fr; gap: 10px")}>
+        <div>
+          <Label hint={tt("· 超过算出错")}>{tt("一起最多等")}</Label>
+          <NumBox value={str(p.TimeoutSeconds, "0")} unit="s" disabled={w === "NoWait"} onChange={(v) => set({ TimeoutSeconds: numOrStr(v) }, "pt")} />
+          {Number(p.TimeoutSeconds ?? 0) === 0 ? <Hint>{tt("0 = 不限")}</Hint> : null}
+        </div>
+        <div>
+          <Label>{tt("最多同时跑几路")}</Label>
+          <NumBox value={str(p.MaxParallelCount, "4")} unit={tt("路")} onChange={(v) => set({ MaxParallelCount: numOrStr(v) }, "pm")} />
+        </div>
+      </div>
+    </>
+  );
+}
+
+function VarPanel({ ctx, node, change, onSelect }: { ctx: Ctx; node: EditNode; change: Change; onSelect: (id: string) => void }) {
+  const p = props(node);
+  const set = (q: Raw, key?: string) => change((n) => setProps(n, q), key);
+  const name = cleanVar(str(p.VariableName));
+  const users: EditNode[] = [];
+  if (name) walk(ctx.nodes, (n) => {
+    if (n !== node && mentions(n, name)) users.push(n);
+  });
+  return (
+    <>
+      <Label>{tt("改哪个变量")}</Label>
+      <Box value={name} mono={false} bad={!name} placeholder={tt("变量名，比如 T1")} onChange={(v) => set({ VariableName: v.replace(/^\$\{?|\}$/g, "") }, "vn")} />
+      <Label hint={tt("· 写数、$变量，或者「设备.命令.输出」")}>{tt("设成")}</Label>
+      <Box value={str(p.VariableValue)} mono={false} list="fd-sugg" onChange={(v) => set({ VariableValue: v }, "vv")} />
+      <Label>{tt("是什么")}</Label>
+      <Seg
+        value={str(p.VariableType, "Number")}
+        onChange={(v) => set({ VariableType: v })}
+        options={[{ value: "Number", label: "数" }, { value: "Integer", label: "整数" }, { value: "String", label: "文字" }, { value: "Boolean", label: "是 / 否" }]}
+      />
+      <Label>{tt("不能超出")}</Label>
+      <Check on={false} disabled sub={tt("超出就停下等人，不会硬设下去")}>{tt("给这个变量设个范围")}</Check>
+      <Label>{tt("这个变量用在")}</Label>
+      {users.length === 0 ? <Hint>{name ? tt("还没有步骤用它") : tt("先写变量名")}</Hint> : null}
+      {users.map((u) => (
+        <KV key={nodeId(u)} k={`第 ${ctx.numbers.get(nodeId(u)) ?? "?"} 步`} onClick={() => onSelect(nodeId(u))}>
+          {`${title(u)}${u.kind === "device" ? " · " + deviceName(ctx, u) : ""}`}
+        </KV>
+      ))}
+    </>
+  );
+}
+
+// ---- 面板 ----
+
+export function Panel(pr: Props) {
+  const { ctx, node, change } = pr;
+  const id = nodeId(node);
+  const sym = symbolOf(node);
+  const dev = node.kind === "device" ? deviceOf(ctx, node) : null;
+  const inner = node.slots.reduce((a, s) => a + countAll(s.nodes), 0);
+  const who = node.kind === "device" ? deviceName(ctx, node) : whoDoes(node);
+  let body: ReactNode;
+  switch (node.kind) {
+    case "device": body = <DevicePanel ctx={ctx} node={node} change={change} />; break;
+    case "wait": body = waitMode(node) === "Condition" ? <UntilPanel ctx={ctx} node={node} change={change} /> : <WaitPanel ctx={ctx} node={node} change={change} />; break;
+    case "if": body = <IfPanel ctx={ctx} node={node} change={change} slotTarget={pr.slotTarget} onSlot={pr.onSlot} />; break;
+    case "loop": body = <LoopPanel ctx={ctx} node={node} change={change} slotTarget={pr.slotTarget} onSlot={pr.onSlot} />; break;
+    case "parallel": body = <ParallelPanel ctx={ctx} node={node} change={change} slotTarget={pr.slotTarget} onSlot={pr.onSlot} />; break;
+    case "setVariable": body = <VarPanel ctx={ctx} node={node} change={change} onSelect={pr.onSelect} />; break;
+    case "end": body = <Hint>{tt("流程走到这里就结束，后面的步骤不再做。")}</Hint>; break;
+    default: body = <Hint>{tt("这一步在存档里的类型这里还不认识，保存时原样留着。")}</Hint>;
+  }
+  return (
+    <>
+      <datalist id="fd-sugg">
+        {suggestions(ctx).map((s) => (
+          <option key={s.value} value={s.value}>{s.label}</option>
+        ))}
+      </datalist>
+      <div style={css(`display: flex; align-items: center; gap: 12px; padding-bottom: ${node.kind === "device" ? 10 : 12}px; border-bottom: 1px solid var(--line-soft)`)}>
+        {node.kind === "device" ? (
+          <span style={css("width: 44px; height: 44px; border-radius: 50%; background: #fff; box-shadow: inset 0 0 0 2px var(--text), 0 0 0 4px rgba(22,24,29,.08); display: inline-flex; align-items: center; justify-content: center; flex: none")}>
+            {dev && deviceImage(dev.type) ? (
+              <img src={deviceImage(dev.type)!} alt="" style={css("max-width: 34px; max-height: 30px; object-fit: contain")} />
+            ) : (
+              <span className="ms" aria-hidden="true" style={css("font-size: 22px; color: #16181D;")}>{sym.icon}</span>
+            )}
+          </span>
+        ) : (
+          <StepSym sym={sym} size={40} />
+        )}
+        <div style={css("flex: 1; min-width: 0")}>
+          <div style={css("font-size: 11px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis")}>{`第 ${pr.number ?? "?"} 步 · ${who}`}</div>
+          <input
+            className="fd-title"
+            aria-label={tt("这一步叫什么")}
+            title={tt("点这里改名字")}
+            value={str(node.raw.DisplayName)}
+            placeholder={title(node)}
+            onChange={(e) => change((n) => ({ ...n, raw: { ...n.raw, DisplayName: e.target.value } }), "name")}
+            style={css("font-size: 16px; font-weight: 600")}
+          />
+        </div>
+      </div>
+      <div style={css("flex: 1; min-height: 0; overflow: auto; padding-bottom: 12px")}>
+        <Diags ctx={ctx} id={id} />
+        {body}
+        {node.kind !== "end" ? <PolicyBox node={node} change={change} /> : null}
+      </div>
+      {pr.confirming ? (
+        <div style={css("display: flex; align-items: center; gap: 10px; padding-top: 10px; border-top: 1px solid var(--line-soft); font-size: 12.5px")}>
+          <span style={css("flex: 1; min-width: 0")}>
+            {`删掉「${title(node)}」？`}
+            {inner ? <span className="muted">{`里面 ${inner} 步也一起删`}</span> : null}
+          </span>
+          <button type="button" className="btn line" onClick={() => pr.setConfirming(false)} autoFocus>{tt("不删")}</button>
+          <button type="button" className="btn primary" onClick={pr.onDelete} style={css("background: var(--red)")}>{tt("删掉")}</button>
+        </div>
+      ) : (
+        <div style={css("display: flex; align-items: center; gap: 14px; padding-top: 10px; border-top: 1px solid var(--line-soft); font-size: 12.5px")}>
+          <button type="button" className="link" disabled={!pr.canUp} onClick={() => pr.onMove(-1)} style={css("color: var(--text)")}>
+            <span className="ms" aria-hidden="true" style={css("font-size: 15px;")}>{"arrow_upward"}</span>
+            {tt("上移")}
+          </button>
+          <button type="button" className="link" disabled={!pr.canDown} onClick={() => pr.onMove(1)} style={css("color: var(--text)")}>
+            <span className="ms" aria-hidden="true" style={css("font-size: 15px;")}>{"arrow_downward"}</span>
+            {tt("下移")}
+          </button>
+          <button type="button" className="link" onClick={pr.onCopy} style={css("color: var(--text)")}>
+            <span className="ms" aria-hidden="true" style={css("font-size: 15px;")}>{"content_copy"}</span>
+            {tt("复制一份")}
+          </button>
+          <span style={css("flex: 1")}></span>
+          <button type="button" className="link" onClick={() => pr.setConfirming(true)} style={css("color: var(--red)")}>
+            <span className="ms" aria-hidden="true" style={css("font-size: 15px;")}>{"delete"}</span>
+            {tt("删掉")}
+          </button>
+        </div>
+      )}
+    </>
+  );
+}
+
+function countAll(nodes: EditNode[]): number {
+  let n = 0;
+  walk(nodes, () => n++);
+  return n;
+}
+
+/** 没选步骤时：整个流程的情况 */
+export function Overview({ ctx, onSelect }: { ctx: Ctx; onSelect: (id: string) => void }) {
+  const v = ctx.validation;
+  const loose = v?.diagnostics.filter((d) => !d.nodeId || !ctx.numbers.has(d.nodeId)) ?? [];
+  return (
+    <>
+      <div style={css("display: flex; align-items: center; gap: 12px; padding-bottom: 12px; border-bottom: 1px solid var(--line-soft)")}>
+        <span style={css("width: 40px; height: 40px; border-radius: 50%; background: #16181D; display: inline-flex; align-items: center; justify-content: center; flex: none")}>
+          <span className="ms" aria-hidden="true" style={css("font-size: 20.0px; color: #fff;")}>{"play_arrow"}</span>
+        </span>
+        <div style={css("flex: 1")}>
+          <div style={css("font-size: 11px; color: var(--muted)")}>{tt("整个流程")}</div>
+          <div style={css("font-size: 16px; font-weight: 600")}>{tt("开始")}</div>
+        </div>
+      </div>
+      <div style={css("flex: 1; min-height: 0; overflow: auto")}>
+        <Hint>{tt("点中间的一步，这里显示它的设置。")}</Hint>
+        <Label>{tt("流程变量")}</Label>
+        {v?.variables.length ? (
+          v.variables.map((x) => (
+            <KV key={x.name} k={`$${x.name}`} onClick={ctx.numbers.has(x.definedByNodeId) ? () => onSelect(x.definedByNodeId) : undefined}>
+              {`${x.type} · 第 ${ctx.numbers.get(x.definedByNodeId) ?? "?"} 步设的`}
+            </KV>
+          ))
+        ) : (
+          <Hint>{v ? tt("没有流程变量") : tt("正在检查…")}</Hint>
+        )}
+        {loose.length ? (
+          <>
+            <Label>{tt("整个流程的检查结果")}</Label>
+            <div style={css("display: flex; flex-direction: column; gap: 6px")}>
+              {loose.map((d, i) => (
+                <div key={i} className={d.severity === "Error" ? "check err" : "check warn"}>
+                  <span className="ms" aria-hidden="true">{d.severity === "Error" ? "error" : "warning"}</span>
+                  <span>{d.nodeName ? `「${d.nodeName}」${d.message}` : d.message}</span>
+                </div>
+              ))}
+            </div>
+          </>
+        ) : null}
+      </div>
+    </>
+  );
+}

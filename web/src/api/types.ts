@@ -17,6 +17,11 @@ export type DeviceTypeDto = {
   supportsGateway: boolean; supportsSafeState: boolean; commands: string[];
   collectableParameters: { name: string; displayName: string; unit: string }[];
 };
+export type CommandParameterDto = {
+  name: string; label: string; kind: "number" | "boolean" | "enum" | "text"; default: string | null;
+  min: number | null; max: number | null; decimals: number | null; unit: string; options: string[];
+};
+export type DeviceCommandDto = { name: string; helpText: string; inputs: CommandParameterDto[]; outputs: CommandParameterDto[] };
 export type DeviceStatusChangedDto = { deviceId: string; state: DeviceRuntimeState; driverStatus: string; consecutiveFailures: number; lastError: string | null; at: string };
 export type RuntimeStatus = { version: string; station: string; simulation: boolean; startedAt: string };
 export type RuntimeHeartbeatDto = { at: string; startedAt: string };
@@ -63,6 +68,7 @@ export type FlowDefinition = {
   parameterOverrides: Record<string, string>;
 };
 export type FlowDiagnosticDto = { severity: "Warning" | "Error"; nodeId: string | null; nodeName: string | null; message: string };
+export type FlowValidationDto = { canRun: boolean; nodeCount: number; variables: { name: string; type: string; definedByNodeId: string }[]; diagnostics: FlowDiagnosticDto[] };
 export type DeploymentDto = {
   projectId: string | null; projectName: string | null; flowVersion: string | null; deployedAt: string; nodeCount: number;
   flowDeviceIds: string[]; canRun: boolean; diagnostics: FlowDiagnosticDto[]; deviceErrors: string[];

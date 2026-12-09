@@ -1,12 +1,33 @@
 import { useSyncExternalStore } from "react";
 
-/** 页面：#/login、#/projects、#/canvas、#/run。#board=名字 是设计稿对照页。 */
-export type Route = "login" | "projects" | "canvas" | "run";
-const ROUTES: Route[] = ["login", "projects", "canvas", "run"];
+/** 页面：#/login、#/projects、#/canvas、#/run、#/flow/<项目 ID>（流程设计器）。#board=名字 是设计稿对照页。 */
+export type Route = "login" | "projects" | "canvas" | "run" | "flow";
+const ROUTES: Route[] = ["login", "projects", "canvas", "run", "flow"];
 
 function read(): Route {
-  const h = location.hash.replace(/^#\/?/, "").split("?")[0];
+  const h = location.hash.replace(/^#\/?/, "").split("?")[0].split("/")[0];
   return (ROUTES as string[]).includes(h) ? (h as Route) : "projects";
+}
+
+/** 路由后面的参数：#/flow/两段加氢 → "两段加氢"（已解码）。 */
+export function routeParam(): string | null {
+  const parts = location.hash.replace(/^#\/?/, "").split("?")[0].split("/");
+  return parts.length > 1 && parts[1] ? decodeURIComponent(parts.slice(1).join("/")) : null;
+}
+
+export function useRouteParam(): string | null {
+  return useSyncExternalStore(
+    (l) => {
+      window.addEventListener("hashchange", l);
+      return () => window.removeEventListener("hashchange", l);
+    },
+    routeParam,
+  );
+}
+
+/** 去流程设计器：不给项目就打开当前部署的那个。 */
+export function goFlow(projectId?: string | null) {
+  location.hash = "#/flow" + (projectId ? "/" + encodeURIComponent(projectId) : "");
 }
 
 export function useRoute(): Route {

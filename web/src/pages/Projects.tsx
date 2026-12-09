@@ -5,7 +5,7 @@ import { api } from "../api/rest";
 import { TERMINAL, type ProjectSummaryDto } from "../api/types";
 import { useLive } from "../api/live";
 import { when } from "../app/format";
-import { go } from "../app/router";
+import { go, goFlow } from "../app/router";
 import { Thumb } from "./projects/Thumb";
 
 /**
@@ -324,15 +324,15 @@ export function Projects() {
               style={{ ...css(MENU), width: 290, left: menu.left + 254 + 290 > innerWidth ? menu.left - 294 : menu.left + 254, top: menu.top + 44 }}
             >
               <div style={css("font-size: 11px; color: var(--muted); padding: 6px 12px 4px")}>{menuProject.nodeCount > 0 ? tt("这个项目里的 1 个流程") : tt("这个项目里还没有流程")}</div>
-              {menuProject.nodeCount > 0 ? (
-                <button type="button" role="menuitem" style={css("display: flex; align-items: center; gap: 12px; width: 100%; padding: 8px 12px; border-radius: 8px; text-align: left")} onClick={() => open(menuProject, "run")}>
+              {(
+                <button type="button" role="menuitem" style={css("display: flex; align-items: center; gap: 12px; width: 100%; padding: 8px 12px; border-radius: 8px; text-align: left")} onClick={() => goFlow(menuProject.id)}>
                   <span className="ms line" aria-hidden="true" style={css("font-size: 18px; color: #6B7280;")}>{"schema"}</span>
                   <span style={css("flex: 1; min-width: 0")}>
-                    <span style={css("display: block; font-size: 13px")}>{menuProject.flowName}</span>
-                    <span style={css("display: block; font-size: 11px; color: var(--muted)")}>{`${menuProject.nodeCount} 步 · 打开后去运行页`}</span>
+                    <span style={css("display: block; font-size: 13px")}>{menuProject.flowName || tt("流程")}</span>
+                    <span style={css("display: block; font-size: 11px; color: var(--muted)")}>{menuProject.nodeCount > 0 ? `${menuProject.nodeCount} 步 · 打开流程设计` : tt("还没有步骤 · 打开流程设计")}</span>
                   </span>
                 </button>
-              ) : null}
+              )}
               <div style={css(SEP)}></div>
               <button type="button" disabled title={TODO} style={css("display: flex; align-items: center; gap: 12px; width: 100%; height: 38px; padding: 0 12px; border-radius: 8px; text-align: left; font-size: 13px")}>
                 <span className="ms" aria-hidden="true" style={css("font-size: 18px; color: #6B7280;")}>{"add"}</span>

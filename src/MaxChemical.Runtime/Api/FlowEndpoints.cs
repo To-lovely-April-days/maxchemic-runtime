@@ -39,6 +39,21 @@ public static class FlowEndpoints
             return await Guard(() => flows.DeployAsync(archive, devices ?? true, ct, raw));
         });
 
+        // 只校验不部署（流程设计器编辑时用）：请求体是 .mcp 存档内容
+        api.MapPost("/flows/validate", async (HttpRequest request, FlowValidator validator) =>
+        {
+            using var reader = new StreamReader(request.Body);
+            var raw = await reader.ReadToEndAsync();
+            try
+            {
+                return Results.Ok(validator.Validate(ProjectArchive.Parse(raw)));
+            }
+            catch (Exception ex) when (ex is JsonException or FormatException)
+            {
+                return Problem(400, "存档内容读不了：" + ex.Message);
+            }
+        });
+
         // 当前部署的流程定义（编译结果，节点树）
         api.MapGet("/flow", (FlowRuntime flows) =>
             flows.GetFlow() is { } f ? Results.Ok(f) : Problem(404, "还没有可运行的流程（没部署，或者编译有错误）"));

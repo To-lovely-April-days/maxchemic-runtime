@@ -41,6 +41,7 @@ public static class DeviceHostServiceCollectionExtensions
         services.AddSingleton<InteractionManager>();
         services.AddSingleton<CheckpointStore>();
         services.AddSingleton<FlowRuntime>();
+        services.AddSingleton<FlowValidator>();
         services.AddHostedService<FlowRuntimeHost>();
 
         services.Configure<Projects.ProjectOptions>(configuration.GetSection(Projects.ProjectOptions.Section));

@@ -328,3 +328,6 @@ public enum InteractionResolution
 public sealed record InteractionResolvedDto(string InteractionId, string RunId, string? OptionId, InteractionResolution Resolution, DateTimeOffset At);
 
 public sealed record InteractionResponseRequest(string OptionId);
+
+/// <summary>只校验不部署（流程设计器编辑时用）：和部署时同一个编译器、同一套规则。</summary>
+public sealed record FlowValidationDto(bool CanRun, int NodeCount, IReadOnlyList<VariableDefinition> Variables, IReadOnlyList<FlowDiagnosticDto> Diagnostics);
