@@ -2,7 +2,7 @@ import { HubConnection, HubConnectionBuilder, HubConnectionState, LogLevel } fro
 import { useEffect, useSyncExternalStore } from "react";
 import { api } from "./rest";
 import type {
-  DeviceDto, DeviceStatusChangedDto, FlowRunDto, InteractionRequestDto, InteractionResolvedDto, NodeStatusChangedDto,
+  AlarmDto, DeviceDto, DeviceStatusChangedDto, FlowRunDto, InteractionRequestDto, InteractionResolvedDto, NodeStatusChangedDto,
   RunProgressDto, RuntimeHeartbeatDto, TagDto, VariableChangedDto,
 } from "./types";
 
@@ -21,12 +21,14 @@ export type LiveState = {
   interactions: InteractionRequestDto[];
   devices: DeviceDto[];
   tags: Record<string, TagDto>;
+  /** 没结束的报警（含屏蔽中的、恢复了没确认的） */
+  alarms: AlarmDto[];
 };
 
 const HEARTBEAT_LOST_MS = 12000;
 
 let state: LiveState = {
-  connection: "connecting", lastHeartbeat: null, run: null, nodes: {}, variables: {}, interactions: [], devices: [], tags: {},
+  connection: "connecting", lastHeartbeat: null, run: null, nodes: {}, variables: {}, interactions: [], devices: [], tags: {}, alarms: [],
 };
 const listeners = new Set<() => void>();
 function set(patch: Partial<LiveState> | ((s: LiveState) => Partial<LiveState>)) {
@@ -65,6 +67,8 @@ function connection(): HubConnection {
     set((s) => ({ devices: s.devices.map((d) => (d.id === e.deviceId ? { ...d, state: e.state, driverStatus: e.driverStatus, lastError: e.lastError } : d)) })));
   // 设备重新部署了：旧的 Tag 已经被删（TagsRemoved），重新取设备列表，并重新订阅拿一份新的快照
   conn.on("DevicesChanged", () => void refreshDevices().then(resubscribe));
+  conn.on("AlarmChanged", (a: AlarmDto) =>
+    set((s) => ({ alarms: a.state === "Ended" ? s.alarms.filter((x) => x.id !== a.id) : [...s.alarms.filter((x) => x.id !== a.id), a] })));
   conn.on("TagsUpdated", (tags: TagDto[]) => mergeTags(tags));
   conn.on("TagsRemoved", (names: string[]) =>
     set((s) => {
@@ -103,8 +107,8 @@ async function refreshDevices() {
 async function afterConnect() {
   set({ connection: "online", lastHeartbeat: Date.now() });
   try {
-    const [run, interactions] = await Promise.all([api.currentRun(), api.pendingInteractions()]);
-    set((s) => ({ run, interactions, ...(run && s.run?.runId !== run.runId ? { nodes: {}, variables: {} } : {}) }));
+    const [run, interactions, alarms] = await Promise.all([api.currentRun(), api.pendingInteractions(), api.activeAlarms()]);
+    set((s) => ({ run, interactions, alarms, ...(run && s.run?.runId !== run.runId ? { nodes: {}, variables: {} } : {}) }));
     if (run) set({ variables: await api.runVariables(run.runId) });
   } catch { /* 心跳会告诉我们连没连上 */ }
   await refreshDevices();

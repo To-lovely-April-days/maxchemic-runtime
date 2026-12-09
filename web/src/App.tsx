@@ -6,6 +6,8 @@ import { Projects } from "./pages/Projects";
 import { ProcessCanvas } from "./pages/ProcessCanvas";
 import { FlowRun } from "./pages/FlowRun";
 import { FlowDesigner } from "./pages/FlowDesigner";
+import { Alarms } from "./pages/Alarms";
+import { AlarmBell } from "./app/AlarmBell";
 import { useRuntimeLost } from "./api/live";
 
 /** 应用框架：顶栏 + 当前页面。没登录先去登录页。和 Runtime 失联时整页顶部出横幅（读数可能是旧的）。 */
@@ -23,7 +25,8 @@ export default function App() {
           和 Runtime 失联了：下面的读数和状态可能是旧的，正在重新连接
         </div>
       ) : null}
-      {route === "projects" ? <Projects /> : route === "canvas" ? <ProcessCanvas /> : route === "flow" ? <FlowDesigner /> : <FlowRun />}
+      {route === "projects" ? <Projects /> : route === "canvas" ? <ProcessCanvas /> : route === "flow" ? <FlowDesigner /> : route === "alarms" ? <Alarms /> : <FlowRun />}
+      <AlarmBell route={route} />
     </div>
   );
 }

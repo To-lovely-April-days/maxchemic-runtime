@@ -103,3 +103,17 @@ export type InteractionRequestDto = {
   createdAt: string; deadline: string | null; options: InteractionOptionDto[]; defaultOptionId: string | null; details: Record<string, unknown>;
 };
 export type InteractionResolvedDto = { interactionId: string; runId: string; optionId: string | null; resolution: "Responded" | "DeadlineReached" | "Satisfied" | "Cancelled"; at: string };
+
+// ---- 报警 ----
+export type AlarmPriority = "Critical" | "Warning" | "Info";
+export type AlarmState = "ActiveUnacked" | "ActiveAcked" | "ReturnedUnacked" | "Ended";
+export type AlarmDto = {
+  id: string; key: string; source: "TagLimit" | "Communication" | "Flow"; priority: AlarmPriority; title: string;
+  deviceId: string | null; deviceName: string | null; tag: string | null; unit: string | null; value: number | null; limit: number | null;
+  rule: string; state: AlarmState; shelved: boolean; raisedAt: string; returnedAt: string | null; ackedAt: string | null; ackedBy: string | null;
+  shelvedUntil: string | null; shelvedBy: string | null; shelveReason: string | null; endedAt: string | null; context: string | null; timesToday: number;
+};
+export type AlarmRuleDto = {
+  id: string; tag: string; direction: "High" | "Low"; limit: number; deadband: number; delaySeconds: number;
+  priority: AlarmPriority; title: string | null; enabled: boolean;
+};

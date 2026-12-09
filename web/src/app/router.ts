@@ -1,8 +1,8 @@
 import { useSyncExternalStore } from "react";
 
 /** 页面：#/login、#/projects、#/canvas、#/run、#/flow/<项目 ID>（流程设计器）。#board=名字 是设计稿对照页。 */
-export type Route = "login" | "projects" | "canvas" | "run" | "flow";
-const ROUTES: Route[] = ["login", "projects", "canvas", "run", "flow"];
+export type Route = "login" | "projects" | "canvas" | "run" | "flow" | "alarms";
+const ROUTES: Route[] = ["login", "projects", "canvas", "run", "flow", "alarms"];
 
 function read(): Route {
   const h = location.hash.replace(/^#\/?/, "").split("?")[0].split("/")[0];

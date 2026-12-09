@@ -1,6 +1,6 @@
 import type {
   CanvasLayoutDto, DeploymentDto, DeviceDto, DeviceTypeDto, FlowDefinition, FlowRunDto, InteractionRequestDto,
-  DeviceCommandDto, FlowValidationDto, ManualCommandResultDto, SerialPortDto, CommandParameterDto, ProjectSummaryDto, RuntimeStatus, StartRunRequest, TagDto, TagHistoryDto,
+  AlarmDto, AlarmRuleDto, DeviceCommandDto, FlowValidationDto, ManualCommandResultDto, SerialPortDto, CommandParameterDto, ProjectSummaryDto, RuntimeStatus, StartRunRequest, TagDto, TagHistoryDto,
 } from "./types";
 
 /** Runtime 返回的错误：detail 是给人看的一句话（Runtime 里已经写成人话）。 */
@@ -100,6 +100,16 @@ export const api = {
   pauseRun: (runId: string) => call<FlowRunDto>("POST", `/runs/${encodeURIComponent(runId)}/pause`),
   resumeRun: (runId: string) => call<FlowRunDto>("POST", `/runs/${encodeURIComponent(runId)}/resume`),
   stopRun: (runId: string) => call<FlowRunDto>("POST", `/runs/${encodeURIComponent(runId)}/stop`),
+
+  activeAlarms: () => call<AlarmDto[]>("GET", "/alarms/active"),
+  alarmHistory: (limit = 200) => call<AlarmDto[]>("GET", `/alarms/history?limit=${limit}`),
+  ackAlarm: (id: string, operator?: string) => call<AlarmDto>("POST", `/alarms/${encodeURIComponent(id)}/ack`, { operator }),
+  ackAllAlarms: (operator?: string) => call<AlarmDto[]>("POST", "/alarms/ack-all", { operator }),
+  /** 屏蔽：要写原因，时长 1 分钟到 24 小时 */
+  shelveAlarm: (id: string, reason: string, minutes: number, operator?: string) => call<AlarmDto>("POST", `/alarms/${encodeURIComponent(id)}/shelve`, { reason, minutes, operator }),
+  unshelveAlarm: (id: string, operator?: string) => call<AlarmDto>("POST", `/alarms/${encodeURIComponent(id)}/unshelve`, { operator }),
+  alarmRules: () => call<AlarmRuleDto[]>("GET", "/alarms/rules"),
+  saveAlarmRules: (rules: AlarmRuleDto[]) => call<AlarmRuleDto[]>("PUT", "/alarms/rules", rules),
 
   pendingInteractions: () => call<InteractionRequestDto[]>("GET", "/interactions/pending"),
   respond: (interactionId: string, optionId: string) => call<void>("POST", `/interactions/${encodeURIComponent(interactionId)}/respond`, { optionId }),

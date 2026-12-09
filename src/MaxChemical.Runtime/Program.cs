@@ -64,6 +64,7 @@ app.MapGet("/api/v1/status", (RuntimeClock clock, IConfiguration cfg, IOptionsMo
 app.MapDeviceEndpoints();
 app.MapFlowEndpoints();
 app.MapProjectEndpoints();
+app.MapAlarmEndpoints();
 app.MapHub<RuntimeHub>("/hubs/runtime");
 
 try

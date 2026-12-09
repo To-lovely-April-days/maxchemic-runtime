@@ -94,7 +94,11 @@ uvicorn app.main:app --port 5090
      - 点画布上的读数弹出这一路的曲线（10 min / 30 min / 2 h / 今天）。
      - Runtime 加了 `POST devices/{id}/commands/{name}`、`GET devices/{id}/commands/history`、`GET device-types/{类型}/parameters`、`GET devices/{id}/parameters`、`GET system/serial-ports`。
      - 没做的：报警上下限和超限（Runtime 还没有报警）、「试一下能不能连上」、曲线的钉住 / 对比、专用设备屏幕。
-   - 下一批：报警、控制权。
+   - 报警（`#/alarms`，画板 `Helm-Alarm`；每页右下角的铃铛「N 条没确认」）：现在的 / 历史、按级别筛、确认 / 全部确认、屏蔽（必须写原因和时长，到时间自动恢复）/ 提前恢复、详情（实时值、带限值线的曲线、规则、当时在做、今天第几次）、报警规则编辑。
+     - Runtime 加了报警管理（`MaxChemical.Runtime.Core/Alarms`，架构 4.6 精简版）：来源是读数超限（规则带死区和延时，读数过期 / 断了时不报也不解除）、设备通讯中断（Faulted）、流程出错；状态按 ISA-18.2；存在 `State/alarms.json`、规则在 `State/alarm-rules.json`（MySQL 接上以后改存表）；接口 `GET alarms/active | history`、`POST alarms/{id}/ack | shelve | unshelve`、`POST alarms/ack-all`、`GET | PUT alarms/rules`，SignalR 推 `AlarmChanged`。
+     - 和架构文档不一样：级别按设计稿分三级（严重 / 警告 / 提示），架构写的是四级。
+     - 没做的：现场蜂鸣器 / 消音（没有这个硬件接口）、软联锁和「自动做了什么」、屏蔽要权限（还没有权限）。报警只是监控层的提醒，不能代替 PLC / SIS 的硬联锁。
+   - 下一批：控制权。
 
 ## 约定
 
