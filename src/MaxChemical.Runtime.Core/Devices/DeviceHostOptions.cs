@@ -14,10 +14,24 @@ public sealed class DeviceHostOptions
     public bool Simulation { get; set; } = true;
 
     /// <summary>
-    /// 启动时从这个工艺存档（.mcp）读画布上的设备来部署。为空时只用 Instances。
-    /// 流程运行时（下一步）做好后，改由「部署」接口传入。
+    /// 启动时从这个工艺存档（.mcp）读画布上的设备、编译流程。为空时只用 Instances。
+    /// 通过部署接口（POST /api/v1/deployment）部署过的存档会存到 SavedDeploymentFile，启动时优先用它。
     /// </summary>
     public string? ProjectFile { get; set; }
+
+    /// <summary>最近一次通过接口部署的存档存在这里（Runtime 重启后照样有设备和流程，上次没做完的运行才能续跑）。</summary>
+    public string SavedDeploymentFile { get; set; } = "State/deployment.mcp";
+
+    /// <summary>启动时用哪份存档：接口部署过的优先，其次配置的 ProjectFile；都没有返回 null。</summary>
+    public string? StartupProjectPath()
+    {
+        if (!string.IsNullOrWhiteSpace(SavedDeploymentFile))
+        {
+            var saved = DeviceHostService.ResolveProjectFile(SavedDeploymentFile);
+            if (File.Exists(saved)) return saved;
+        }
+        return string.IsNullOrWhiteSpace(ProjectFile) ? null : DeviceHostService.ResolveProjectFile(ProjectFile);
+    }
 
     /// <summary>直接写在配置里的设备（和 ProjectFile 里的设备合并，ID 相同时这里的优先）。</summary>
     public List<DeviceInstanceOptions> Instances { get; set; } = new();

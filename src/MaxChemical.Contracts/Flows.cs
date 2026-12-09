@@ -1,0 +1,330 @@
+using System.Text.Json.Serialization;
+
+namespace MaxChemical.Contracts;
+
+// 流程运行时对外的数据（架构 4.4、4.8）。
+// FlowDefinition 是部署时由 .mcp 存档编译出来的不可变执行模型：运行中的流程不受之后编辑的影响。
+// 它也会原样写进检查点文件，Runtime 重启后按它恢复，所以全部节点都能 JSON 序列化（"kind" 区分节点类型）。
+
+public sealed record FlowDefinition(
+    string FlowId,
+    // 每次部署 / 每组参数覆盖都不同，例如 "3-1a2b3c4d"
+    string Version,
+    string Name,
+    string? ProjectId,
+    string? ProjectName,
+    DateTimeOffset CompiledAt,
+    // 顶层节点按顺序执行
+    IReadOnlyList<FlowNode> Nodes,
+    // 流程用到的设备（设备命令节点绑定的 + 稳定等待选的）
+    IReadOnlyList<string> DeviceIds,
+    // 画布上全部设备的显示名（设备 ID → 「泵#1」这类名字），表达式里「设备名.命令.输出」要用
+    IReadOnlyDictionary<string, string> DeviceDisplayNames,
+    // 流程里会写的变量（设置变量节点、循环变量），给界面列变量用
+    IReadOnlyList<VariableDefinition> Variables,
+    // 节点没单独配出错策略时用这个
+    ErrorPolicy DefaultErrorPolicy,
+    // 节点总数（含嵌套），算进度用
+    int NodeCount,
+    // 运行这个定义时用的参数覆盖（DOE 注入），没有就是空
+    IReadOnlyDictionary<string, string> ParameterOverrides);
+
+public sealed record VariableDefinition(string Name, string Type, string DefinedByNodeId);
+
+[JsonPolymorphic(TypeDiscriminatorPropertyName = "kind")]
+[JsonDerivedType(typeof(DeviceCommandNode), "deviceCommand")]
+[JsonDerivedType(typeof(IfNode), "if")]
+[JsonDerivedType(typeof(LoopNode), "loop")]
+[JsonDerivedType(typeof(ParallelNode), "parallel")]
+[JsonDerivedType(typeof(WaitNode), "wait")]
+[JsonDerivedType(typeof(SetVariableNode), "setVariable")]
+[JsonDerivedType(typeof(EndNode), "end")]
+public abstract record FlowNode(string NodeId, string DisplayName, ErrorPolicy? OnError);
+
+/// <summary>
+/// 执行一条设备命令。Parameters 是存档里的参数覆盖（字符串原样保留），执行时和驱动命令的参数模板合并，
+/// 没覆盖的参数用模板默认值（和旧引擎 BuildEffectiveParametersForNode 一样）。
+/// </summary>
+public sealed record DeviceCommandNode(
+    string NodeId, string DisplayName, ErrorPolicy? OnError,
+    string DeviceId,
+    string? DeviceName,
+    string CommandName,
+    IReadOnlyDictionary<string, string> Parameters) : FlowNode(NodeId, DisplayName, OnError);
+
+public sealed record IfNode(
+    string NodeId, string DisplayName, ErrorPolicy? OnError,
+    FlowCondition Condition,
+    IReadOnlyList<FlowNode> Then,
+    IReadOnlyList<FlowNode> Else) : FlowNode(NodeId, DisplayName, OnError);
+
+public enum LoopMode
+{
+    FixedCount,
+    // 条件循环（DoWhile 决定先执行还是先判断）。最多 100000 次。
+    Conditional,
+    // 一直循环到流程停止或遇到结束节点。最多 1000000 次。
+    Infinite,
+}
+
+public sealed record LoopNode(
+    string NodeId, string DisplayName, ErrorPolicy? OnError,
+    LoopMode Mode,
+    // 固定次数：数字或变量（$n / ${n}），执行时求值
+    string? Count,
+    FlowCondition? Condition,
+    bool DoWhile,
+    // 两次循环之间等多久（毫秒）
+    int IntervalMs,
+    string LoopVariable,
+    // 后台执行：主流程不等它，流程结束前统一等它做完。无限循环不允许后台（编译时改成前台并给警告）
+    bool RunInBackground,
+    IReadOnlyList<FlowNode> Body) : FlowNode(NodeId, DisplayName, OnError);
+
+public enum ParallelWaitStrategy
+{
+    WaitAll,
+    // 任一分支完成就继续，其余分支转到后台
+    WaitAny,
+    // 不等：全部分支在后台执行，主流程立即继续
+    NoWait,
+}
+
+public sealed record ParallelNode(
+    string NodeId, string DisplayName, ErrorPolicy? OnError,
+    IReadOnlyList<IReadOnlyList<FlowNode>> Branches,
+    int MaxParallelism,
+    ParallelWaitStrategy Wait,
+    // WaitAll / WaitAny 的超时；null 表示不限
+    double? TimeoutSeconds) : FlowNode(NodeId, DisplayName, OnError);
+
+public enum WaitMode
+{
+    // 固定时长（Runtime 计时，到点自动继续）
+    Fixed,
+    // 先等所选设备都稳定（驱动状态里的 IsStable），再停留固定时长
+    Stability,
+    // 条件等待：条件满足后请人确认继续
+    Condition,
+}
+
+public enum WaitTimeUnit { Milliseconds, Seconds, Minutes, Hours }
+
+public sealed record WaitNode(
+    string NodeId, string DisplayName, ErrorPolicy? OnError,
+    WaitMode Mode,
+    // 时长：数字或变量，执行时求值；求不出数字按 5 处理（和旧引擎一样）
+    string Duration,
+    WaitTimeUnit Unit,
+    IReadOnlyList<string> StabilityDeviceIds,
+    double StabilityTimeoutSeconds,
+    FlowCondition? Until,
+    // 条件等待的超时；null 表示一直等。超时不算失败，节点直接结束（和旧引擎一样）
+    double? ConditionTimeoutSeconds,
+    double CheckIntervalSeconds,
+    // 条件满足时按警告样式提示
+    bool IsWarning,
+    // 旧界面上的「异步执行模式」，只影响提示文字
+    bool RunAsync,
+    string? Description,
+    // DOE 稳态保温节点（按停留时间动态改时长的那个）
+    bool IsResidenceTimeWait) : FlowNode(NodeId, DisplayName, OnError);
+
+public sealed record SetVariableNode(
+    string NodeId, string DisplayName, ErrorPolicy? OnError,
+    string Variable,
+    // 值：常量、变量引用或设备输出路径，执行时求值后按 VariableType 转换
+    string Value,
+    string VariableType) : FlowNode(NodeId, DisplayName, OnError);
+
+/// <summary>结束整个流程（算正常完成）。其它分支里正在等待的节点会被打断，正在执行的设备命令会做完。</summary>
+public sealed record EndNode(string NodeId, string DisplayName, ErrorPolicy? OnError) : FlowNode(NodeId, DisplayName, OnError);
+
+public enum ConditionOperator
+{
+    Equal, NotEqual,
+    GreaterThan, GreaterThanOrEqual, LessThan, LessThanOrEqual,
+    Contains, NotContains, StartsWith, EndsWith,
+    // 只看左边
+    IsTrue, IsFalse, IsEmpty, IsNotEmpty,
+}
+
+public enum ToleranceMode { None, Absolute, Relative }
+
+/// <summary>
+/// 左右两边沿用旧存档的写法：常量（数字、true/false、'字符串'）、变量（$x、${x}、custom.x）、
+/// 设备输出（设备名.命令.输出名 / 命令.输出名）。执行时求值。
+/// 容差只对 == / != 且两边都是数字时生效（条件循环用）。
+/// </summary>
+public sealed record FlowCondition(
+    string Left,
+    ConditionOperator Operator,
+    string Right,
+    ToleranceMode Tolerance = ToleranceMode.None,
+    double ToleranceValue = 0);
+
+public enum ErrorPolicyKind
+{
+    // 流程进入 Error，流程用到的设备进入安全态（默认，和旧程序一样中止）
+    Abort,
+    // 重试 RetryCount 次，每次间隔 RetryIntervalSeconds；还失败按 Abort
+    Retry,
+    // 记录错误，跳过这个节点继续
+    Continue,
+    // 暂停流程，请人选：重试 / 跳过 / 中止
+    PauseForOperator,
+}
+
+public sealed record ErrorPolicy(ErrorPolicyKind Kind, int RetryCount = 0, double RetryIntervalSeconds = 0)
+{
+    public static ErrorPolicy Abort { get; } = new(ErrorPolicyKind.Abort);
+}
+
+public enum FlowDiagnosticSeverity { Warning, Error }
+
+public sealed record FlowDiagnosticDto(FlowDiagnosticSeverity Severity, string? NodeId, string? NodeName, string Message);
+
+/// <summary>当前部署：设备 + 编译好的流程。</summary>
+public sealed record DeploymentDto(
+    string? ProjectId,
+    string? ProjectName,
+    string? FlowVersion,
+    DateTimeOffset DeployedAt,
+    int NodeCount,
+    IReadOnlyList<string> FlowDeviceIds,
+    // 有 Error 级别的诊断时不能运行
+    bool CanRun,
+    IReadOnlyList<FlowDiagnosticDto> Diagnostics,
+    // 部署设备时出的错（某台设备创建失败等）
+    IReadOnlyList<string> DeviceErrors);
+
+// ---- 运行 ----
+
+public enum FlowRunState
+{
+    Starting,
+    Running,
+    Pausing,
+    Paused,
+    Resuming,
+    Stopping,
+    // 正常做完（含遇到结束节点）
+    Completed,
+    // 被人停止
+    Stopped,
+    // 出错中止
+    Error,
+    // Runtime 重启后发现上次没跑完：等人选续跑还是安全停止
+    Recovering,
+}
+
+public sealed record ActiveNodeDto(string NodeId, string DisplayName, string Path, DateTimeOffset StartedAt, bool Background);
+
+public sealed record FlowRunDto(
+    string RunId,
+    string FlowId,
+    string FlowVersion,
+    string FlowName,
+    FlowRunState State,
+    bool Simulation,
+    DateTimeOffset StartedAt,
+    DateTimeOffset? EndedAt,
+    int CompletedNodes,
+    int TotalNodes,
+    IReadOnlyList<ActiveNodeDto> ActiveNodes,
+    // 给人看的一句话：「流程按结束节点正常结束」「被人停止」「节点 xx 出错：…」
+    string? Message,
+    string? Error,
+    // 这次运行是从检查点恢复的
+    bool Recovered,
+    IReadOnlyDictionary<string, string> ParameterOverrides);
+
+public enum NodeRunStatus
+{
+    Running,
+    Succeeded,
+    Failed,
+    // 出错后按策略跳过（Continue / 人选了跳过），或恢复时选了从下一个节点续跑
+    Skipped,
+    // 出错了，正在按策略重试
+    Retrying,
+    // 被停止 / 结束节点打断
+    Cancelled,
+}
+
+public sealed record NodeStatusChangedDto(
+    string RunId,
+    string NodeId,
+    string DisplayName,
+    string Path,
+    NodeRunStatus Status,
+    DateTimeOffset At,
+    string? Error,
+    int Attempt,
+    // 设备命令的输出（Succeeded 时）
+    IReadOnlyDictionary<string, object?>? Outputs);
+
+public sealed record RunProgressDto(string RunId, int CompletedNodes, int TotalNodes, double Percentage);
+
+public sealed record VariableChangedDto(string RunId, string Name, object? Value, DateTimeOffset At, string? NodeId);
+
+/// <summary>POST /runs 的内容。</summary>
+public sealed record StartRunRequest(
+    // 不填就用设备部署时的模式；填了但和设备部署的模式不一致会被拒绝（要换模式请重新部署）
+    bool? Simulation = null,
+    // DOE 等的参数覆盖：键是 "{节点ID}.{参数名}"，设备命令节点覆盖命令参数，逻辑节点覆盖属性（如等待时长 WaitTime）
+    Dictionary<string, string>? ParameterOverrides = null,
+    // 初始变量（旧程序从 MySQL 读的自定义变量；Runtime 还没接数据库，先由调用方或配置 Flows:Variables 给）
+    Dictionary<string, object?>? Variables = null);
+
+// ---- 交互请求（取代对话框，架构 4.4.4） ----
+
+public enum InteractionKind
+{
+    // 固定时长等待：Runtime 计时，到点自动继续；可以跳过或停止
+    Countdown,
+    // 等设备稳定
+    StabilityWait,
+    // 条件满足，请人确认继续
+    ConditionMet,
+    // 节点出错（出错策略 PauseForOperator）：重试 / 跳过 / 中止
+    ErrorDecision,
+    // Runtime 重启后发现上次没跑完：续跑 / 安全停止
+    Recovery,
+}
+
+public sealed record InteractionOptionDto(string Id, string Label, bool IsDefault);
+
+/// <summary>
+/// 同一个 InteractionId 可能推送多次（比如等稳定时的进度更新），客户端按 InteractionId 覆盖。
+/// 多个客户端同时在线时第一个有效回复生效，其余的收到 InteractionResolved 后关掉提示。
+/// </summary>
+public sealed record InteractionRequestDto(
+    string InteractionId,
+    string RunId,
+    string? NodeId,
+    InteractionKind Kind,
+    string Title,
+    string Message,
+    DateTimeOffset CreatedAt,
+    // 倒计时类请求到点的时间（Runtime 计时，到点自动按默认选项处理）；null 表示一直等
+    DateTimeOffset? Deadline,
+    IReadOnlyList<InteractionOptionDto> Options,
+    string? DefaultOptionId,
+    IReadOnlyDictionary<string, object?> Details);
+
+public enum InteractionResolution
+{
+    // 有人回复了
+    Responded,
+    // 倒计时到点
+    DeadlineReached,
+    // 等的条件自己满足了（比如设备都稳定了）
+    Satisfied,
+    // 流程停止 / 结束，请求作废
+    Cancelled,
+}
+
+public sealed record InteractionResolvedDto(string InteractionId, string RunId, string? OptionId, InteractionResolution Resolution, DateTimeOffset At);
+
+public sealed record InteractionResponseRequest(string OptionId);

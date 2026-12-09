@@ -1,0 +1,521 @@
+using System.Globalization;
+using DevicePlugins.Devices;
+using MaxChemical.Contracts;
+
+namespace MaxChemical.Runtime.Core.Flows;
+
+/// <summary>编译时查设备和命令用。Runtime 里由设备注册表提供（部署好的设备实例）。</summary>
+public interface IFlowDeviceCatalog
+{
+    bool TryGetDevice(string deviceId, out IDevice device);
+}
+
+public sealed record FlowCompileResult(FlowDefinition? Flow, IReadOnlyList<FlowDiagnosticDto> Diagnostics)
+{
+    public bool HasErrors => Diagnostics.Any(d => d.Severity == FlowDiagnosticSeverity.Error);
+}
+
+/// <summary>
+/// 把存档的节点树编译成不可变的 FlowDefinition，并做校验（架构 4.4.2）：
+/// 设备是否部署、命令是否存在、参数、变量名、分支结构。
+///
+/// 字段映射和旧引擎读属性的方式一致（默认值也一样），分支：
+/// If 子节点按 ExecutionProperties.BranchType（True / False，没写算 True）；
+/// 并行子节点按 BranchIndex 分组（没写算 0），按编号排序；循环子节点按 LoopChildIndex 排序。
+///
+/// 和旧引擎不一样的地方（都是旧引擎会悄悄出错的情况，改成编译时报出来）：
+/// - 不认识的节点类型、比较符：旧引擎跳过节点 / 当成条件不成立，这里报错，不让运行。
+/// - 枚举属性存成数字的（旧程序存档时枚举没转成字符串）：按枚举顺序认。旧引擎读等待时长单位时会把数字当成「秒」。
+/// - If 的比较符写成 ==、&gt; 这类符号：旧引擎只在循环里认符号，If 里会当成条件不成立；这里统一都认。
+/// - WaitIf 按「等待」节点编译（属性和等待节点一样），旧引擎没有实现它。
+/// - 等待时长允许小数和变量（旧引擎执行时支持，但校验时只认整数）。
+/// </summary>
+public sealed class FlowCompiler
+{
+    private static readonly Dictionary<string, ConditionOperator> OperatorAliases = new(StringComparer.OrdinalIgnoreCase)
+    {
+        ["=="] = ConditionOperator.Equal, ["="] = ConditionOperator.Equal, ["Equals"] = ConditionOperator.Equal,
+        ["!="] = ConditionOperator.NotEqual, ["<>"] = ConditionOperator.NotEqual, ["NotEquals"] = ConditionOperator.NotEqual,
+        [">"] = ConditionOperator.GreaterThan, [">="] = ConditionOperator.GreaterThanOrEqual,
+        ["<"] = ConditionOperator.LessThan, ["<="] = ConditionOperator.LessThanOrEqual,
+    };
+
+    // 旧程序 ComparisonOperator 枚举（存档里存成数字时按这个顺序）
+    private static readonly ConditionOperator[] LegacyOperatorOrder =
+    {
+        ConditionOperator.Equal, ConditionOperator.NotEqual, ConditionOperator.GreaterThan, ConditionOperator.GreaterThanOrEqual,
+        ConditionOperator.LessThan, ConditionOperator.LessThanOrEqual, ConditionOperator.Contains, ConditionOperator.NotContains,
+    };
+
+    public FlowCompileResult Compile(ProjectArchive archive, IFlowDeviceCatalog devices, string version,
+        IReadOnlyDictionary<string, string>? parameterOverrides = null)
+    {
+        var ctx = new Ctx(archive, devices, parameterOverrides ?? new Dictionary<string, string>());
+
+        if (archive.Nodes.Count == 0)
+            ctx.Error(null, null, "流程里没有任何节点");
+
+        CollectIds(archive.Nodes, ctx);
+        ApplyOverrideCheck(ctx);
+
+        var nodes = CompileList(archive.Nodes, ctx, "");
+        var defaultPolicy = ReadPolicy(archive.FlowProperties.TryGetValue("DefaultErrorPolicy", out var dp) ? dp : null, ctx, null, null) ?? ErrorPolicy.Abort;
+
+        var flow = new FlowDefinition(
+            FlowId: archive.FlowId,
+            Version: version,
+            Name: string.IsNullOrWhiteSpace(archive.FlowName) ? archive.ProjectName ?? "流程" : archive.FlowName,
+            ProjectId: archive.ProjectId,
+            ProjectName: archive.ProjectName,
+            CompiledAt: DateTimeOffset.Now,
+            Nodes: nodes,
+            DeviceIds: ctx.UsedDevices.ToList(),
+            DeviceDisplayNames: archive.DeviceDisplayNames,
+            Variables: ctx.Variables.Values.ToList(),
+            DefaultErrorPolicy: defaultPolicy,
+            NodeCount: CountNodes(nodes),
+            ParameterOverrides: new Dictionary<string, string>(ctx.Overrides));
+
+        return new FlowCompileResult(ctx.HasErrors ? null : flow, ctx.Diagnostics);
+    }
+
+    public static int CountNodes(IEnumerable<FlowNode> nodes)
+    {
+        var n = 0;
+        foreach (var node in nodes)
+        {
+            n++;
+            n += node switch
+            {
+                IfNode i => CountNodes(i.Then) + CountNodes(i.Else),
+                LoopNode l => CountNodes(l.Body),
+                ParallelNode p => p.Branches.Sum(CountNodes),
+                _ => 0,
+            };
+        }
+        return n;
+    }
+
+    // ---- 节点 ----
+
+    private IReadOnlyList<FlowNode> CompileList(IReadOnlyList<ArchiveNode> list, Ctx ctx, string path)
+    {
+        var result = new List<FlowNode>();
+        for (var i = 0; i < list.Count; i++)
+        {
+            var node = CompileNode(list[i], ctx, path.Length == 0 ? i.ToString(CultureInfo.InvariantCulture) : $"{path}/{i}");
+            if (node != null) result.Add(node);
+        }
+        return result;
+    }
+
+    private FlowNode? CompileNode(ArchiveNode a, Ctx ctx, string path)
+    {
+        var id = string.IsNullOrWhiteSpace(a.NodeId) ? "node-" + path.Replace('/', '-') : a.NodeId;
+        var name = string.IsNullOrWhiteSpace(a.DisplayName) ? (a.DeviceCommandName ?? a.LogicCommandName ?? a.LogicCommandType ?? id) : a.DisplayName;
+        var policy = ReadPolicy(a.ExecutionProperties.TryGetValue("ErrorPolicy", out var ep) ? ep : null, ctx, id, name);
+
+        var isDevice = string.Equals(a.CommandType, "DeviceCommand", StringComparison.OrdinalIgnoreCase)
+                       || (a.CommandType == null && !string.IsNullOrEmpty(a.DeviceCommandName));
+        var isLogic = !isDevice && (string.Equals(a.CommandType, "LogicCommand", StringComparison.OrdinalIgnoreCase) || !string.IsNullOrEmpty(a.LogicCommandType));
+
+        if (isDevice) return CompileDevice(a, ctx, id, name, policy);
+        if (!isLogic)
+        {
+            ctx.Error(id, name, "节点既不是设备命令也不是逻辑命令");
+            return null;
+        }
+
+        // 逻辑节点的属性：存档里的 + 本次运行的参数覆盖
+        var props = new Dictionary<string, object?>(a.LogicProperties, StringComparer.Ordinal);
+        foreach (var (param, value) in ctx.OverridesFor(id)) props[param] = value;
+
+        switch ((a.LogicCommandType ?? "").Trim().ToLowerInvariant())
+        {
+            case "if": return CompileIf(a, props, ctx, id, name, policy, path);
+            case "loop": return CompileLoop(a, props, ctx, id, name, policy, path);
+            case "parallel": return CompileParallel(a, props, ctx, id, name, policy, path);
+            case "wait":
+            case "waitif": return CompileWait(props, ctx, id, name, policy);
+            case "setvariable": return CompileSetVariable(props, ctx, id, name, policy);
+            case "end": return new EndNode(id, name, policy);
+            default:
+                ctx.Error(id, name, $"不认识的节点类型「{a.LogicCommandType}」");
+                return null;
+        }
+    }
+
+    private FlowNode? CompileDevice(ArchiveNode a, Ctx ctx, string id, string name, ErrorPolicy? policy)
+    {
+        if (string.IsNullOrWhiteSpace(a.DeviceCommandName))
+        {
+            ctx.Error(id, name, "设备命令节点没有命令名");
+            return null;
+        }
+        if (string.IsNullOrWhiteSpace(a.BoundDeviceId))
+        {
+            ctx.Error(id, name, "设备命令节点没有绑定设备");
+            return null;
+        }
+
+        var deviceLabel = ctx.DeviceLabel(a.BoundDeviceId, a.BoundDeviceName);
+        var parameters = new Dictionary<string, string>(a.ParameterOverrides, StringComparer.Ordinal);
+        foreach (var (param, value) in ctx.OverridesFor(id)) parameters[param] = value;
+
+        if (!ctx.Devices.TryGetDevice(a.BoundDeviceId, out var device))
+        {
+            ctx.Error(id, name, $"用到的设备 {deviceLabel} 没有部署");
+        }
+        else
+        {
+            var cmd = device.Commands?.FirstOrDefault(c => c.Name == a.DeviceCommandName);
+            if (cmd == null)
+            {
+                ctx.Error(id, name, $"设备 {deviceLabel} 没有命令「{a.DeviceCommandName}」");
+            }
+            else
+            {
+                CheckParameters(cmd, parameters, ctx, id, name);
+            }
+        }
+
+        ctx.UsedDevices.Add(a.BoundDeviceId);
+        return new DeviceCommandNode(id, name, policy, a.BoundDeviceId, a.BoundDeviceName, a.DeviceCommandName, parameters);
+    }
+
+    private static void CheckParameters(DeviceCommand cmd, IReadOnlyDictionary<string, string> parameters, Ctx ctx, string id, string name)
+    {
+        var defs = cmd.InputParameters?.Variables?.Where(v => v != null).ToDictionary(v => v.Name, StringComparer.Ordinal)
+                   ?? new Dictionary<string, ParameterBase>();
+        foreach (var (param, raw) in parameters)
+        {
+            if (!defs.TryGetValue(param, out var def))
+            {
+                ctx.Warning(id, name, $"命令「{cmd.Name}」没有参数「{param}」，这个设置不起作用");
+                continue;
+            }
+            if (string.IsNullOrWhiteSpace(raw)) continue;
+            switch (def)
+            {
+                case NumberParameter np:
+                    if (!CommandParameters.TryParseNumber(raw, out var d))
+                        ctx.Warning(id, name, $"参数「{param}」的值「{raw}」不是数字，执行时会用默认值 {Values.Format(np.Value)}");
+                    else if (d < np.MinValue || d > np.MaxValue)
+                        ctx.Warning(id, name, $"参数「{param}」= {Values.Format(d)} 超出范围 {Values.Format(np.MinValue)} ~ {Values.Format(np.MaxValue)}");
+                    break;
+                case BooleanParameter:
+                    if (!CommandParameters.TryParseBool(raw, out _))
+                        ctx.Warning(id, name, $"参数「{param}」的值「{raw}」不是 true / false，执行时会用默认值");
+                    break;
+                case EnumParameter ep:
+                    if (!CommandParameters.TryParseEnum(ep.EnumType, raw, out _))
+                        ctx.Warning(id, name, $"参数「{param}」的值「{raw}」不在可选项里，执行时会用默认值");
+                    break;
+            }
+        }
+    }
+
+    private IfNode CompileIf(ArchiveNode a, Dictionary<string, object?> props, Ctx ctx, string id, string name, ErrorPolicy? policy, string path)
+    {
+        var condition = new FlowCondition(
+            Values.Str(props, "LeftOperand", "") ?? "",
+            ReadOperator(props.TryGetValue("Operator", out var op) ? op : "Equal", ctx, id, name),
+            Values.Str(props, "RightOperand", "") ?? "");
+
+        var then = new List<ArchiveNode>();
+        var @else = new List<ArchiveNode>();
+        foreach (var child in a.Children)
+        {
+            var branch = Values.Str(child.ExecutionProperties, "BranchType", "True");
+            if (string.Equals(branch, "True", StringComparison.OrdinalIgnoreCase)) then.Add(child);
+            else if (string.Equals(branch, "False", StringComparison.OrdinalIgnoreCase)) @else.Add(child);
+            else ctx.Warning(child.NodeId, child.DisplayName, $"节点不在条件判断「{name}」的任何分支里（BranchType={branch}），不会执行");
+        }
+        return new IfNode(id, name, policy, condition, CompileList(then, ctx, path + "/then"), CompileList(@else, ctx, path + "/else"));
+    }
+
+    private LoopNode CompileLoop(ArchiveNode a, Dictionary<string, object?> props, Ctx ctx, string id, string name, ErrorPolicy? policy, string path)
+    {
+        if (!Values.TryEnum<LoopMode>(props.TryGetValue("LoopType", out var lt) ? lt : null, out var mode))
+        {
+            if (lt != null) ctx.Warning(id, name, $"循环类型「{lt}」不认识，按固定次数处理");
+            mode = LoopMode.FixedCount;
+        }
+
+        var interval = Math.Max(0, Values.ToInt(props.TryGetValue("WaitTime", out var wt) ? wt : 10, 10));
+        var variable = Values.Str(props, "LoopVariable", "i");
+        if (string.IsNullOrWhiteSpace(variable)) variable = "i";
+        ctx.AddVariable(variable, "Integer", id);
+
+        var background = ReadExecutionModeAsync(props.TryGetValue("ExecutionMode", out var em) ? em : null);
+        if (background && mode == LoopMode.Infinite)
+        {
+            ctx.Warning(id, name, "无限循环不能后台执行（流程没法收尾），按前台执行");
+            background = false;
+        }
+
+        string? count = null;
+        FlowCondition? condition = null;
+        var doWhile = false;
+        switch (mode)
+        {
+            case LoopMode.FixedCount:
+                if (!props.TryGetValue("LoopCount", out var lc) || lc == null)
+                {
+                    ctx.Error(id, name, "循环节点没有设置循环次数");
+                    count = "1";
+                    break;
+                }
+                count = Convert.ToString(lc, CultureInfo.InvariantCulture) ?? "1";
+                var looksLikeVariable = count.StartsWith('$') || count.Contains("${", StringComparison.Ordinal);
+                if (!looksLikeVariable && (!int.TryParse(count, NumberStyles.Integer, CultureInfo.InvariantCulture, out var n) || n <= 0))
+                    ctx.Error(id, name, $"循环次数「{count}」无效（要大于 0 的整数，或者变量）");
+                break;
+
+            case LoopMode.Conditional:
+                if (!props.ContainsKey("LeftOperand") || !props.ContainsKey("Operator") || !props.ContainsKey("RightOperand"))
+                    ctx.Error(id, name, "条件循环缺少条件（左值 / 比较符 / 右值）");
+                var left = Values.Str(props, "LeftOperand", "A") ?? "A";
+                var right = Values.Str(props, "RightOperand", "B") ?? "B";
+                if (string.IsNullOrWhiteSpace(left) || string.IsNullOrWhiteSpace(right))
+                    ctx.Warning(id, name, "条件循环的左值或右值是空的");
+                Values.TryEnum<ToleranceMode>(props.TryGetValue("ToleranceMode", out var tm) ? tm : null, out var tolMode);
+                condition = new FlowCondition(left,
+                    ReadOperator(props.TryGetValue("Operator", out var op) ? op : "Equal", ctx, id, name),
+                    right, tolMode, Values.ToDouble(props.TryGetValue("ToleranceValue", out var tv) ? tv : null, 0));
+                doWhile = Values.ToBool(props.TryGetValue("IsDoWhile", out var dw) ? dw : null, false);
+                break;
+
+            case LoopMode.Infinite:
+                ctx.Warning(id, name, "无限循环：只能靠停止流程或结束节点退出");
+                break;
+        }
+
+        var body = a.Children
+            .Select((c, i) => (c, i, key: Values.ToInt(c.ExecutionProperties.TryGetValue("LoopChildIndex", out var k) ? k : 0, 0)))
+            .OrderBy(x => x.key).ThenBy(x => x.i)
+            .Select(x => x.c).ToList();
+        // 循环体的路径里带第几次，这里先用 i0 编，执行时换成实际次数
+        return new LoopNode(id, name, policy, mode, count, condition, doWhile, interval, variable, background, CompileList(body, ctx, path + "/i0"));
+    }
+
+    private ParallelNode CompileParallel(ArchiveNode a, Dictionary<string, object?> props, Ctx ctx, string id, string name, ErrorPolicy? policy, string path)
+    {
+        var max = int.TryParse(Values.Str(props, "MaxParallelCount", "4"), NumberStyles.Integer, CultureInfo.InvariantCulture, out var m) ? m : 4;
+        max = Math.Max(1, max);
+
+        if (!Values.TryEnum<ParallelWaitStrategy>(props.TryGetValue("WaitStrategy", out var ws) ? ws : null, out var wait))
+            wait = ParallelWaitStrategy.NoWait;   // 旧引擎的默认值
+
+        double? timeout = double.TryParse(Values.Str(props, "TimeoutSeconds", "0"), NumberStyles.Float, CultureInfo.InvariantCulture, out var t) && t > 0 ? t : null;
+
+        var groups = a.Children
+            .GroupBy(c => int.TryParse(Values.Str(c.ExecutionProperties, "BranchIndex", "0"), NumberStyles.Integer, CultureInfo.InvariantCulture, out var b) ? b : 0)
+            .OrderBy(g => g.Key)
+            .ToList();
+        var branches = new List<IReadOnlyList<FlowNode>>();
+        for (var k = 0; k < groups.Count; k++)
+            branches.Add(CompileList(groups[k].ToList(), ctx, $"{path}/b{k}"));
+
+        if (branches.Count == 0) ctx.Warning(id, name, "并行节点里没有任何分支");
+        if (wait == ParallelWaitStrategy.NoWait && branches.Count > 0)
+            ctx.Warning(id, name, "并行策略是「不等待」：分支在后台执行，主流程立即继续");
+        return new ParallelNode(id, name, policy, branches, max, wait, timeout);
+    }
+
+    private WaitNode CompileWait(Dictionary<string, object?> props, Ctx ctx, string id, string name, ErrorPolicy? policy)
+    {
+        var duration = Values.Str(props, "WaitTime", "5") ?? "5";
+        if (!Values.TryEnum<WaitTimeUnit>(props.TryGetValue("TimeUnit", out var tu) ? tu : null, out var unit))
+        {
+            if (tu != null) ctx.Warning(id, name, $"时间单位「{tu}」不认识，按秒处理");
+            unit = WaitTimeUnit.Seconds;
+        }
+
+        var leftVariable = Values.Str(props, "ConditionLeftVariable", "") ?? "";
+        var stability = Values.ToBool(props.TryGetValue("WaitForStability", out var wfs) ? wfs : null, false);
+        var mode = !string.IsNullOrWhiteSpace(leftVariable) ? WaitMode.Condition : stability ? WaitMode.Stability : WaitMode.Fixed;
+
+        FlowCondition? until = null;
+        double? conditionTimeout = null;
+        var checkInterval = 1.0;
+        if (mode == WaitMode.Condition)
+        {
+            until = new FlowCondition(leftVariable,
+                ReadOperator(props.TryGetValue("ConditionOperator", out var op) ? op : "Equals", ctx, id, name),
+                Values.Str(props, "ConditionRightValue", "") ?? "");
+            var infinite = Values.ToBool(props.TryGetValue("IsInfiniteTimeout", out var inf) ? inf : null, false);
+            conditionTimeout = infinite ? null : Values.ToDouble(props.TryGetValue("TimeoutSeconds", out var to) ? to : null, 30);
+            checkInterval = Values.ToDouble(props.TryGetValue("CheckIntervalSeconds", out var ci) ? ci : null, 1);
+            if (checkInterval <= 0)
+            {
+                ctx.Warning(id, name, "条件检查间隔不大于 0，按 0.1 秒处理");
+                checkInterval = 0.1;
+            }
+        }
+        else
+        {
+            var looksLikeVariable = duration.TrimStart().StartsWith('$');
+            if (!looksLikeVariable && (!double.TryParse(duration, NumberStyles.Float, CultureInfo.InvariantCulture, out var d) || d < 0))
+                ctx.Error(id, name, $"等待时长「{duration}」无效（要不小于 0 的数字，或者变量）");
+        }
+
+        var stabilityIds = mode == WaitMode.Stability ? Values.ToStringList(props.TryGetValue("StabilityDeviceIds", out var ids) ? ids : null) : Array.Empty<string>();
+        foreach (var devId in stabilityIds)
+        {
+            if (!ctx.Devices.TryGetDevice(devId, out _))
+                ctx.Warning(id, name, $"要等稳定的设备 {ctx.DeviceLabel(devId, null)} 没有部署，等待时不看它");
+            else
+                ctx.UsedDevices.Add(devId);
+        }
+        if (mode == WaitMode.Stability && stabilityIds.Count == 0)
+            ctx.Warning(id, name, "勾了「等设备稳定」但没选设备，只停留计时");
+
+        return new WaitNode(id, name, policy, mode, duration, unit, stabilityIds,
+            StabilityTimeoutSeconds: Values.ToInt(props.TryGetValue("StabilityTimeoutSeconds", out var st) ? st : null, 600),
+            Until: until,
+            ConditionTimeoutSeconds: conditionTimeout,
+            CheckIntervalSeconds: checkInterval,
+            IsWarning: Values.ToBool(props.TryGetValue("IsWarning", out var w) ? w : null, false),
+            RunAsync: ReadExecutionModeAsync(props.TryGetValue("ExecutionMode", out var em) ? em : null),
+            Description: Values.Str(props, "Description"),
+            IsResidenceTimeWait: Values.ToBool(props.TryGetValue("IsResidenceTimeWait", out var rt) ? rt : null, false));
+    }
+
+    private SetVariableNode? CompileSetVariable(Dictionary<string, object?> props, Ctx ctx, string id, string name, ErrorPolicy? policy)
+    {
+        var raw = Values.Str(props, "VariableName", "") ?? "";
+        if (string.IsNullOrWhiteSpace(raw))
+        {
+            ctx.Error(id, name, "设置变量节点没有变量名");
+            return null;
+        }
+        var variable = ExpressionEvaluator.ExtractActualVariableName(raw);
+        var type = Values.Str(props, "VariableType", "String") ?? "String";
+        ctx.AddVariable(variable, type, id);
+        return new SetVariableNode(id, name, policy, variable, Values.Str(props, "VariableValue", "") ?? "", type);
+    }
+
+    // ---- 属性 ----
+
+    private static bool ReadExecutionModeAsync(object? val)
+        => val switch
+        {
+            null => false,
+            bool b => b,
+            int i => i == 1,
+            double d => (int)d == 1,
+            _ => string.Equals(Convert.ToString(val, CultureInfo.InvariantCulture)?.Trim(), "Asynchronous", StringComparison.OrdinalIgnoreCase)
+                 || Convert.ToString(val, CultureInfo.InvariantCulture)?.Trim() == "1",
+        };
+
+    private static ConditionOperator ReadOperator(object? raw, Ctx ctx, string? id, string? name)
+    {
+        if (raw is int or long or double)
+        {
+            var n = Convert.ToInt32(raw, CultureInfo.InvariantCulture);
+            if (n >= 0 && n < LegacyOperatorOrder.Length) return LegacyOperatorOrder[n];
+        }
+        var s = Convert.ToString(raw, CultureInfo.InvariantCulture)?.Trim() ?? "";
+        if (int.TryParse(s, NumberStyles.Integer, CultureInfo.InvariantCulture, out var idx) && idx >= 0 && idx < LegacyOperatorOrder.Length)
+            return LegacyOperatorOrder[idx];
+        if (OperatorAliases.TryGetValue(s, out var alias)) return alias;
+        if (Enum.TryParse<ConditionOperator>(s, ignoreCase: true, out var op) && Enum.IsDefined(op)) return op;
+        ctx.Error(id, name, $"不认识的比较符「{s}」");
+        return ConditionOperator.Equal;
+    }
+
+    /// <summary>
+    /// 出错策略（新加的，旧存档没有）：ExecutionProperties.ErrorPolicy / FlowProperties.DefaultErrorPolicy，
+    /// 可以写成 "Continue" 这样的字符串，或 { "Kind": "Retry", "RetryCount": 3, "RetryIntervalSeconds": 5 }。
+    /// </summary>
+    private static ErrorPolicy? ReadPolicy(object? raw, Ctx ctx, string? id, string? name)
+    {
+        switch (raw)
+        {
+            case null:
+                return null;
+            case string s:
+                if (Values.TryEnum<ErrorPolicyKind>(s, out var k1)) return new ErrorPolicy(k1);
+                ctx.Error(id, name, $"不认识的出错策略「{s}」");
+                return null;
+            case IReadOnlyDictionary<string, object?> d:
+                if (!Values.TryEnum<ErrorPolicyKind>(Get(d, "Kind"), out var kind))
+                {
+                    ctx.Error(id, name, $"不认识的出错策略「{Get(d, "Kind")}」");
+                    return null;
+                }
+                var count = Math.Max(0, Values.ToInt(Get(d, "RetryCount"), kind == ErrorPolicyKind.Retry ? 3 : 0));
+                var interval = Math.Max(0, Values.ToDouble(Get(d, "RetryIntervalSeconds"), 0));
+                if (kind == ErrorPolicyKind.Retry && count == 0) ctx.Warning(id, name, "出错策略是重试，但重试次数是 0，等于中止");
+                return new ErrorPolicy(kind, count, interval);
+            default:
+                ctx.Error(id, name, "出错策略的格式不对");
+                return null;
+        }
+
+        static object? Get(IReadOnlyDictionary<string, object?> d, string key)
+            => d.FirstOrDefault(p => string.Equals(p.Key, key, StringComparison.OrdinalIgnoreCase)).Value;
+    }
+
+    // ---- 参数覆盖、节点 ID ----
+
+    private static void CollectIds(IEnumerable<ArchiveNode> nodes, Ctx ctx)
+    {
+        foreach (var n in nodes)
+        {
+            if (!string.IsNullOrWhiteSpace(n.NodeId) && !ctx.NodeIds.Add(n.NodeId))
+                ctx.Warning(n.NodeId, n.DisplayName, "节点 ID 重复：按节点 ID 的参数覆盖会同时作用在这几个节点上");
+            CollectIds(n.Children, ctx);
+        }
+    }
+
+    private static void ApplyOverrideCheck(Ctx ctx)
+    {
+        foreach (var key in ctx.Overrides.Keys)
+        {
+            var dot = key.IndexOf('.');
+            if (dot <= 0 || dot == key.Length - 1)
+                ctx.Error(null, null, $"参数覆盖「{key}」的格式不对，要写成 节点ID.参数名");
+            else if (!ctx.NodeIds.Contains(key[..dot]))
+                ctx.Error(null, null, $"参数覆盖「{key}」：流程里没有节点 {key[..dot]}");
+        }
+    }
+
+    private sealed class Ctx
+    {
+        public Ctx(ProjectArchive archive, IFlowDeviceCatalog devices, IReadOnlyDictionary<string, string> overrides)
+        {
+            Archive = archive;
+            Devices = devices;
+            Overrides = overrides;
+        }
+
+        public ProjectArchive Archive { get; }
+        public IFlowDeviceCatalog Devices { get; }
+        public IReadOnlyDictionary<string, string> Overrides { get; }
+        public List<FlowDiagnosticDto> Diagnostics { get; } = new();
+        public HashSet<string> NodeIds { get; } = new(StringComparer.Ordinal);
+        public SortedSet<string> UsedDevices { get; } = new(StringComparer.Ordinal);
+        public Dictionary<string, VariableDefinition> Variables { get; } = new(StringComparer.Ordinal);
+        public bool HasErrors => Diagnostics.Any(d => d.Severity == FlowDiagnosticSeverity.Error);
+
+        public void Error(string? id, string? name, string message) => Diagnostics.Add(new(FlowDiagnosticSeverity.Error, id, name, message));
+        public void Warning(string? id, string? name, string message) => Diagnostics.Add(new(FlowDiagnosticSeverity.Warning, id, name, message));
+
+        public IEnumerable<(string Param, string Value)> OverridesFor(string nodeId)
+        {
+            var prefix = nodeId + ".";
+            foreach (var (k, v) in Overrides)
+                if (k.StartsWith(prefix, StringComparison.Ordinal) && k.Length > prefix.Length) yield return (k[prefix.Length..], v);
+        }
+
+        public void AddVariable(string name, string type, string nodeId) => Variables.TryAdd(name, new VariableDefinition(name, type, nodeId));
+
+        public string DeviceLabel(string id, string? name)
+        {
+            var display = Archive.DeviceDisplayNames.TryGetValue(id, out var dn) ? dn : name;
+            return string.IsNullOrWhiteSpace(display) ? $"「{id}」" : $"「{display}」({id})";
+        }
+    }
+}

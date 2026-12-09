@@ -7,8 +7,9 @@
 | 目录 | 是什么 |
 |---|---|
 | `src/MaxChemical.Runtime` | Runtime 本体：.NET 8 Generic Host，Windows 服务，REST + SignalR，不引用 WPF |
+| `src/MaxChemical.Runtime.Core` | Runtime 的核心逻辑（不依赖 ASP.NET Core）：设备宿主（驱动插件目录、设备注册表、通道、监督器、安全态）、实时数据中心（Tag Store）、流程运行时（`Flows/`：存档编译、执行器、交互请求、检查点和恢复） |
 | `tests/MaxChemical.Devices.Tests` | 驱动测试台：不接硬件，用假通道录每个驱动发出的每一帧，和基线比对，证明重构没改坏协议（见 `Golden/README.md`） |
-| `src/MaxChemical.Runtime.Core` | Runtime 的核心逻辑（不依赖 ASP.NET Core）：现在有设备宿主——驱动插件目录、设备注册表、通道、监督器、安全态 |
+| `tests/MaxChemical.Runtime.Tests` | 流程运行时的单元测试：假设备 + 可快进的时钟，覆盖编译、表达式、各种节点、出错策略、暂停 / 停止、检查点和重启恢复 |
 | `src/MaxChemical.Contracts` | 前后端共用的接口数据（DTO），前端从 OpenAPI 生成 TypeScript 类型 |
 | `src/Devices` | 从旧仓库拷过来的设备驱动：`DevicePlugins`（接口和公共代码）+ 37 个驱动项目 + 它们依赖的 `MaxChemical.Core`、`MaxChemical.Logging` |
 | `web` | 新界面：React + Vite + TypeScript，打包后放进 Runtime 的 `wwwroot` |
@@ -28,13 +29,22 @@ dotnet run --project src/MaxChemical.Runtime --no-build   # http://localhost:508
 
 只编译 Runtime 不会更新 `Plugins`（Runtime 不引用驱动项目），改了驱动要编译整个解决方案。
 
-设备从哪来：`appsettings.json` 的 `Devices:Instances`（默认放了一台模拟反应器），或者 `Devices:ProjectFile` 指向一个旧程序存的 `.mcp`，读画布上的设备。串口、网关绑定、Modbus TCP / PLC / 云服务器的连接参数在 `Channels` 节。
+Mac / Linux 上也能编译、跑测试（Runtime 也能跑起来，只是串口、BLE 这些要在 Windows 上试）：所有 `dotnet` 命令加 `-p:EnableWindowsTargeting=true`，例如 `dotnet test tests/MaxChemical.Runtime.Tests -p:EnableWindowsTargeting=true`。
+
+设备和流程从哪来：通过部署接口（见下）部署的存档会存到 `State/deployment.mcp`，Runtime 启动时优先用它；没有的话用 `Devices:ProjectFile` 指向的 `.mcp`；再加上 `Devices:Instances` 里写的设备（默认放了一台模拟反应器）。串口、网关绑定、Modbus TCP / PLC / 云服务器的连接参数在 `Channels` 节，流程运行时的设置在 `Flows` 节。
 
 设备相关接口（都在 `/api/v1` 下）：`GET device-types`（已装的驱动插件）、`GET devices`、`GET devices/{id}`（带这台设备的全部 Tag）、`POST devices/{id}/connect`、`POST devices/{id}/disconnect`、`POST devices/{id}/safe-state`、`POST emergency-stop`、`GET channels`、`GET system/health`。
 
 实时数据（Tag Store）：`GET tags/snapshot?devices=a,b&tags=x`、`GET tags/history?tag=a.Temp&minutes=30&maxPoints=600`。Tag 名是 `{设备ID}.{参数名}`，每个值带时间戳和质量（`Good` / `Stale` / `Bad` / `Simulated`），**界面不能把 `Stale`、`Bad` 当正常值显示**。
 
-SignalR `/hubs/runtime`：客户端调 `Subscribe(deviceIds, tags)`（`"*"` 表示全部，返回当前快照），之后收 `TagsUpdated`（每 250ms 一批）；另外推 `DeviceStatusChanged`、`DevicesChanged`、`ChannelHealthChanged`、`RuntimeHeartbeat`（每 5 秒）。重连后要重新订阅。
+流程（架构 4.4）：
+- 部署：`POST deployment`，请求体就是 `.mcp` 文件内容（`?devices=false` 只编译流程、不重新部署设备）；返回能不能运行和编译诊断（错误 / 警告，带节点）。`GET deployment`、`GET flow`（编译出来的节点树）。
+- 运行：`POST runs`（可选 `{ "simulation", "parameterOverrides": { "节点ID.参数名": "值" }, "variables" }`），`GET runs`、`GET runs/current`、`GET runs/{id}`、`GET runs/{id}/variables`，`POST runs/{id}/pause | resume | stop`。同一时间只能运行一个流程；运行期间不能重新部署。
+- 交互请求（取代旧程序的对话框）：`GET interactions/pending`、`POST interactions/{id}/respond { "optionId": "..." }`。倒计时由 Runtime 计时，没有客户端在线也会到点继续；多个客户端时第一个回复生效。
+- 变量在 Tag `var.{变量名}`，运行状态在 `sys.run.state`、`sys.run.progress`、`sys.run.id`、`sys.run.flow`。
+- 急停 `POST emergency-stop` 会先让正在运行的流程停下，再让所有设备进入安全态。
+
+SignalR `/hubs/runtime`：客户端调 `Subscribe(deviceIds, tags)`（`"*"` 表示全部，返回当前快照），之后收 `TagsUpdated`（每 250ms 一批）；另外推 `DeviceStatusChanged`、`DevicesChanged`、`ChannelHealthChanged`、`RuntimeHeartbeat`（每 5 秒），流程的 `RunStateChanged`、`NodeStatusChanged`、`ProgressChanged`（最多每 250ms 一次）、`VariableChanged`、`InteractionRequested`、`InteractionResolved`。重连后要重新订阅，并重新取 `runs/current` 和 `interactions/pending`。
 
 ```powershell
 cd web; npm install; npm run dev     # http://localhost:5173，/api 和 /hubs 转给 Runtime
@@ -52,8 +62,13 @@ uvicorn app.main:app --port 5090
 3. ~~设备宿主~~（已写完，**还没在 Windows 上编译和跑过**）：设备注册表、通道（串口常开、ZLAN 网关常开 TCP、Modbus TCP 常开连接）、监督器（退避重连、Faulted、连接检查）、安全态（`ISafeStateCapable`，没实现的退回 `StopAllActiveStatesAsync`）。还没做的：网关绑定从 MySQL 读、手动执行设备命令的接口（等控制权）、通讯中断时自动进安全态的策略。
    - 驱动整理（第一批）：Modbus TCP 地址映射搬到 `src/MaxChemical.Runtime/config/modbus-tcp-map.json`，由 Runtime 的 `ModbusTcpChannel` 接管（旧的 `ModbusTcpConnectionManager` 已删）；PLC 映射可在配置里给；两个控制回路的 `async void` 改成不重入；`Shutdown`/`Dispose` 里的同步等待加了上限；串口占用登记（`SerialPortOwnership`）。两个占位驱动 `PeristalticPumps_CY`（协议没实现）、`SampleReactorDevice`（读数是随机数）不再导出为插件，代码暂留。
    - 驱动测试台先在 `driver-baseline` 标签（重构前）上录基线：`pwsh scripts/record-driver-baseline.ps1`，再 `dotnet test tests/MaxChemical.Devices.Tests` 比对。
-4. ~~实时数据中心 Tag Store + SignalR 推送~~（已写完，**还没在 Windows 上编译和跑过**）：当前值 + 质量、每个数值 Tag 一个环形缓冲（默认 7200 点）、过期检测、按设备 / Tag 订阅、250ms 合并推送、心跳。数据来自驱动的自动采集和状态变化事件。还没做的：变量（`var.*`）和系统状态（`sys.*`）Tag（随流程运行时一起做）、写 MySQL（4.7 数据记录）。
-5. 流程运行时：`.mcp` 存档编译成 `FlowDefinition`，执行器、交互请求、出错策略、检查点（4.4）。
+   - 2026-12-09 在 Mac 上跑过一次比对：49/50 个驱动和重构前逐字节一致；唯一不一致的是 `ShakingIncubator_ModbusRTU` 的「同步时钟」命令，帧里写的是当前时间，录基线和比对时时间不同。基线文件没有提交：要先在测试台里把这条带时间的命令屏蔽掉，否则永远比不过。
+4. ~~实时数据中心 Tag Store + SignalR 推送~~（已写完，**还没在 Windows 上编译和跑过**）：当前值 + 质量、每个数值 Tag 一个环形缓冲（默认 7200 点）、过期检测、按设备 / Tag 订阅、250ms 合并推送、心跳。数据来自驱动的自动采集和状态变化事件。变量（`var.*`）和运行状态（`sys.run.*`）Tag 随流程运行时一起做了。还没做的：写 MySQL（4.7 数据记录）。
+5. ~~流程运行时~~（已写完；**在 Mac 上编译通过、48 个单元测试通过、把 Runtime 跑起来做过端到端冒烟**——部署 → 运行 → 杀进程 → 重启恢复 → 续跑；还没在 Windows 上、没接真实设备跑过）：`.mcp` 存档编译成不可变的 `FlowDefinition`（带校验），每种节点一个执行器（从旧引擎逐个移植），倒计时 / 等稳定 / 条件确认改成 Runtime 计时的交互请求，出错策略（中止 / 重试 / 跳过继续 / 请人决定），暂停 / 继续 / 停止，检查点和重启恢复（不自动续跑，等人选；等待节点续跑时只等剩下的时间），部署的存档重启后自动恢复。
+   - 和旧引擎有意不同的地方（都写在代码注释里）：编译时就报错的情况（不认识的节点类型、比较符、设备 / 命令不存在）旧引擎会跳过或当成条件不成立；枚举属性存成数字的按枚举顺序认（旧引擎会把等待单位的数字当成秒）；If 也认 `==`、`>` 这类符号；`WaitIf` 按等待节点执行；WaitAny 先结束的分支出错时按出错处理（旧引擎丢掉了）；后台分支（不等待的并行、后台循环）里没被出错策略接住的错立即中止整个流程（旧引擎要么等主流程结束才报，要么只记日志）；结束节点会打断其它分支里的等待；交互里点「停止」和接口停止一样会让设备停下；出错中止时流程用到的设备进入安全态。
+   - 检查点：节点开始 / 结束时写（合并太快的变化）；设备命令发出前和做完后**同步落盘**，做完的命令记成「已做完」，续跑时无论选哪种都不会重发（加料不会加两次）。还在执行时断电的命令，「从中断的节点续跑」会重发、「从下一个节点续跑」会跳过——由人看现场决定。
+   - 保留的旧行为：一个分支在等待（倒计时、等稳定、条件确认）时，其它前台分支在节点之间停住（`Flows:PauseOtherBranchesDuringWaits`，默认开）；暂停时倒计时照走，只是不调度下一个节点。
+   - 还没做的：实验记录 / 节点记录 / 设备数据写 MySQL（4.7）、自定义变量从 MySQL 读（先用 `Flows:Variables` 或启动参数）、控制权和权限（4.5、4.10）、报警（4.6，现在出错只进日志和运行状态）、和旧引擎的对比测试、DOE 的停留时间动态等待（参数覆盖已支持 `节点ID.WaitTime`）。
 6. 界面按 `docs/design` 的画板一页页做：先登录、我的项目、工艺画布、流程运行。
 
 ## 约定

@@ -1,0 +1,384 @@
+using MaxChemical.Contracts;
+using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Options;
+
+namespace MaxChemical.Runtime.Core.Flows.Execution;
+
+/// <summary>
+/// 执行时的取消和身份：
+/// Hard —— 停止 / 出错中止（还包括并行超时）；设备命令只看它。
+/// Soft —— Hard 再加上结束节点；所有等待（计时、交互、暂停闸门）看它。
+/// Background —— 在后台分支里（后台循环、不等待的并行分支）。
+/// ExemptFromWaitBlocks —— 别的分支在等待时自己不停（旧引擎的后台循环就是这样）。
+/// ResumeInBackground —— 续跑时，这个节点只是把上次在后台跑的东西重新拉起来（主流程早就越过它了）。
+/// </summary>
+internal sealed record NodeContext(CancellationToken Hard, CancellationToken Soft, bool Background, bool ExemptFromWaitBlocks, bool ResumeInBackground = false);
+
+/// <summary>交给每个节点执行器的东西。Plan 不为 null 表示这个节点是续跑进来的。</summary>
+internal sealed record NodeExecution(FlowRun Run, FlowNode Node, string Path, NodeContext Ctx, ResumePlan? Plan, RunFrame Frame, FlowExecutor Executor);
+
+internal interface INodeExecutor
+{
+    /// <returns>设备命令的输出（推给界面显示），其它节点返回 null。</returns>
+    Task<IReadOnlyDictionary<string, object?>?> ExecuteAsync(NodeExecution x);
+}
+
+/// <summary>执行器要用到的、由 FlowRuntime 提供的运行控制。</summary>
+internal interface IFlowRunControl
+{
+    /// <summary>交互请求里有人点了「停止流程」：和 API 的停止一样（设备停下）。</summary>
+    Task RequestStopAsync(FlowRun run, string reason);
+
+    /// <summary>出错策略 PauseForOperator：暂停流程（设备暂停），返回是否真的由这里暂停的。</summary>
+    Task<bool> PauseForOperatorAsync(FlowRun run);
+
+    Task ResumeAfterOperatorAsync(FlowRun run);
+
+    /// <summary>马上同步写一次检查点（设备命令发出前、做完后：断电时不会重做已经做完的命令）。</summary>
+    void SaveCheckpointNow(FlowRun run);
+}
+
+/// <summary>节点出错，按出错策略中止。</summary>
+public sealed class FlowNodeFailedException : Exception
+{
+    public FlowNodeFailedException(string nodeId, string displayName, string path, Exception inner)
+        : base($"节点「{displayName}」出错：{inner.Message}", inner)
+    {
+        NodeId = nodeId;
+        DisplayName = displayName;
+        Path = path;
+    }
+
+    public string NodeId { get; }
+    public string DisplayName { get; }
+    public string Path { get; }
+}
+
+/// <summary>出错后有人选了「中止流程」：不再经过外层节点的出错策略。</summary>
+public sealed class FlowAbortedByOperatorException : Exception
+{
+    public FlowAbortedByOperatorException(string displayName, Exception inner)
+        : base($"节点「{displayName}」出错，有人选择了中止流程：{inner.Message}", inner)
+    {
+    }
+}
+
+/// <summary>
+/// 流程执行器（架构 4.4.3）：按顺序调度节点，在节点之间检查暂停 / 结束，按出错策略处理异常，维护运行位置（检查点）。
+/// 每种节点由单独的执行器类处理（DeviceCommandExecutor、IfExecutor……），从旧引擎逐个移植。
+/// </summary>
+internal sealed class FlowExecutor
+{
+    private readonly Dictionary<Type, INodeExecutor> _executors;
+
+    public FlowExecutor(IFlowDevices devices, InteractionManager interactions, IFlowRunControl control, TimeProvider time,
+        IOptionsMonitor<FlowOptions> options, ILogger logger)
+    {
+        Devices = devices;
+        Interactions = interactions;
+        Control = control;
+        Time = time;
+        OptionsMonitor = options;
+        Logger = logger;
+        _executors = new Dictionary<Type, INodeExecutor>
+        {
+            [typeof(DeviceCommandNode)] = new DeviceCommandExecutor(),
+            [typeof(IfNode)] = new IfExecutor(),
+            [typeof(LoopNode)] = new LoopExecutor(),
+            [typeof(ParallelNode)] = new ParallelExecutor(),
+            [typeof(WaitNode)] = new WaitExecutor(),
+            [typeof(SetVariableNode)] = new SetVariableExecutor(),
+            [typeof(EndNode)] = new EndExecutor(),
+        };
+    }
+
+    public IFlowDevices Devices { get; }
+    public InteractionManager Interactions { get; }
+    public IFlowRunControl Control { get; }
+    public TimeProvider Time { get; }
+    public IOptionsMonitor<FlowOptions> OptionsMonitor { get; }
+    public FlowOptions Options => OptionsMonitor.CurrentValue;
+    public ILogger Logger { get; }
+
+    public static string ChildPath(string prefix, int index) => prefix.Length == 0 ? index.ToString() : $"{prefix}/{index}";
+
+    /// <summary>流程从头（或从检查点）执行。</summary>
+    public Task RunAsync(FlowRun run, ResumePlan? plan)
+    {
+        var ctx = new NodeContext(run.StopCts.Token, run.EndCts.Token, Background: false, ExemptFromWaitBlocks: false);
+        return ExecuteSequenceAsync(run, run.Flow.Nodes, "", ctx, plan);
+    }
+
+    // ---- 顺序执行一串节点 ----
+
+    /// <param name="whenDone">序列正常做完时，和删掉序列帧在同一把锁里对另一个帧做的修改（标记容器「这部分做完了」）。
+    /// 这样检查点里不会出现「序列已经没了、容器却还不知道它做完」的中间状态，续跑时也就不会重做。</param>
+    public async Task ExecuteSequenceAsync(FlowRun run, IReadOnlyList<FlowNode> nodes, string prefix, NodeContext ctx, ResumePlan? plan,
+        RunFrame? whenDoneTarget = null, Action<RunFrame>? whenDone = null)
+    {
+        var seq = run.Frames.Begin(FrameKind.Sequence, prefix, null, null, ctx.Background, Time.GetLocalNow());
+        var completed = false;
+        try
+        {
+            var start = 0;
+            if (plan != null)
+            {
+                // 检查点里没有这个序列的帧 = 它上次已经做完了（帧在序列开始时登记、全部做完才删）。
+                // 这时只把它下面还在后台跑的东西重新拉起来，一个节点都不重新执行。
+                var saved = plan.Get(FrameKind.Sequence, prefix);
+                var children = plan.ChildIndexes(prefix);
+                var current = saved?.Index ?? nodes.Count;
+                run.Frames.Update(seq, s => s.Index = current);
+
+                // 已经越过、但下面上次还有后台分支在跑的节点（后台循环、不等待的并行，或者里面套着它们的容器）：重新拉起来
+                foreach (var j in children.Where(j => j < current && j < nodes.Count))
+                    await ExecuteNodeAsync(run, nodes[j], ChildPath(prefix, j), ctx with { ResumeInBackground = true }, plan, null, j).ConfigureAwait(false);
+
+                if (current < nodes.Count)
+                {
+                    var path = ChildPath(prefix, current);
+                    await ExecuteNodeAsync(run, nodes[current], path, ctx, plan.HasAt(path) ? plan : null, seq, current).ConfigureAwait(false);
+                }
+                start = current + 1;
+            }
+
+            for (var i = start; i < nodes.Count; i++)
+            {
+                if (run.EndRequested) return;
+                var index = i;
+                run.Frames.Update(seq, s => s.Index = index);
+                await ExecuteNodeAsync(run, nodes[i], ChildPath(prefix, i), ctx, null, seq, i).ConfigureAwait(false);
+            }
+            completed = !run.EndRequested;
+        }
+        finally
+        {
+            if (completed && whenDoneTarget != null && whenDone != null) run.Frames.End(seq, whenDoneTarget, whenDone);
+            else run.Frames.End(seq);
+        }
+    }
+
+    // ---- 执行一个节点：闸门、状态、出错策略、运行位置 ----
+
+    public async Task ExecuteNodeAsync(FlowRun run, FlowNode node, string path, NodeContext ctx, ResumePlan? plan, RunFrame? parentSeq, int index)
+    {
+        if (run.EndRequested) return;
+        await WaitGatesAsync(run, ctx).ConfigureAwait(false);
+        if (run.EndRequested) return;
+        ctx.Soft.ThrowIfCancellationRequested();
+
+        var saved = plan?.Get(FrameKind.Node, path);
+        var isLeaf = node is not (IfNode or LoopNode or ParallelNode);
+        if (ctx.ResumeInBackground && isLeaf) return;   // 只拉起后台分支时，叶子节点不执行
+        if (saved?.Phase == RunFrame.Done)
+        {
+            // 上次这个节点已经做完了（设备命令已返回 / 容器已做完），只是位置还没推过去：不再执行，
+            // 容器下面还在后台跑的分支拉起来
+            if (!isLeaf)
+            {
+                var relaunch = run.Frames.Begin(FrameKind.Node, path, node.NodeId, node.DisplayName, ctx.Background, Time.GetLocalNow(), f => f.Phase = RunFrame.Done);
+                try
+                {
+                    await _executors[node.GetType()].ExecuteAsync(new NodeExecution(run, node, path, ctx with { ResumeInBackground = true }, plan, relaunch, this)).ConfigureAwait(false);
+                }
+                finally
+                {
+                    run.Frames.End(relaunch);
+                }
+            }
+            Report(run, node, path, NodeRunStatus.Succeeded, 0, null, null);
+            if (parentSeq != null) run.Frames.Update(parentSeq, s => s.Index = Math.Max(s.Index, index + 1));
+            if (!ctx.ResumeInBackground) run.NodeCompleted();
+            return;
+        }
+        if (plan != null && isLeaf && plan.Mode == ResumeMode.NextNode && saved != null)
+        {
+            // 「从下一个节点续跑」：上次正在执行的这个节点不再执行
+            Report(run, node, path, NodeRunStatus.Skipped, 0, "恢复时选择了从下一个节点续跑，跳过", null);
+            if (parentSeq != null) run.Frames.Update(parentSeq, s => s.Index = Math.Max(s.Index, index + 1));
+            run.NodeCompleted();
+            return;
+        }
+
+        var frame = run.Frames.Begin(FrameKind.Node, path, node.NodeId, node.DisplayName, ctx.Background, Time.GetLocalNow(), f =>
+        {
+            if (saved == null) return;
+            f.WaitDeadline = saved.WaitDeadline;
+            f.Phase = saved.Phase;
+        });
+        var isCommand = node is DeviceCommandNode;
+
+        using var scope = Logger.BeginScope(new Dictionary<string, object?> { ["RunId"] = run.RunId, ["NodeId"] = node.NodeId });
+        var succeeded = false;
+        try
+        {
+            var attempt = 0;
+            var executor = _executors[node.GetType()];
+            while (true)
+            {
+                attempt++;
+                Report(run, node, path, NodeRunStatus.Running, attempt, null, null);
+                try
+                {
+                    var outputs = await executor.ExecuteAsync(new NodeExecution(run, node, path, ctx, plan, frame, this)).ConfigureAwait(false);
+                    Report(run, node, path, NodeRunStatus.Succeeded, attempt, null, outputs);
+                    succeeded = true;
+                    break;
+                }
+                catch (OperationCanceledException) when (ctx.Soft.IsCancellationRequested)
+                {
+                    Report(run, node, path, NodeRunStatus.Cancelled, attempt, null, null);
+                    throw;
+                }
+                catch (FlowAbortedByOperatorException)
+                {
+                    Report(run, node, path, NodeRunStatus.Failed, attempt, "有人选择了中止流程", null);
+                    throw;
+                }
+                catch (Exception ex)
+                {
+                    var reason = Unwrap(ex).Message;
+                    var policy = node.OnError ?? run.Flow.DefaultErrorPolicy;
+                    Logger.LogError(ex, "节点「{Node}」({Path}) 第 {Attempt} 次执行出错，出错策略 {Policy}", node.DisplayName, path, attempt, policy.Kind);
+
+                    if (policy.Kind == ErrorPolicyKind.Retry && attempt <= policy.RetryCount)
+                    {
+                        Report(run, node, path, NodeRunStatus.Retrying, attempt, reason, null);
+                        if (policy.RetryIntervalSeconds > 0)
+                            await Task.Delay(TimeSpan.FromSeconds(policy.RetryIntervalSeconds), Time, ctx.Soft).ConfigureAwait(false);
+                        await WaitGatesAsync(run, ctx).ConfigureAwait(false);   // 暂停中不重试
+                        plan = null;   // 重试就是从头执行这个节点
+                        continue;
+                    }
+
+                    if (policy.Kind == ErrorPolicyKind.Continue)
+                    {
+                        Report(run, node, path, NodeRunStatus.Skipped, attempt, reason, null);
+                        Logger.LogWarning("节点「{Node}」出错，按出错策略跳过继续：{Error}", node.DisplayName, reason);
+                        run.SetMessage($"节点「{node.DisplayName}」出错已跳过：{reason}");
+                        succeeded = true;
+                        break;
+                    }
+
+                    if (policy.Kind == ErrorPolicyKind.PauseForOperator)
+                    {
+                        Report(run, node, path, NodeRunStatus.Failed, attempt, reason, null);
+                        var choice = await AskOperatorAsync(run, node, path, reason, ctx).ConfigureAwait(false);
+                        if (choice == "retry")
+                        {
+                            await WaitGatesAsync(run, ctx).ConfigureAwait(false);   // 流程原本就被人暂停着：等继续了再重试
+                            attempt = 0;
+                            plan = null;
+                            continue;
+                        }
+                        if (choice == "skip")
+                        {
+                            Report(run, node, path, NodeRunStatus.Skipped, attempt, "有人选择了跳过：" + reason, null);
+                            succeeded = true;
+                            break;
+                        }
+                        throw new FlowAbortedByOperatorException(node.DisplayName, Unwrap(ex));
+                    }
+
+                    // Abort，或重试次数用完
+                    Report(run, node, path, NodeRunStatus.Failed, attempt, reason, null);
+                    if (ex is FlowNodeFailedException) throw;   // 里层节点的错，保留最初出错的节点
+                    throw new FlowNodeFailedException(node.NodeId, node.DisplayName, path, ex);
+                }
+            }
+        }
+        finally
+        {
+            if (succeeded && parentSeq != null)
+                run.Frames.End(frame, parentSeq, s => s.Index = Math.Max(s.Index, index + 1));
+            else
+                run.Frames.End(frame);
+            if (isCommand) Control.SaveCheckpointNow(run);
+        }
+
+        if (!ctx.ResumeInBackground) run.NodeCompleted();
+    }
+
+    private static Exception Unwrap(Exception ex) => ex is FlowNodeFailedException f && f.InnerException != null ? Unwrap(f.InnerException) : ex;
+
+    /// <summary>暂停闸门 + 「别的分支在等待」闸门（旧引擎的 _pauseEvent / _userInteractionPauseEvent）。只在节点之间检查。</summary>
+    public async Task WaitGatesAsync(FlowRun run, NodeContext ctx)
+    {
+        while (true)
+        {
+            await run.PauseGate.WaitAsync(ctx.Soft).ConfigureAwait(false);
+            if (!ctx.ExemptFromWaitBlocks && Options.PauseOtherBranchesDuringWaits)
+                await run.WaitBlocks.WaitAsync(ctx.Soft).ConfigureAwait(false);
+            if (run.PauseGate.IsOpen) return;
+        }
+    }
+
+    private async Task<string?> AskOperatorAsync(FlowRun run, FlowNode node, string path, string reason, NodeContext ctx)
+    {
+        var paused = await Control.PauseForOperatorAsync(run).ConfigureAwait(false);
+        string? choice = null;
+        try
+        {
+        using (var handle = Interactions.Open(run.RunId, node.NodeId, InteractionKind.ErrorDecision,
+                   $"「{node.DisplayName}」出错了", $"{reason}\n流程已暂停，请选择怎么处理。", null,
+                   new[]
+                   {
+                       new InteractionOptionDto("retry", "重试这个节点", false),
+                       new InteractionOptionDto("skip", "跳过这个节点，继续往下", false),
+                       new InteractionOptionDto("abort", "中止流程（设备进入安全态）", false),
+                   },
+                   new Dictionary<string, object?> { ["path"] = path, ["error"] = reason }))
+        {
+            choice = await handle.Response.WaitAsync(ctx.Soft).ConfigureAwait(false);
+        }
+        }
+        finally
+        {
+            // 选了重试 / 跳过，或者等的时候别的分支走到了结束节点：设备恢复（停止时状态已经是 Stopping，这里不会恢复）。
+            // 选了中止：设备由出错收尾进入安全态。
+            if (paused && choice != "abort") await Control.ResumeAfterOperatorAsync(run).ConfigureAwait(false);
+        }
+        return choice;
+    }
+
+    public void Report(FlowRun run, FlowNode node, string path, NodeRunStatus status, int attempt, string? error, IReadOnlyDictionary<string, object?>? outputs)
+        => run.ReportNode(new NodeStatusChangedDto(run.RunId, node.NodeId, node.DisplayName, path, status, Time.GetLocalNow(), error, attempt, outputs));
+
+    // ---- 后台分支 ----
+
+    /// <summary>后台跑一段（后台循环、不等待的并行分支）。里面出了没被出错策略接住的错，整个运行中止。</summary>
+    public void StartBackground(FlowRun run, string what, Func<Task> body)
+    {
+        var task = Task.Run(async () =>
+        {
+            try
+            {
+                await body().ConfigureAwait(false);
+            }
+            catch (OperationCanceledException) when (run.StopRequested || run.EndRequested)
+            {
+                Logger.LogInformation("后台分支「{What}」随流程停止 / 结束", what);
+            }
+            catch (Exception ex)
+            {
+                Logger.LogError(ex, "后台分支「{What}」出错，流程中止", what);
+                run.Fail(ex);
+            }
+        });
+        run.TrackBackground(task);
+    }
+
+    /// <summary>已经不需要结果的任务（比如超时后被取消的并行分支）：只等它结束，出的错记日志。</summary>
+    public void TrackAbandoned(FlowRun run, Task task, string what)
+    {
+        var observed = task.ContinueWith(t =>
+        {
+            if (t.IsFaulted) Logger.LogWarning(t.Exception?.GetBaseException(), "已放弃的「{What}」结束时出错", what);
+        }, TaskScheduler.Default);
+        run.TrackBackground(observed);
+    }
+
+    /// <summary>可取消的延时（Runtime 计时，测试时可以快进）。</summary>
+    public Task DelayAsync(TimeSpan delay, CancellationToken ct)
+        => delay <= TimeSpan.Zero ? Task.CompletedTask : Task.Delay(delay, Time, ct);
+}

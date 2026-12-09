@@ -1,0 +1,81 @@
+using System.Diagnostics;
+using DevicePlugins.Devices;
+using MaxChemical.Contracts;
+using Microsoft.Extensions.Logging;
+
+namespace MaxChemical.Runtime.Core.Flows.Execution;
+
+/// <summary>
+/// 设备命令（旧引擎 ExecuteDeviceCommandAsync）。设备经注册表找，不再从画布要。
+/// 参数 = 驱动命令的参数模板 + 节点覆盖值；优先调用 AsyncAction，只有同步 Action 的放到线程池执行。
+///
+/// 驱动的命令不能中途取消：停止 / 出错中止时最多再等 CommandGraceSeconds，还没做完就不再等（命令仍在驱动里跑，日志里记下）。
+/// 结束节点不打断设备命令。
+/// </summary>
+internal sealed class DeviceCommandExecutor : INodeExecutor
+{
+    public async Task<IReadOnlyDictionary<string, object?>?> ExecuteAsync(NodeExecution x)
+    {
+        var node = (DeviceCommandNode)x.Node;
+        var ex = x.Executor;
+        var label = x.Run.Flow.DeviceDisplayNames.TryGetValue(node.DeviceId, out var dn) ? $"{dn}({node.DeviceId})" : node.DeviceId;
+
+        if (!ex.Devices.TryGetDevice(node.DeviceId, out var device))
+            throw new InvalidOperationException($"设备 {label} 不在设备注册表里（被卸载了？）");
+
+        var command = device.Commands?.FirstOrDefault(c => c.Name == node.CommandName)
+                      ?? throw new InvalidOperationException($"设备 {label} 不支持命令「{node.CommandName}」");
+        if (command.AsyncAction == null && command.Action == null)
+            throw new InvalidOperationException($"设备命令「{command.Name}」既没有 Action 也没有 AsyncAction");
+
+        var input = CommandParameters.Build(command, node.Parameters);
+        ex.Logger.LogInformation("执行设备命令开始：节点「{Node}」设备 {Device} 命令 {Command} 参数 {Params}",
+            node.DisplayName, label, command.Name, CommandParameters.Format(input));
+
+        ex.Control.SaveCheckpointNow(x.Run);   // 命令发出前落盘：断电后知道这条命令可能已经发出去了
+        var sw = Stopwatch.StartNew();
+        // 驱动的 AsyncAction 在第一个 await 之前可能做同步的通讯，放到线程池里，不占执行器的线程
+        var work = command.AsyncAction != null
+            ? Task.Run(() => command.AsyncAction(input))
+            : Task.Run(() => command.Action!(input));
+
+        DeviceParameters output;
+        try
+        {
+            output = await work.WaitAsync(x.Ctx.Hard).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException) when (x.Ctx.Hard.IsCancellationRequested && !work.IsCompleted)
+        {
+            var grace = TimeSpan.FromSeconds(Math.Max(0, ex.Options.CommandGraceSeconds));
+            if (await Task.WhenAny(work, Task.Delay(grace)).ConfigureAwait(false) != work)
+            {
+                ex.Logger.LogWarning("流程停止：设备 {Device} 的命令 {Command} {Seconds} 秒内没做完，不再等它（命令仍在驱动里执行）",
+                    label, command.Name, grace.TotalSeconds);
+                ex.TrackAbandoned(x.Run, work, $"{label} {command.Name}");
+            }
+            else if (work.IsCompletedSuccessfully)
+            {
+                // 停止期间命令还是做完了：记下来（Runtime 关闭时，续跑就不会再发一遍）
+                Completed(x, node, command.Name, work.Result);
+            }
+            throw;
+        }
+        sw.Stop();
+
+        var values = Completed(x, node, command.Name, output);
+        x.Ctx.Hard.ThrowIfCancellationRequested();
+        ex.Logger.LogInformation("执行设备命令完成：节点「{Node}」设备 {Device} 命令 {Command} 用时 {Ms}ms 输出 {Output}",
+            node.DisplayName, label, command.Name, sw.ElapsedMilliseconds, CommandParameters.Format(output));
+        return values;
+    }
+
+    /// <summary>命令做完：记下输出，马上标记做完并落盘（在看停止之前）——断电 / Runtime 关闭后续跑不会再发一遍（比如加料）。</summary>
+    private static Dictionary<string, object?> Completed(NodeExecution x, DeviceCommandNode node, string command, DeviceParameters output)
+    {
+        var values = CommandParameters.ToDictionary(output);
+        x.Run.RecordOutput(node.DeviceId, command, values, x.Executor.Time.GetLocalNow());
+        x.Run.Frames.Update(x.Frame, f => f.Phase = RunFrame.Done);
+        x.Executor.Control.SaveCheckpointNow(x.Run);
+        return values;
+    }
+}

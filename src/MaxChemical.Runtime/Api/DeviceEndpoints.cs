@@ -1,6 +1,7 @@
 using MaxChemical.Contracts;
 using MaxChemical.Runtime.Core.Channels;
 using MaxChemical.Runtime.Core.Devices;
+using MaxChemical.Runtime.Core.Flows;
 using MaxChemical.Runtime.Core.Tags;
 
 namespace MaxChemical.Runtime.Api;
@@ -48,9 +49,15 @@ public static class DeviceEndpoints
             return Results.Ok(results[0]);
         });
 
-        // 急停：所有设备进入安全态。以后加权限时这个只要求「操作员」，不要求控制权（架构 4.8.1）。
-        api.MapPost("/emergency-stop", (SafeStateService safeState, CancellationToken ct) =>
-            safeState.EnterSafeStateAsync(SafeStateRequestReason.Manual, null, ct));
+        // 急停：先让正在运行的流程停下（不再发新命令），所有设备进入安全态，再等流程收尾。
+        // 以后加权限时这个只要求「操作员」，不要求控制权（架构 4.8.1）。
+        api.MapPost("/emergency-stop", async (SafeStateService safeState, FlowRuntime flows, CancellationToken ct) =>
+        {
+            var run = flows.CancelForEmergency();
+            var results = await safeState.EnterSafeStateAsync(SafeStateRequestReason.Manual, null, ct);
+            if (run != null) await flows.WaitFinishedAsync(run);
+            return results;
+        });
 
         api.MapGet("/channels", (ChannelManager channels) => channels.GetAll());
 

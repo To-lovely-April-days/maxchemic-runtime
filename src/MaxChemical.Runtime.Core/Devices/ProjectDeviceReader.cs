@@ -6,7 +6,7 @@ namespace MaxChemical.Runtime.Core.Devices;
 /// <summary>
 /// 从工艺存档（.mcp，旧程序 ProjectDocument 的 System.Text.Json 序列化，属性名 PascalCase）里读出画布上的设备。
 /// 只读 CanvasDesign.Devices[].{DeviceId, DeviceName, DeviceType, Parameters}，布局信息不管。
-/// 流程运行时（下一步）做 FlowCompiler 时会有完整的存档模型，这里先只取设备。
+/// 流程部分由 Flows.ProjectArchive 读。
 /// </summary>
 public static class ProjectDeviceReader
 {
@@ -14,9 +14,13 @@ public static class ProjectDeviceReader
     {
         using var stream = File.OpenRead(path);
         using var doc = JsonDocument.Parse(stream, new JsonDocumentOptions { AllowTrailingCommas = true, CommentHandling = JsonCommentHandling.Skip });
+        return Read(doc.RootElement);
+    }
 
+    public static IReadOnlyList<DeviceInstanceConfig> Read(JsonElement root)
+    {
         var result = new List<DeviceInstanceConfig>();
-        if (!doc.RootElement.TryGetProperty("CanvasDesign", out var canvas) ||
+        if (!root.TryGetProperty("CanvasDesign", out var canvas) ||
             !canvas.TryGetProperty("Devices", out var devices) ||
             devices.ValueKind != JsonValueKind.Array)
         {

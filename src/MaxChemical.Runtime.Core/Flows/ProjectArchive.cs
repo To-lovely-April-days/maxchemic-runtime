@@ -1,0 +1,151 @@
+using System.Text.Json;
+using MaxChemical.Contracts;
+using MaxChemical.Runtime.Core.Devices;
+
+namespace MaxChemical.Runtime.Core.Flows;
+
+/// <summary>
+/// 工艺存档（.mcp）里和运行有关的部分：画布上的设备、流程节点树。
+/// 存档是旧程序 ProjectDocument 的 System.Text.Json 序列化；旧程序读档时属性名不区分大小写，这里也一样。
+/// 节点属性（LogicCommandProperties 等）按旧程序 ObjectDictionaryConverter 的规则转成普通值：
+/// 字符串、int / double、bool、null、嵌套字典、列表。
+/// </summary>
+public sealed class ProjectArchive
+{
+    public string? ProjectId { get; init; }
+    public string? ProjectName { get; init; }
+    public string FlowId { get; init; } = "";
+    public string FlowName { get; init; } = "";
+    public IReadOnlyList<DeviceInstanceConfig> Devices { get; init; } = Array.Empty<DeviceInstanceConfig>();
+    /// <summary>设备 ID → 画布上的显示名（「泵#1」）。</summary>
+    public IReadOnlyDictionary<string, string> DeviceDisplayNames { get; init; } = new Dictionary<string, string>();
+    public IReadOnlyList<ArchiveNode> Nodes { get; init; } = Array.Empty<ArchiveNode>();
+    public IReadOnlyDictionary<string, object?> FlowProperties { get; init; } = new Dictionary<string, object?>();
+
+    private static readonly JsonDocumentOptions DocOptions = new() { AllowTrailingCommas = true, CommentHandling = JsonCommentHandling.Skip };
+
+    public static ProjectArchive Load(string path)
+    {
+        using var stream = File.OpenRead(path);
+        using var doc = JsonDocument.Parse(stream, DocOptions);
+        return From(doc.RootElement);
+    }
+
+    public static ProjectArchive Parse(string json)
+    {
+        using var doc = JsonDocument.Parse(json, DocOptions);
+        return From(doc.RootElement);
+    }
+
+    public static ProjectArchive From(JsonElement root)
+    {
+        if (root.ValueKind != JsonValueKind.Object)
+            throw new FormatException("存档内容不是 JSON 对象");
+
+        var devices = ProjectDeviceReader.Read(root);
+        var names = new Dictionary<string, string>(StringComparer.Ordinal);
+        foreach (var d in devices)
+            if (!string.IsNullOrEmpty(d.Name)) names[d.Id] = d.Name!;
+
+        var flow = Prop(root, "FlowDesign");
+        var nodes = new List<ArchiveNode>();
+        if (flow is { } f && Prop(f, "CommandNodes") is { ValueKind: JsonValueKind.Array } list)
+            nodes.AddRange(list.EnumerateArray().Select(ReadNode));
+
+        return new ProjectArchive
+        {
+            ProjectId = Str(root, "Id"),
+            ProjectName = Str(root, "Name"),
+            FlowId = (flow is { } f1 ? Str(f1, "Id") : null) ?? Str(root, "Id") ?? "flow",
+            FlowName = (flow is { } f2 ? Str(f2, "Name") : null) ?? Str(root, "Name") ?? "流程",
+            Devices = devices,
+            DeviceDisplayNames = names,
+            Nodes = nodes,
+            FlowProperties = flow is { } f3 && Prop(f3, "FlowProperties") is { ValueKind: JsonValueKind.Object } fp ? ReadDict(fp) : new Dictionary<string, object?>(),
+        };
+    }
+
+    private static ArchiveNode ReadNode(JsonElement e)
+    {
+        var overrides = new Dictionary<string, string>(StringComparer.Ordinal);
+        if (Prop(e, "ParameterOverrides") is { ValueKind: JsonValueKind.Object } po)
+        {
+            foreach (var p in po.EnumerateObject())
+            {
+                var raw = DeviceInstanceFactory.ToRaw(p.Value);
+                if (raw != null) overrides[p.Name] = raw;
+            }
+        }
+
+        var children = new List<ArchiveNode>();
+        if (Prop(e, "Children") is { ValueKind: JsonValueKind.Array } ch)
+            children.AddRange(ch.EnumerateArray().Select(ReadNode));
+
+        return new ArchiveNode
+        {
+            NodeId = Str(e, "NodeId") ?? "",
+            DisplayName = Str(e, "DisplayName") ?? "",
+            CommandType = Str(e, "CommandType"),
+            DeviceCommandName = Str(e, "DeviceCommandName"),
+            BoundDeviceId = Str(e, "BoundDeviceId"),
+            BoundDeviceName = Str(e, "BoundDeviceName"),
+            ParameterOverrides = overrides,
+            LogicCommandType = Str(e, "LogicCommandType"),
+            LogicCommandName = Str(e, "LogicCommandName"),
+            LogicProperties = Prop(e, "LogicCommandProperties") is { ValueKind: JsonValueKind.Object } lp ? ReadDict(lp) : new Dictionary<string, object?>(),
+            ExecutionProperties = Prop(e, "ExecutionProperties") is { ValueKind: JsonValueKind.Object } xp ? ReadDict(xp) : new Dictionary<string, object?>(),
+            Children = children,
+        };
+    }
+
+    /// <summary>属性名不区分大小写地取（旧程序读档用 PropertyNameCaseInsensitive）。</summary>
+    internal static JsonElement? Prop(JsonElement e, string name)
+    {
+        if (e.ValueKind != JsonValueKind.Object) return null;
+        if (e.TryGetProperty(name, out var v)) return v;
+        foreach (var p in e.EnumerateObject())
+            if (string.Equals(p.Name, name, StringComparison.OrdinalIgnoreCase)) return p.Value;
+        return null;
+    }
+
+    private static string? Str(JsonElement e, string name)
+        => Prop(e, name) is { ValueKind: JsonValueKind.String } v ? v.GetString() : null;
+
+    /// <summary>和旧程序 ObjectDictionaryConverter 一样：数字能放进 int 就是 int，否则 double。</summary>
+    internal static Dictionary<string, object?> ReadDict(JsonElement obj)
+    {
+        var d = new Dictionary<string, object?>(StringComparer.Ordinal);
+        foreach (var p in obj.EnumerateObject()) d[p.Name] = ToPlain(p.Value);
+        return d;
+    }
+
+    internal static object? ToPlain(JsonElement v) => v.ValueKind switch
+    {
+        JsonValueKind.String => v.GetString(),
+        JsonValueKind.Number => v.TryGetInt32(out var i) ? (object)i : v.GetDouble(),
+        JsonValueKind.True => true,
+        JsonValueKind.False => false,
+        JsonValueKind.Object => ReadDict(v),
+        JsonValueKind.Array => v.EnumerateArray().Select(ToPlain).ToList(),
+        _ => null,
+    };
+}
+
+/// <summary>存档里的一个流程节点（FlowCommandNodeData），只留执行要用的字段。</summary>
+public sealed class ArchiveNode
+{
+    public string NodeId { get; init; } = "";
+    public string DisplayName { get; init; } = "";
+    /// <summary>"DeviceCommand" 或 "LogicCommand"（旧存档也可能没写，按其它字段判断）。</summary>
+    public string? CommandType { get; init; }
+    public string? DeviceCommandName { get; init; }
+    public string? BoundDeviceId { get; init; }
+    public string? BoundDeviceName { get; init; }
+    public IReadOnlyDictionary<string, string> ParameterOverrides { get; init; } = new Dictionary<string, string>();
+    public string? LogicCommandType { get; init; }
+    public string? LogicCommandName { get; init; }
+    public IReadOnlyDictionary<string, object?> LogicProperties { get; init; } = new Dictionary<string, object?>();
+    /// <summary>分支标记：If 子节点的 BranchType（True / False），并行子节点的 BranchIndex，循环子节点的 LoopChildIndex；新加的 ErrorPolicy。</summary>
+    public IReadOnlyDictionary<string, object?> ExecutionProperties { get; init; } = new Dictionary<string, object?>();
+    public IReadOnlyList<ArchiveNode> Children { get; init; } = Array.Empty<ArchiveNode>();
+}

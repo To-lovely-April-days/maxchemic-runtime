@@ -154,24 +154,35 @@ public sealed class DeviceHostService : BackgroundService
     private List<DeviceInstanceConfig> CollectDeployment()
     {
         var options = _options.CurrentValue;
-        var byId = new Dictionary<string, DeviceInstanceConfig>(StringComparer.Ordinal);
-        var order = new List<string>();
+        IReadOnlyList<DeviceInstanceConfig> fromProject = Array.Empty<DeviceInstanceConfig>();
 
-        if (!string.IsNullOrWhiteSpace(options.ProjectFile))
+        if (options.StartupProjectPath() is { } path)
         {
-            var path = Path.IsPathRooted(options.ProjectFile) ? options.ProjectFile : Path.Combine(AppContext.BaseDirectory, options.ProjectFile);
             try
             {
-                foreach (var c in ProjectDeviceReader.Read(path))
-                {
-                    if (byId.TryAdd(c.Id, c)) order.Add(c.Id);
-                }
-                _logger.LogInformation("从工艺存档 {Path} 读到 {Count} 台设备", path, order.Count);
+                fromProject = ProjectDeviceReader.Read(path);
+                _logger.LogInformation("从工艺存档 {Path} 读到 {Count} 台设备", path, fromProject.Count);
             }
             catch (Exception ex)
             {
                 _logger.LogError(ex, "读工艺存档 {Path} 失败，只部署配置里的设备", path);
             }
+        }
+
+        return MergeWithConfigured(fromProject, options);
+    }
+
+    public static string ResolveProjectFile(string file)
+        => Path.IsPathRooted(file) ? file : Path.Combine(AppContext.BaseDirectory, file);
+
+    /// <summary>存档里的设备 + 配置 Devices:Instances 里的设备（ID 相同时配置优先，存档里的顺序在前）。部署接口也用这个。</summary>
+    public static List<DeviceInstanceConfig> MergeWithConfigured(IEnumerable<DeviceInstanceConfig> fromProject, DeviceHostOptions options)
+    {
+        var byId = new Dictionary<string, DeviceInstanceConfig>(StringComparer.Ordinal);
+        var order = new List<string>();
+        foreach (var c in fromProject)
+        {
+            if (byId.TryAdd(c.Id, c)) order.Add(c.Id);
         }
 
         foreach (var instance in options.Instances)

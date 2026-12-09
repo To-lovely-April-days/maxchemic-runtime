@@ -1,8 +1,10 @@
 using MaxChemical.Runtime.Core.Channels;
 using MaxChemical.Runtime.Core.Devices;
+using MaxChemical.Runtime.Core.Flows;
 using MaxChemical.Runtime.Core.Tags;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
 
 namespace MaxChemical.Runtime.Core;
 
@@ -27,6 +29,19 @@ public static class DeviceHostServiceCollectionExtensions
         services.Configure<TagOptions>(configuration.GetSection(TagOptions.Section));
         services.AddSingleton<TagStore>();
         services.AddHostedService<DeviceTagBridge>();
+        return services;
+    }
+
+    /// <summary>注册流程运行时（架构 4.4）。要在 AddDeviceHost 之后调用：启动时设备已经部署好，关闭时先于设备宿主停下。</summary>
+    public static IServiceCollection AddFlowRuntime(this IServiceCollection services, IConfiguration configuration)
+    {
+        services.Configure<FlowOptions>(configuration.GetSection(FlowOptions.Section));
+        services.TryAddSingleton(TimeProvider.System);
+        services.AddSingleton<IFlowDevices, RegistryFlowDevices>();
+        services.AddSingleton<InteractionManager>();
+        services.AddSingleton<CheckpointStore>();
+        services.AddSingleton<FlowRuntime>();
+        services.AddHostedService<FlowRuntimeHost>();
         return services;
     }
 }

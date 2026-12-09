@@ -1,0 +1,923 @@
+using System.Security.Cryptography;
+using System.Text;
+using System.Text.Json;
+using DevicePlugins.Devices;
+using MaxChemical.Contracts;
+using MaxChemical.Core;
+using MaxChemical.Runtime.Core.Devices;
+using MaxChemical.Runtime.Core.Flows.Execution;
+using MaxChemical.Runtime.Core.Tags;
+using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Options;
+
+namespace MaxChemical.Runtime.Core.Flows;
+
+/// <summary>API 要按 HTTP 状态码返回的错误（400 请求不对 / 404 没有 / 409 现在不能做）。Message 直接给人看。</summary>
+public sealed class FlowRuntimeException : Exception
+{
+    public FlowRuntimeException(int status, string message) : base(message) => Status = status;
+    public int Status { get; }
+
+    public static FlowRuntimeException BadRequest(string m) => new(400, m);
+    public static FlowRuntimeException NotFound(string m) => new(404, m);
+    public static FlowRuntimeException Conflict(string m) => new(409, m);
+}
+
+/// <summary>
+/// 流程运行时（架构 4.4）：持有当前部署（存档 + 编译好的流程），管理运行（同一时间只允许一个），
+/// 处理暂停 / 继续 / 停止，出错收尾，写检查点，Runtime 重启后的恢复。
+/// 运行状态通过事件发出去（RunChanged、NodeStatusChanged、ProgressChanged、VariableChanged），由 Runtime 推给 SignalR；
+/// 引擎不等任何客户端。变量写到 Tag「var.变量名」，运行状态写到「sys.run.*」。
+/// </summary>
+public sealed class FlowRuntime : IRunObserver, IFlowRunControl
+{
+    private readonly IFlowDevices _devices;
+    private readonly InteractionManager _interactions;
+    private readonly CheckpointStore _checkpoints;
+    private readonly TagStore _tags;
+    private readonly TimeProvider _time;
+    private readonly IOptionsMonitor<FlowOptions> _options;
+    private readonly IOptionsMonitor<DeviceHostOptions> _deviceOptions;
+    private readonly ILogger<FlowRuntime> _logger;
+    private readonly FlowExecutor _executor;
+    private readonly FlowCompiler _compiler = new();
+    private readonly SemaphoreSlim _gate = new(1, 1);
+    private readonly SemaphoreSlim _checkpointSignal = new(0, 1);
+    private readonly object _historyLock = new();
+    private readonly List<FlowRun> _history = new();
+    private readonly Func<IReadOnlyList<DeviceInstanceConfig>, CancellationToken, Task<IReadOnlyList<string>>> _loadDevices;
+    private Deployment? _deployment;
+    private volatile FlowRun? _current;
+    private int _deployCounter;
+    private volatile bool _checkpointFrozen;
+
+    public FlowRuntime(
+        IFlowDevices devices,
+        IDeviceRegistry registry,
+        InteractionManager interactions,
+        CheckpointStore checkpoints,
+        TagStore tags,
+        TimeProvider time,
+        IOptionsMonitor<FlowOptions> options,
+        IOptionsMonitor<DeviceHostOptions> deviceOptions,
+        ILoggerFactory loggerFactory)
+    {
+        _devices = devices;
+        _interactions = interactions;
+        _checkpoints = checkpoints;
+        _tags = tags;
+        _time = time;
+        _options = options;
+        _deviceOptions = deviceOptions;
+        _logger = loggerFactory.CreateLogger<FlowRuntime>();
+        _loadDevices = registry.LoadAsync;
+        _executor = new FlowExecutor(devices, interactions, this, time, options, loggerFactory.CreateLogger("MaxChemical.Runtime.Core.Flows.FlowExecutor"));
+    }
+
+    public event EventHandler<FlowRunDto>? RunChanged;
+    public event EventHandler<NodeStatusChangedDto>? NodeStatusChanged;
+    public event EventHandler<RunProgressDto>? ProgressChanged;
+    public event EventHandler<VariableChangedDto>? VariableChanged;
+
+    private sealed record Deployment(ProjectArchive Archive, FlowCompileResult Compile, string Version, DateTimeOffset At, IReadOnlyList<string> DeviceErrors)
+    {
+        public DeploymentDto ToDto() => new(Archive.ProjectId, Archive.ProjectName, Compile.Flow?.Version, At,
+            Compile.Flow?.NodeCount ?? 0, Compile.Flow?.DeviceIds ?? Array.Empty<string>(), !Compile.HasErrors, Compile.Diagnostics, DeviceErrors);
+    }
+
+    // ================= 部署 =================
+
+    public DeploymentDto? GetDeployment() => _deployment?.ToDto();
+
+    public FlowDefinition? GetFlow() => _deployment?.Compile.Flow;
+
+    /// <summary>
+    /// 部署一份存档：（可选）按存档重新部署设备，再把流程编译成 FlowDefinition。
+    /// 有运行没结束时不允许（设备注册表也会拒绝）。编译有错误时照样保存部署结果（界面要显示错误），但不能运行。
+    /// </summary>
+    /// <param name="rawJson">存档原文：给了就存到 Devices:SavedDeploymentFile，Runtime 重启后按它恢复设备和流程。</param>
+    public async Task<DeploymentDto> DeployAsync(ProjectArchive archive, bool loadDevices, CancellationToken ct, string? rawJson = null)
+    {
+        await _gate.WaitAsync(ct).ConfigureAwait(false);
+        try
+        {
+            if (_current is { IsTerminal: false } run)
+                throw FlowRuntimeException.Conflict($"流程「{run.Flow.Name}」还没结束（{run.State}），现在不能重新部署。请等它结束或停止后再试。");
+
+            IReadOnlyList<string> deviceErrors = Array.Empty<string>();
+            if (loadDevices)
+            {
+                try
+                {
+                    deviceErrors = await _loadDevices(DeviceHostService.MergeWithConfigured(archive.Devices, _deviceOptions.CurrentValue), ct).ConfigureAwait(false);
+                }
+                catch (InvalidOperationException ex)
+                {
+                    throw FlowRuntimeException.Conflict(ex.Message);
+                }
+            }
+
+            if (rawJson != null) SaveDeployment(rawJson);
+
+            var version = $"{Interlocked.Increment(ref _deployCounter)}-{Guid.NewGuid().ToString("N")[..8]}";
+            var result = _compiler.Compile(archive, _devices, version);
+            _deployment = new Deployment(archive, result, version, _time.GetLocalNow(), deviceErrors);
+
+            foreach (var d in result.Diagnostics)
+            {
+                if (d.Severity == FlowDiagnosticSeverity.Error) _logger.LogError("编译流程：{Node} {Message}", d.NodeName, d.Message);
+                else _logger.LogWarning("编译流程：{Node} {Message}", d.NodeName, d.Message);
+            }
+            _logger.LogInformation("已部署流程「{Name}」版本 {Version}：{Nodes} 个节点，{Errors} 个错误，{Warnings} 个警告",
+                result.Flow?.Name ?? archive.FlowName, version, result.Flow?.NodeCount ?? 0,
+                result.Diagnostics.Count(d => d.Severity == FlowDiagnosticSeverity.Error),
+                result.Diagnostics.Count(d => d.Severity == FlowDiagnosticSeverity.Warning));
+            return _deployment.ToDto();
+        }
+        finally
+        {
+            _gate.Release();
+        }
+    }
+
+    private void SaveDeployment(string rawJson)
+    {
+        var file = _deviceOptions.CurrentValue.SavedDeploymentFile;
+        if (string.IsNullOrWhiteSpace(file)) return;
+        var path = DeviceHostService.ResolveProjectFile(file);
+        try
+        {
+            Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+            var tmp = path + ".tmp";
+            File.WriteAllText(tmp, rawJson, Encoding.UTF8);
+            File.Move(tmp, path, overwrite: true);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            // 存不下不影响这次部署，只是重启后要靠配置的 ProjectFile
+            _logger.LogError(ex, "保存部署的存档到 {Path} 失败", path);
+        }
+    }
+
+    // ================= 运行 =================
+
+    public FlowRunDto? Current => _current?.ToDto();
+
+    public IReadOnlyList<FlowRunDto> Runs()
+    {
+        lock (_historyLock) return _history.Select(r => r.ToDto()).Reverse().ToList();
+    }
+
+    public FlowRunDto? GetRun(string runId) => Find(runId)?.ToDto();
+
+    public IReadOnlyDictionary<string, object?>? GetVariables(string runId) => Find(runId)?.Variables;
+
+    private FlowRun? Find(string runId)
+    {
+        if (_current is { } c && (runId == c.RunId || runId == "current")) return c;
+        lock (_historyLock) return _history.FirstOrDefault(r => r.RunId == runId);
+    }
+
+    private FlowRun Get(string runId) => Find(runId) ?? throw FlowRuntimeException.NotFound($"没有运行 {runId}");
+
+    public async Task<FlowRunDto> StartAsync(StartRunRequest request, CancellationToken ct)
+    {
+        await _gate.WaitAsync(ct).ConfigureAwait(false);
+        try
+        {
+            if (_current is { IsTerminal: false } running)
+                throw FlowRuntimeException.Conflict($"流程「{running.Flow.Name}」正在运行（{running.State}），同一时间只能运行一个流程");
+
+            var deployment = _deployment ?? throw FlowRuntimeException.Conflict("还没有部署流程");
+            if (deployment.Compile.Flow is not { } flow)
+                throw FlowRuntimeException.BadRequest("流程有错误，不能运行：" + Summarize(deployment.Compile.Diagnostics));
+
+            if (request.ParameterOverrides is { Count: > 0 } overrides)
+            {
+                var version = deployment.Version + "+" + Hash(overrides);
+                var result = _compiler.Compile(deployment.Archive, _devices, version, overrides);
+                flow = result.Flow ?? throw FlowRuntimeException.BadRequest("参数覆盖后流程有错误：" + Summarize(result.Diagnostics));
+            }
+
+            var lease = _devices.AcquireRunLease($"流程「{flow.Name}」");
+            bool simulation;
+            try
+            {
+                simulation = await PrepareDevicesAsync(flow, request.Simulation, ct).ConfigureAwait(false);
+            }
+            catch
+            {
+                lease.Dispose();
+                throw;
+            }
+
+            var run = new FlowRun(NewRunId(), flow, simulation, _time.GetLocalNow(), recovered: false, this) { Lease = lease };
+            foreach (var (name, raw) in _options.CurrentValue.Variables)
+                run.RestoreVariable(name, raw == null ? null : ExpressionEvaluator.ParseConstant(raw));
+            if (request.Variables != null)
+                foreach (var (name, value) in request.Variables)
+                    run.RestoreVariable(name, CheckpointStore.Plain(value));
+
+            Track(run);
+            _logger.LogInformation("开始运行 {RunId}：流程「{Flow}」版本 {Version}，{Mode}，{Nodes} 个节点",
+                run.RunId, flow.Name, flow.Version, simulation ? "模拟" : "真实设备", flow.NodeCount);
+            run.Completion = Task.Run(() => ExecuteRunAsync(run, null));
+            return run.ToDto();
+        }
+        finally
+        {
+            _gate.Release();
+        }
+    }
+
+    private void Track(FlowRun run)
+    {
+        _current = run;
+        lock (_historyLock)
+        {
+            _history.Add(run);
+            var keep = Math.Max(1, _options.CurrentValue.KeepRuns);
+            while (_history.Count > keep) _history.RemoveAt(0);
+        }
+        StateChanged(run);
+    }
+
+    /// <summary>
+    /// 运行前检查流程用到的设备：都部署了、模拟 / 真实和要求的一致、都连上了（没连上的要求监督器去连，最多等 ConnectTimeoutSeconds）。
+    /// 返回这次运行算不算模拟（用到的设备全是模拟的才算）。
+    /// </summary>
+    private async Task<bool> PrepareDevicesAsync(FlowDefinition flow, bool? requestedSimulation, CancellationToken ct)
+    {
+        string Label(string id) => flow.DeviceDisplayNames.TryGetValue(id, out var n) ? $"{n}({id})" : id;
+
+        var missing = flow.DeviceIds.Where(id => !_devices.GetStatus(id).Exists).ToList();
+        if (missing.Count > 0)
+            throw FlowRuntimeException.BadRequest("流程用到的设备没有部署：" + string.Join("、", missing.Select(Label)));
+
+        if (requestedSimulation is { } want)
+        {
+            var wrong = flow.DeviceIds.Where(id => _devices.GetStatus(id).Simulation != want).ToList();
+            if (wrong.Count > 0)
+                throw FlowRuntimeException.BadRequest(
+                    $"这些设备是按{(want ? "真实设备" : "模拟")}部署的，和要求的{(want ? "模拟" : "真实设备")}模式不一致：{string.Join("、", wrong.Select(Label))}。要换模式请改配置后重新部署。");
+        }
+
+        var notConnected = flow.DeviceIds.Where(id => _devices.GetStatus(id).State != DeviceRuntimeState.Connected).ToList();
+        if (notConnected.Count > 0)
+        {
+            foreach (var id in notConnected) _devices.RequestConnect(id);
+            var deadline = _time.GetUtcNow() + TimeSpan.FromSeconds(Math.Max(0, _options.CurrentValue.ConnectTimeoutSeconds));
+            while (true)
+            {
+                notConnected = notConnected.Where(id => _devices.GetStatus(id).State != DeviceRuntimeState.Connected).ToList();
+                if (notConnected.Count == 0 || _time.GetUtcNow() >= deadline) break;
+                await Task.Delay(TimeSpan.FromMilliseconds(250), _time, ct).ConfigureAwait(false);
+            }
+            if (notConnected.Count > 0)
+                throw FlowRuntimeException.BadRequest("这些设备没连上，不能开始：" + string.Join("、", notConnected.Select(id =>
+                {
+                    var s = _devices.GetStatus(id);
+                    return $"{Label(id)}（{s.State}{(string.IsNullOrEmpty(s.LastError) ? "" : "：" + s.LastError)}）";
+                })));
+        }
+
+        if (flow.DeviceIds.Count == 0) return requestedSimulation ?? _deviceOptions.CurrentValue.Simulation;
+        return flow.DeviceIds.All(id => _devices.GetStatus(id).Simulation);
+    }
+
+    /// <summary>
+    /// 运行的主体：执行 → 等后台分支 → 按结果收尾（完成 / 停止 / 出错）。
+    /// 收尾时先释放运行租约、作废交互请求、删检查点，最后才发出终态：客户端看到「已完成」时马上就能重新部署 / 开始。
+    /// </summary>
+    private async Task ExecuteRunAsync(FlowRun run, ResumePlan? plan)
+    {
+        using var scope = _logger.BeginScope(new Dictionary<string, object?> { ["RunId"] = run.RunId });
+        (FlowRunState State, string Message, string? Error) outcome;
+        try
+        {
+            if (plan == null) await NotifyLifecycleAsync(run, d => d.OnFlowStartedAsync(new FlowStartContext
+            {
+                FlowName = run.Flow.Name,
+                StartTime = run.StartedAt.LocalDateTime,
+                ExpectedNodeCount = run.Flow.NodeCount,
+            }), "开始").ConfigureAwait(false);
+
+            run.TrySetState(FlowRunState.Running, FlowRunState.Starting, FlowRunState.Recovering);
+            await _executor.RunAsync(run, plan).ConfigureAwait(false);
+            await run.WaitBackgroundAsync(null, Grace()).ConfigureAwait(false);
+
+            if (run.Fatal is { } fatal) throw fatal;
+            if (run.StopRequested) throw new OperationCanceledException();
+            BeginFinishing(run);
+            outcome = await CompleteAsync(run).ConfigureAwait(false);
+        }
+        catch (Exception ex)
+        {
+            if (_checkpointFrozen && run.StopRequested)
+            {
+                // Runtime 正在关闭：不算结束，检查点留着，下次启动时恢复
+                _logger.LogWarning("Runtime 关闭，运行 {RunId} 中断，下次启动时可以恢复", run.RunId);
+                await run.WaitBackgroundAsync(Grace()).ConfigureAwait(false);
+                return;
+            }
+
+            var fatal = run.Fatal ?? (ex is OperationCanceledException && (run.StopRequested || run.EndRequested) ? null : ex);
+            if (fatal != null || run.StopRequested) BeginFinishing(run);
+            if (fatal == null && run.StopRequested)
+            {
+                await run.WaitBackgroundAsync(Grace()).ConfigureAwait(false);
+                outcome = (FlowRunState.Stopped, run.StopReason ?? "流程被停止", null);
+                _logger.LogInformation("运行 {RunId} 已停止：{Reason}，完成 {Done}/{Total} 个节点", run.RunId, run.StopReason, run.CompletedNodes, run.TotalNodes);
+            }
+            else if (fatal == null)
+            {
+                await run.WaitBackgroundAsync(null, Grace()).ConfigureAwait(false);
+                BeginFinishing(run);
+                outcome = await CompleteAsync(run).ConfigureAwait(false);
+            }
+            else
+            {
+                outcome = await FailAsync(run, fatal).ConfigureAwait(false);
+            }
+        }
+
+        Release(run);
+        run.Finish(outcome.State, outcome.Message, outcome.Error, _time.GetLocalNow());
+    }
+
+    /// <summary>运行结束前的清理：作废交互请求、释放运行租约、删检查点（之后不再写）。</summary>
+    private void Release(FlowRun run)
+    {
+        run.Finalizing = true;
+        _interactions.CancelRun(run.RunId);
+        run.Lease?.Dispose();
+        run.Lease = null;
+        DeleteCheckpoint();
+    }
+
+    /// <summary>运行要结束了：删检查点（之后不再写）。删不掉（文件被占用）只记日志，不能让运行卡在非终态。</summary>
+    private void DeleteCheckpoint()
+    {
+        try
+        {
+            _checkpoints.Save(() => null);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            _logger.LogError(ex, "删除检查点文件失败：下次启动时会提示恢复这个已经结束的运行，请选安全停止");
+        }
+    }
+
+    /// <summary>开始收尾：从这时起不再写检查点，并删掉它（收尾期间断电，不再提示续跑一个已经结束的流程）。</summary>
+    private void BeginFinishing(FlowRun run)
+    {
+        run.Finalizing = true;
+        DeleteCheckpoint();
+    }
+
+    private TimeSpan Grace() => TimeSpan.FromSeconds(Math.Max(5, _options.CurrentValue.CommandGraceSeconds + 5));
+
+    private async Task<(FlowRunState, string, string?)> CompleteAsync(FlowRun run)
+    {
+        var message = run.EndRequested ? "流程按结束节点正常结束" : "流程执行完成";
+        _logger.LogInformation("运行 {RunId} 完成：{Message}，{Done}/{Total} 个节点", run.RunId, message, run.CompletedNodes, run.TotalNodes);
+        await NotifyLifecycleAsync(run, d => d.OnFlowCompletedAsync(new FlowCompletionContext
+        {
+            IsSuccessful = true,
+            FlowName = run.Flow.Name,
+            CompletionTime = DateTime.Now,
+            Duration = _time.GetLocalNow() - run.StartedAt,
+        }), "完成").ConfigureAwait(false);
+        return (FlowRunState.Completed, message, null);
+    }
+
+    /// <summary>出错中止：停下所有分支 → （配置开着时）流程用到的设备进入安全态 → 通知设备。</summary>
+    private async Task<(FlowRunState, string, string?)> FailAsync(FlowRun run, Exception error)
+    {
+        run.Fail(error);
+        run.PauseGate.Open();
+        run.WaitBlocks.ReleaseAll();
+        _logger.LogError(error, "运行 {RunId} 出错中止，完成 {Done}/{Total} 个节点", run.RunId, run.CompletedNodes, run.TotalNodes);
+        await run.WaitBackgroundAsync(Grace()).ConfigureAwait(false);
+
+        var failed = error as FlowNodeFailedException;
+        if (_options.CurrentValue.SafeStateOnError && run.Flow.DeviceIds.Count > 0)
+        {
+            try
+            {
+                await _devices.EnterSafeStateAsync(SafeStateRequestReason.FlowAborted, run.Flow.DeviceIds, CancellationToken.None).ConfigureAwait(false);
+            }
+            catch (Exception ex)
+            {
+                _logger.LogError(ex, "流程出错后让设备进入安全态出错");
+            }
+        }
+
+        await NotifyLifecycleAsync(run, d => d.OnFlowFailedAsync(new FlowFailureContext
+        {
+            IsSuccessful = false,
+            FlowName = run.Flow.Name,
+            CompletionTime = DateTime.Now,
+            Duration = _time.GetLocalNow() - run.StartedAt,
+            ErrorMessage = error.Message,
+            Exception = error,
+            FailedNodeId = failed?.NodeId ?? "",
+            FailedNodeName = failed?.DisplayName ?? "",
+        }), "失败").ConfigureAwait(false);
+        return (FlowRunState.Error, error.Message, error.GetBaseException().Message);
+    }
+
+    /// <summary>通知流程用到的、实现了 IFlowLifecycleAware 的设备（旧引擎 NotifyFlowStarted / Completed / Failed）。一台出错不影响别的。</summary>
+    private async Task NotifyLifecycleAsync(FlowRun run, Func<IFlowLifecycleAware, Task<bool>> call, string what)
+    {
+        var targets = run.Flow.DeviceIds
+            .Select(id => _devices.TryGetDevice(id, out var d) ? (id, d as IFlowLifecycleAware) : (id, null))
+            .Where(t => t.Item2 != null)
+            .ToList();
+        if (targets.Count == 0) return;
+
+        await Task.WhenAll(targets.Select(async t =>
+        {
+            try
+            {
+                var ok = await call(t.Item2!).WaitAsync(TimeSpan.FromSeconds(30)).ConfigureAwait(false);
+                if (!ok) _logger.LogWarning("设备 {Id} 处理流程{What}通知返回失败", t.id, what);
+            }
+            catch (Exception ex)
+            {
+                _logger.LogError(ex, "通知设备 {Id} 流程{What}出错", t.id, what);
+            }
+        })).ConfigureAwait(false);
+    }
+
+    // ================= 暂停 / 继续 / 停止 =================
+
+    public async Task<FlowRunDto> PauseAsync(string runId)
+    {
+        var run = Get(runId);
+        await run.ControlLock.WaitAsync().ConfigureAwait(false);
+        try
+        {
+            if (!run.TrySetState(FlowRunState.Pausing, FlowRunState.Running))
+                throw FlowRuntimeException.Conflict($"流程现在是 {run.State}，不能暂停");
+            await PauseCoreAsync(run).ConfigureAwait(false);
+            return run.ToDto();
+        }
+        finally
+        {
+            run.ControlLock.Release();
+        }
+    }
+
+    public async Task<FlowRunDto> ResumeAsync(string runId)
+    {
+        var run = Get(runId);
+        await run.ControlLock.WaitAsync().ConfigureAwait(false);
+        try
+        {
+            if (!run.TrySetState(FlowRunState.Resuming, FlowRunState.Paused))
+                throw FlowRuntimeException.Conflict($"流程现在是 {run.State}，不能继续");
+            await ResumeCoreAsync(run).ConfigureAwait(false);
+            return run.ToDto();
+        }
+        finally
+        {
+            run.ControlLock.Release();
+        }
+    }
+
+    /// <summary>旧引擎 PauseAsync：节点之间停住，同时暂停有活跃状态的设备（泵、加热……）。</summary>
+    private async Task PauseCoreAsync(FlowRun run)
+    {
+        run.PauseGate.Close();
+        _logger.LogInformation("暂停运行 {RunId}，同时暂停设备的活跃状态", run.RunId);
+        var targets = _devices.All().Where(d => SafeHasActiveStates(d.Device)).ToList();
+        await ForEachDeviceAsync(targets, d => d.PauseAllActiveStatesAsync(), "暂停", TimeSpan.FromSeconds(_options.CurrentValue.StopDevicesTimeoutSeconds)).ConfigureAwait(false);
+        run.TrySetState(FlowRunState.Paused, FlowRunState.Pausing);
+    }
+
+    private async Task ResumeCoreAsync(FlowRun run)
+    {
+        _logger.LogInformation("继续运行 {RunId}，同时恢复设备的暂停状态", run.RunId);
+        await ForEachDeviceAsync(_devices.All(), d => d.ResumeAllPausedStatesAsync(), "恢复", TimeSpan.FromSeconds(_options.CurrentValue.StopDevicesTimeoutSeconds)).ConfigureAwait(false);
+        if (run.TrySetState(FlowRunState.Running, FlowRunState.Resuming)) run.PauseGate.Open();
+    }
+
+    private static bool SafeHasActiveStates(IDevice d)
+    {
+        try { return d.ActiveStates?.Any() == true; }
+        catch (Exception) { return true; }   // 读不出来就当有，暂停一下没坏处
+    }
+
+    /// <summary>停止：所有分支停下，设备停下（StopAllActiveStates），等运行收尾。</summary>
+    public async Task<FlowRunDto> StopAsync(string runId, string? reason = null)
+    {
+        var run = Get(runId);
+        if (BeginStop(run, reason ?? "流程被人停止"))
+            await StopDevicesAsync().ConfigureAwait(false);
+        await WaitFinishedAsync(run).ConfigureAwait(false);
+        return run.ToDto();
+    }
+
+    /// <summary>急停：先让当前运行停下（不调度新命令），设备的安全态由调用方（SafeStateService）做。</summary>
+    public FlowRun? CancelForEmergency()
+    {
+        if (_current is not { IsTerminal: false } run) return null;
+        BeginStop(run, "急停");
+        return run;
+    }
+
+    public async Task WaitFinishedAsync(FlowRun run)
+    {
+        if (run.Completion is not { } done) return;
+        try
+        {
+            await done.WaitAsync(Grace() + TimeSpan.FromSeconds(15)).ConfigureAwait(false);
+        }
+        catch (TimeoutException)
+        {
+            _logger.LogWarning("运行 {RunId} 停止后迟迟没有收尾（还有设备命令没返回？）", run.RunId);
+        }
+    }
+
+    private bool BeginStop(FlowRun run, string reason)
+    {
+        if (!run.TrySetState(FlowRunState.Stopping, FlowRunState.Starting, FlowRunState.Running, FlowRunState.Pausing,
+                FlowRunState.Paused, FlowRunState.Resuming, FlowRunState.Recovering))
+            return false;
+        run.StopReason = reason;
+        _logger.LogInformation("停止运行 {RunId}：{Reason}", run.RunId, reason);
+        run.WaitBlocks.ReleaseAll();
+        run.PauseGate.Open();
+        run.StopCts.Cancel();
+        return true;
+    }
+
+    /// <summary>旧引擎 StopAsync：所有设备 StopAllActiveStates，并行做，限时。</summary>
+    private Task StopDevicesAsync()
+        => ForEachDeviceAsync(_devices.All(), d => d.StopAllActiveStatesAsync(), "停止", TimeSpan.FromSeconds(_options.CurrentValue.StopDevicesTimeoutSeconds));
+
+    private async Task ForEachDeviceAsync(IReadOnlyList<(string Id, IDevice Device)> devices, Func<IDevice, Task<bool>> call, string what, TimeSpan timeout)
+    {
+        if (devices.Count == 0) return;
+        var results = await Task.WhenAll(devices.Select(async d =>
+        {
+            try
+            {
+                var ok = await call(d.Device).WaitAsync(timeout).ConfigureAwait(false);
+                if (!ok) _logger.LogWarning("设备 {Id} {What}活跃状态返回失败", d.Id, what);
+                return ok;
+            }
+            catch (Exception ex)
+            {
+                _logger.LogError(ex, "设备 {Id} {What}活跃状态出错", d.Id, what);
+                return false;
+            }
+        })).ConfigureAwait(false);
+        _logger.LogInformation("设备{What}完成：{Ok}/{Total}", what, results.Count(r => r), results.Length);
+    }
+
+    // ---- 执行器用的运行控制 ----
+
+    Task IFlowRunControl.RequestStopAsync(FlowRun run, string reason)
+    {
+        if (BeginStop(run, reason))
+            _ = StopDevicesAsync();   // 不在这里等：调用方就在运行里面，等运行收尾会卡死自己
+        return Task.CompletedTask;
+    }
+
+    async Task<bool> IFlowRunControl.PauseForOperatorAsync(FlowRun run)
+    {
+        await run.ControlLock.WaitAsync().ConfigureAwait(false);
+        try
+        {
+            if (!run.TrySetState(FlowRunState.Pausing, FlowRunState.Running)) return false;
+            await PauseCoreAsync(run).ConfigureAwait(false);
+            return true;
+        }
+        finally
+        {
+            run.ControlLock.Release();
+        }
+    }
+
+    async Task IFlowRunControl.ResumeAfterOperatorAsync(FlowRun run)
+    {
+        await run.ControlLock.WaitAsync().ConfigureAwait(false);
+        try
+        {
+            if (run.TrySetState(FlowRunState.Resuming, FlowRunState.Paused)) await ResumeCoreAsync(run).ConfigureAwait(false);
+        }
+        finally
+        {
+            run.ControlLock.Release();
+        }
+    }
+
+    // ================= 启动 / 恢复 / 关闭 =================
+
+    /// <summary>Runtime 启动时：编译上次部署的存档（没有就用配置的 ProjectFile；设备已由设备宿主按同一份存档部署好）。</summary>
+    public async Task DeployStartupProjectAsync(CancellationToken ct)
+    {
+        if (_deviceOptions.CurrentValue.StartupProjectPath() is not { } path) return;
+        try
+        {
+            await DeployAsync(ProjectArchive.Load(path), loadDevices: false, ct).ConfigureAwait(false);
+        }
+        catch (Exception ex) when (ex is IOException or JsonException or FormatException or UnauthorizedAccessException)
+        {
+            _logger.LogError(ex, "启动时读工艺存档 {Path} 失败，没有部署流程", path);
+        }
+    }
+
+    /// <summary>
+    /// Runtime 启动时：发现上次没做完的运行，进入 Recovering（架构 4.4.7）。绝不自动续跑：
+    /// 先按配置处理设备（默认进入安全态），再发一个交互请求，等人选「从中断的节点续跑 / 从下一个节点续跑 / 安全停止」。
+    /// </summary>
+    public Task RecoverAsync(CancellationToken ct)
+    {
+        var cp = _checkpoints.Load();
+        if (cp == null) return Task.CompletedTask;
+        if (cp.State is FlowRunState.Completed or FlowRunState.Stopped or FlowRunState.Error)
+        {
+            _checkpoints.Delete();
+            return Task.CompletedTask;
+        }
+
+        var run = new FlowRun(cp.RunId, cp.Flow, cp.Simulation, cp.StartedAt, recovered: true, this);
+        foreach (var (name, value) in cp.Variables) run.RestoreVariable(name, value);
+        run.RestoreOutputs(cp.Outputs);
+        run.RestoreProgress(cp.CompletedNodes, cp.TotalNodes);
+        run.Lease = _devices.AcquireRunLease($"流程「{cp.Flow.Name}」（等待恢复）");
+        Track(run);
+
+        var interrupted = cp.Frames.Where(f => f.Kind == FrameKind.Node)
+            .Where(n => !cp.Frames.Any(o => o.Kind == FrameKind.Node && o.Path.StartsWith(n.Path + "/", StringComparison.Ordinal)))
+            .Select(f => f.DisplayName ?? f.NodeId ?? f.Path).ToList();
+        _logger.LogWarning("发现上次没做完的运行 {RunId}（流程「{Flow}」，{Saved} 保存）：正在执行 {Nodes}。等人选择续跑还是安全停止。",
+            cp.RunId, cp.Flow.Name, cp.SavedAt, string.Join("、", interrupted));
+
+        // 设备这时多半还在连接（监督器刚启动）：在后台先等它们连上再进安全态，不卡 Runtime 启动
+        run.Completion = Task.Run(async () =>
+        {
+            var holdErrors = await HoldDevicesForRecoveryAsync(cp.Flow, run.StopCts.Token).ConfigureAwait(false);
+            await RecoveryLoopAsync(run, cp, interrupted, holdErrors).ConfigureAwait(false);
+        });
+        return Task.CompletedTask;
+    }
+
+    /// <returns>没能进入安全态的设备（写进恢复请求的提示里）。</returns>
+    private async Task<IReadOnlyList<string>> HoldDevicesForRecoveryAsync(FlowDefinition flow, CancellationToken ct)
+    {
+        var o = _options.CurrentValue.Recovery;
+        List<string> targets;
+        if (string.Equals(o.HoldMode, "Hold", StringComparison.OrdinalIgnoreCase)) return Array.Empty<string>();
+        if (string.Equals(o.HoldMode, "Listed", StringComparison.OrdinalIgnoreCase))
+        {
+            var listed = o.SafeStateDevices.ToHashSet(StringComparer.OrdinalIgnoreCase);
+            targets = flow.DeviceIds.Where(id => listed.Contains(id) || listed.Contains(_devices.GetStatus(id).TypeName)).ToList();
+        }
+        else
+        {
+            targets = flow.DeviceIds.ToList();
+        }
+        targets = targets.Where(id => _devices.GetStatus(id).Exists).ToList();
+        if (targets.Count == 0) return Array.Empty<string>();
+
+        try
+        {
+            // 先等设备连上（最多 ConnectTimeoutSeconds），没连上的命令发不出去
+            foreach (var id in targets.Where(id => _devices.GetStatus(id).State != DeviceRuntimeState.Connected)) _devices.RequestConnect(id);
+            var deadline = _time.GetUtcNow() + TimeSpan.FromSeconds(Math.Max(0, _options.CurrentValue.ConnectTimeoutSeconds));
+            while (targets.Any(id => _devices.GetStatus(id).State != DeviceRuntimeState.Connected) && _time.GetUtcNow() < deadline)
+                await Task.Delay(TimeSpan.FromMilliseconds(250), _time, ct).ConfigureAwait(false);
+
+            var results = await _devices.EnterSafeStateAsync(SafeStateRequestReason.Recovery, targets, ct).ConfigureAwait(false);
+            return results.Where(r => !r.Succeeded).Select(r => $"{r.DeviceId}（{r.Error}）").ToList();
+        }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested)
+        {
+            return Array.Empty<string>();
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "恢复前让设备进入安全态出错");
+            return new[] { "安全态处理出错：" + ex.Message };
+        }
+    }
+
+    private async Task RecoveryLoopAsync(FlowRun run, RunCheckpoint cp, IReadOnlyList<string> interrupted, IReadOnlyList<string> holdErrors)
+    {
+        string? lastError = null;
+        try
+        {
+            while (true)
+            {
+                var missing = cp.Flow.DeviceIds.Where(id => !_devices.GetStatus(id).Exists).ToList();
+                var options = new List<InteractionOptionDto>();
+                // 上次正在停止的运行只能安全停止
+                if (missing.Count == 0 && cp.State != FlowRunState.Stopping)
+                {
+                    options.Add(new InteractionOptionDto("resume-here", "从中断的节点续跑（这个节点重新执行）", false));
+                    options.Add(new InteractionOptionDto("resume-next", "从下一个节点续跑（跳过中断的节点）", false));
+                }
+                options.Add(new InteractionOptionDto("safe-stop", "安全停止（设备进入安全态，不再继续）", false));
+
+                var message = $"Runtime 上次在 {cp.SavedAt:yyyy-MM-dd HH:mm:ss} 中断，流程「{cp.Flow.Name}」当时正在执行：" +
+                              (interrupted.Count > 0 ? string.Join("、", interrupted) : "（节点之间）") +
+                              "。设备命令不一定能重复执行（比如加料），请确认现场状态后再选。";
+                if (cp.State == FlowRunState.Stopping) message += "\n上次中断时流程正在停止，只能安全停止。";
+                if (missing.Count > 0) message += $"\n这些设备现在没有部署，只能安全停止：{string.Join("、", missing)}。";
+                if (holdErrors.Count > 0) message += $"\n这些设备没能进入安全态，请到现场确认：{string.Join("、", holdErrors)}。";
+                if (lastError != null) message += $"\n上次续跑没能开始：{lastError}";
+
+                string? choice;
+                using (var handle = _interactions.Open(run.RunId, null, InteractionKind.Recovery, "上次的流程没有做完", message, null, options,
+                           new Dictionary<string, object?>
+                           {
+                               ["savedAt"] = cp.SavedAt,
+                               ["interruptedNodes"] = interrupted,
+                               ["completedNodes"] = cp.CompletedNodes,
+                               ["totalNodes"] = cp.TotalNodes,
+                           }))
+                {
+                    choice = await handle.Response.WaitAsync(run.StopCts.Token).ConfigureAwait(false);
+                }
+
+                if (choice is "resume-here" or "resume-next")
+                {
+                    try
+                    {
+                        await PrepareDevicesAsync(run.Flow, run.Simulation, run.StopCts.Token).ConfigureAwait(false);
+                    }
+                    catch (FlowRuntimeException ex)
+                    {
+                        lastError = ex.Message;
+                        _logger.LogWarning("续跑没能开始：{Error}", ex.Message);
+                        continue;
+                    }
+
+                    var plan = new ResumePlan(cp.Frames, choice == "resume-next" ? ResumeMode.NextNode : ResumeMode.AtNode);
+                    if (cp.EndRequested) run.RequestEnd();
+                    _logger.LogInformation("运行 {RunId} 续跑（{Mode}）", run.RunId, plan.Mode);
+                    await ExecuteRunAsync(run, plan).ConfigureAwait(false);
+                    return;
+                }
+
+                await SafeStopRecoveredAsync(run, "恢复时选择了安全停止").ConfigureAwait(false);
+                return;
+            }
+        }
+        catch (OperationCanceledException) when (run.StopRequested)
+        {
+            if (_checkpointFrozen) return;   // Runtime 又关了：检查点留着
+            await SafeStopRecoveredAsync(run, run.StopReason ?? "流程被停止").ConfigureAwait(false);
+        }
+    }
+
+    private async Task SafeStopRecoveredAsync(FlowRun run, string reason)
+    {
+        try
+        {
+            if (run.Flow.DeviceIds.Count > 0)
+                await _devices.EnterSafeStateAsync(SafeStateRequestReason.Recovery, run.Flow.DeviceIds, CancellationToken.None).ConfigureAwait(false);
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "安全停止时让设备进入安全态出错");
+        }
+        Release(run);
+        run.Finish(FlowRunState.Stopped, reason, null, _time.GetLocalNow());
+        _logger.LogInformation("运行 {RunId} 已安全停止：{Reason}", run.RunId, reason);
+    }
+
+    /// <summary>
+    /// Runtime 关闭：最后写一次检查点，然后冻结检查点（之后各分支退出时不再改写它）、停下运行。
+    /// 不算结束：下次启动时恢复。设备的安全态由设备宿主在关闭时做。
+    /// </summary>
+    public async Task ShutdownAsync()
+    {
+        if (_current is not { IsTerminal: false } run) return;
+        _checkpointFrozen = true;
+        _checkpoints.Freeze(run.State == FlowRunState.Recovering || run.Finalizing ? null : () => run.ToCheckpoint(_time.GetLocalNow()));
+        _logger.LogWarning("Runtime 关闭：运行 {RunId} 中断（检查点已保存）", run.RunId);
+        run.StopReason = "Runtime 关闭";
+        run.WaitBlocks.ReleaseAll();
+        run.PauseGate.Open();
+        run.StopCts.Cancel();
+        if (run.Completion is { } done)
+        {
+            try { await done.WaitAsync(Grace()).ConfigureAwait(false); }
+            catch (TimeoutException) { _logger.LogWarning("关闭时运行 {RunId} 没能及时停下", run.RunId); }
+        }
+        run.Lease?.Dispose();
+    }
+
+    // ================= 检查点 =================
+
+    /// <summary>后台循环：运行有变化时写检查点（合并太快的变化）。由 FlowRuntimeHost 调用。</summary>
+    public async Task RunCheckpointWriterAsync(CancellationToken ct)
+    {
+        while (!ct.IsCancellationRequested)
+        {
+            try
+            {
+                await _checkpointSignal.WaitAsync(ct).ConfigureAwait(false);
+                await Task.Delay(Math.Max(0, _options.CurrentValue.CheckpointMinIntervalMs), ct).ConfigureAwait(false);
+                SaveCheckpoint();
+            }
+            catch (OperationCanceledException) when (ct.IsCancellationRequested)
+            {
+                break;
+            }
+            catch (Exception ex)
+            {
+                _logger.LogError(ex, "写检查点出错");
+            }
+        }
+    }
+
+    void IFlowRunControl.SaveCheckpointNow(FlowRun run)
+    {
+        if (!ReferenceEquals(run, _current)) return;
+        try
+        {
+            if (_checkpointFrozen)
+                _checkpoints.MarkDoneWhileFrozen(run.Frames.Snapshot().Where(f => f.Kind == FrameKind.Node && f.Phase == RunFrame.Done).Select(f => f.Path).ToList());
+            else
+                SaveCheckpoint();
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or NotSupportedException)
+        {
+            _logger.LogError(ex, "写检查点出错（流程照常执行，但这时断电可能无法正确恢复）");
+        }
+    }
+
+    private void SaveCheckpoint()
+    {
+        if (_checkpointFrozen) return;
+        var run = _current;
+        if (run == null || run.State == FlowRunState.Recovering) return;   // 等待恢复时保留原来的检查点
+        _checkpoints.Save(() => run.IsTerminal || run.Finalizing ? null : run.ToCheckpoint(_time.GetLocalNow()));
+    }
+
+    // ================= IRunObserver =================
+
+    public void StateChanged(FlowRun run)
+    {
+        var dto = run.ToDto();
+        Raise(RunChanged, dto);
+        var now = _time.GetLocalNow();
+        _tags.Write("sys.run.state", dto.State.ToString(), now, TagQuality.Good, new TagMeta(DisplayName: "流程状态"));
+        _tags.Write("sys.run.id", dto.RunId, now, TagQuality.Good, new TagMeta(DisplayName: "运行 ID"));
+        _tags.Write("sys.run.flow", dto.FlowName, now, TagQuality.Good, new TagMeta(DisplayName: "流程"));
+        ((IRunObserver)this).CheckpointNeeded(run);
+    }
+
+    void IRunObserver.NodeStatus(FlowRun run, NodeStatusChangedDto e) => Raise(NodeStatusChanged, e);
+
+    void IRunObserver.Progress(FlowRun run)
+    {
+        var total = run.TotalNodes;
+        var pct = total == 0 ? 0 : Math.Min(100, 100.0 * run.CompletedNodes / total);
+        Raise(ProgressChanged, new RunProgressDto(run.RunId, run.CompletedNodes, total, Math.Round(pct, 1)));
+        _tags.Write("sys.run.progress", Math.Round(pct, 1), _time.GetLocalNow(), TagQuality.Good, new TagMeta(DisplayName: "流程进度", Unit: "%"));
+    }
+
+    void IRunObserver.Variable(FlowRun run, string name, object? value, string? nodeId)
+    {
+        var now = _time.GetLocalNow();
+        Raise(VariableChanged, new VariableChangedDto(run.RunId, name, value, now, nodeId));
+        _tags.Write("var." + name, value is DateTime dt ? dt.ToString("O") : value, now, TagQuality.Good, new TagMeta(DisplayName: name));
+    }
+
+    void IRunObserver.CheckpointNeeded(FlowRun run)
+    {
+        if (_checkpointFrozen || !ReferenceEquals(run, _current)) return;
+        try { _checkpointSignal.Release(); }
+        catch (SemaphoreFullException) { /* 已经有一次写入在排队，会把这次的变化一起写进去 */ }
+    }
+
+    private void Raise<T>(EventHandler<T>? handler, T args)
+    {
+        try { handler?.Invoke(this, args); }
+        catch (Exception ex) { _logger.LogError(ex, "流程事件的订阅方出错"); }
+    }
+
+    // ================= 小工具 =================
+
+    private string NewRunId() => $"run-{_time.GetLocalNow():yyyyMMdd-HHmmss}-{Guid.NewGuid().ToString("N")[..6]}";
+
+    private static string Hash(IReadOnlyDictionary<string, string> overrides)
+    {
+        var text = string.Join("\n", overrides.OrderBy(p => p.Key, StringComparer.Ordinal).Select(p => p.Key + "=" + p.Value));
+        return Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(text)))[..8].ToLowerInvariant();
+    }
+
+    private static string Summarize(IReadOnlyList<FlowDiagnosticDto> diagnostics)
+    {
+        var errors = diagnostics.Where(d => d.Severity == FlowDiagnosticSeverity.Error).ToList();
+        var shown = errors.Take(5).Select(d => d.NodeName != null ? $"「{d.NodeName}」{d.Message}" : d.Message);
+        return string.Join("；", shown) + (errors.Count > 5 ? $"……共 {errors.Count} 个错误" : "");
+    }
+}

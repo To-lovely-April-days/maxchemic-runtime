@@ -31,7 +31,7 @@ TaskScheduler.UnobservedTaskException += (_, e) =>
 };
 
 builder.Host.UseWindowsService(o => o.ServiceName = "MaxChemical Runtime");
-// 关闭时要先让设备进入安全态、再断开（每台最多 10 秒，并行做），留足时间
+// 关闭时先停流程（保存检查点），再让设备进入安全态、断开（每台最多 10 秒，并行做），留足时间
 builder.Services.Configure<HostOptions>(o => o.ShutdownTimeout = TimeSpan.FromSeconds(45));
 
 builder.Services.ConfigureHttpJsonOptions(o => o.SerializerOptions.Converters.Add(new JsonStringEnumConverter()));
@@ -39,8 +39,10 @@ builder.Services.AddSignalR().AddJsonProtocol(o => o.PayloadSerializerOptions.Co
 builder.Services.AddSingleton(new RuntimeClock(DateTimeOffset.Now));
 
 builder.Services.AddDeviceHost(builder.Configuration);
+builder.Services.AddFlowRuntime(builder.Configuration);   // 要在 AddDeviceHost 之后：启动时设备已部署，关闭时先停流程
 builder.Services.AddHostedService<DeviceEventBroadcaster>();
 builder.Services.AddHostedService<TagBroadcaster>();
+builder.Services.AddHostedService<FlowEventBroadcaster>();
 
 var app = builder.Build();
 
@@ -54,6 +56,7 @@ app.MapGet("/api/v1/status", (RuntimeClock clock, IConfiguration cfg, IOptionsMo
     StartedAt: clock.StartedAt));
 
 app.MapDeviceEndpoints();
+app.MapFlowEndpoints();
 app.MapHub<RuntimeHub>("/hubs/runtime");
 
 try

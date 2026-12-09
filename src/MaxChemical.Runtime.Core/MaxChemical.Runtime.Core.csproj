@@ -14,6 +14,10 @@
   </ItemGroup>
 
   <ItemGroup>
+    <InternalsVisibleTo Include="MaxChemical.Runtime.Tests" />
+  </ItemGroup>
+
+  <ItemGroup>
     <ProjectReference Include="..\MaxChemical.Contracts\MaxChemical.Contracts.csproj" />
     <ProjectReference Include="..\Devices\DevicePlugins\DevicePlugins.csproj" />
   </ItemGroup>

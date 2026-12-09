@@ -12,6 +12,8 @@ namespace MaxChemical.Runtime.Hubs;
 ///   DeviceStatusChanged / DevicesChanged / ChannelHealthChanged —— 设备和通道状态（推给所有连接）
 ///   TagsRemoved(string[])            —— 设备被卸载 / 重新部署，这些 Tag 没了（推给所有连接）
 ///   RuntimeHeartbeat(RuntimeHeartbeatDto) —— 每 5 秒一次，收不到就说明和 Runtime 失联了
+///   RunStateChanged / NodeStatusChanged / ProgressChanged / VariableChanged —— 流程运行（推给所有连接，见 FlowEventBroadcaster）
+///   InteractionRequested / InteractionResolved —— 交互请求（倒计时、条件确认、出错处理、恢复）
 ///   合并 TagsUpdated 时按 Timestamp，只用比手里更新的值。
 ///
 /// 客户端 → 服务端：
