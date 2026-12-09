@@ -21,8 +21,6 @@ public static class DriverDiscovery
     {
         ["PhMeter_TouchScreen"] = "驱动自己开串口（仪器持续推流，用独立线程一直读），不经字节通道",
         ["WaterQualityMeter_UART"] = "驱动自己开串口（要控制 DTR/RTS、自己做帧重同步），不经字节通道",
-        ["PeristalticPumps_CY"] = "驱动自己开串口，协议是占位的（往串口写 GBK 文本「开启指令」），待确认是否还要",
-        ["SampleReactorDevice"] = "示例驱动：读数是随机数，待确认是否删除",
         ["PenMeter_BLE"] = "蓝牙经外部代理进程 MaxChemical.Ble.Proxy.exe，测试台模拟不了",
     };
 

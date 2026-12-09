@@ -11,7 +11,8 @@ using MaxChemical.Logging;
 
 namespace SampleReactorDevice.Devices.Samples
 {
-    [Export(typeof(IDevice))]
+    // 不再导出为插件（2026-12）：这是示例驱动，「读取状态」返回的是随机数，导出的话会被当成真实读数显示。
+    // 代码先留着，确认没用后再删。要恢复就加回 [Export(typeof(IDevice))]。
     public class SampleReactorDevice : Device
     {
         private SerialPort _serialPort;

@@ -46,7 +46,7 @@ uvicorn app.main:app --port 5090
 1. ~~**`MaxChemical.Core` 去掉 WPF 依赖**~~（已完成）：`Region.cs` 改用 Core 自带的 `LayoutPoint/LayoutSize/LayoutRect`（JSON 形状和原来一样，旧 `.mcp` 照常读），`LogMessageCache` 改成不依赖界面的线程安全实现，Core / Logging 改为 `net8.0`，Runtime 已引用 `DevicePlugins`。**还没在 Windows 上 `dotnet build` 验证。**
 2. ~~两个驱动多余的 `using System.Windows.Input`~~（已删）：`SiliconCarbideChip_ModbusRTU`、`TwoLiquidOneGasFeedSystem_ModbusRTU`。
 3. ~~设备宿主~~（已写完，**还没在 Windows 上编译和跑过**）：设备注册表、通道（串口常开、ZLAN 网关常开 TCP、Modbus TCP 常开连接）、监督器（退避重连、Faulted、连接检查）、安全态（`ISafeStateCapable`，没实现的退回 `StopAllActiveStatesAsync`）。还没做的：网关绑定从 MySQL 读、手动执行设备命令的接口（等控制权）、通讯中断时自动进安全态的策略。
-   - 驱动整理（第一批）：Modbus TCP 地址映射搬到 `src/MaxChemical.Runtime/config/modbus-tcp-map.json`，由 Runtime 的 `ModbusTcpChannel` 接管（旧的 `ModbusTcpConnectionManager` 已删）；PLC 映射可在配置里给；两个控制回路的 `async void` 改成不重入；`Shutdown`/`Dispose` 里的同步等待加了上限；串口占用登记（`SerialPortOwnership`）。
+   - 驱动整理（第一批）：Modbus TCP 地址映射搬到 `src/MaxChemical.Runtime/config/modbus-tcp-map.json`，由 Runtime 的 `ModbusTcpChannel` 接管（旧的 `ModbusTcpConnectionManager` 已删）；PLC 映射可在配置里给；两个控制回路的 `async void` 改成不重入；`Shutdown`/`Dispose` 里的同步等待加了上限；串口占用登记（`SerialPortOwnership`）。两个占位驱动 `PeristalticPumps_CY`（协议没实现）、`SampleReactorDevice`（读数是随机数）不再导出为插件，代码暂留。
    - 驱动测试台先在 `driver-baseline` 标签（重构前）上录基线：`pwsh scripts/record-driver-baseline.ps1`，再 `dotnet test tests/MaxChemical.Devices.Tests` 比对。
 4. 实时数据中心 Tag Store + SignalR 推送（4.3、4.8.2）。
 5. 流程运行时：`.mcp` 存档编译成 `FlowDefinition`，执行器、交互请求、出错策略、检查点（4.4）。

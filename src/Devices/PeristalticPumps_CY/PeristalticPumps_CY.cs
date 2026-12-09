@@ -16,7 +16,9 @@ using MaxChemical.Logging;
 
 namespace PeristalticPumps_CY
 {
-    [Export(typeof(IDevice))]
+    // 不再导出为插件（2026-12）：这是占位驱动，协议没实现——往串口写的是 GBK 文本「开启指令」之类，
+    // 读数解析的是自编格式。导出的话它会作为正式设备出现在驱动列表里。代码先留着，确认没用后再删。
+    // 要恢复就加回 [Export(typeof(IDevice))]，同时从测试台 DriverDiscovery.Unsafe 里处理它。
     public class PeristalticPumps_CY : Device, IControllableDevice, IFlowLifecycleAware
     {
         /// <summary>可监控参数白名单:声明了的才出现在监控界面并被自动采集,
