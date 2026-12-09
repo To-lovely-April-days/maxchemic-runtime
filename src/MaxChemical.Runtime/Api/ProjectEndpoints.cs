@@ -7,7 +7,7 @@ namespace MaxChemical.Runtime.Api;
 
 /// <summary>
 /// 项目（工艺存档）接口（架构 4.8.1）。存档放在 Projects:Folder 文件夹里，格式和旧程序一样。
-/// 以后加权限时：读是「已登录」，存 / 新建 / 删 / 部署是「工艺员」。
+/// 读要登录；存 / 新建 / 删要工艺员（只能在现场工作站），部署要操作员 + 控制权（ApiGate 查）。
 /// </summary>
 public static class ProjectEndpoints
 {
@@ -21,8 +21,9 @@ public static class ProjectEndpoints
         api.MapGet("/projects/{id}", (string id, ProjectStore store) =>
             store.Read(id) is { } json ? Results.Text(json, "application/json") : Problem(404, $"没有项目「{id}」"));
 
-        api.MapPut("/projects/{id}", async (string id, HttpRequest request, ProjectStore store) =>
+        api.MapPut("/projects/{id}", async (string id, HttpContext http, HttpRequest request, ProjectStore store) =>
         {
+            http.Target(id);
             using var reader = new StreamReader(request.Body);
             var json = await reader.ReadToEndAsync();
             try
@@ -36,9 +37,10 @@ public static class ProjectEndpoints
             }
         });
 
-        api.MapPost("/projects", (CreateProjectRequest body, ProjectStore store) =>
+        api.MapPost("/projects", (HttpContext http, CreateProjectRequest body, ProjectStore store) =>
         {
             var id = store.Create(body.Name);
+            http.Target(id);
             return Results.Created($"/api/v1/projects/{Uri.EscapeDataString(id)}", new { id });
         });
 
@@ -47,8 +49,9 @@ public static class ProjectEndpoints
             store.Delete(id) ? Results.NoContent() : Problem(404, $"没有项目「{id}」"));
 
         // 部署这个项目：按存档重新部署设备、编译流程（和 POST /deployment 一样，只是存档从项目文件夹里取）
-        api.MapPost("/projects/{id}/deploy", async (string id, ProjectStore store, FlowRuntime flows, CancellationToken ct) =>
+        api.MapPost("/projects/{id}/deploy", async (string id, HttpContext http, ProjectStore store, FlowRuntime flows, CancellationToken ct) =>
         {
+            http.Target(id);
             if (store.Read(id) is not { } json) return Problem(404, $"没有项目「{id}」");
             ProjectArchive archive;
             try

@@ -1,0 +1,417 @@
+using System.Net;
+using System.Text;
+using System.Text.Json;
+using MaxChemical.Contracts;
+using MaxChemical.Runtime.Core.Accounts;
+using MaxChemical.Runtime.Core.Audit;
+using MaxChemical.Runtime.Core.Control;
+
+namespace MaxChemical.Runtime.Api;
+
+/// <summary>一个写接口是什么：要什么权限、要不要控制权、审计里叫什么。</summary>
+public sealed record RouteInfo(string Key, WriteKind Kind, ControlScope? Scope, string Action, bool Audit = true);
+
+/// <summary>
+/// 所有 /api/v1 和 /hubs 请求先过这里（架构 4.5、4.10）：
+/// 1. 认人：Authorization: Bearer &lt;token&gt;（实时连接也可以用 ?access_token=）。没登录 401「先登录」。
+///    不用登录的：/auth/status、/auth/setup、/auth/login、/status、/system/health；急停在现场工作站上不登录也能按。
+/// 2. 写操作：必须先改密码的只能改密码；角色不够 403「没有这个权限」；控制权不在你这 403「没有控制权」；
+///    要写原因的没写 400；要签名的核对签名密码（没设 409、不对 403、锁住 423、没给 428）。
+/// 3. AuditMiddleware 在外面一层，把每个写请求的结果记进审计。
+/// 拒绝时的 problem 带 code，界面按它分辨：login-required、no-permission、no-control、must-change-password、
+/// reason-required、sign-required、sign-password-not-set、sign-wrong、sign-locked。
+/// </summary>
+public static class ApiGate
+{
+    public const string SessionKey = "mc.session";
+    public const string BodyKey = "mc.body";
+    public const string SignatureKey = "mc.signature";
+    public const string RouteKey = "mc.route";
+
+    public static SessionInfo? AuthSession(this HttpContext http) => http.Items.TryGetValue(SessionKey, out var s) ? s as SessionInfo : null;
+
+    public static SessionInfo RequireSession(this HttpContext http)
+        => http.AuthSession() ?? throw new AuthException(401, "login-required", "先登录", "先登录");
+
+    public static Origin OriginOf(HttpContext http)
+    {
+        var ip = http.Connection.RemoteIpAddress;
+        var isField = ip == null || IPAddress.IsLoopback(ip);
+        var ipText = ip == null ? "本机" : (ip.IsIPv4MappedToIPv6 ? ip.MapToIPv4() : ip).ToString();
+        var terminal = http.Request.Headers["X-Terminal-Id"].FirstOrDefault();
+        if (string.IsNullOrWhiteSpace(terminal) || terminal.Length > 64) terminal = null;
+        return new Origin(isField, ipText, terminal);
+    }
+
+    /// <summary>请求正文里的一个字符串字段（已经由网关读过的 JSON）。</summary>
+    public static string? BodyString(this HttpContext http, string name)
+    {
+        if (!http.Items.TryGetValue(BodyKey, out var b) || b is not JsonElement { ValueKind: JsonValueKind.Object } body) return null;
+        foreach (var p in body.EnumerateObject())
+            if (string.Equals(p.Name, name, StringComparison.OrdinalIgnoreCase) && p.Value.ValueKind == JsonValueKind.String)
+                return p.Value.GetString();
+        return null;
+    }
+
+    public static IResult Problem(int status, string code, string title, string detail)
+        => Results.Problem(detail, statusCode: status, title: title, extensions: new Dictionary<string, object?> { ["code"] = code });
+
+    public static IResult Problem(AuthException ex) => Problem(ex.Status, ex.Code, ex.Title, ex.Message);
+
+    private static bool Anonymous(string method, string p)
+        => p is "auth/status" or "auth/setup" or "auth/login" or "system/health" || (p == "status" && HttpMethods.IsGet(method));
+
+    public static IApplicationBuilder UseApiGate(this IApplicationBuilder app)
+        => app.Use(async (http, next) =>
+        {
+            var req = http.Request;
+            var isApi = req.Path.StartsWithSegments("/api/v1", out var rest);
+            var isHub = req.Path.StartsWithSegments("/hubs");
+            if (!isApi && !isHub)
+            {
+                await next();
+                return;
+            }
+
+            var origin = OriginOf(http);
+            var accounts = http.RequestServices.GetRequiredService<AccountService>();
+            string? token = null;
+            var auth = req.Headers.Authorization.FirstOrDefault();
+            if (auth != null && auth.StartsWith("Bearer ", StringComparison.OrdinalIgnoreCase)) token = auth[7..].Trim();
+            else if (isHub) token = req.Query["access_token"].FirstOrDefault();
+            var session = accounts.Authenticate(token, origin);
+            if (session != null) http.Items[SessionKey] = session;
+
+            if (isHub)
+            {
+                if (session == null)
+                {
+                    await Problem(401, "login-required", "先登录", "先登录").ExecuteAsync(http);
+                    return;
+                }
+                await next();
+                return;
+            }
+
+            var p = (rest.Value ?? "").Trim('/');
+            var write = !(HttpMethods.IsGet(req.Method) || HttpMethods.IsHead(req.Method) || HttpMethods.IsOptions(req.Method));
+            if (Anonymous(req.Method, p))
+            {
+                if (write) await ReadBodyAsync(http, p);
+                await next();
+                return;
+            }
+
+            if (!write)
+            {
+                if (session == null)
+                {
+                    await Problem(401, "login-required", "先登录", "先登录").ExecuteAsync(http);
+                    return;
+                }
+                var readKey = p.StartsWith("audit", StringComparison.Ordinal) ? Permissions.AuditRead
+                    : p == "users" || p.StartsWith("users/", StringComparison.Ordinal) ? Permissions.UserManage
+                    : Permissions.View;
+                if (Permissions.Refuse(session.Role, readKey) is { } no)
+                {
+                    await Problem(403, "no-permission", "没有这个权限", no).ExecuteAsync(http);
+                    return;
+                }
+                await next();
+                return;
+            }
+
+            await ReadBodyAsync(http, p);
+            var route = Classify(req.Method, p, http);
+            http.Items[RouteKey] = route;
+
+            if (session == null)
+            {
+                // 安全第一：现场工作站上没登录也能急停
+                if (route.Key == Permissions.EmergencyStop && origin.IsField)
+                {
+                    await next();
+                    return;
+                }
+                await Problem(401, "login-required", "先登录", "先登录").ExecuteAsync(http);
+                return;
+            }
+
+            if (session.MustChangePassword && !p.StartsWith("auth/", StringComparison.Ordinal) && route.Key != Permissions.EmergencyStop)
+            {
+                await Problem(403, "must-change-password", "先改密码", "你用的是一次性密码：先改一个自己的密码再操作").ExecuteAsync(http);
+                return;
+            }
+
+            if (Permissions.Refuse(session.Role, route.Key) is { } refusal)
+            {
+                await Problem(403, "no-permission", "没有这个权限", refusal).ExecuteAsync(http);
+                return;
+            }
+
+            var control = http.RequestServices.GetRequiredService<ControlService>();
+            if (control.Check(ControlEndpoints.CallerOf(http), route.Kind, route.Scope) is { } why)
+            {
+                await Problem(403, "no-control", "没有控制权", why).ExecuteAsync(http);
+                return;
+            }
+
+            if (Permissions.NeedsReason(route.Key) && string.IsNullOrWhiteSpace(http.BodyString("reason")))
+            {
+                await Problem(400, "reason-required", "要写原因", "写一下为什么（会记进审计）").ExecuteAsync(http);
+                return;
+            }
+
+            if (Permissions.NeedsSign(route.Key))
+            {
+                var (password, meaning) = SignatureOf(http);
+                try
+                {
+                    accounts.VerifySignature(session.UserId, password);
+                }
+                catch (AuthException ex)
+                {
+                    await Problem(ex).ExecuteAsync(http);
+                    return;
+                }
+                http.Items[SignatureKey] = new AuditSignatureDto(meaning, session.Name);
+            }
+
+            await next();
+        });
+
+    private static (string? Password, SignatureMeaning Meaning) SignatureOf(HttpContext http)
+    {
+        if (!http.Items.TryGetValue(BodyKey, out var b) || b is not JsonElement { ValueKind: JsonValueKind.Object } body) return (null, SignatureMeaning.Execute);
+        foreach (var p in body.EnumerateObject())
+        {
+            if (!string.Equals(p.Name, "signature", StringComparison.OrdinalIgnoreCase) || p.Value.ValueKind != JsonValueKind.Object) continue;
+            string? password = null;
+            var meaning = SignatureMeaning.Execute;
+            foreach (var q in p.Value.EnumerateObject())
+            {
+                if (string.Equals(q.Name, "password", StringComparison.OrdinalIgnoreCase) && q.Value.ValueKind == JsonValueKind.String) password = q.Value.GetString();
+                if (string.Equals(q.Name, "meaning", StringComparison.OrdinalIgnoreCase) && q.Value.ValueKind == JsonValueKind.String
+                    && Enum.TryParse<SignatureMeaning>(q.Value.GetString(), true, out var m)) meaning = m;
+            }
+            return (password, meaning);
+        }
+        return (null, SignatureMeaning.Execute);
+    }
+
+    /// <summary>小的 JSON 正文先读一遍（签名、原因、选的哪个选项），接口照样能再读。项目存档、部署这类大正文不读。</summary>
+    private static async Task ReadBodyAsync(HttpContext http, string p)
+    {
+        var req = http.Request;
+        if (p.StartsWith("projects", StringComparison.Ordinal) || p is "deployment" or "flows/validate") return;
+        if (req.ContentLength is 0 || req.ContentLength > 256 * 1024) return;
+        if (!req.HasJsonContentType()) return;
+        req.EnableBuffering();
+        try
+        {
+            using var doc = await JsonDocument.ParseAsync(req.Body);
+            http.Items[BodyKey] = doc.RootElement.Clone();
+        }
+        catch (JsonException) { /* 格式不对的交给接口本身报错 */ }
+        finally
+        {
+            req.Body.Position = 0;
+        }
+    }
+
+    /// <summary>写接口 → 权限、控制权、审计里的名字。</summary>
+    public static RouteInfo Classify(string method, string p, HttpContext? http = null)
+    {
+        var parts = p.Split('/');
+        var post = HttpMethods.IsPost(method);
+        var put = HttpMethods.IsPut(method);
+        var delete = HttpMethods.IsDelete(method);
+        RouteInfo R(string key, WriteKind kind, string action, ControlScope? scope = null, bool audit = true) => new(key, kind, scope, action, audit);
+
+        switch (parts[0])
+        {
+            case "emergency-stop":
+                return R(Permissions.EmergencyStop, WriteKind.None, "急停");
+            case "flows" when p == "flows/validate":
+                return R(Permissions.View, WriteKind.None, "校验流程", audit: false);
+            case "auth":
+                return R(Permissions.View, WriteKind.None, (parts.Length > 1 ? parts[1] : "") switch
+                {
+                    "setup" => "建第一个管理员",
+                    "login" => "登录",
+                    "logout" => "退出登录",
+                    "unlock" => "解锁",
+                    "password" => "改登录密码",
+                    "sign-password" => "设签名密码",
+                    _ => "账号操作",
+                });
+            case "users":
+                return R(Permissions.UserManage, WriteKind.None, parts.Length switch
+                {
+                    1 when post => "加人",
+                    2 when put => "改账号资料",
+                    3 when parts[2] == "role" => "改角色",
+                    3 when parts[2] == "reset" => "重设密码",
+                    3 when parts[2] == "disable" => "停用账号",
+                    3 when parts[2] == "enable" => "启用账号",
+                    _ => "管理账号",
+                });
+            case "control":
+                var c = parts.Length > 1 ? parts[^1] : "";
+                return c switch
+                {
+                    "ask" => R(Permissions.ControlAsk, WriteKind.None, "申请控制"),
+                    "cancel" => R(Permissions.View, WriteKind.None, "撤回控制申请"),
+                    "release" => R(Permissions.View, WriteKind.None, "交回控制"),
+                    "grant" => R(Permissions.ControlAnswer, WriteKind.None, "同意远程控制"),
+                    "deny" => R(Permissions.ControlAnswer, WriteKind.None, "没同意远程控制"),
+                    "take-back" => R(Permissions.ControlAnswer, WriteKind.None, "收回控制"),
+                    _ => R(Permissions.ControlAnswer, WriteKind.None, "控制权操作"),
+                };
+            case "projects":
+                if (parts.Length == 3 && parts[2] == "deploy") return R(Permissions.Deploy, WriteKind.Operate, "部署项目");
+                if (post && parts.Length == 1) return R(Permissions.ProjectEdit, WriteKind.Edit, "新建项目");
+                if (put) return R(Permissions.ProjectEdit, WriteKind.Edit, "保存项目");
+                if (delete) return R(Permissions.ProjectEdit, WriteKind.Edit, "删除项目");
+                break;
+            case "deployment":
+                return R(Permissions.Deploy, WriteKind.Operate, "部署项目");
+            case "runs":
+                if (parts.Length == 1) return R(Permissions.RunOperate, WriteKind.Operate, "开始流程");
+                if (parts.Length == 3)
+                    switch (parts[2])
+                    {
+                        case "pause": return R(Permissions.RunOperate, WriteKind.Scoped, "暂停流程", ControlScope.PauseResume);
+                        case "resume": return R(Permissions.RunOperate, WriteKind.Scoped, "接着跑", ControlScope.PauseResume);
+                        case "stop": return R(Permissions.RunStop, WriteKind.Scoped, "停止整个流程", ControlScope.Stop);
+                    }
+                break;
+            case "interactions" when parts.Length == 3 && parts[2] == "respond":
+                // 回复里选「停止」「中止」「安全停止」的，算停止整个流程（要签名、写原因）
+                var option = http?.BodyString("optionId");
+                return option is "stop" or "abort" or "safe-stop"
+                    ? R(Permissions.RunStop, WriteKind.Scoped, "停止整个流程", ControlScope.Stop)
+                    : R(Permissions.Respond, WriteKind.Scoped, "回复等待", ControlScope.Respond);
+            case "devices" when parts.Length >= 3:
+                return parts[2] switch
+                {
+                    "commands" => R(Permissions.DeviceOperate, WriteKind.Operate, "发设备命令"),
+                    "connect" => R(Permissions.DeviceOperate, WriteKind.Operate, "连接设备"),
+                    "disconnect" => R(Permissions.DeviceOperate, WriteKind.Operate, "断开设备"),
+                    "safe-state" => R(Permissions.DeviceOperate, WriteKind.Operate, "让设备进入安全状态"),
+                    _ => R(Permissions.DeviceOperate, WriteKind.Operate, "操作设备"),
+                };
+            case "alarms":
+                if (p == "alarms/rules") return R(Permissions.AlarmRules, WriteKind.Edit, "改报警规则");
+                if (p == "alarms/ack-all") return R(Permissions.AlarmAck, WriteKind.Operate, "确认全部报警");
+                if (parts.Length == 3)
+                    switch (parts[2])
+                    {
+                        case "ack": return R(Permissions.AlarmAck, WriteKind.Operate, "确认报警");
+                        case "shelve": return R(Permissions.AlarmShelve, WriteKind.Operate, "屏蔽报警");
+                        case "unshelve": return R(Permissions.AlarmShelve, WriteKind.Operate, "取消屏蔽报警");
+                    }
+                break;
+        }
+        // 没登记的写操作：按「操作员 + 控制权」处理
+        return R(Permissions.RunOperate, WriteKind.Operate, "其他操作（" + method + " " + p + "）");
+    }
+}
+
+/// <summary>接口往审计里补细节：对象、改了什么、换个说法（同一个请求只记一条）。</summary>
+public static class AuditNote
+{
+    private const string Prefix = "mc.audit.";
+
+    public static void Target(this HttpContext http, string? target) => http.Items[Prefix + "target"] = target;
+    public static void Change(this HttpContext http, string? change) => http.Items[Prefix + "change"] = change;
+    public static void Action(this HttpContext http, string action) => http.Items[Prefix + "action"] = action;
+    public static void Reason(this HttpContext http, string? reason) => http.Items[Prefix + "reason"] = reason;
+    /// <summary>没登录时（登录失败）是谁。</summary>
+    public static void Who(this HttpContext http, string? name) => http.Items[Prefix + "who"] = name;
+    public static void Skip(this HttpContext http) => http.Items[Prefix + "skip"] = true;
+
+    internal static string? Get(HttpContext http, string key) => http.Items.TryGetValue(Prefix + key, out var v) ? v as string : null;
+    internal static bool Skipped(HttpContext http) => http.Items.ContainsKey(Prefix + "skip");
+}
+
+/// <summary>
+/// 每个写请求做完以后记一条审计（架构 4.10）：谁、在哪、做了什么、对什么、原因、改了什么、签名、结果。
+/// 没让做的也记（「没让做：……」），没登录的乱请求（401）不记。写审计出错不影响请求本身。
+/// </summary>
+public static class AuditMiddleware
+{
+    public static IApplicationBuilder UseAudit(this IApplicationBuilder app)
+        => app.Use(async (http, next) =>
+        {
+            var req = http.Request;
+            if (HttpMethods.IsGet(req.Method) || HttpMethods.IsHead(req.Method) || HttpMethods.IsOptions(req.Method)
+                || !req.Path.StartsWithSegments("/api/v1", out var rest))
+            {
+                await next();
+                return;
+            }
+
+            var original = http.Response.Body;
+            using var buffer = new MemoryStream();
+            http.Response.Body = buffer;
+            try
+            {
+                await next();
+            }
+            finally
+            {
+                http.Response.Body = original;
+                buffer.Position = 0;
+                try { Record(http, (rest.Value ?? "").Trim('/'), buffer); }
+                catch (Exception ex) { http.RequestServices.GetRequiredService<ILogger<AuditLog>>().LogError(ex, "记审计出错"); }
+                buffer.Position = 0;
+                await buffer.CopyToAsync(original);
+            }
+        });
+
+    private static void Record(HttpContext http, string p, MemoryStream response)
+    {
+        if (AuditNote.Skipped(http)) return;
+        var route = http.Items.TryGetValue(ApiGate.RouteKey, out var r) && r is RouteInfo ri ? ri : ApiGate.Classify(http.Request.Method, p, http);
+        if (!route.Audit) return;
+        var status = http.Response.StatusCode;
+        var session = http.AuthSession();
+        var who = AuditNote.Get(http, "who");
+        if (session == null && who == null && status == StatusCodes.Status401Unauthorized && !p.StartsWith("auth/", StringComparison.Ordinal)) return;
+
+        var origin = ApiGate.OriginOf(http);
+        var user = session?.AuditUser ?? new AuditUserDto(null, who ?? (origin.IsField ? "没登录（现场）" : "没登录"));
+        var ok = status < 400;
+        string? why = null;
+        if (!ok)
+        {
+            why = $"出错了（{status}）";
+            try
+            {
+                if (response.Length > 0 && response.Length < 64 * 1024)
+                {
+                    using var doc = JsonDocument.Parse(response.ToArray());
+                    if (doc.RootElement.ValueKind == JsonValueKind.Object && doc.RootElement.TryGetProperty("detail", out var d) && d.ValueKind == JsonValueKind.String)
+                        why = d.GetString();
+                }
+            }
+            catch (JsonException) { /* 不是 JSON 就用状态码 */ }
+        }
+        var signature = http.Items.TryGetValue(ApiGate.SignatureKey, out var s) ? s as AuditSignatureDto : null;
+        var reason = AuditNote.Get(http, "reason") ?? http.BodyString("reason");
+        var target = AuditNote.Get(http, "target") ?? DefaultTarget(p);
+        http.RequestServices.GetRequiredService<AuditLog>().Write(new AuditWrite(
+            user, origin.Where, origin.Ip, AuditNote.Get(http, "action") ?? route.Action, target, reason,
+            AuditNote.Get(http, "change"), signature, ok, why));
+    }
+
+    private static string? DefaultTarget(string p)
+    {
+        var parts = p.Split('/');
+        if (parts[0] == "alarms" && parts.Length < 3) return null;   // alarms/rules、alarms/ack-all 没有单个对象
+        return parts.Length >= 2 && parts[0] is "projects" or "devices" or "runs" or "alarms" or "users" or "interactions"
+            ? Uri.UnescapeDataString(parts[1]) + (parts.Length >= 4 && parts[2] == "commands" ? " · " + Uri.UnescapeDataString(parts[3]) : "")
+            : null;
+    }
+}

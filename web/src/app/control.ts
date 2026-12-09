@@ -3,6 +3,7 @@ import type { ControlMeDto, ControlScope, ControlStateDto } from "../api/types";
 import { useLive } from "../api/live";
 import { css } from "../design/css";
 import { t as tt } from "../i18n";
+import { P, roleWhy, useMe } from "./permissions";
 
 /**
  * 控制权（架构 4.5）：同一时间只有一处能操作。规则和 Runtime 的 ControlService.Check 一样，
@@ -12,6 +13,9 @@ import { t as tt } from "../i18n";
  * - 控制在远程：只有那一台远程能做申请过的事（暂停 / 接着跑、回复等待、停止）；别人（包括现场）只能看，现场随时能收回。
  * - 改项目、改规则（编辑）：只有现场能做，和控制在谁手里无关。
  * - 急停：谁都能按，不用控制权。
+ *
+ * 角色（app/permissions.ts）也在这里一起查：why / whyEdit / whyFor 先看角色够不够，再看控制权。
+ * 只能看的账号所有写按钮都是灰的、带锁，鼠标放上去看原因。
  */
 
 export type Scope = ControlScope;
@@ -61,14 +65,26 @@ export type Control = {
   canOperate: boolean;
   /** 能不能做这件事：给 scope 是暂停 / 回复 / 停止，不给是别的操作（开始、调试、确认报警…） */
   can: (scope?: ControlScope) => boolean;
-  /** 不能做时的原因（人话），能做时 null */
-  why: (scope?: ControlScope) => string | null;
-  /** 改项目、改规则：只有现场能做 */
+  /** 不能做时的原因（人话），能做时 null。key 是权限（不给就按 scope 推：暂停 / 接着跑、回复、停止，不给 scope 是「操作」） */
+  why: (scope?: ControlScope, key?: string) => string | null;
+  /** 改项目：要工艺员以上，只有现场能做 */
   canEdit: boolean;
   whyEdit: string | null;
+  /** 按权限 Key 查（角色 + 这件事要的控制权 / 现场）：比如屏蔽报警、改报警规则、同意远程控制 */
+  whyFor: (key: string) => string | null;
 };
 
+/** 每个 scope 默认对应的权限 */
+function keyOf(scope?: ControlScope): string {
+  return scope === "Stop" ? P.RunStop : scope === "Respond" ? P.Respond : P.RunOperate;
+}
+
+/** 权限 Key 要的是什么样的控制权（和 Runtime 的 ApiGate.Classify 对应） */
+const EDIT_KEYS: string[] = [P.ProjectEdit, P.AlarmRules];
+const ANY_KEYS: string[] = [P.ControlAsk, P.ControlAnswer, P.AuditRead, P.UserManage];
+
 export function useControl(): Control {
+  const who = useMe();
   const state = useLive((s) => s.control);
   const me = useLive((s) => s.me);
   const known = !!state && !!me;
@@ -76,7 +92,7 @@ export function useControl(): Control {
   const remote = state?.remote ?? null;
   const holding = !!remote && !!me && remote.terminalId === me.terminalId;
 
-  const why = (scope?: ControlScope): string | null => {
+  const controlWhy = (scope?: ControlScope): string | null => {
     if (!known) return null;
     if (!remote) {
       if (isField) return null;
@@ -86,15 +102,20 @@ export function useControl(): Control {
     if (scope) return remote.scopes.includes(scope) ? null : `申请控制时没有选「${SCOPE_NAMES[scope]}」，这件事要现场来做`;
     return isField ? null : "远程只能做申请过的事（暂停 / 接着跑、回复等待、停止），这件事要现场来做";
   };
-  const whyEdit = !known || isField ? null : "远程不能改项目和规则，只能看";
+  const controlWhyEdit = !known || isField ? null : "远程不能改项目和规则，只能看";
+  const why = (scope?: ControlScope, key?: string) => roleWhy(key ?? keyOf(scope), who) ?? controlWhy(scope);
+  const whyEdit = roleWhy(P.ProjectEdit, who) ?? controlWhyEdit;
+  const whyFor = (key: string) =>
+    roleWhy(key, who) ?? (EDIT_KEYS.includes(key) ? controlWhyEdit : ANY_KEYS.includes(key) ? null : controlWhy());
 
   return {
     state, me, isField, holding,
-    canOperate: !known || (remote ? holding : isField),
+    canOperate: roleWhy(P.RunOperate, who) == null && (!known || (remote ? holding : isField)),
     can: (scope) => why(scope) == null,
     why,
     canEdit: whyEdit == null,
     whyEdit,
+    whyFor,
   };
 }
 

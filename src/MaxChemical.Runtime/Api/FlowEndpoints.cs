@@ -5,9 +5,8 @@ using MaxChemical.Runtime.Core.Flows;
 namespace MaxChemical.Runtime.Api;
 
 /// <summary>
-/// 流程相关 REST 接口（架构 4.8.1）。
-/// 还没有：登录 / 权限 / 控制权（4.5、4.10）——以后「开始 / 暂停 / 继续 / 停止 / 回复交互」要求操作员 + 控制权，部署要求工艺员。
-/// 项目管理（GET/PUT /projects）等界面的「我的项目」页一起做；现在部署直接把 .mcp 存档内容 POST 上来。
+/// 流程相关 REST 接口（架构 4.8.1）。登录、权限、控制权、签名由 ApiGate 统一查（见 Permissions）：
+/// 开始 / 暂停 / 接着跑 / 回复等待、部署要操作员 + 控制权；停止整个流程（含回复里选停止）还要签名、写原因。
 /// </summary>
 public static class FlowEndpoints
 {
@@ -22,7 +21,7 @@ public static class FlowEndpoints
 
         // 部署一份存档：请求体就是 .mcp 文件的内容。devices=false 时不重新部署设备，只按现有设备编译流程。
         // 编译有错误时也返回 200（CanRun=false，Diagnostics 里列出错误），界面据此提示。
-        api.MapPost("/deployment", async (HttpRequest request, bool? devices, FlowRuntime flows, CancellationToken ct) =>
+        api.MapPost("/deployment", async (HttpContext http, HttpRequest request, bool? devices, FlowRuntime flows, CancellationToken ct) =>
         {
             ProjectArchive archive;
             string raw;
@@ -36,6 +35,7 @@ public static class FlowEndpoints
             {
                 return Problem(400, "存档内容读不了：" + ex.Message);
             }
+            http.Target(archive.ProjectName);
             return await Guard(() => flows.DeployAsync(archive, devices ?? true, ct, raw));
         });
 
@@ -72,7 +72,7 @@ public static class FlowEndpoints
             flows.GetVariables(id) is { } v ? Results.Ok(v) : Problem(404, $"没有运行 {id}"));
 
         // 开始运行。请求体可以不给（用部署时的设置）。
-        api.MapPost("/runs", async (HttpRequest request, FlowRuntime flows, CancellationToken ct) =>
+        api.MapPost("/runs", async (HttpContext http, HttpRequest request, FlowRuntime flows, CancellationToken ct) =>
         {
             StartRunRequest body;
             try
@@ -88,31 +88,51 @@ public static class FlowEndpoints
             }
             return await Guard(async () =>
             {
+                http.Target(flows.GetDeployment()?.ProjectName);
                 var run = await flows.StartAsync(body, ct);
+                http.Target($"{run.FlowName} · {run.RunId}");
                 return Results.Created($"/api/v1/runs/{run.RunId}", run);
             });
         });
 
-        api.MapPost("/runs/{id}/pause", (string id, FlowRuntime flows) => Guard(() => flows.PauseAsync(id)));
-        api.MapPost("/runs/{id}/resume", (string id, FlowRuntime flows) => Guard(() => flows.ResumeAsync(id)));
-        api.MapPost("/runs/{id}/stop", (string id, FlowRuntime flows) => Guard(() => flows.StopAsync(id)));
+        api.MapPost("/runs/{id}/pause", (string id, HttpContext http, FlowRuntime flows) => { NoteRun(http, flows, id); return Guard(() => flows.PauseAsync(id)); });
+        api.MapPost("/runs/{id}/resume", (string id, HttpContext http, FlowRuntime flows) => { NoteRun(http, flows, id); return Guard(() => flows.ResumeAsync(id)); });
+        // 停止整个流程：正文 { "reason": "…", "signature": { "password": "…", "meaning": "Execute" } }（ApiGate 核对签名）
+        api.MapPost("/runs/{id}/stop", (string id, HttpContext http, FlowRuntime flows) =>
+        {
+            NoteRun(http, flows, id);
+            var reason = http.BodyString("reason");
+            var who = http.AuthSession()?.DisplayName;
+            return Guard(() => flows.StopAsync(id, $"被{who ?? "人"}停止" + (string.IsNullOrWhiteSpace(reason) ? "" : "：" + reason.Trim())));
+        });
 
         // ---- 交互请求（取代对话框） ----
 
         api.MapGet("/interactions/pending", (InteractionManager interactions) => interactions.GetPending());
 
         // 回复：第一个有效回复生效；已经被别人回复 / 到点 / 作废的返回 409
-        api.MapPost("/interactions/{id}/respond", (string id, InteractionResponseRequest body, InteractionManager interactions) =>
-            interactions.Respond(id, body.OptionId) switch
+        api.MapPost("/interactions/{id}/respond", (string id, HttpContext http, InteractionResponseRequest body, InteractionManager interactions, FlowRuntime flows) =>
+        {
+            if (interactions.Get(id) is { } req)
+            {
+                var run = flows.GetRun(req.RunId);
+                http.Target((run != null ? $"{run.FlowName} · {run.RunId} · " : "") + req.Title);
+                http.Change("选了「" + (req.Options.FirstOrDefault(o => o.Id == body.OptionId)?.Label ?? body.OptionId) + "」");
+            }
+            return interactions.Respond(id, body.OptionId) switch
             {
                 RespondOutcome.Accepted => Results.Ok(),
                 RespondOutcome.NotFound => Problem(404, "这个请求不在了（已经处理过，或者流程已经结束）"),
                 RespondOutcome.AlreadyResolved => Problem(409, "这个请求已经被处理了"),
                 _ => Problem(400, $"没有选项「{body.OptionId}」"),
-            });
+            };
+        });
 
         return app;
     }
+
+    private static void NoteRun(HttpContext http, FlowRuntime flows, string id)
+        => http.Target(flows.GetRun(id) is { } r ? $"{r.FlowName} · {r.RunId}" : id);
 
     private static async Task<IResult> Guard<T>(Func<Task<T>> action)
     {

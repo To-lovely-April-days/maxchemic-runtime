@@ -7,10 +7,8 @@ using MaxChemical.Runtime.Core.Tags;
 namespace MaxChemical.Runtime.Api;
 
 /// <summary>
-/// 设备相关 REST 接口（架构 4.8.1）。
-/// 还没有：登录 / 权限 / 控制权（4.5、4.10）和 POST /devices/{id}/commands/{name}——
-/// 手动执行设备命令要等控制权和设备占用检查做好再开，否则会和运行中的流程抢设备。
-/// 现在 Runtime 默认只监听 localhost。
+/// 设备相关 REST 接口（架构 4.8.1）。登录、权限、控制权由 ApiGate 统一查：
+/// 发命令、连接 / 断开、安全态要操作员 + 控制权；急停任何登录的人都能按（现场工作站上不登录也能按）。
 /// </summary>
 public static class DeviceEndpoints
 {
@@ -40,11 +38,15 @@ public static class DeviceEndpoints
             registry.TryGet(id, out var device) ? Results.Ok(DeviceTypeEntry.CurrentParameters(device)) : NotFound(id));
 
         // 手动执行一条命令（设备面板的「调试」）。流程正在用这台设备、设备没连上时返回 409，原因是人话。
-        api.MapPost("/devices/{id}/commands/{name}", async (string id, string name, ManualCommandRequest? body, ManualCommandService manual, CancellationToken ct) =>
+        api.MapPost("/devices/{id}/commands/{name}", async (string id, string name, HttpContext http, ManualCommandRequest? body, ManualCommandService manual, IDeviceRegistry registry, CancellationToken ct) =>
         {
+            body ??= new ManualCommandRequest();
+            http.Target($"{DeviceName(registry, id)} · {name}");
+            if (body.Parameters is { Count: > 0 } ps) http.Change(string.Join("，", ps.Select(kv => $"{kv.Key} = {kv.Value}")));
             try
             {
-                return Results.Ok(await manual.ExecuteAsync(id, name, body ?? new ManualCommandRequest(), ct));
+                // 署名是登录的人，不用请求体里的 Operator
+                return Results.Ok(await manual.ExecuteAsync(id, name, body with { Operator = http.AuthSession()?.DisplayName ?? body.Operator }, ct));
             }
             catch (FlowRuntimeException ex)
             {
@@ -67,11 +69,12 @@ public static class DeviceEndpoints
         api.MapGet("/devices/{id}", (string id, IDeviceRegistry registry, TagStore tags) =>
             registry.Get(id) is { } d ? Results.Ok(WithTags(d, tags)) : NotFound(id));
 
-        api.MapPost("/devices/{id}/connect", (string id, DeviceSupervisor supervisor, TagStore tags) =>
-            supervisor.RequestConnect(id) is { } d ? Results.Accepted($"/api/v1/devices/{id}", WithTags(d, tags)) : NotFound(id));
+        api.MapPost("/devices/{id}/connect", (string id, HttpContext http, DeviceSupervisor supervisor, IDeviceRegistry registry, TagStore tags) =>
+            Noted(http, registry, id) && supervisor.RequestConnect(id) is { } d ? Results.Accepted($"/api/v1/devices/{id}", WithTags(d, tags)) : NotFound(id));
 
-        api.MapPost("/devices/{id}/disconnect", async (string id, DeviceSupervisor supervisor, TagStore tags, CancellationToken ct) =>
+        api.MapPost("/devices/{id}/disconnect", async (string id, HttpContext http, DeviceSupervisor supervisor, IDeviceRegistry registry, TagStore tags, CancellationToken ct) =>
         {
+            Noted(http, registry, id);
             try
             {
                 return await supervisor.DisconnectAsync(id, ct) is { } d ? Results.Ok(WithTags(d, tags)) : NotFound(id);
@@ -82,18 +85,20 @@ public static class DeviceEndpoints
             }
         });
 
-        api.MapPost("/devices/{id}/safe-state", async (string id, IDeviceRegistry registry, SafeStateService safeState, CancellationToken ct) =>
+        api.MapPost("/devices/{id}/safe-state", async (string id, HttpContext http, IDeviceRegistry registry, SafeStateService safeState, CancellationToken ct) =>
         {
+            Noted(http, registry, id);
             if (registry.Get(id) == null) return NotFound(id);
             var results = await safeState.EnterSafeStateAsync(SafeStateRequestReason.Manual, new[] { id }, ct);
             return Results.Ok(results[0]);
         });
 
         // 急停：先让正在运行的流程停下（不再发新命令），所有设备进入安全态，再等流程收尾。
-        // 以后加权限时这个只要求「操作员」，不要求控制权（架构 4.8.1）。
-        api.MapPost("/emergency-stop", async (SafeStateService safeState, FlowRuntime flows, CancellationToken ct) =>
+        // 任何登录的人都能按，不要签名、不要控制权；现场工作站上没登录也能按（ApiGate）。
+        api.MapPost("/emergency-stop", async (HttpContext http, SafeStateService safeState, FlowRuntime flows, CancellationToken ct) =>
         {
             var run = flows.CancelForEmergency();
+            if (run != null) http.Target(flows.GetRun(run.RunId) is { } r ? $"{r.FlowName} · {r.RunId}" : run.RunId);
             var results = await safeState.EnterSafeStateAsync(SafeStateRequestReason.Manual, null, ct);
             if (run != null) await flows.WaitFinishedAsync(run);
             return results;
@@ -140,6 +145,14 @@ public static class DeviceEndpoints
             LastSampleAt = tags.Count == 0 ? null : tags.Max(t => t.Timestamp),
             Stale = tags.Any(t => t.Quality == TagQuality.Stale),
         };
+    }
+
+    private static string DeviceName(IDeviceRegistry registry, string id) => registry.Get(id)?.Name ?? id;
+
+    private static bool Noted(HttpContext http, IDeviceRegistry registry, string id)
+    {
+        http.Target(DeviceName(registry, id));
+        return true;
     }
 
     private static string[]? SplitList(string? csv)

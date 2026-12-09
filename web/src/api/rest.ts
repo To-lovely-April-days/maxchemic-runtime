@@ -1,18 +1,24 @@
 import type {
   CanvasLayoutDto, DeploymentDto, DeviceDto, DeviceTypeDto, FlowDefinition, FlowRunDto, InteractionRequestDto,
-  AlarmDto, AlarmRuleDto, DeviceCommandDto, FlowValidationDto, ManualCommandResultDto, SerialPortDto, CommandParameterDto, ControlMeDto, ControlScope, ControlStateDto, ProjectSummaryDto, RuntimeStatus, StartRunRequest, TagDto, TagHistoryDto,
+  AlarmDto, AlarmRuleDto, AuditPageDto, AuditQuery, AuditVerifyDto, AuthStatusDto, CreateUserRequest, LoginResponse, MeDto, OneTimePasswordDto,
+  PermissionMatrixDto, SetupRequest, SignatureRequest, UpdateUserRequest, UserDto, UserRole, DeviceCommandDto, FlowValidationDto, ManualCommandResultDto, SerialPortDto, CommandParameterDto, ControlMeDto, ControlScope, ControlStateDto, ProjectSummaryDto, RuntimeStatus, StartRunRequest, TagDto, TagHistoryDto,
 } from "./types";
 
-/** Runtime 返回的错误：detail 是给人看的一句话（Runtime 里已经写成人话）。 */
+/**
+ * Runtime 返回的错误：message 是给人看的一句话（Runtime 里已经写成人话），code 给界面分辨要做什么：
+ *   login-required（401，已经回到登录页）、no-permission / no-control（403）、must-change-password（403，先改密码）、
+ *   reason-required（400）、sign-required（428）、sign-password-not-set（409，先让他设签名密码）、sign-wrong（403）、sign-locked（423）、
+ *   login-failed / login-locked / remote-not-allowed / disabled / one-time-expired（登录时）。
+ */
 export class ApiError extends Error {
-  constructor(public status: number, message: string) {
+  constructor(public status: number, message: string, public code: string | null = null, public title: string | null = null) {
     super(message);
   }
 }
 
 /**
  * 这个浏览器是哪个终端：第一次打开时生成，存在本地（控制权按它认人，架构 4.5）。
- * 每个请求都带上终端号和登录名；Runtime 按连接来自本机还是别处判断是现场还是远程。
+ * 每个请求都带上终端号；Runtime 按连接来自本机还是别处判断是现场还是远程。
  */
 export function terminalId(): string {
   try {
@@ -27,19 +33,44 @@ export function terminalId(): string {
   }
 }
 
-function userName(): string | null {
+// ---- 登录（凭证只放 sessionStorage：关掉标签页就没了） ----
+
+export type StoredSession = { token: string; expiresAt: string; me: MeDto };
+const SESSION_KEY = "mc.session";
+
+export function session(): StoredSession | null {
   try {
-    return sessionStorage.getItem("mc.user");
+    const raw = sessionStorage.getItem(SESSION_KEY);
+    return raw ? (JSON.parse(raw) as StoredSession) : null;
   } catch {
     return null;
   }
 }
 
-async function call<T>(method: string, url: string, body?: unknown, raw = false): Promise<T> {
+/** 登录状态变了（登录、退出、被踢出）时发 "mc-session" 事件：实时连接据此重连。 */
+export function setSession(s: StoredSession | null) {
+  try {
+    if (s) sessionStorage.setItem(SESSION_KEY, JSON.stringify(s));
+    else sessionStorage.removeItem(SESSION_KEY);
+  } catch { /* 存不下就只在这一页有效 */ }
+  window.dispatchEvent(new Event("mc-session"));
+}
+
+export function token(): string | null {
+  return session()?.token ?? null;
+}
+
+/** 登录失效了：清掉凭证，回登录页。 */
+export function sessionLost() {
+  if (session()) setSession(null);
+  if (!location.hash.startsWith("#/login")) location.hash = "#/login";
+}
+
+async function send(method: string, url: string, body?: unknown, raw = false): Promise<Response> {
   let res: Response;
   const headers: Record<string, string> = { "X-Terminal-Id": terminalId() };
-  const user = userName();
-  if (user) headers["X-User"] = encodeURIComponent(user);
+  const t = token();
+  if (t) headers["Authorization"] = "Bearer " + t;
   if (body !== undefined) headers["Content-Type"] = "application/json";
   try {
     res = await fetch("/api/v1" + url, {
@@ -52,15 +83,35 @@ async function call<T>(method: string, url: string, body?: unknown, raw = false)
   }
   if (!res.ok) {
     let detail = `${res.status} ${res.statusText}`;
+    let code: string | null = null;
+    let title: string | null = null;
     try {
       const p = await res.json();
       if (p?.detail) detail = p.detail;
+      if (typeof p?.code === "string") code = p.code;
+      if (typeof p?.title === "string") title = p.title;
     } catch { /* 没有正文就用状态码 */ }
-    throw new ApiError(res.status, detail);
+    if (res.status === 401 && code === "login-required") sessionLost();
+    throw new ApiError(res.status, detail, code, title);
   }
+  return res;
+}
+
+async function call<T>(method: string, url: string, body?: unknown, raw = false): Promise<T> {
+  const res = await send(method, url, body, raw);
   if (res.status === 204) return undefined as T;
   const text = await res.text();
   return (text ? JSON.parse(text) : undefined) as T;
+}
+
+/** 签名和原因（要签名的操作带上；不要的不带） */
+export type Signed = { reason?: string; signature?: SignatureRequest };
+
+function query(q: Record<string, string | number | boolean | undefined | null>): string {
+  const p = new URLSearchParams();
+  for (const [k, v] of Object.entries(q)) if (v !== undefined && v !== null && v !== "") p.set(k, String(v));
+  const s = p.toString();
+  return s ? "?" + s : "";
 }
 
 const cache = new Map<string, Promise<unknown>>();
@@ -86,6 +137,57 @@ async function maybe<T>(p: Promise<T>): Promise<T | null> {
 
 export const api = {
   status: () => call<RuntimeStatus>("GET", "/status"),
+
+  // ---- 登录和自己的账号 ----
+  authStatus: () => call<AuthStatusDto>("GET", "/auth/status"),
+  /** 第一次：建第一个管理员（只能在现场工作站上，一个账号都没有时）。成功后已经登录。 */
+  setup: async (req: SetupRequest) => {
+    const r = await call<LoginResponse>("POST", "/auth/setup", req);
+    setSession({ token: r.token, expiresAt: r.expiresAt, me: r.me });
+    return r;
+  },
+  /** 登录成功后凭证存进 sessionStorage；mustChangePassword=true 时先调 changePassword */
+  login: async (employeeNo: string, password: string) => {
+    const r = await call<LoginResponse>("POST", "/auth/login", { employeeNo, password });
+    setSession({ token: r.token, expiresAt: r.expiresAt, me: r.me });
+    return r;
+  },
+  logout: async () => {
+    try { await call<void>("POST", "/auth/logout"); } finally { setSession(null); }
+  },
+  me: async () => {
+    const me = await call<MeDto>("GET", "/auth/me");
+    const s = session();
+    if (s) setSession({ ...s, me });
+    return me;
+  },
+  /** 锁屏解锁：输登录密码（输错 5 次锁 5 分钟） */
+  unlock: (password: string) => call<void>("POST", "/auth/unlock", { password }),
+  changePassword: (oldPassword: string, newPassword: string) => call<MeDto>("POST", "/auth/password", { old: oldPassword, new: newPassword }),
+  /** 设 / 改签名密码（和登录密码分开），要先输登录密码 */
+  setSignPassword: (loginPassword: string, newSignPassword: string) => call<MeDto>("POST", "/auth/sign-password", { loginPassword, newSignPassword }),
+  permissions: () => cached("permissions", () => call<PermissionMatrixDto>("GET", "/auth/permissions")),
+
+  // ---- 管理账号（管理员；写操作要签名） ----
+  users: () => call<UserDto[]>("GET", "/users"),
+  user: (id: string) => call<UserDto>("GET", `/users/${encodeURIComponent(id)}`),
+  createUser: (req: CreateUserRequest, signature: SignatureRequest) => call<OneTimePasswordDto>("POST", "/users", { ...req, signature }),
+  updateUser: (id: string, req: UpdateUserRequest, signature: SignatureRequest) => call<UserDto>("PUT", `/users/${encodeURIComponent(id)}`, { ...req, signature }),
+  /** until 给了就是临时的，到时间自动改回；reason 必填 */
+  changeRole: (id: string, role: UserRole, until: string | null, reason: string, signature: SignatureRequest) =>
+    call<UserDto>("PUT", `/users/${encodeURIComponent(id)}/role`, { role, until, reason, signature }),
+  resetUser: (id: string, what: { login: boolean; sign: boolean; logoutOthers: boolean }, signature: SignatureRequest) =>
+    call<OneTimePasswordDto>("POST", `/users/${encodeURIComponent(id)}/reset`, { ...what, signature }),
+  /** at 不给就马上停用（她登录着的会被退出）；reason 必填 */
+  disableUser: (id: string, reason: string, at: string | null, signature: SignatureRequest) =>
+    call<UserDto>("POST", `/users/${encodeURIComponent(id)}/disable`, { reason, at, signature }),
+  enableUser: (id: string, signature: SignatureRequest) => call<UserDto>("POST", `/users/${encodeURIComponent(id)}/enable`, { signature }),
+
+  // ---- 审计记录（工艺员、管理员能看） ----
+  audit: (q: AuditQuery = {}) => call<AuditPageDto>("GET", "/audit" + query(q)),
+  auditVerify: () => call<AuditVerifyDto>("GET", "/audit/verify"),
+  /** 导出 CSV（带指纹列）。要带登录凭证，所以不能直接用链接，拿到 Blob 再存 */
+  auditExport: async (q: AuditQuery = {}) => (await send("GET", "/audit/export" + query({ ...q, offset: undefined, limit: undefined }))).blob(),
 
   devices: () => call<DeviceDto[]>("GET", "/devices"),
   deviceTypes: () => call<DeviceTypeDto[]>("GET", "/device-types"),
@@ -128,29 +230,34 @@ export const api = {
   startRun: (req: StartRunRequest = {}) => call<FlowRunDto>("POST", "/runs", req),
   pauseRun: (runId: string) => call<FlowRunDto>("POST", `/runs/${encodeURIComponent(runId)}/pause`),
   resumeRun: (runId: string) => call<FlowRunDto>("POST", `/runs/${encodeURIComponent(runId)}/resume`),
-  stopRun: (runId: string) => call<FlowRunDto>("POST", `/runs/${encodeURIComponent(runId)}/stop`),
+  /** 停止整个流程：要签名、写原因 */
+  stopRun: (runId: string, signed: Signed = {}) => call<FlowRunDto>("POST", `/runs/${encodeURIComponent(runId)}/stop`, signed),
 
   activeAlarms: () => call<AlarmDto[]>("GET", "/alarms/active"),
   alarmHistory: (limit = 200) => call<AlarmDto[]>("GET", `/alarms/history?limit=${limit}`),
+  // operator 不再用（署名是登录的人），留着参数只是为了不改调用的地方
   ackAlarm: (id: string, operator?: string) => call<AlarmDto>("POST", `/alarms/${encodeURIComponent(id)}/ack`, { operator }),
   ackAllAlarms: (operator?: string) => call<AlarmDto[]>("POST", "/alarms/ack-all", { operator }),
   /** 屏蔽：要写原因，时长 1 分钟到 24 小时 */
   shelveAlarm: (id: string, reason: string, minutes: number, operator?: string) => call<AlarmDto>("POST", `/alarms/${encodeURIComponent(id)}/shelve`, { reason, minutes, operator }),
   unshelveAlarm: (id: string, operator?: string) => call<AlarmDto>("POST", `/alarms/${encodeURIComponent(id)}/unshelve`, { operator }),
   alarmRules: () => call<AlarmRuleDto[]>("GET", "/alarms/rules"),
-  saveAlarmRules: (rules: AlarmRuleDto[]) => call<AlarmRuleDto[]>("PUT", "/alarms/rules", rules),
+  /** 改报警规则：管理员 + 签名，只能在现场工作站 */
+  saveAlarmRules: (rules: AlarmRuleDto[], signed: Signed = {}) => call<AlarmRuleDto[]>("PUT", "/alarms/rules", { rules, ...signed }),
 
   control: () => call<ControlStateDto>("GET", "/control"),
   controlMe: () => call<ControlMeDto>("GET", "/control/me"),
   /** 远程申请控制：想做什么、要多久（分钟，或到流程结束）、为什么 */
   askControl: (scopes: ControlScope[], minutes: number | null, untilRunEnds: boolean, reason: string) =>
-    call<unknown>("POST", "/control/ask", { scopes, minutes, untilRunEnds, reason, user: userName() }),
+    call<unknown>("POST", "/control/ask", { scopes, minutes, untilRunEnds, reason }),
   cancelControlRequest: () => call<ControlStateDto>("POST", "/control/cancel"),
-  grantControl: (requestId: string) => call<ControlStateDto>("POST", `/control/requests/${encodeURIComponent(requestId)}/grant`, { user: userName() }),
-  denyControl: (requestId: string, reason: string) => call<ControlStateDto>("POST", `/control/requests/${encodeURIComponent(requestId)}/deny`, { user: userName(), reason }),
+  grantControl: (requestId: string) => call<ControlStateDto>("POST", `/control/requests/${encodeURIComponent(requestId)}/grant`, {}),
+  denyControl: (requestId: string, reason: string) => call<ControlStateDto>("POST", `/control/requests/${encodeURIComponent(requestId)}/deny`, { reason }),
   releaseControl: () => call<ControlStateDto>("POST", "/control/release"),
-  takeBackControl: (reason?: string) => call<ControlStateDto>("POST", "/control/take-back", { user: userName(), reason }),
+  takeBackControl: (reason?: string) => call<ControlStateDto>("POST", "/control/take-back", { reason }),
 
   pendingInteractions: () => call<InteractionRequestDto[]>("GET", "/interactions/pending"),
-  respond: (interactionId: string, optionId: string) => call<void>("POST", `/interactions/${encodeURIComponent(interactionId)}/respond`, { optionId }),
+  /** 回复等待 / 确认。选「停止」「中止」「安全停止」的算停止整个流程：要签名、写原因 */
+  respond: (interactionId: string, optionId: string, signed: Signed = {}) =>
+    call<void>("POST", `/interactions/${encodeURIComponent(interactionId)}/respond`, { optionId, ...signed }),
 };

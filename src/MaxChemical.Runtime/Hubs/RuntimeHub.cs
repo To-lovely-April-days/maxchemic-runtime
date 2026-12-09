@@ -1,4 +1,6 @@
 using MaxChemical.Contracts;
+using MaxChemical.Runtime.Api;
+using MaxChemical.Runtime.Core.Accounts;
 using MaxChemical.Runtime.Core.Tags;
 using Microsoft.AspNetCore.SignalR;
 
@@ -19,7 +21,9 @@ namespace MaxChemical.Runtime.Hubs;
 /// 客户端 → 服务端：
 ///   Subscribe(deviceIds, tags) 返回订阅范围内的当前快照：先订阅、后取快照，中间不会漏掉变化。
 ///   deviceIds 里写 "*" 表示订阅全部。重连以后要重新订阅（SignalR 的组不跨连接保留）。
-///   Hello(terminalId, user)：连上以后报一下自己是哪个终端、谁登录（控制权靠它知道远程还在不在）。
+///   Hello(terminalId)：连上以后报一下自己是哪个终端（控制权靠它知道远程还在不在）。人是连接时带的登录凭证认出来的。
+///   连接要登录：凭证放在 access_token 查询参数里（SignalR 客户端的 accessTokenFactory 会自动带）。
+///   登录作废（退出、被停用、密码被重设、到期）时推 SessionEnded(原因)，界面回登录页。
 ///   Unsubscribe(deviceIds, tags)：只取消对应的订阅。订阅了 "*" 以后要用 Unsubscribe(["*"]) 取消，
 ///   不能靠取消单个设备来排除它。
 /// 命令不走 SignalR，统一走 REST。
@@ -32,31 +36,49 @@ public sealed class RuntimeHub : Hub
 
     private readonly TagStore _tags;
     private readonly MaxChemical.Runtime.Core.Control.ControlService _control;
+    private readonly AccountService _accounts;
 
-    public RuntimeHub(TagStore tags, MaxChemical.Runtime.Core.Control.ControlService control)
+    public RuntimeHub(TagStore tags, MaxChemical.Runtime.Core.Control.ControlService control, AccountService accounts)
     {
         _tags = tags;
         _control = control;
+        _accounts = accounts;
     }
 
-    public Task Hello(string terminalId, string? user)
+    /// <summary>连接时 ApiGate 认出来的登录；已经作废的不让再用。</summary>
+    private SessionInfo CurrentSession()
     {
-        var http = Context.GetHttpContext();
-        var ip = http?.Connection.RemoteIpAddress;
-        var isField = ip == null || System.Net.IPAddress.IsLoopback(ip);
-        if (string.IsNullOrWhiteSpace(terminalId) || terminalId.Length > 64) terminalId = "ip:" + (ip?.ToString() ?? "本机");
-        _control.Connected(Context.ConnectionId, new MaxChemical.Runtime.Core.Control.Caller(terminalId, isField, ip?.ToString() ?? "本机", user));
+        var s = Context.GetHttpContext()?.AuthSession();
+        if (s == null || _accounts.Me(s.Sid) == null) throw new HubException("登录已经失效了，重新登录");
+        return s;
+    }
+
+    public override Task OnConnectedAsync()
+    {
+        if (Context.GetHttpContext()?.AuthSession() is { } s) _accounts.Attach(Context.ConnectionId, s.Sid);
+        return base.OnConnectedAsync();
+    }
+
+    public Task Hello(string terminalId)
+    {
+        var s = CurrentSession();
+        var http = Context.GetHttpContext()!;
+        var origin = ApiGate.OriginOf(http);
+        if (string.IsNullOrWhiteSpace(terminalId) || terminalId.Length > 64) terminalId = "ip:" + origin.Ip;
+        _control.Connected(Context.ConnectionId, new MaxChemical.Runtime.Core.Control.Caller(terminalId, origin.IsField, origin.Ip, s.DisplayName));
         return Task.CompletedTask;
     }
 
     public override Task OnDisconnectedAsync(Exception? exception)
     {
         _control.Disconnected(Context.ConnectionId);
+        _accounts.Detach(Context.ConnectionId);
         return base.OnDisconnectedAsync(exception);
     }
 
     public async Task<IReadOnlyList<TagDto>> Subscribe(string[]? deviceIds, string[]? tags)
     {
+        CurrentSession();
         deviceIds ??= Array.Empty<string>();
         tags ??= Array.Empty<string>();
 

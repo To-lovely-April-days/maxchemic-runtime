@@ -1,0 +1,88 @@
+using MaxChemical.Contracts;
+
+namespace MaxChemical.Runtime.Core.Accounts;
+
+/// <summary>
+/// 每种角色能做什么（设计稿 Helm-Users 的权限表，按 Runtime 现在有的功能改过）。
+/// 角色是一级比一级多：只能看 &lt; 操作员 &lt; 工艺员 &lt; 管理员，所以每件事只记「最低要什么角色」。
+/// 控制权另外查（ControlService.Check）：Where="control" 的要有控制权，"field" 的只能在现场工作站做。
+/// </summary>
+public static class Permissions
+{
+    // 每件事的 Key（界面按它判断按钮能不能点，GET /auth/me 的 Can 也是这些 Key）
+    public const string View = "view";
+    public const string RunOperate = "run.operate";
+    public const string RunStop = "run.stop";
+    public const string Respond = "run.respond";
+    public const string Deploy = "run.deploy";
+    public const string ControlAsk = "control.ask";
+    public const string ControlAnswer = "control.answer";
+    public const string ProjectEdit = "design.edit";
+    public const string DeviceOperate = "device.operate";
+    public const string AlarmAck = "alarm.ack";
+    public const string AlarmShelve = "alarm.shelve";
+    public const string AlarmRules = "alarm.rules";
+    public const string EmergencyStop = "safety.estop";
+    public const string AuditRead = "system.audit";
+    public const string UserManage = "system.users";
+
+    public sealed record Rule(string Key, string Group, string Action, UserRole MinRole, string Where, bool Sign, bool Reason, string Refusal);
+
+    /// <summary>权限表。Refusal 是角色不够时给人看的话。</summary>
+    public static readonly IReadOnlyList<Rule> Rules = new Rule[]
+    {
+        new(RunOperate, "运行", "开始、暂停、接着跑", UserRole.Operator, "control", false, false, "只能看的账号不能开始、暂停流程"),
+        new(RunStop, "运行", "停止整个流程", UserRole.Operator, "control", true, true, "只能看的账号不能停止流程（急停不受限制）"),
+        new(Respond, "运行", "回复等待和确认（跳过等待、确认继续……）", UserRole.Operator, "control", false, false, "只能看的账号不能回复流程的等待和确认"),
+        new(Deploy, "运行", "部署项目（把项目装到 Runtime 上准备运行）", UserRole.Operator, "control", false, false, "只能看的账号不能部署项目"),
+        new(ControlAsk, "运行", "申请远程控制", UserRole.Operator, "any", false, false, "只能看的账号不能申请控制"),
+        new(ControlAnswer, "运行", "同意别人远程控制、收回控制", UserRole.Operator, "field", false, false, "只能看的账号不能同意或收回控制"),
+        new(ProjectEdit, "设计", "改工艺画布、改流程（新建、保存、删除项目）", UserRole.Engineer, "field", false, false, "改项目要工艺员或管理员"),
+        new(DeviceOperate, "设备", "调试、手动发命令、连接 / 断开设备", UserRole.Operator, "control", false, false, "只能看的账号不能操作设备"),
+        new(AlarmAck, "报警", "确认报警", UserRole.Operator, "control", false, false, "只能看的账号不能确认报警"),
+        new(AlarmShelve, "报警", "屏蔽报警、取消屏蔽", UserRole.Engineer, "control", false, false, "屏蔽报警要工艺员或管理员"),
+        new(AlarmRules, "报警", "改报警规则", UserRole.Admin, "field", true, false, "改报警规则要管理员"),
+        new(EmergencyStop, "安全", "急停", UserRole.Viewer, "any", false, false, ""),
+        new(AuditRead, "系统", "看审计记录", UserRole.Engineer, "any", false, false, "审计记录只有工艺员和管理员能看"),
+        new(UserManage, "系统", "管理账号和角色（加人、改角色、重设密码、停用）", UserRole.Admin, "any", true, false, "管理账号要管理员"),
+    };
+
+    private static readonly Dictionary<string, Rule> ByKey = Rules.ToDictionary(r => r.Key, StringComparer.Ordinal);
+
+    public static Rule? Get(string key) => ByKey.GetValueOrDefault(key);
+
+    public static string RoleName(UserRole r) => r switch
+    {
+        UserRole.Viewer => "只能看",
+        UserRole.Operator => "操作员",
+        UserRole.Engineer => "工艺员",
+        UserRole.Admin => "管理员",
+        _ => r.ToString(),
+    };
+
+    public static bool Allows(UserRole role, string key) => key == View || (ByKey.TryGetValue(key, out var r) && role >= r.MinRole);
+
+    /// <summary>这个角色能不能做这件事：能做返回 null，不能做返回给人看的原因。</summary>
+    public static string? Refuse(UserRole role, string key)
+    {
+        if (key == View) return null;
+        if (!ByKey.TryGetValue(key, out var r)) return "这件事没有登记权限，先不让做";
+        return role >= r.MinRole ? null : r.Refusal;
+    }
+
+    public static bool NeedsSign(string key) => ByKey.TryGetValue(key, out var r) && r.Sign;
+
+    public static bool NeedsReason(string key) => ByKey.TryGetValue(key, out var r) && r.Reason;
+
+    private static string Cell(Rule r, UserRole role)
+        => role < r.MinRole ? "no" : r.Sign ? "sign" : r.Where == "any" ? "yes" : "field";
+
+    public static PermissionMatrixDto Matrix() => new(
+        Rules.Select(r => new PermissionRowDto(r.Key, r.Group, r.Action,
+            Enum.GetValues<UserRole>().ToDictionary(role => role, role => Cell(r, role)), r.Where, r.Sign, r.Reason)).ToList(),
+        Enum.GetValues<UserRole>().ToDictionary(r => r, RoleName));
+
+    /// <summary>这个角色能做的事：Key → "yes" / "field" / "sign"。</summary>
+    public static IReadOnlyDictionary<string, string> For(UserRole role)
+        => Rules.Where(r => role >= r.MinRole).ToDictionary(r => r.Key, r => Cell(r, role));
+}

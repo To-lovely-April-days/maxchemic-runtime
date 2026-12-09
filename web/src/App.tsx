@@ -1,6 +1,11 @@
 import { css } from "./design/css";
 import { TopBar } from "./app/TopBar";
-import { currentUser, useRoute } from "./app/router";
+import { useRoute } from "./app/router";
+import { Users } from "./pages/Users";
+import { Audit } from "./pages/Audit";
+import { LockScreen, useIdleLock, useLocked } from "./app/lock";
+import { useMe, refreshMe } from "./app/permissions";
+import { useEffect } from "react";
 import { Login } from "./pages/Login";
 import { Projects } from "./pages/Projects";
 import { ProcessCanvas } from "./pages/ProcessCanvas";
@@ -11,11 +16,26 @@ import { AlarmBell } from "./app/AlarmBell";
 import { ControlCard } from "./app/ControlCard";
 import { useRuntimeLost } from "./api/live";
 
-/** 应用框架：顶栏 + 当前页面。没登录先去登录页。和 Runtime 失联时整页顶部出横幅（读数可能是旧的）。 */
+/**
+ * 应用框架：顶栏 + 当前页面。没登录（或者还得先改一次性密码）先去登录页。和 Runtime 失联时整页顶部出横幅（读数可能是旧的）。
+ * 锁屏时页面上面盖一层锁屏（下面照常刷新）。自己的角色每分钟、切回窗口时重新取一次（管理员改了马上跟上）。
+ */
 export default function App() {
   const route = useRoute();
   const lost = useRuntimeLost();
-  if (route === "login" || !currentUser()) return <Login />;
+  const me = useMe();
+  const lock = useLocked();
+  const inside = route !== "login" && !!me && !me.user.mustChangePassword;
+  useIdleLock(inside);
+  useEffect(() => {
+    if (!inside) return;
+    void refreshMe();
+    const h = setInterval(() => void refreshMe(), 60000);
+    const focus = () => void refreshMe();
+    window.addEventListener("focus", focus);
+    return () => { clearInterval(h); window.removeEventListener("focus", focus); };
+  }, [inside]);
+  if (!inside) return <Login />;
 
   return (
     <div style={css("height: 100vh; min-width: 1280px; overflow: hidden; background: var(--bg); color: var(--text); font-family: Poppins, 'Noto Sans SC', system-ui, sans-serif; font-size: 13px; line-height: 1.45; font-variant-numeric: tabular-nums; display: flex; flex-direction: column")}>
@@ -26,9 +46,11 @@ export default function App() {
           和 Runtime 失联了：下面的读数和状态可能是旧的，正在重新连接
         </div>
       ) : null}
-      {route === "projects" ? <Projects /> : route === "canvas" ? <ProcessCanvas /> : route === "flow" ? <FlowDesigner /> : route === "alarms" ? <Alarms /> : <FlowRun />}
+      {route === "projects" ? <Projects /> : route === "canvas" ? <ProcessCanvas /> : route === "flow" ? <FlowDesigner /> : route === "alarms" ? <Alarms />
+        : route === "users" ? <Users /> : route === "audit" ? <Audit /> : <FlowRun />}
       <AlarmBell route={route} />
       <ControlCard route={route} />
+      {lock ? <LockScreen lock={lock} /> : null}
     </div>
   );
 }

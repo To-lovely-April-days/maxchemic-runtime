@@ -1,7 +1,9 @@
 import { css } from "../design/css";
 import { t as tt } from "../i18n";
 import { useLive, useRuntimeLost } from "../api/live";
-import { currentUser, go, signOut, type Route } from "./router";
+import { go, type Route } from "./router";
+import { UserMenuButton } from "./UserMenu";
+import { TERMINAL } from "../api/types";
 
 /** 顶栏（从设计稿画板的 header 原样拿来）。还没做的页面按钮是灰的，点不了。 */
 type Item = { label: string; icon: string; route?: Route; match?: Route[] };
@@ -19,7 +21,8 @@ export function TopBar({ route }: { route: Route }) {
   const devices = useLive((s) => s.devices);
   const lost = useRuntimeLost();
   const online = devices.filter((d) => d.state === "Connected").length;
-  const user = currentUser();
+  const run = useLive((s) => s.run);
+  const running = !!run && !TERMINAL.includes(run.state);
 
   return (
     <header className="top" style={css("flex: none")}>
@@ -65,14 +68,7 @@ export function TopBar({ route }: { route: Route }) {
       <button type="button" title={tt("帮助（还没做）")} aria-label={tt("帮助")} disabled style={css("color: var(--slate); opacity: .45")}>
         <span className="ms line" aria-hidden="true" style={css("font-size: 22px;")}>{"help"}</span>
       </button>{" "}
-      <button
-        type="button"
-        onClick={() => { signOut(); go("login"); }}
-        style={css("width: 36px; height: 36px; border-radius: 50%; background: var(--ind-soft); color: var(--ind-deep); display: flex; align-items: center; justify-content: center; font-weight: 600")}
-        title={user ? `${user} · ${tt("点一下退出")}` : tt("未登录")}
-      >
-        {user ? user.slice(0, 1) : <span className="ms " aria-hidden="true" style={css("font-size: 20px;")}>{"person"}</span>}
-      </button>
+      <UserMenuButton running={running} />
     </header>
   );
 }

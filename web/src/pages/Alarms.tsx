@@ -6,6 +6,7 @@ import { useLive, useRuntimeLost, useTagSubscription } from "../api/live";
 import type { AlarmDto, AlarmPriority } from "../api/types";
 import { currentUser } from "../app/router";
 import { Lock, useControl } from "../app/control";
+import { P } from "../app/permissions";
 import { AlarmRow, ListHead, ShelvedRow } from "./alarms/AlarmList";
 import { Detail } from "./alarms/Detail";
 import { RulesDialog } from "./alarms/RulesDialog";
@@ -85,7 +86,7 @@ export function Alarms() {
     }
   };
   const user = currentUser() ?? undefined;
-  const whyOp = useControl().why(); // 确认、屏蔽算操作：要有控制权
+  const whyOp = useControl().why(undefined, P.AlarmAck); // 确认全部：操作员以上 + 控制权
   const ack = (a: AlarmDto) => void run(() => api.ackAlarm(a.id, user));
   const shelve = async (a: AlarmDto, reason: string, minutes: number) => {
     if (await run(() => api.shelveAlarm(a.id, reason, minutes, user))) setShelveOpen(false);

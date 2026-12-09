@@ -1,6 +1,7 @@
 import { css } from "../../design/css";
 import { t as tt } from "../../i18n";
 import { useControl } from "../../app/control";
+import { P } from "../../app/permissions";
 import type { AlarmDto, TagDto } from "../../api/types";
 import { clock, num, tagLook } from "../../app/format";
 import { PRIO, beyond, howLong, isUnacked, numVal, stateLook, dur } from "./model";
@@ -55,7 +56,9 @@ export function AlarmRow({ a, tag, lost, now, selected, onSelect, onAck, onShelv
   const st = stateLook(a);
   const unacked = isUnacked(a);
   const live = a.state !== "Ended";
-  const whyOp = useControl().why(); // 确认、屏蔽要有控制权
+  const ctl = useControl();
+  const whyOp = ctl.why(undefined, P.AlarmAck); // 确认：操作员以上 + 控制权
+  const whyShelve = ctl.whyFor(P.AlarmShelve); // 屏蔽：工艺员以上 + 控制权
   return (
     <div role="row" aria-selected={selected} tabIndex={0} onClick={onSelect}
       onKeyDown={(e) => { if ((e.key === "Enter" || e.key === " ") && e.target === e.currentTarget) { e.preventDefault(); onSelect(); } }}
@@ -88,9 +91,9 @@ export function AlarmRow({ a, tag, lost, now, selected, onSelect, onAck, onShelv
           </button>
         ) : null}
         {live ? (
-          <button type="button" title={whyOp ? tt(whyOp) : tt("屏蔽")} aria-label={tt("屏蔽")} disabled={!!whyOp} onClick={(e) => { e.stopPropagation(); onShelve(); }}
-            style={css("width: 32px; height: 32px; display: inline-flex; align-items: center; justify-content: center; color: var(--slate)")}>
-            <span className="ms line" aria-hidden="true" style={css("font-size: 18px;")}>{"notifications_paused"}</span>
+          <button type="button" title={whyShelve ? tt(whyShelve) : tt("屏蔽")} aria-label={tt("屏蔽")} disabled={!!whyShelve} onClick={(e) => { e.stopPropagation(); onShelve(); }}
+            style={css(whyShelve ? "width: 32px; height: 32px; display: inline-flex; align-items: center; justify-content: center; color: var(--faint)" : "width: 32px; height: 32px; display: inline-flex; align-items: center; justify-content: center; color: var(--slate)")}>
+            <span className="ms line" aria-hidden="true" style={css("font-size: 18px;")}>{whyShelve ? "lock" : "notifications_paused"}</span>
           </button>
         ) : null}
       </div>
@@ -109,7 +112,7 @@ export function ShelvedRow({ a, now, selected, onSelect, onUnshelve, busy }: {
   a: AlarmDto; now: number; selected: boolean; onSelect: () => void; onUnshelve: () => void; busy: boolean;
 }) {
   const left = a.shelvedUntil ? new Date(a.shelvedUntil).getTime() - now : NaN;
-  const whyOp = useControl().why();
+  const whyOp = useControl().whyFor(P.AlarmShelve); // 提前恢复：和屏蔽一样
   return (
     <div role="row" aria-selected={selected} tabIndex={0} onClick={onSelect}
       onKeyDown={(e) => { if ((e.key === "Enter" || e.key === " ") && e.target === e.currentTarget) { e.preventDefault(); onSelect(); } }}

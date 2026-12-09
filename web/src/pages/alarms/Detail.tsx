@@ -6,6 +6,7 @@ import type { AlarmDto, TagDto, TagPointDto } from "../../api/types";
 import { clock, num, tagLook } from "../../app/format";
 import { go } from "../../app/router";
 import { Lock, useControl } from "../../app/control";
+import { P } from "../../app/permissions";
 import { PRIO, beyond, direction, dur, isUnacked, numVal, stateText } from "./model";
 
 function Row({ k, children }: { k: string; children: ReactNode }) {
@@ -32,7 +33,9 @@ export function Detail({ a, tag, lost, now, busy, error, shelveOpen, setShelveOp
 }) {
   const p = PRIO[a.priority];
   const live = a.state !== "Ended";
-  const whyOp = useControl().why(); // 确认、屏蔽要有控制权
+  const ctl = useControl();
+  const whyOp = ctl.why(undefined, P.AlarmAck); // 确认：操作员以上 + 控制权
+  const whyShelve = ctl.whyFor(P.AlarmShelve); // 屏蔽、提前恢复：工艺员以上 + 控制权
   const unacked = isUnacked(a);
   const dir = direction(a);
   const look = tagLook(tag, lost);
@@ -91,7 +94,7 @@ export function Detail({ a, tag, lost, now, busy, error, shelveOpen, setShelveOp
 
       <span style={css("flex: 1")}></span>
       {shelveOpen && live && !a.shelved ? (
-        <ShelveForm busy={busy || !!whyOp} onCancel={() => setShelveOpen(false)} onOk={onShelve} />
+        <ShelveForm busy={busy || !!whyShelve} onCancel={() => setShelveOpen(false)} onOk={onShelve} />
       ) : null}
       {error ? <div className="perr" role="alert" style={css("padding-top: 8px")}>{error}</div> : null}
       {live ? (
@@ -105,16 +108,16 @@ export function Detail({ a, tag, lost, now, busy, error, shelveOpen, setShelveOp
           </div>
           <div style={css("display: flex; align-items: center; gap: 10px")}>
             {a.shelved ? (
-              <button type="button" className="btn line" disabled={busy || !!whyOp} title={whyOp ? tt(whyOp) : undefined} style={css(whyOp ? "opacity: .6" : undefined)} onClick={onUnshelve}>
+              <button type="button" className="btn line" disabled={busy || !!whyShelve} title={whyShelve ? tt(whyShelve) : undefined} style={css(whyShelve ? "opacity: .6" : undefined)} onClick={onUnshelve}>
                 <span className="ms" aria-hidden="true" style={css("font-size: 18px;")}>{"notifications_active"}</span>
                 {tt("提前恢复")}
-                <Lock on={!!whyOp} />
+                <Lock on={!!whyShelve} />
               </button>
             ) : (
-              <button type="button" className="btn line" aria-expanded={shelveOpen} disabled={!!whyOp} title={whyOp ? tt(whyOp) : undefined} style={css(whyOp ? "opacity: .6" : undefined)} onClick={() => setShelveOpen(!shelveOpen)}>
+              <button type="button" className="btn line" aria-expanded={shelveOpen} disabled={!!whyShelve} title={whyShelve ? tt(whyShelve) : undefined} style={css(whyShelve ? "opacity: .6" : undefined)} onClick={() => setShelveOpen(!shelveOpen)}>
                 <span className="ms" aria-hidden="true" style={css("font-size: 18px;")}>{"notifications_paused"}</span>
                 {tt("屏蔽…")}
-                <Lock on={!!whyOp} />
+                <Lock on={!!whyShelve} />
               </button>
             )}
             {a.source === "Flow" ? (

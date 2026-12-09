@@ -13,6 +13,8 @@ import { activeOf, indexFlow, isActive, runLook, stepLook, type StepCtx } from "
 import { StepStrip } from "./run/StepStrip";
 import { Curves } from "./run/Curves";
 import { SidePanel } from "./run/SidePanel";
+import { StopRunDialog } from "./run/StopDialog";
+import { P } from "../app/permissions";
 
 /** 流程运行（#/run）：画板 Helm-FlowRun / Helm-FlowPause / Helm-FlowError。 */
 
@@ -158,6 +160,8 @@ export function FlowRun() {
   const whyStart = control.why();
   const whyPause = control.why("PauseResume");
   const whyStop = control.why("Stop");
+  const whyAsk = control.whyFor(P.ControlAsk);
+  const whyTake = control.whyFor(P.ControlAnswer);
   const canStart = !active && !!deployment?.canRun && !busy && !whyStart;
   const remoteView = !control.isField; // 这台是远程
   const fieldLocked = control.isField && !!remoteHolder; // 现场，但控制在远程
@@ -265,15 +269,6 @@ export function FlowRun() {
             </button>
             <button type="button" className="btn line" onClick={() => setConfirmTake(false)}>{tt("不收回")}</button>
           </>
-        ) : confirmStop && r ? (
-          <>
-            <button type="button" className="btn primary" style={css("background: var(--red)")} disabled={busy}
-              onClick={() => void act(() => api.stopRun(r.runId)).then(() => setConfirmStop(false))}>
-              <span className="ms" aria-hidden="true">{"stop"}</span>
-              {tt("停止这次运行")}
-            </button>
-            <button type="button" className="btn line" onClick={() => setConfirmStop(false)}>{tt("不停")}</button>
-          </>
         ) : (
           <>
             {paused && r ? (
@@ -326,17 +321,19 @@ export function FlowRun() {
               <span className="mono">{`${secsLeft(pendingMine.deadline, now, pendingMine.requestedAt)} s`}</span>
             </button>
           ) : (
-            <button type="button" className="btn line" disabled={!cs?.remoteAllowed || !!remoteHolder}
-              title={!cs?.remoteAllowed ? tt("这台 Runtime 没有开放远程控制") : remoteHolder ? tt(`控制在 ${remoteName(remoteHolder)}（远程），等他交回以后再申请`) : undefined}
-              style={css(!cs?.remoteAllowed || remoteHolder ? "margin-left: 4px; opacity: .45; cursor: default" : askOpen ? "margin-left: 4px; box-shadow: inset 0 0 0 2px var(--text)" : "margin-left: 4px")}
+            <button type="button" className="btn line" disabled={!cs?.remoteAllowed || !!remoteHolder || !!whyAsk}
+              title={whyAsk ? tt(whyAsk) : !cs?.remoteAllowed ? tt("这台 Runtime 没有开放远程控制") : remoteHolder ? tt(`控制在 ${remoteName(remoteHolder)}（远程），等他交回以后再申请`) : undefined}
+              style={css(!cs?.remoteAllowed || remoteHolder || whyAsk ? "margin-left: 4px; opacity: .45; cursor: default" : askOpen ? "margin-left: 4px; box-shadow: inset 0 0 0 2px var(--text)" : "margin-left: 4px")}
               onClick={openAskControl}>
               <span className="ms" aria-hidden="true" style={css("font-size: 18px;")}>{"front_hand"}</span>
               {tt("申请控制")}
+              <Lock on={!!whyAsk} />
             </button>
           )
         ) : fieldLocked && !confirmTake ? (
-          <button type="button" className="btn primary" style={css("background: var(--text); margin-left: 4px")} onClick={() => setConfirmTake(true)}>
-            <span className="ms" aria-hidden="true" style={css("font-size: 18px;")}>{"back_hand"}</span>
+          <button type="button" className="btn primary" disabled={!!whyTake} title={whyTake ? tt(whyTake) : undefined}
+            style={css(whyTake ? "background: var(--text); margin-left: 4px; opacity: .45; cursor: default" : "background: var(--text); margin-left: 4px")} onClick={() => setConfirmTake(true)}>
+            <span className="ms" aria-hidden="true" style={css("font-size: 18px;")}>{whyTake ? "lock" : "back_hand"}</span>
             {tt("收回控制")}
           </button>
         ) : null}
@@ -379,6 +376,7 @@ export function FlowRun() {
         <SidePanel flow={flow} ctx={ctx} now={now} pausedAt={pausedAt} stepNo={stepNo} onStop={() => setConfirmStop(true)}
           control={<ControlRows />} />
       </div>
+      {confirmStop && r && active ? <StopRunDialog run={r} onClose={() => setConfirmStop(false)} /> : null}
     </main>
   );
 }

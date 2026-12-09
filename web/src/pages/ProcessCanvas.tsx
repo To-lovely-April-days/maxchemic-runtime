@@ -18,6 +18,7 @@ import { PIPE_SIZE, viewDevice, viewPipe, type Sel } from "./canvas/model";
 import { DevicePanel, type PanelTab } from "./canvas/panel/DevicePanel";
 import { typeOf } from "./canvas/panel/common";
 import { Lock, useControl } from "../app/control";
+import { StopRunDialog } from "./run/StopDialog";
 
 /**
  * 工艺画布（#/canvas/<项目>，画板 Helm-Brand「工艺设计器」和 Helm-MixCanvas）：编辑一个项目的工艺画布。
@@ -442,6 +443,7 @@ function Editor({ id }: { id: string }) {
       setBusy(null);
     }
   };
+  const [stopOpen, setStopOpen] = useState(false);
   const act = async (kind: "pause" | "stop") => {
     if (!run) return;
     setBusy(kind);
@@ -657,7 +659,7 @@ function Editor({ id }: { id: string }) {
           {tt("暂停")}
           <Lock on={!!whyPause} />
         </button>
-        <button type="button" className="orig" disabled={!myRun || run?.state === "Stopping" || busy != null || !!whyStop} title={whyStop ? tt(whyStop) : myRun ? undefined : tt("这个项目现在没有在运行的流程")} onClick={() => void act("stop")}>
+        <button type="button" className="orig" disabled={!myRun || run?.state === "Stopping" || busy != null || !!whyStop} title={whyStop ? tt(whyStop) : myRun ? undefined : tt("这个项目现在没有在运行的流程")} onClick={() => setStopOpen(true)}>
           <span className="od" style={css("background: var(--red)")}>
             <span className="ms" aria-hidden="true" style={css("font-size: 15px; color: #fff")}>{"stop"}</span>
           </span>
@@ -671,6 +673,7 @@ function Editor({ id }: { id: string }) {
           </label>
         ) : null}
       </section>{" "}
+      {stopOpen && myRun && run ? <StopRunDialog run={run} onClose={() => setStopOpen(false)} onDone={(r) => { if (r) setRun(r); }} /> : null}
 
       {leaving ? (
         <div className="check warn" style={css("flex: none; align-items: center")}>

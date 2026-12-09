@@ -43,10 +43,12 @@ builder.Services.AddFlowRuntime(builder.Configuration);   // 要在 AddDeviceHos
 builder.Services.AddHostedService<DeviceEventBroadcaster>();
 builder.Services.AddHostedService<TagBroadcaster>();
 builder.Services.AddHostedService<FlowEventBroadcaster>();
+builder.Services.AddHostedService<SessionBroadcaster>();
 
 var app = builder.Build();
 
-app.UseControlGate();   // 写操作先看控制权（架构 4.5）
+app.UseAudit();         // 每个写请求做完记一条审计（架构 4.10）
+app.UseApiGate();       // 先认人（登录）、再看权限、控制权、签名（架构 4.5、4.10）
 app.UseDefaultFiles();
 app.UseStaticFiles();   // wwwroot 放 web/ 打包出来的界面
 
@@ -67,6 +69,7 @@ app.MapFlowEndpoints();
 app.MapProjectEndpoints();
 app.MapAlarmEndpoints();
 app.MapControlEndpoints();
+app.MapAuthEndpoints();
 app.MapHub<RuntimeHub>("/hubs/runtime");
 
 try

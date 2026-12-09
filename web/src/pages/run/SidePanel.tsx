@@ -8,6 +8,7 @@ import { t as tt } from "../../i18n";
 import { C, commandText, currentIter, loopTotal, nextOf, nodeIcon, policyText, type StepCtx } from "./model";
 import { StepIcon } from "./StepStrip";
 import { useControl } from "../../app/control";
+import { StopRunDialog } from "./StopDialog";
 
 /** 右边一栏：现在这一步（画板右侧卡片）、要人回复的请求、出错时怎么办、变量。 */
 
@@ -49,7 +50,14 @@ function Options({ req }: { req: InteractionRequestDto }) {
   const whyStop = control.why("Stop");
   const [busy, setBusy] = useState<string | null>(null);
   const [err, setErr] = useState<string | null>(null);
+  // 「停止」「中止」「安全停止」算停止整个流程：要签名、写原因
+  const [stopping, setStopping] = useState<string | null>(null);
+  const run = useLive((s) => s.run);
   const pick = async (id: string) => {
+    if (STOPPY.test(id)) {
+      setStopping(id);
+      return;
+    }
     setBusy(id);
     setErr(null);
     try {
@@ -83,6 +91,9 @@ function Options({ req }: { req: InteractionRequestDto }) {
         </div>
       ) : null}
       {err ? <div style={css("font-size: 12px; color: var(--red)")}>{err}</div> : null}
+      {stopping && run && run.runId === req.runId ? (
+        <StopRunDialog run={run} interactionId={req.interactionId} option={req.options.find((o) => o.id === stopping)} onClose={() => setStopping(null)} />
+      ) : null}
     </div>
   );
 }

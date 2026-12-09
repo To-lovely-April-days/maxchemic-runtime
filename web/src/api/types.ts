@@ -133,3 +133,46 @@ export type ControlStateDto = {
   remoteAllowed: boolean; fieldUser: string | null;
 };
 export type ControlMeDto = { terminalId: string; isField: boolean; canOperate: boolean; scopes: ControlScope[]; why: string | null };
+
+// ---- 账号、权限、签名、审计（架构 4.10；和 Contracts/Accounts.cs、Audit.cs 对应） ----
+export type UserRole = "Viewer" | "Operator" | "Engineer" | "Admin";
+export type SignatureMeaning = "Execute" | "Review" | "Approve";
+/** 要签名的请求在正文里带上：{ ..., signature: { password, meaning }, reason } */
+export type SignatureRequest = { password: string; meaning?: SignatureMeaning };
+export type UserDto = {
+  id: string; name: string; shortName: string | null; employeeNo: string; department: string | null; phone: string | null;
+  role: UserRole; roleUntil: string | null; revertTo: UserRole | null; allowRemote: boolean; signPasswordSet: boolean;
+  mustChangePassword: boolean; disabled: boolean; disabledAt: string | null; disabledBy: string | null; disableReason: string | null;
+  disableAt: string | null; lastLoginAt: string | null; lastLoginWhere: string | null; online: boolean; onlineWhere: string[]; createdAt: string;
+};
+export type AuthStatusDto = { needsSetup: boolean; isField: boolean; minPasswordLength: number; station: string };
+export type SetupRequest = { name: string; shortName?: string | null; employeeNo: string; department?: string | null; password: string; allowRemote?: boolean };
+/** 我能做的事：权限 Key → "yes" | "field"（要控制权 / 只能在现场）| "sign"（要签名） */
+export type PermissionCell = "no" | "yes" | "field" | "sign";
+export type MeDto = {
+  user: UserDto; displayName: string; isField: boolean; where: string; loginAt: string; expiresAt: string;
+  can: Record<string, Exclude<PermissionCell, "no">>;
+};
+export type LoginResponse = { token: string; expiresAt: string; me: MeDto; mustChangePassword: boolean };
+export type PermissionRowDto = {
+  key: string; group: string; action: string; cells: Record<UserRole, PermissionCell>;
+  /** any：在哪都行；control：要有控制权；field：只能在现场工作站 */
+  where: "any" | "control" | "field"; sign: boolean; reason: boolean;
+};
+export type PermissionMatrixDto = { rows: PermissionRowDto[]; roleNames: Record<UserRole, string> };
+export type CreateUserRequest = { name: string; shortName?: string | null; employeeNo: string; department?: string | null; phone?: string | null; role: UserRole; allowRemote: boolean };
+export type UpdateUserRequest = { name: string; shortName?: string | null; department?: string | null; phone?: string | null; allowRemote: boolean };
+/** 一次性密码只在这里出现一次 */
+export type OneTimePasswordDto = { user: UserDto; oneTimePassword: string | null; expiresAt: string | null };
+
+export type AuditUserDto = { id: string | null; name: string };
+export type AuditEntryDto = {
+  seq: number; at: string; user: AuditUserDto; terminal: string; ip: string | null; action: string; target: string | null;
+  reason: string | null; change: string | null; signature: { meaning: SignatureMeaning; signer: string } | null;
+  ok: boolean; result: string; prevHash: string; hash: string;
+};
+export type AuditPageDto = { total: number; offset: number; limit: number; items: AuditEntryDto[] };
+export type AuditVerifyDto = { ok: boolean; count: number; checkedAt: string; brokenAtSeq: number | null; problem: string | null };
+export type AuditQuery = {
+  from?: string; to?: string; user?: string; action?: string; terminal?: string; signedOnly?: boolean; q?: string; offset?: number; limit?: number;
+};

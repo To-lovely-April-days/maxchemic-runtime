@@ -55,6 +55,14 @@ public static class DeviceHostServiceCollectionExtensions
 
         services.Configure<Projects.ProjectOptions>(configuration.GetSection(Projects.ProjectOptions.Section));
         services.AddSingleton<Projects.ProjectStore>();
+
+        // 账号、登录、签名和审计记录（架构 4.10）
+        services.Configure<Audit.AuditOptions>(configuration.GetSection(Audit.AuditOptions.Section));
+        services.AddSingleton<Audit.AuditLog>();
+        services.AddHostedService<Audit.AuditDomainEvents>();
+        services.Configure<Accounts.AuthOptions>(configuration.GetSection(Accounts.AuthOptions.Section));
+        services.AddSingleton<Accounts.AccountService>();
+        services.AddHostedService(sp => sp.GetRequiredService<Accounts.AccountService>());
         return services;
     }
 }

@@ -1,8 +1,9 @@
+import { api, session, setSession } from "../api/rest";
 import { useSyncExternalStore } from "react";
 
-/** 页面：#/login、#/projects、#/canvas、#/run、#/flow/<项目 ID>（流程设计器）。#board=名字 是设计稿对照页。 */
-export type Route = "login" | "projects" | "canvas" | "run" | "flow" | "alarms";
-const ROUTES: Route[] = ["login", "projects", "canvas", "run", "flow", "alarms"];
+/** 页面：#/login、#/projects、#/canvas、#/run、#/flow/<项目 ID>（流程设计器）、#/alarms、#/users（用户和权限）、#/audit（审计记录）。#board=名字 是设计稿对照页。 */
+export type Route = "login" | "projects" | "canvas" | "run" | "flow" | "alarms" | "users" | "audit";
+const ROUTES: Route[] = ["login", "projects", "canvas", "run", "flow", "alarms", "users", "audit"];
 
 function read(): Route {
   const h = location.hash.replace(/^#\/?/, "").split("?")[0].split("/")[0];
@@ -49,25 +50,14 @@ export function go(route: Route) {
   location.hash = "#/" + route;
 }
 
-// ---- 登录（Runtime 还没有账号系统：这里只记住是谁在用，不校验密码，架构 4.10 做好后接上） ----
-const KEY = "mc.user";
+// ---- 登录（凭证在 api/rest.ts 的 session() 里，sessionStorage "mc.session"） ----
 
+/** 登录的人在界面上显示的名字（称呼，没有就是真名）；没登录是 null。 */
 export function currentUser(): string | null {
-  try {
-    return sessionStorage.getItem(KEY);
-  } catch {
-    return null;
-  }
+  return session()?.me.displayName ?? null;
 }
 
-export function signIn(name: string) {
-  try {
-    sessionStorage.setItem(KEY, name);
-  } catch { /* 存不下就只在这一页有效 */ }
-}
-
+/** 退出登录：告诉 Runtime 作废这次登录，清掉凭证。 */
 export function signOut() {
-  try {
-    sessionStorage.removeItem(KEY);
-  } catch { /* 无所谓 */ }
+  void api.logout().catch(() => setSession(null));
 }

@@ -4,6 +4,7 @@ import { api, terminalId } from "../api/rest";
 import { useLive } from "../api/live";
 import { clock, duration } from "./format";
 import type { Route } from "./router";
+import { P } from "./permissions";
 import { ALL_SCOPES, SCOPE_NAMES, minutesText, remoteName, scopesText, useControl, useNow } from "./control";
 import { css } from "../design/css";
 import { t as tt } from "../i18n";
@@ -142,6 +143,7 @@ export function ControlCard({ route }: { route: Route }) {
 const DENY_PICKS = ["我在现场看着", "现在不方便", "快做完了，等一下", "先打电话给我"];
 
 function GrantCard({ req, now }: { req: ControlRequestDto; now: number }) {
+  const whyAnswer = useControl().whyFor(P.ControlAnswer); // 只能看的账号不能同意 / 不同意
   const [stage, setStage] = useState<"ask" | "deny" | "stop">("ask");
   const [reason, setReason] = useState("");
   const [busy, setBusy] = useState(false);
@@ -213,7 +215,7 @@ function GrantCard({ req, now }: { req: ControlRequestDto; now: number }) {
           {tt(`他还申请了「停止整个流程」：同意后 ${who} 能把这次运行整个停掉，停了不能接着跑。再确认一次？`)}
         </div>
       ) : (
-        <div style={css(NOTE)}>{tt(`同意后这台只能看，但随时能点「收回控制」；急停一直在这台。${left} s 内不处理就当不同意。`)}</div>
+        <div style={css(NOTE)}>{whyAnswer ? tt(`${whyAnswer}；要操作员以上的人登录这台来处理。${left} s 内不处理就当不同意。`) : tt(`同意后这台只能看，但随时能点「收回控制」；急停一直在这台。${left} s 内不处理就当不同意。`)}</div>
       )}
       <Err text={err} />
       <div style={css("display: flex; align-items: center; gap: 10px; margin-top: 14px")}>
@@ -228,10 +230,11 @@ function GrantCard({ req, now }: { req: ControlRequestDto; now: number }) {
           </>
         ) : (
           <>
-            <button type="button" className="btn line" disabled={busy || left === 0} onClick={() => setStage("deny")}>{tt("不同意")}</button>
-            <button type="button" className="btn primary" style={css("background: var(--text)")} disabled={busy || left === 0}
+            <button type="button" className="btn line" disabled={busy || left === 0 || !!whyAnswer} title={whyAnswer ? tt(whyAnswer) : undefined} onClick={() => setStage("deny")}>{tt("不同意")}</button>
+            <button type="button" className="btn primary" style={css(whyAnswer ? "background: var(--text); opacity: .45; cursor: default" : "background: var(--text)")} disabled={busy || left === 0 || !!whyAnswer}
+              title={whyAnswer ? tt(whyAnswer) : undefined}
               onClick={() => (req.scopes.includes("Stop") ? setStage("stop") : grant())}>
-              <span className="ms" aria-hidden="true" style={css("font-size: 17px;")}>{"check"}</span>
+              <span className="ms" aria-hidden="true" style={css("font-size: 17px;")}>{whyAnswer ? "lock" : "check"}</span>
               {tt("同意")}
             </button>
           </>

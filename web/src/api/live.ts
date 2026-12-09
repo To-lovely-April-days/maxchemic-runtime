@@ -1,6 +1,6 @@
 import { HubConnection, HubConnectionBuilder, HubConnectionState, LogLevel } from "@microsoft/signalr";
 import { useEffect, useSyncExternalStore } from "react";
-import { api, terminalId } from "./rest";
+import { api, sessionLost, terminalId, token } from "./rest";
 import type {
   AlarmDto, ControlMeDto, ControlStateDto, DeviceDto, DeviceStatusChangedDto, FlowRunDto, InteractionRequestDto, InteractionResolvedDto, NodeStatusChangedDto,
   RunProgressDto, RuntimeHeartbeatDto, TagDto, VariableChangedDto,
@@ -49,7 +49,8 @@ let conn: HubConnection | null = null;
 function connection(): HubConnection {
   if (conn) return conn;
   conn = new HubConnectionBuilder()
-    .withUrl("/hubs/runtime")
+    // 连接要登录：凭证由 accessTokenFactory 带上（WebSocket 时放在 access_token 查询参数里）
+    .withUrl("/hubs/runtime", { accessTokenFactory: () => token() ?? "" })
     .withAutomaticReconnect({ nextRetryDelayInMilliseconds: (c) => Math.min(10000, 1000 * 2 ** Math.min(c.previousRetryCount, 4)) })
     .configureLogging(LogLevel.Warning)
     .build();
@@ -78,6 +79,13 @@ function connection(): HubConnection {
   conn.on("AlarmChanged", (a: AlarmDto) =>
     set((s) => ({ alarms: a.state === "Ended" ? s.alarms.filter((x) => x.id !== a.id) : [...s.alarms.filter((x) => x.id !== a.id), a] })));
   conn.on("TagsUpdated", (tags: TagDto[]) => mergeTags(tags));
+  // 登录作废了（退出、被停用、密码被重设、到期）：回登录页
+  conn.on("SessionEnded", (reason: string) => {
+    // 登录页说一次为什么被退出（app/lock.tsx 的 endedReason）
+    try { if (reason && reason !== "退出登录了") sessionStorage.setItem("mc.ended", reason); } catch { /* 无所谓 */ }
+    sessionLost();
+    void conn?.stop();
+  });
   conn.on("TagsRemoved", (names: string[]) =>
     set((s) => {
       const t = { ...s.tags };
@@ -89,7 +97,7 @@ function connection(): HubConnection {
   conn.onreconnected(() => void afterConnect());
   conn.onclose(() => {
     set({ connection: "offline" });
-    setTimeout(start, 3000);
+    if (token()) setTimeout(start, 3000);
   });
   return conn;
 }
@@ -121,10 +129,8 @@ async function refreshDevices() {
 async function afterConnect() {
   set({ connection: "online", lastHeartbeat: Date.now() });
   try {
-    // 报到：控制权靠它知道远程终端还在不在
-    let user: string | null = null;
-    try { user = sessionStorage.getItem("mc.user"); } catch { /* 没登录 */ }
-    await conn?.invoke("Hello", terminalId(), user);
+    // 报到：控制权靠它知道远程终端还在不在（是谁由登录凭证认）
+    await conn?.invoke("Hello", terminalId());
     const [control, me] = await Promise.all([api.control(), api.controlMe()]);
     set({ control, me });
   } catch { /* 心跳会告诉我们连没连上 */ }
@@ -149,6 +155,7 @@ async function resubscribe() {
 }
 
 function start() {
+  if (!token()) return;   // 没登录不连；登录以后由 "mc-session" 事件再连
   const c = connection();
   if (c.state !== HubConnectionState.Disconnected) return;
   set({ connection: "connecting" });
@@ -163,6 +170,13 @@ function subscribe(listener: () => void) {
   start();
   return () => listeners.delete(listener);
 }
+
+// 登录、退出、换人：断开重连，让连接用新的登录
+window.addEventListener("mc-session", () => {
+  const c = conn;
+  if (c && c.state !== HubConnectionState.Disconnected) void c.stop().then(() => { if (token()) start(); });
+  else if (token() && listeners.size > 0) start();
+});
 
 // 开发时在控制台看实时状态：__live()
 if (import.meta.env.DEV) (window as unknown as { __live: () => LiveState }).__live = () => state;

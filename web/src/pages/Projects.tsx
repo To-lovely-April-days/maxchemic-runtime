@@ -272,7 +272,7 @@ export function Projects() {
                 style={css(whyEdit ? "border-radius: 16px; border: 1.5px dashed #C9CDD3; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px; color: var(--faint); font-size: 13px; min-height: 280px; cursor: default" : "border-radius: 16px; border: 1.5px dashed #C9CDD3; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px; color: var(--text-2); font-size: 13px; min-height: 280px")}>
                 <span className="ms" aria-hidden="true" style={css("font-size: 24px;")}>{whyEdit ? "lock" : "add"}</span>
                 {tt("新建项目")}
-                <span style={css("font-size: 11.5px; color: var(--faint)")}>{whyEdit ? tt("远程只能看") : tt("一张空画布")}</span>
+                <span style={css("font-size: 11.5px; color: var(--faint)")}>{whyEdit ? tt(control.isField ? "要工艺员以上才能新建" : "远程只能看") : tt("一张空画布")}</span>
               </button>
             </div>
           )}

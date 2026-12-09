@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { css } from "../../design/css";
 import { t as tt } from "../../i18n";
 import { api } from "../../api/rest";
@@ -6,6 +6,9 @@ import { useLive } from "../../api/live";
 import type { AlarmPriority, AlarmRuleDto } from "../../api/types";
 import { PRIO, PRIORITIES } from "./model";
 import { useControl } from "../../app/control";
+import { P } from "../../app/permissions";
+import { SignDialog } from "../../app/sign";
+import type { SignatureRequest } from "../../api/types";
 
 /**
  * 「报警规则」：读数超上限 / 下限的规则，整份存回 Runtime（PUT /alarms/rules）。
@@ -54,7 +57,10 @@ const COLS = "display: grid; grid-template-columns: minmax(0, 1.6fr) 104px 110px
 const SELECT = "appearance: none; border: 0; outline: none; background: none; font: inherit; flex: 1; min-width: 0; height: 100%; cursor: pointer";
 
 export function RulesDialog({ onClose }: { onClose: () => void }) {
-  const whyEdit = useControl().whyEdit; // 改规则只有现场能做
+  const whyEdit = useControl().whyFor(P.AlarmRules); // 改规则：管理员，只有现场能做，要签名
+  const [signing, setSigning] = useState(false);
+  const signingRef = useRef(false);
+  signingRef.current = signing;
   const devices = useLive((s) => s.devices);
   const [drafts, setDrafts] = useState<Draft[] | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
@@ -69,7 +75,7 @@ export function RulesDialog({ onClose }: { onClose: () => void }) {
   }, []);
 
   useEffect(() => {
-    const key = (e: KeyboardEvent) => { if (e.key === "Escape") onClose(); };
+    const key = (e: KeyboardEvent) => { if (e.key === "Escape" && !signingRef.current) onClose(); };
     window.addEventListener("keydown", key);
     return () => window.removeEventListener("keydown", key);
   }, [onClose]);
@@ -93,20 +99,24 @@ export function RulesDialog({ onClose }: { onClose: () => void }) {
     setSaved(false);
   };
 
+  /** 先检查填好没有，再弹出签名框 */
   const save = async () => {
     if (!drafts) return;
     setTried(true);
     if (drafts.some((d) => problem(d))) { setSaveError(tt("有几行还没填好，见红字")); return; }
-    setSaving(true);
     setSaveError(null);
+    setSigning(true);
+  };
+  /** 签名框里签了名才真的存（错误留在签名框里显示） */
+  const saveSigned = async (signature: SignatureRequest, reason: string) => {
+    if (!drafts) return;
+    setSaving(true);
     try {
-      const rs = await api.saveAlarmRules(drafts.map(toRule));
+      const rs = await api.saveAlarmRules(drafts.map(toRule), { signature, reason: reason || undefined });
       setDrafts(rs.map(toDraft));
       setDirty(false);
       setSaved(true);
       setTried(false);
-    } catch (e) {
-      setSaveError(e instanceof Error ? e.message : String(e));
     } finally {
       setSaving(false);
     }
@@ -231,6 +241,11 @@ export function RulesDialog({ onClose }: { onClose: () => void }) {
             {saving ? tt("正在存…") : tt("存规则")}
           </button>
         </div>
+        {signing ? (
+          <SignDialog title="存报警规则，要签名" sub={tt(`一共 ${drafts?.length ?? 0} 条 · 存的时候整份替换 Runtime 里的规则`)} action="改报警规则"
+            reasonLabel="为什么改" reasonPlaceholder="可不填" confirm="签名并存" cancel="先不存"
+            onSign={saveSigned} onClose={() => setSigning(false)} />
+        ) : null}
       </div>
     </div>
   );

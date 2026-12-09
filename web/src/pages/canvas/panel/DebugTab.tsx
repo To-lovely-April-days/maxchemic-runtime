@@ -8,6 +8,7 @@ import { currentUser } from "../../../app/router";
 import { clock } from "../../../app/format";
 import { DOT, errText, show, stateText, VIA } from "./common";
 import { useControl } from "../../../app/control";
+import { P } from "../../../app/permissions";
 
 /**
  * 「调试」（画板 Helm-DevDebug）：手动给设备发一条命令，看设备回了什么。
@@ -22,7 +23,7 @@ export function useCommandGate(id: string, live: DeviceDto | undefined, deployed
   const [history, setHistory] = useState<ManualCommandResultDto[]>([]);
   const [error, setError] = useState<string | null>(null);
   const runKey = useLive((s) => (s.run ? `${s.run.runId}:${s.run.state}` : ""));
-  const whyControl = useControl().why(); // 给设备发命令算操作：要有控制权
+  const whyControl = useControl().why(undefined, P.DeviceOperate); // 给设备发命令：操作员以上 + 控制权
   const liveId = live?.id ?? null;
   const state = live?.state ?? null;
   const refresh = useCallback(async () => {
@@ -83,7 +84,7 @@ export function DebugTab({ d, deployed, live, values, active, onClose }: {
   const [sending, setSending] = useState(false);
   const [result, setResult] = useState<{ r: ManualCommandResultDto | null; error: string | null } | null>(null);
   const [connBusy, setConnBusy] = useState(false);
-  const whyConn = useControl().why(); // 连接、断开设备算操作
+  const whyConn = useControl().why(undefined, P.DeviceOperate); // 连接、断开设备：操作员以上 + 控制权
   const [connError, setConnError] = useState<string | null>(null);
   const gate = useCommandGate(d.id, live, deployed, active);
   const [now, setNow] = useState(() => Date.now());
