@@ -59,6 +59,7 @@ public static class NotifyEndpoints
             var names = r.Channels.ToDictionary(c => c.Id, c => c.Name);
             http.Change(string.Join("；", r.Rules.Where(x => x.ChannelIds.Count > 0).Select(x => $"{x.Event} → {string.Join("、", x.ChannelIds.Select(i => names.GetValueOrDefault(i, i)))}"))
                 + (r.Rules.Any(x => x.ToDuty) ? $"；发给当班的人：{string.Join("、", r.Rules.Where(x => x.ToDuty).Select(x => x.Event))}" : "")
+                + (r.Escalate.Enabled ? $"；严重报警 {r.Escalate.Minutes} min 没人确认再提醒，最多 {r.Escalate.Times} 次，再找 {r.Escalate.UserIds.Count} 人" : "；没人确认不再提醒")
                 + $"；夜里{(r.Quiet.Enabled ? $" {r.Quiet.Start}–{r.Quiet.End}{(r.Quiet.Weekend ? " + 周末" : "")}" : "不管")}");
             return r;
         }));

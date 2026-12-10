@@ -305,6 +305,82 @@ public class NotifyTests
         }
     }
 
+    [Fact]
+    public async Task Unacked_critical_alarm_is_reminded_again()
+    {
+        await using var h = new Harness();
+        var alarms = new AlarmService(h.Tags, new NoDevices(), h.Runtime, h.Time,
+            new TestOptions<AlarmOptions>(new AlarmOptions { File = Path.Combine(h.Dir, "alarms.json"), RulesFile = Path.Combine(h.Dir, "rules.json") }), NullLogger<AlarmService>.Instance);
+        var projects = new ProjectStore(new TestOptions<ProjectOptions>(new ProjectOptions { Folder = Path.Combine(h.Dir, "projects") }), NullLogger<ProjectStore>.Instance);
+        var reviews = new FlowReviewStore(projects, h.Time, NullLogger<FlowReviewStore>.Instance);
+        var fake = new Fake();
+        var s = new NotificationService(alarms, h.Interactions, h.Runtime, null, reviews, projects, () => "1 号工作站", fake, new Rot(), h.Time,
+            new TestOptions<NotifyOptions>(new NotifyOptions { File = Path.Combine(h.Dir, "notify.json"), RetrySeconds = new[] { 0 }, TickSeconds = 3600 }), NullLogger<NotificationService>.Instance)
+        {
+            FindUser = id => id switch { "u-li" => ("李娜", "13800000001", null), "u-zhang" => ("张伟", "13800000002", null), _ => null },
+        };
+        var wx = s.SaveChannel(new SaveNotifyChannelRequest(null, "wecom", "实验群", true, "https://qyapi.weixin.qq.com/cgi-bin/webhook/send?key=k-0001", null, null, null, null, false, null, null, null, null), "管理员");
+        var rules = s.Settings().Rules.Select(x => x.Event == "alarm.critical" ? x with { ChannelIds = new[] { wx.Id } } : x).ToList();
+        var quiet = new NotifyQuietDto(false, "22:00", "07:00", false);
+        Assert.False(s.Settings().Escalate.Enabled);
+        Assert.Throws<FlowRuntimeException>(() => s.SaveRules(new SaveNotifyRulesRequest(rules, quiet, null, new NotifyEscalateDto(true, 0, 2, Array.Empty<string>())), "管理员"));
+        Assert.Throws<FlowRuntimeException>(() => s.SaveRules(new SaveNotifyRulesRequest(rules, quiet, null, new NotifyEscalateDto(true, 10, 2, new[] { "u-nobody" })), "管理员"));
+        s.SaveRules(new SaveNotifyRulesRequest(rules, quiet, new NotifyPeopleDto(wx.Id, null), new NotifyEscalateDto(true, 10, 2, new[] { "u-li", "u-zhang" })), "管理员");
+        s.SaveRules(new SaveNotifyRulesRequest(rules, quiet), "管理员");
+        Assert.Equal(new[] { "u-li", "u-zhang" }, s.Settings().Escalate.UserIds);                // 没传就照旧
+        await s.StartAsync(CancellationToken.None);
+        try
+        {
+            alarms.RaiseSystem("test:1", AlarmPriority.Critical, "T1 超温", "T1 > 80", null);
+            await Until(() => fake.Count == 1);
+            h.Time.Advance(TimeSpan.FromMinutes(9));
+            s.Tick();
+            await Task.Delay(100);
+            Assert.Equal(1, fake.Count);
+            h.Time.Advance(TimeSpan.FromMinutes(1));
+            s.Tick();
+            await Until(() => fake.Count == 2);                                                   // 群里再发一次，@ 第 1 个人（发给人用的就是这个群：只发一条）
+            Assert.Contains("第 1 次提醒", fake.Sent[1].Msg.Title);
+            Assert.Equal("13800000001", fake.Sent[1].Ch.Mention);
+            h.Time.Advance(TimeSpan.FromMinutes(10));
+            s.Tick();
+            await Until(() => fake.Count == 3);
+            Assert.Equal("13800000002", fake.Sent[2].Ch.Mention);
+            Assert.Contains("这是最后一次提醒", fake.Sent[2].Msg.Lines);
+            h.Time.Advance(TimeSpan.FromMinutes(30));
+            s.Tick();
+            await Task.Delay(100);
+            Assert.Equal(3, fake.Count);                                                            // 最多 2 次
+
+            // 恢复了又报出来（同一条报警）：接着算，不重新补发
+            alarms.ReturnSystem("test:1");
+            alarms.RaiseSystem("test:1", AlarmPriority.Critical, "T1 超温", "T1 > 80", null);
+            await Task.Delay(200);
+            var again = fake.Count;
+            h.Time.Advance(TimeSpan.FromMinutes(30));
+            s.Tick();
+            await Task.Delay(100);
+            Assert.Equal(again, fake.Count);
+            Assert.DoesNotContain(fake.Sent.Skip(3), x => x.Msg.Title.Contains("提醒"));
+            alarms.Ack(alarms.Active().Single(a => a.Key == "test:1").Id, "张伟");
+
+            // 确认了就不再提醒
+            var before2 = fake.Count;
+            alarms.RaiseSystem("test:2", AlarmPriority.Critical, "压力超上限", "P > 3", null);
+            await Until(() => fake.Count == before2 + 1);
+            alarms.Ack(alarms.Active().Single(a => a.Key == "test:2").Id, "张伟");
+            h.Time.Advance(TimeSpan.FromMinutes(15));
+            s.Tick();
+            await Task.Delay(100);
+            Assert.Equal(before2 + 1, fake.Count);
+        }
+        finally
+        {
+            await s.StopAsync(CancellationToken.None);
+            s.Dispose();
+        }
+    }
+
     // 周三（2026-12-02）
     [Theory]
     [InlineData(new[] { 3 }, "08:00", "20:00", 12, true)]

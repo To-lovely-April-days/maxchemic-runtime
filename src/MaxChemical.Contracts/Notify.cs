@@ -64,6 +64,12 @@ public sealed record DutyShiftDto(string Id, string Name, IReadOnlyList<int> Day
 public sealed record SaveDutyRequest(IReadOnlyList<DutyShiftDto> Shifts);
 
 /// <summary>
+/// 严重报警没人确认：报出来 Minutes 分钟还没人在报警中心确认，就再提醒一次（发到「严重报警」勾的地方、当班的人），
+/// 每隔 Minutes 分钟一次，最多 Times 次；每一次再多找 UserIds 里的下一个人（第 1 次找第 1 个，人不够就一直找最后一个）。
+/// </summary>
+public sealed record NotifyEscalateDto(bool Enabled, int Minutes, int Times, IReadOnlyList<string> UserIds);
+
+/// <summary>
 /// 发给人怎么发：Robot 是哪个企业微信 / 钉钉群机器人（在群里 @ 这个人的手机号），Email 是哪个邮件地方（用它的服务器发到这个人的邮箱）。
 /// 都空着就发不了给人。账号里填了手机号 / 邮箱的人才收得到。
 /// </summary>
@@ -83,13 +89,14 @@ public sealed record NotifySettingsDto(
     IReadOnlyList<DutyShiftDto> Duty,
     // 现在当班的人（名字）
     IReadOnlyList<string> OnDutyNow,
+    NotifyEscalateDto Escalate,
     // 攒着等早上发的有几条
     int Held,
     IReadOnlyList<NotifyLogDto> Recent,
     string? UpdatedBy,
     DateTimeOffset? UpdatedAt);
 
-public sealed record SaveNotifyRulesRequest(IReadOnlyList<NotifyRuleDto> Rules, NotifyQuietDto Quiet, NotifyPeopleDto? People = null);
+public sealed record SaveNotifyRulesRequest(IReadOnlyList<NotifyRuleDto> Rules, NotifyQuietDto Quiet, NotifyPeopleDto? People = null, NotifyEscalateDto? Escalate = null);
 
 /// <summary>发过的一条（最近 100 条）：Ok=false 时 Error 写为什么。</summary>
 public sealed record NotifyLogDto(DateTimeOffset At, string Event, string ChannelId, string ChannelName, string Title, bool Ok, string? Error, int Tries);

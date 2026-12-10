@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { api } from "../../api/rest";
-import type { DutyShiftDto, NotifyChannelDto, NotifyKind, NotifyPeopleDto, NotifyPersonDto, NotifyQuietDto, NotifySettingsDto, NotifyTestResultDto } from "../../api/types";
+import type { DutyShiftDto, NotifyEscalateDto, NotifyChannelDto, NotifyKind, NotifyPeopleDto, NotifyPersonDto, NotifyQuietDto, NotifySettingsDto, NotifyTestResultDto } from "../../api/types";
 import { whenAt } from "../../app/format";
 import { Body, ErrLine, Foot, Head, Label, Modal, Note, TextBox } from "../../app/dialog";
 import { can, P, roleWhy, useMe } from "../../app/permissions";
@@ -36,7 +36,7 @@ const DUTY_EVENTS = ["alarm.critical", "alarm.warning", "interaction", "run.ende
 // 一 … 日；值是 0 = 周日 … 6 = 周六
 const DAYS = [1, 2, 3, 4, 5, 6, 0];
 const DAY_NAME = "日一二三四五六";
-const EVENT_NAME: Record<string, string> = { ...Object.fromEntries(EVENTS.map((e) => [e.id, e.name])), test: "试发", digest: "夜里的汇总", "flow.notify": "流程里的通知" };
+const EVENT_NAME: Record<string, string> = { ...Object.fromEntries(EVENTS.map((e) => [e.id, e.name])), test: "试发", digest: "夜里的汇总", "alarm.escalate": "没人确认再提醒", "flow.notify": "流程里的通知" };
 
 export function Notify() {
   const me = useMe();
@@ -48,6 +48,7 @@ export function Notify() {
   const [people, setPeople] = useState<NotifyPeopleDto>({ robotId: null, emailId: null });
   const [reviewToPeople, setReviewToPeople] = useState(false);
   const [toDuty, setToDuty] = useState<Record<string, boolean>>({});
+  const [esc, setEsc] = useState<NotifyEscalateDto>({ enabled: false, minutes: 15, times: 3, userIds: [] });
   const [dirty, setDirty] = useState(false);
   // 值班表单独存（「存值班表」）
   const [shifts, setShifts] = useState<DutyShiftDto[]>([]);
@@ -66,6 +67,7 @@ export function Notify() {
     setPeople(x.people ?? { robotId: null, emailId: null });
     setReviewToPeople(!!x.rules.find((r) => r.event === "review")?.toPeople);
     setToDuty(Object.fromEntries(x.rules.map((r) => [r.event, !!r.toDuty])));
+    setEsc(x.escalate ?? { enabled: false, minutes: 15, times: 3, userIds: [] });
     setShifts(x.duty ?? []);
     setDirty(false);
     setDutyDirty(false);
@@ -104,7 +106,8 @@ export function Notify() {
     setBusy(true);
     setErr(null);
     try {
-      const x = await api.saveNotifyRules(EVENTS.map((e) => ({ event: e.id, channelIds: rules[e.id] ?? [], toPeople: e.id === "review" && reviewToPeople, toDuty: DUTY_EVENTS.includes(e.id) && !!toDuty[e.id] })), quiet, people);
+      const x = await api.saveNotifyRules(EVENTS.map((e) => ({ event: e.id, channelIds: rules[e.id] ?? [], toPeople: e.id === "review" && reviewToPeople, toDuty: DUTY_EVENTS.includes(e.id) && !!toDuty[e.id] })), quiet, people,
+        esc.enabled ? esc : { ...esc, minutes: Number.isInteger(esc.minutes) && esc.minutes >= 1 && esc.minutes <= 240 ? esc.minutes : 15, times: Number.isInteger(esc.times) && esc.times >= 1 && esc.times <= 10 ? esc.times : 3 });
       // 值班表改了还没存的留着
       const keep = dutyDirty ? shifts : null;
       take(x);
@@ -120,6 +123,9 @@ export function Notify() {
   };
   const setShift = (i: number, ch: Partial<DutyShiftDto>) => { setShifts((l) => l.map((x, k) => (k === i ? { ...x, ...ch } : x))); setDutyDirty(true); };
   const canPeople = !!people.robotId || !!people.emailId;
+  const setE = (x: Partial<NotifyEscalateDto>) => { setEsc((e) => ({ ...e, ...x })); setDirty(true); };
+  const escBad = esc.enabled && (!Number.isInteger(esc.minutes) || esc.minutes < 1 || esc.minutes > 240 || !Number.isInteger(esc.times) || esc.times < 1 || esc.times > 10);
+  const critOn = (rules["alarm.critical"] ?? []).length > 0 || !!toDuty["alarm.critical"];
   const test = async (id: string) => {
     setTests((t) => ({ ...t, [id]: "busy" }));
     try { const r = await api.testNotifyChannel(id); setTests((t) => ({ ...t, [id]: r })); }
@@ -338,6 +344,52 @@ export function Notify() {
         {!canPeople ? <div style={css("font-size: 12px; color: var(--amber); margin-top: 6px")}>{tt("还要在「发给人」里选在哪 @ 他或者用哪个邮箱，当班的人才收得到。")}</div> : null}
       </Section>
 
+      <Section title="严重报警没人确认" note={tt("到点还没人在报警中心确认就再提醒一次；确认了、恢复了、屏蔽了就不再提醒")}>
+        <Row name="再提醒" sub={tt("发到上面「严重报警」勾的地方和当班的人；夜里也发")}>
+          <Seg width={220} value={esc.enabled ? "on" : "off"} locked={why} onPick={(v) => setE({ enabled: v === "on" })}
+            options={[{ id: "on", label: "打开" }, { id: "off", label: "不再提醒" }]} />
+        </Row>
+        <Row name="隔多久、最多几次" sub={tt("报出来以后每隔这么久提醒一次")}>
+          <div style={css("display: flex; align-items: center; gap: 8px; font-size: 13px")}>
+            <input type="number" min={1} max={240} step={1} value={Number.isFinite(esc.minutes) ? esc.minutes : ""} disabled={!!why || !esc.enabled} aria-label={tt("隔几分钟")} onChange={(e) => setE({ minutes: e.target.valueAsNumber })}
+              className="mono" style={{ ...css("height: 34px; width: 72px; border-radius: 8px; border: 1px solid var(--edge); padding: 0 8px; background: #fff"), borderColor: esc.enabled && (!Number.isInteger(esc.minutes) || esc.minutes < 1 || esc.minutes > 240) ? "var(--red)" : undefined }} />
+            <span className="muted">{tt("min，最多")}</span>
+            <input type="number" min={1} max={10} step={1} value={Number.isFinite(esc.times) ? esc.times : ""} disabled={!!why || !esc.enabled} aria-label={tt("最多几次")} onChange={(e) => setE({ times: e.target.valueAsNumber })}
+              className="mono" style={{ ...css("height: 34px; width: 60px; border-radius: 8px; border: 1px solid var(--edge); padding: 0 8px; background: #fff"), borderColor: esc.enabled && (!Number.isInteger(esc.times) || esc.times < 1 || esc.times > 10) ? "var(--red)" : undefined }} />
+            <span className="muted">{tt("次")}</span>
+          </div>
+        </Row>
+        <Row name="每次再多找一个人" sub={tt("第 1 次找第 1 个，第 2 次找第 2 个……人不够就一直找最后一个；按「发给人」的办法发")}>
+          <div style={css("display: flex; flex-direction: column; gap: 6px; align-items: flex-start")}>
+            {esc.userIds.map((u, i) => {
+              const f = folks?.find((x) => x.id === u);
+              return (
+                <div key={u} style={css("display: flex; align-items: center; gap: 8px; font-size: 13px")}>
+                  <span className="mono muted" style={css("font-size: 11.5px")}>{tt(`第 ${i + 1} 次`)}</span>
+                  <span style={{ color: f || !folks ? undefined : "var(--faint)" }}>{f ? f.name : !folks ? u : tt(`${u}（停用了，去掉才存得了）`)}</span>
+                  {f && !((people.robotId && f.hasPhone) || (people.emailId && f.hasEmail)) ? <span style={css("color: var(--amber); font-size: 11px")} title={tt("没填手机号或邮箱，或者「发给人」里没选对应的群 / 邮箱")}>{tt("收不到")}</span> : null}
+                  <button type="button" className="link" disabled={!!why || !esc.enabled || i === 0} aria-label={tt(`把${f?.name ?? u}往前挪`)} style={css("color: var(--muted)")}
+                    onClick={() => setE({ userIds: esc.userIds.map((x, k) => (k === i - 1 ? u : k === i ? esc.userIds[i - 1] : x)) })}>
+                    <span className="ms" aria-hidden="true" style={css("font-size: 16px")}>{"arrow_upward"}</span>
+                  </button>
+                  <button type="button" className="link" disabled={!!why || !esc.enabled} aria-label={tt(`不找${f?.name ?? u}`)} style={css("color: var(--muted)")} onClick={() => setE({ userIds: esc.userIds.filter((x) => x !== u) })}>
+                    <span className="ms" aria-hidden="true" style={css("font-size: 16px")}>{"close"}</span>
+                  </button>
+                </div>
+              );
+            })}
+            <select value="" disabled={!!why || !esc.enabled || esc.userIds.length >= 10} aria-label={tt("加一个人")} onChange={(e) => { if (e.target.value) setE({ userIds: [...esc.userIds, e.target.value] }); }}
+              style={css("height: 34px; border-radius: 8px; border: 1px solid var(--edge); background: #fff; padding: 0 8px; font-size: 13px; min-width: 220px")}>
+              <option value="">{tt(esc.userIds.length ? "再加一个人" : "加一个人（可以不加）")}</option>
+              {(folks ?? []).filter((f) => !esc.userIds.includes(f.id)).map((f) => <option key={f.id} value={f.id}>{f.name}</option>)}
+            </select>
+          </div>
+        </Row>
+        {esc.enabled && !critOn && !esc.userIds.length ? <div style={css("font-size: 12px; color: var(--amber); margin-top: 6px")}>{tt("「严重报警」没勾地方、没勾当班的人，这里也没加人：提醒没地方发。")}</div> : null}
+        {esc.enabled && esc.userIds.length > 0 && !canPeople ? <div style={css("font-size: 12px; color: var(--amber); margin-top: 6px")}>{tt("还要在「发给人」里选在哪 @ 他或者用哪个邮箱，这里的人才收得到。")}</div> : null}
+        <div className="muted" style={css("font-size: 12px; margin-top: 6px")}>{tt("电话、短信还没做：现在只能再发到群里、邮箱。Runtime 重启后从启动那一刻重新算时间。")}</div>
+      </Section>
+
       <Section title="夜里" note={s?.held ? tt(`现在攒着 ${s.held} 条，夜里一过发一条汇总`) : tt("只发严重报警，别的攒着，夜里一过发一条汇总")}>
         <Row name="夜里少打扰" sub={tt("严重报警照样马上发")}>
           <Seg width={220} value={quiet.enabled ? "on" : "off"} locked={why} onPick={(v) => setQ({ enabled: v === "on" })}
@@ -364,7 +416,7 @@ export function Notify() {
         <span style={css("font-size: 12px; color: var(--faint)")}>{tt(dirty ? "改了还没存" : "存了马上生效、记进审计")}</span>
         <span style={css("flex: 1")}></span>
         {dirty ? <button type="button" className="btn line" disabled={busy} onClick={() => { if (!s) return; const keep = dutyDirty ? shifts : null; take(s); if (keep) { setShifts(keep); setDutyDirty(true); } }}>{tt("不改了")}</button> : null}
-        <button type="button" className="btn primary" style={css("background: var(--text)")} disabled={!!why || busy || !dirty} title={why ? tt(why) : undefined} onClick={() => void save()}>{tt("保存")}</button>
+        <button type="button" className="btn primary" style={css("background: var(--text)")} disabled={!!why || busy || !dirty || escBad} title={why ? tt(why) : escBad ? tt("「没人确认」的分钟数、次数不对") : undefined} onClick={() => void save()}>{tt("保存")}</button>
       </div>
 
       <Section title="最近发过的" note={s ? tt(`最近 ${Math.min(s.recent.length, 20)} 条 · Runtime 重启后清空`) : undefined}>
