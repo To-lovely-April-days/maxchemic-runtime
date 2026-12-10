@@ -84,6 +84,8 @@ public sealed class RunQueueService : BackgroundService
         public DateTimeOffset? EndedAt { get; set; }
         public string? Result { get; set; }
         public string? Version { get; set; }
+        // run：排进来的；rinse：队列自己加的冲洗管路
+        public string Kind { get; set; } = "run";
     }
 
     private sealed class Data
@@ -95,6 +97,12 @@ public sealed class RunQueueService : BackgroundService
         public string? Held { get; set; }
         public DateTimeOffset? HeldAt { get; set; }
         public int Seq { get; set; }
+        // 换下一个之前先跑的冲洗流程（项目）
+        public string? RinseProjectId { get; set; }
+        public string? RinseProjectName { get; set; }
+        public string? RinseArchiveId { get; set; }
+        // 队列里跑过一个流程、还没冲洗：下一个开始之前要先冲洗（不看列表里挨着的是什么，清掉做完的也不丢）
+        public bool NeedsRinse { get; set; }
     }
 
     private const string AlarmKey = "queue:held";
@@ -110,8 +118,9 @@ public sealed class RunQueueService : BackgroundService
         lock (_gate)
         {
             EnsureLoaded();
+            var rinseEst = _data.RinseProjectId != null && est.TryGetValue(_data.RinseArchiveId ?? _data.RinseProjectId, out var re) ? re.Avg : (double?)null;
             return new RunQueueDto(_data.Items.Select(i => ToDto(i, est)).ToList(), _data.On, _data.PauseAfterCurrent, _data.OnError, _data.Held, _data.HeldAt,
-                _data.On ? _waiting : null, _time.GetLocalNow());
+                _data.On ? _waiting : null, _time.GetLocalNow(), _data.RinseProjectId, _data.RinseProjectName, rinseEst, _data.NeedsRinse);
         }
     }
 
@@ -119,7 +128,7 @@ public sealed class RunQueueService : BackgroundService
     {
         var e = est.TryGetValue(i.ArchiveId ?? i.ProjectId, out var x) ? x : ((double Avg, int N)?)null;
         return new QueueItemDto(i.Id, i.ProjectId, i.ProjectName, i.Note, i.AddedBy, i.AddedAt, i.Status, i.RunId, i.StartedAt, i.EndedAt, i.Result,
-            e?.Avg, e?.N ?? 0, i.Version);
+            e?.Avg, e?.N ?? 0, i.Version, i.Kind);
     }
 
     // ================= 人做的（接口记审计） =================
@@ -200,8 +209,17 @@ public sealed class RunQueueService : BackgroundService
         return n;
     }
 
-    public void Settings(string? onError, bool? pauseAfterCurrent)
+    public void Settings(string? onError, bool? pauseAfterCurrent, string? rinseProjectId = null)
     {
+        // 冲洗流程：项目要在（存档里的 Id 估时间用）
+        ProjectSummaryDto? rinse = null;
+        string? rinseArchive = null;
+        if (!string.IsNullOrEmpty(rinseProjectId))
+        {
+            rinse = _projects.List(null).FirstOrDefault(x => x.Id == rinseProjectId) ?? throw FlowRuntimeException.NotFound($"没有项目「{rinseProjectId}」");
+            try { if (_projects.Read(rinse.Id) is { } json) rinseArchive = ProjectArchive.Parse(json).ProjectId; }
+            catch (Exception ex) when (ex is JsonException or FormatException) { }
+        }
         lock (_gate)
         {
             EnsureLoaded();
@@ -211,6 +229,12 @@ public sealed class RunQueueService : BackgroundService
                 _data.OnError = onError;
             }
             if (pauseAfterCurrent != null) _data.PauseAfterCurrent = pauseAfterCurrent.Value;
+            if (rinseProjectId != null)
+            {
+                _data.RinseProjectId = rinse?.Id;
+                _data.RinseProjectName = rinse?.Name;
+                _data.RinseArchiveId = rinse == null ? null : rinseArchive;
+            }
             Save();
         }
         Changed?.Invoke(this, EventArgs.Empty);
@@ -224,6 +248,8 @@ public sealed class RunQueueService : BackgroundService
             if (_data.Items.All(i => i.Status != "Waiting") && _data.Items.All(i => i.Status is not ("Starting" or "Running")))
                 throw FlowRuntimeException.Conflict("队列里没有等着的");
             if (BusyElsewhere?.Invoke() is { } busy) throw FlowRuntimeException.Conflict(busy);
+            if (_data.RinseProjectId is { } rp && _projects.List(null).All(p => p.Id != rp))
+                throw FlowRuntimeException.Conflict($"冲洗流程「{_data.RinseProjectName ?? rp}」没有了：在右边换一个，或者选不冲洗");
             _data.On = true;
             _data.Held = null;
             _data.HeldAt = null;
@@ -384,6 +410,18 @@ public sealed class RunQueueService : BackgroundService
                             : $"「{cur.FlowName}」在跑（不是队列开始的），它结束以后接下一个";
                     else if (_data.Items.FirstOrDefault(i => i.Status == "Waiting") is { } n)
                     {
+                        // 换下一个之前冲洗管路：队列里跑过流程、还没冲洗（冲洗没做完的也算）就先冲洗
+                        var idx = _data.Items.IndexOf(n);
+                        if (_data.RinseProjectId != null && _data.NeedsRinse)
+                        {
+                            var r = new Item
+                            {
+                                Id = $"q{++_data.Seq}", Kind = "rinse", ProjectId = _data.RinseProjectId, ProjectName = _data.RinseProjectName ?? _data.RinseProjectId,
+                                ArchiveId = _data.RinseArchiveId, Note = "换下一个之前冲洗管路", AddedBy = "队列", AddedAt = now,
+                            };
+                            _data.Items.Insert(idx, r);
+                            n = r;
+                        }
                         n.Status = "Starting";
                         n.StartedAt = now;
                         next = n;
@@ -417,8 +455,30 @@ public sealed class RunQueueService : BackgroundService
         i.Status = status;
         i.Result = text;
         i.EndedAt = now;
-        AuditSys(status == "Done" ? "队列里的一个做完了" : "队列里的一个没做完", $"{i.ProjectName} · {text}");
+        if (i.Kind == "rinse")
+        {
+            // 冲洗没做完：不管「出问题时」怎么设，都停下队列（管路没冲干净不能接着跑）；人点了停止的只停下，不报警
+            AuditSys(status == "Done" ? "冲洗管路做完了" : "冲洗管路没做完", $"{i.ProjectName} · {text}");
+            if (status == "Done") _data.NeedsRinse = false;
+            else if (_data.On)
+            {
+                HoldLocked($"冲洗管路（{i.ProjectName}）没做完：{text}。先看管路，处理完再开始队列");
+                if (status != "Stopped") alarm = _data.Held;
+                return;
+            }
+        }
+        else
+        {
+            AuditSys(status == "Done" ? "队列里的一个做完了" : "队列里的一个没做完", $"{i.ProjectName} · {text}");
+            // 真的开始跑过（有运行编号）：管路用过了，下一个之前要冲洗
+            if (i.RunId != null) _data.NeedsRinse = true;
+        }
         if (!_data.On) return;
+        if (i.Kind == "rinse")
+        {
+            if (_data.PauseAfterCurrent) HoldLocked("冲洗管路做完了，按「这个做完就暂停队列」停下");
+            return;
+        }
         if (status == "Stopped")
         {
             HoldLocked($"「{i.ProjectName}」被停止了，队列跟着停下");
@@ -452,7 +512,7 @@ public sealed class RunQueueService : BackgroundService
                     throw FlowRuntimeException.Conflict("刚部署完就被别人换成了别的项目，没开始");
                 var run = await _flows.StartAsync(new StartRunRequest(), ct).ConfigureAwait(false);
                 runId = run.RunId;
-                _recorder.NoteStarter(run.RunId, $"队列（{i.AddedBy} 排的）", "Runtime");
+                _recorder.NoteStarter(run.RunId, i.Kind == "rinse" ? "队列（换下一个之前冲洗管路）" : $"队列（{i.AddedBy} 排的）", "Runtime");
                 lock (_gate) aborted = _abortStart;
                 if (aborted != null)
                     await _flows.StopAsync(run.RunId, "队列刚开始它就被停止了：" + aborted).ConfigureAwait(false);
@@ -479,7 +539,7 @@ public sealed class RunQueueService : BackgroundService
             {
                 i.Status = "Running";
                 i.RunId = runId;
-                AuditSys("队列开始下一个", $"{i.ProjectName} · {i.Version} · {runId}");
+                AuditSys(i.Kind == "rinse" ? "队列开始冲洗管路" : "队列开始下一个", $"{i.ProjectName} · {i.Version} · {runId}");
             }
             else if (aborted != null)
             {

@@ -342,10 +342,16 @@ export type QueueItemDto = {
   id: string; projectId: string; projectName: string; note: string | null; addedBy: string; addedAt: string; status: QueueItemStatus;
   runId: string | null; startedAt: string | null; endedAt: string | null; result: string | null;
   estimateSeconds: number | null; estimateFrom: number; version: string | null;
+  /** run：排进来的；rinse：换下一个之前队列自己加的冲洗管路 */
+  kind?: "run" | "rinse";
 };
 export type RunQueueDto = {
   items: QueueItemDto[]; on: boolean; pauseAfterCurrent: boolean; onError: "pause" | "skip";
   held: string | null; heldAt: string | null; waiting: string | null; now: string;
+  /** 换下一个之前先跑的冲洗流程；没设就不冲洗 */
+  rinseProjectId?: string | null; rinseProjectName?: string | null; rinseEstimateSeconds?: number | null;
+  /** 队列里跑过流程、还没冲洗：下一个开始之前会先冲洗 */
+  needsRinse?: boolean;
 };
 
 // ---- DOE（画板 Helm-DoeList / DoeNew / DoeEdit / DoeFill） ----

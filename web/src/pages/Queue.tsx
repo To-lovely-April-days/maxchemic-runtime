@@ -14,7 +14,8 @@ import { FlowTabs } from "./queue/FlowTabs";
 /**
  * 排队（#/queue，画板 Helm-Queue）：一个做完 Runtime 自动部署、开始下一个。
  * 左边是队列（拖 ⋮⋮ 换顺序），右边是出问题时怎么办、原料、通知。
- * 时间按这个项目以前做完的几次平均算；没跑完过的不估。冲洗管路、原料够不够、DOE 自动填参数、通知都还没做，照实写。
+ * 时间按这个项目以前做完的几次平均算；没跑完过的不估。换下一个之前可以先跑一个冲洗流程（队列自己加一行「冲洗管路」）。
+ * 原料够不够、DOE 自动填参数、通知都还没做，照实写。
  */
 
 const OPEN = ["Waiting", "Starting", "Running"];
@@ -30,6 +31,8 @@ export function Queue() {
   const [busy, setBusy] = useState(false);
   const [dlg, setDlg] = useState<null | "add" | "stop">(null);
   const [drag, setDrag] = useState<string | null>(null);
+  const [projects, setProjects] = useState<ProjectSummaryDto[]>([]);
+  useEffect(() => { api.projects().then(setProjects, () => setProjects([])); }, []);
 
   const load = useCallback(() => {
     api.queue().then((x) => { setQ(x); setErr(null); }, (e: Error) => setErr(e.message));
@@ -58,13 +61,24 @@ export function Queue() {
 
   const items = q?.items ?? [];
   const open = items.filter((i) => OPEN.includes(i.status));
+  const openRuns = open.filter((i) => i.kind !== "rinse");
   const running = items.find((i) => i.status === "Running" || i.status === "Starting") ?? null;
-  const runningIdx = running ? open.indexOf(running) + 1 : 0;
+  const runningIdx = running ? (running.kind === "rinse" ? 0 : openRuns.indexOf(running) + 1) : 0;
+  // 这一个前面会不会先冲洗（和 Runtime 一样算）：等着的第一个——队列里跑过流程还没冲洗、或者现在有一个流程在跑；后面等着的——前面那个会跑，都要冲洗
+  const firstWaiting = items.findIndex((x) => x.status === "Waiting");
+  const rinseBefore = (k: number) => {
+    const i = items[k];
+    if (!q?.rinseProjectId || i.status !== "Waiting") return false;
+    return k !== firstWaiting || !!q.needsRinse || (running != null && running.kind !== "rinse");
+  };
 
   // 估时间：在跑的按开始时间 + 平均时长，后面的接着往后排；有一个没估的，后面的都不估
   const plan = new Map<string, { from: number; to: number } | null>();
   let cursor: number | null = now;
   for (const i of open) {
+    // 前面先冲洗：冲洗的时间也算进去（冲洗没跑完过就估不了）
+    if (i.status === "Waiting" && cursor != null && rinseBefore(items.indexOf(i)))
+      cursor = q?.rinseEstimateSeconds != null ? cursor + q.rinseEstimateSeconds * 1000 : null;
     if (i.status === "Running" || i.status === "Starting") {
       const start = i.startedAt ? Date.parse(i.startedAt) : now;
       cursor = i.estimateSeconds != null ? Math.max(now, start + i.estimateSeconds * 1000) : null;
@@ -102,7 +116,7 @@ export function Queue() {
           <div className="muted" style={css("font-size: 11px")}>{tt("流程设计 / 排队")}</div>
           <div style={css("display: flex; align-items: baseline; gap: 10px")}>
             <span style={css("font-size: 20px; font-weight: 600")}>{tt("队列")}</span>
-            {running ? <span style={css("font-size: 13px; color: #1D9E75; font-weight: 600")}>{tt(`在跑第 ${runningIdx} / ${open.length} 个`)}</span> : null}
+            {running ? <span style={css("font-size: 13px; color: #1D9E75; font-weight: 600")}>{tt(running.kind === "rinse" ? "在冲洗管路" : `在跑第 ${runningIdx} / ${openRuns.length} 个`)}</span> : null}
             <span className="muted" style={css("font-size: 12px")}>{tt(q ? (q.on ? "· 队列开着，一个做完接下一个" : open.length ? "· 队列停着" : "· 队列是空的") : "")}</span>
           </div>
         </div>
@@ -160,7 +174,7 @@ export function Queue() {
         <section className="card" style={css("flex: 1; min-width: 0; display: flex; flex-direction: column; min-height: 0")}>
           <div style={css("display: flex; align-items: center; gap: 12px; margin-bottom: 8px")}>
             <h3 style={css("margin: 0")}>{tt("队列")}</h3>
-            <span className="muted" style={css("font-size: 12px")}>{tt(`${open.length} 个 · 一个做完自动接下一个 · 拖 ⋮⋮ 换顺序`)}</span>
+            <span className="muted" style={css("font-size: 12px")}>{tt(`${openRuns.length} 个 · 一个做完自动接下一个 · 拖 ⋮⋮ 换顺序`)}</span>
             <span style={css("flex: 1")}></span>
             <button type="button" className="link" style={css("color: var(--text); font-size: 12.5px")} disabled={!!why} title={why ? tt(why) : undefined} onClick={() => setDlg("add")}>
               <span className="ms" aria-hidden="true" style={css("font-size: 15px;")}>{why ? "lock" : "add"}</span>{tt("加流程")}
@@ -181,16 +195,22 @@ export function Queue() {
               <div className="muted" style={css("padding: 24px 12px; font-size: 13px")}>{tt("队列是空的。点「加流程」把要跑的项目排进来，再点「开始队列」。")}</div>
             ) : null}
             {items.map((i, k) => (
-              <Row key={i.id} i={i} n={k + 1} plan={plan.get(i.id) ?? null} now={now}
-                progress={live && i.runId === live.runId && live.totalNodes > 0 ? live.completedNodes / live.totalNodes : null}
-                canEdit={!why && !busy} dragging={drag === i.id}
-                onDragStart={() => setDrag(i.id)} onDrop={() => dropOn(i.id)} onDragEnd={() => setDrag(null)}
-                onRemove={() => void act(() => api.queueRemove(i.id))} />
+              <div key={i.id}>
+                {rinseBefore(k) ? (
+                  <RinseLine text={`换下一个之前：冲洗管路「${q!.rinseProjectName ?? ""}」${q!.rinseEstimateSeconds != null ? ` · 约 ${duration(q!.rinseEstimateSeconds * 1000)}` : ""} · 自动`} />
+                ) : null}
+                {i.kind === "rinse" ? <RinseRow i={i} now={now} canEdit={!why && !busy} onRemove={() => void act(() => api.queueRemove(i.id))} />
+                  : <Row i={i} n={items.slice(0, k + 1).filter((x) => x.kind !== "rinse").length} plan={plan.get(i.id) ?? null} now={now}
+                    progress={live && i.runId === live.runId && live.totalNodes > 0 ? live.completedNodes / live.totalNodes : null}
+                    canEdit={!why && !busy} dragging={drag === i.id}
+                    onDragStart={() => setDrag(i.id)} onDrop={() => dropOn(i.id)} onDragEnd={() => setDrag(null)}
+                    onRemove={() => void act(() => api.queueRemove(i.id))} />}
+              </div>
             ))}
           </div>
           <ErrLine text={err && q ? err : null} />
           <div style={css("font-size: 11.5px; color: var(--faint); padding-top: 10px; border-top: 1px solid var(--line-soft)")}>
-            {tt("轮到哪个就部署它最新发布的版本（没发布过的跑草稿），开始的人记成「队列」。时间按这个项目以前做完的几次平均算，没跑完过的估不了。换下一个之前冲洗管路、排进来前查设备冲突和原料够不够、DOE 自动填参数：还没做。")}
+            {tt("轮到哪个就部署它最新发布的版本（没发布过的跑草稿），开始的人记成「队列」。时间按这个项目以前做完的几次平均算，没跑完过的估不了。排进来前查设备冲突和原料够不够、DOE 自动填参数：还没做。")}
           </div>
         </section>
         <section className="card" style={css("width: 400px; flex: none; display: flex; flex-direction: column; min-height: 0; overflow: auto")}>
@@ -220,6 +240,19 @@ export function Queue() {
               </button>
             );
           })}
+          <div style={css("font-size: 12px; color: var(--text-2); margin: 12px 0 4px")}>{tt("换下一个之前")}</div>
+          <select value={q?.rinseProjectId ?? ""} disabled={!q || busy || !!why} title={why ? tt(why) : undefined} aria-label={tt("换下一个之前先跑哪个冲洗流程")}
+            onChange={(e) => void act(() => api.queueSettings({ rinseProjectId: e.target.value }))}
+            style={css("height: 36px; border-radius: 10px; border: 1px solid var(--edge); background: #fff; padding: 0 8px; font-size: 13px; width: 100%")}>
+            <option value="">{tt("不冲洗，直接接下一个")}</option>
+            {projects.map((p) => <option key={p.id} value={p.id}>{tt(`先跑「${p.name}」冲洗管路`)}</option>)}
+            {q?.rinseProjectId && !projects.some((p) => p.id === q.rinseProjectId) ? <option value={q.rinseProjectId}>{q.rinseProjectName ?? q.rinseProjectId}</option> : null}
+          </select>
+          <div className="muted" style={css("font-size: 11.5px; margin-top: 4px")}>
+            {tt(q?.rinseProjectId
+              ? `队列里跑过一个流程以后、下一个开始之前，队列自己加一行「冲洗管路」跑它${q.rinseEstimateSeconds != null ? `，约 ${duration(q.rinseEstimateSeconds * 1000)}` : "，没跑完过，估不了多久"}；冲洗没做完，不管上面怎么设都停下队列，再开始时先重新冲洗`
+              : "冲洗流程是一个普通的项目（比如「冲洗管路 5 min」），先在流程设计里做好")}
+          </div>
           <div style={css("font-size: 12px; color: var(--text-2); margin: 12px 0 2px")}>{tt("除了每个流程自己的，夜里再加")}</div>
           <div className="muted" style={css("font-size: 12px; padding: 7px 0; border-bottom: 1px solid var(--line-soft)")}>{tt("冷水机断了走关机流程、原料低于多少做完就停、报警没人确认再打电话：还没做")}</div>
           <div style={css("display: flex; align-items: baseline; gap: 8px; margin: 12px 0 2px")}>
@@ -267,6 +300,38 @@ export function Queue() {
           onSign={(sig, reason) => api.queueStop(reason, sig).then(setQ)} onClose={() => setDlg(null)} />
       ) : null}
     </main>
+  );
+}
+
+/** 还没跑的冲洗：两个流程之间一条细线（画板 Helm-Queue） */
+function RinseLine({ text }: { text: string }) {
+  return (
+    <div style={css("display: flex; align-items: center; gap: 10px; padding: 0 12px 0 66px; height: 26px; font-size: 11.5px; color: var(--faint)")}>
+      <span style={css("width: 1px; height: 100%; background: #E2E4E9")}></span>
+      {tt(text)}
+    </div>
+  );
+}
+
+/** 队列自己加的冲洗管路（在跑的、跑过的） */
+function RinseRow({ i, now, canEdit, onRemove }: { i: QueueItemDto; now: number; canEdit: boolean; onRemove: () => void }) {
+  const active = i.status === "Running" || i.status === "Starting";
+  const bad = i.status === "Failed" || i.status === "Stopped";
+  const time = i.startedAt ? (i.endedAt ? `${clock(i.startedAt)} – ${clock(i.endedAt)}` : `${clock(i.startedAt)} 开始 · 已经 ${duration(now - Date.parse(i.startedAt))}`) : "";
+  return (
+    <div style={{ ...css("display: flex; align-items: center; gap: 10px; padding: 6px 12px 6px 66px; font-size: 12px; border-radius: 10px"), background: active ? "#F2F3F6" : undefined }}>
+      <span className="ms" aria-hidden="true" style={{ ...css("font-size: 16px"), color: active ? "#1D9E75" : bad ? "#C42626" : i.status === "Done" ? "#087A45" : "var(--muted)" }}>{active ? "water_drop" : bad ? "error" : "check"}</span>
+      <span style={css("min-width: 0; flex: 1")}>
+        <b>{tt("冲洗管路")}</b>{" "}<span className="muted">{tt(`· ${i.projectName}${active ? (i.status === "Starting" ? " · 在部署…" : " · 在冲洗") : bad ? "" : " · 冲洗完了"}`)}</span>
+        {bad && i.result ? <span style={css("color: #C42626")}>{tt(` · ${i.result}`)}</span> : null}
+      </span>
+      <span className="mono muted">{time}</span>
+      {!active ? (
+        <button type="button" className="link" disabled={!canEdit} aria-label={tt("从列表里拿掉这一行")} style={css("color: var(--muted)")} onClick={onRemove}>
+          <span className="ms" aria-hidden="true" style={css("font-size: 15px")}>{"close"}</span>
+        </button>
+      ) : null}
+    </div>
   );
 }
 

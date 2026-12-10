@@ -850,6 +850,8 @@ public sealed class DoeService : BackgroundService
                 Trials = wasEnded ? d.Trials.Select(t => t.Status == "Planned" && t.Source != "confirm" ? t with { Status = "Skipped", Problem = "只跑确认的几次" } : t).ToList() : d.Trials,
                 Status = d.Status == "Paused" ? "Paused" : "Running", Held = d.Status == "Paused" ? d.Held : null, EndedAt = wasEnded ? null : d.EndedAt,
                 NoImproveSince = d.Trials.Where(t => t.Status != "Planned").Select(t => t.No).DefaultIfEmpty(0).Max(),
+                // 「到某个时间就停」的时间已经过了：确认的这几次照跑（不然一开始就停下来）
+                StopAt = d.StopAt is { } sat && _time.GetLocalNow() >= sat ? null : d.StopAt,
                 Changes = d.Changes.Append(new DoeChangeDto(_time.GetLocalNow(), by, $"在 {string.Join(" · ", d.Variables.Select(v => DoeModel.Fmt(vals[v.Key], v.Decimals)))} 再跑 {count} 次确认能复现",
                     "写回流程之前确认", firstNo)).ToList(),
             };

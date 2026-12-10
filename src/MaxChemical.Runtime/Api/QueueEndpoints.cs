@@ -45,11 +45,13 @@ public static class QueueEndpoints
         api.MapPost("/settings", (QueueSettingsRequest body, HttpContext http, RunQueueService q) => Guard(() =>
         {
             Need(http, Permissions.RunOperate);
-            q.Settings(body.OnError, body.PauseAfterCurrent);
+            q.Settings(body.OnError, body.PauseAfterCurrent, body.RinseProjectId);
+            var rinse = q.Get();
             http.Change(string.Join(" · ", new[]
             {
                 body.OnError switch { "pause" => "出问题时停下队列", "skip" => "出问题时跳过这一个", _ => null },
                 body.PauseAfterCurrent switch { true => "这个做完就暂停队列", false => "做完接着下一个", _ => null },
+                body.RinseProjectId switch { null => null, "" => "换下一个之前不冲洗", _ => $"换下一个之前先跑「{rinse.RinseProjectName}」冲洗管路" },
             }.Where(x => x != null)));
             return q.Get();
         }));

@@ -19,7 +19,9 @@ public sealed record QueueItemDto(
     double? EstimateSeconds,
     int EstimateFrom,
     // 会跑哪一版：v3（发布的）或「草稿」（没发布过的）
-    string? Version);
+    string? Version,
+    // run：排进来的流程；rinse：换下一个之前队列自己加的冲洗管路
+    string Kind = "run");
 
 /// <param name="On">队列开着：一个做完自动接下一个。</param>
 /// <param name="PauseAfterCurrent">这个做完就把队列停下（不接下一个）。</param>
@@ -34,10 +36,17 @@ public sealed record RunQueueDto(
     string? Held,
     DateTimeOffset? HeldAt,
     string? Waiting,
-    DateTimeOffset Now);
+    DateTimeOffset Now,
+    // 换下一个之前先跑的冲洗流程（项目）；没设就不冲洗。RinseEstimateSeconds：按它以前做完的几次估的
+    string? RinseProjectId = null,
+    string? RinseProjectName = null,
+    double? RinseEstimateSeconds = null,
+    // 队列里跑过流程、还没冲洗：下一个开始之前会先冲洗
+    bool NeedsRinse = false);
 
 public sealed record AddQueueItemRequest(string ProjectId, string? Note, int Count = 1);
 
 public sealed record QueueOrderRequest(IReadOnlyList<string> Ids);
 
-public sealed record QueueSettingsRequest(string? OnError, bool? PauseAfterCurrent);
+/// <param name="RinseProjectId">换下一个之前先跑的冲洗流程；"" = 不冲洗，null = 不改。</param>
+public sealed record QueueSettingsRequest(string? OnError, bool? PauseAfterCurrent, string? RinseProjectId = null);

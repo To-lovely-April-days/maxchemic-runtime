@@ -118,6 +118,48 @@ public class QueueMaterialTests
     }
 
     [Fact]
+    public async Task Queue_rinses_between_runs_and_holds_if_rinse_fails()
+    {
+        await using var rig = new Rig();
+        rig.Projects.Save("ok", Project(new[] { "pump1" }, Dev("a", "pump1", "Start")));
+        rig.Projects.Save("rinse", Project(new[] { "pump1" }, Dev("a", "pump1", "Stop")));
+        rig.Projects.Save("bad", Project(new[] { "pump1" }, Dev("a", "pump1", "Fail")));
+        Assert.Throws<FlowRuntimeException>(() => rig.Queue.Settings(null, null, "nope"));
+        rig.Queue.Settings("skip", null, "rinse");
+        Assert.Equal("rinse", rig.Queue.Get().RinseProjectId);
+        rig.Queue.Add("ok", null, 2, "李娜");
+
+        // 第一个之前不冲洗（队列里还没跑过）；两个之间冲洗一次
+        Assert.False(rig.Queue.Get().NeedsRinse);
+        rig.Queue.Start("李娜");
+        await rig.UntilQueue(q => !q.On, "都做完");
+        var q = rig.Queue.Get();
+        Assert.Equal(new[] { ("run", "Done"), ("rinse", "Done"), ("run", "Done") }, q.Items.Select(i => (i.Kind, i.Status)));
+        Assert.Equal("rinse", q.Items[1].ProjectId);
+
+        // 清掉做完的也记得：上一个跑过还没冲洗，下一批第一个之前先冲洗
+        Assert.True(rig.Queue.Get().NeedsRinse);
+        rig.Queue.ClearFinished();
+        Assert.True(rig.Queue.Get().NeedsRinse);
+        // 冲洗没做完：就算「出问题时跳过」也停下队列；再开始时先重新冲洗
+        rig.Queue.Settings(null, null, "bad");
+        rig.Queue.Add("ok", null, 2, "李娜");
+        rig.Queue.Start("李娜");
+        await rig.UntilQueue(x => !x.On, "冲洗出错停下");
+        q = rig.Queue.Get();
+        Assert.Equal(new[] { ("rinse", "Failed"), ("run", "Waiting"), ("run", "Waiting") }, q.Items.Select(i => (i.Kind, i.Status)));
+        Assert.Contains("冲洗管路", q.Held);
+        rig.Queue.Settings(null, null, "rinse");
+        rig.Queue.Start("李娜");
+        await rig.UntilQueue(x => !x.On, "重新冲洗以后做完");
+        Assert.Equal(new[] { ("rinse", "Failed"), ("rinse", "Done"), ("run", "Done"), ("rinse", "Done"), ("run", "Done") }, rig.Queue.Get().Items.Select(i => (i.Kind, i.Status)));
+
+        // 不冲洗
+        rig.Queue.Settings(null, null, "");
+        Assert.Null(rig.Queue.Get().RinseProjectId);
+    }
+
+    [Fact]
     public async Task Queue_pause_after_current_reorder_and_restart_holds()
     {
         await using var rig = new Rig();
