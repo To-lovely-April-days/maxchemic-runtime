@@ -333,6 +333,7 @@ public sealed class DoeService : BackgroundService
                 {
                     Name = clean.Name, Variables = clean.Variables, Constraints = clean.Constraints, Objective = clean.Objective, Metrics = clean.Metrics,
                     InitialCount = clean.InitialCount, MaxTrials = clean.MaxTrials, StopAfterNoImprove = clean.StopAfterNoImprove, StopBelowGain = clean.StopBelowGain, StopAt = clean.StopAt,
+                    Parallel = clean.Parallel, Lanes = clean.Lanes,
                 };
             }
             Commit(saved);
@@ -352,7 +353,32 @@ public sealed class DoeService : BackgroundService
             cands.TryGetValue(v.Key ?? "", out var c)
                 ? v with { Label = c.Label, Step = c.Step, Unit = c.Unit, Current = c.Current, Decimals = c.Decimals, HardMin = c.HardMin, HardMax = c.HardMax, Choices = v.Choices ?? Array.Empty<double>() }
                 : throw FlowRuntimeException.BadRequest($"「{v.Label}」不是这个流程里能改的数（流程改过了？重新挑一下）")).ToList();
-        return d with { Variables = vars, Trials = d.Trials ?? Array.Empty<DoeTrialDto>(), Changes = d.Changes ?? Array.Empty<DoeChangeDto>() };
+        var (parallel, lanes) = CheckLanes(d with { Variables = vars }, d.Parallel, d.Lanes);
+        return d with { Variables = vars, Trials = d.Trials ?? Array.Empty<DoeTrialDto>(), Changes = d.Changes ?? Array.Empty<DoeChangeDto>(), Parallel = parallel, Lanes = lanes };
+    }
+
+    /// <summary>
+    /// 几组同时跑：另外几个项目要是同一个流程在别的设备上（DOE 改的那几个数，每个项目里都要有同一步、同一个参数），
+    /// 同时跑几组不能比项目多（1–8）。
+    /// </summary>
+    private (int Parallel, IReadOnlyList<string>? Lanes) CheckLanes(DoeDto d, int parallel, IReadOnlyList<string>? lanes)
+    {
+        var list = (lanes ?? Array.Empty<string>()).Select(x => x?.Trim() ?? "").Where(x => x.Length > 0 && x != d.ProjectId).Distinct(StringComparer.Ordinal).ToList();
+        if (parallel < 1 || parallel > 8) throw FlowRuntimeException.BadRequest("同时跑几组：1–8");
+        if (parallel > 1 + list.Count) throw FlowRuntimeException.BadRequest($"同时跑 {parallel} 组要有 {parallel} 个项目（同一个流程在不同设备上），现在只有 {1 + list.Count} 个");
+        // 目标从数据里算的是某一台设备的数（「设备.参数」）：换到别的设备上跑，算的就不是这一组的了
+        if (list.Count > 0 && d.Objective.Source == "tag")
+            throw FlowRuntimeException.BadRequest("目标从数据里算时只能在一个项目上跑（算的是那一台设备的数）：几组同时跑要改成人工填，或者不选别的项目");
+        var keys = d.Variables.Select(v => (v.Key, v.Label)).Concat((d.Fixed ?? new Dictionary<string, double>()).Keys.Select(k => (k, k))).ToList();
+        foreach (var lane in list)
+        {
+            var name = _projects.List(null).FirstOrDefault(x => x.Id == lane)?.Name ?? throw FlowRuntimeException.NotFound($"没有项目「{lane}」");
+            var there = Candidates(lane).Candidates.Select(c => c.Key).ToHashSet(StringComparer.Ordinal);
+            var missing = keys.Where(k => !there.Contains(k.Item1)).Select(k => k.Item2).ToList();
+            if (missing.Count > 0)
+                throw FlowRuntimeException.BadRequest($"项目「{name}」里没有{string.Join("、", missing.Select(m => $"「{m}」"))}这一步的数：几个项目要是同一个流程（复制一份，换成另一台设备）");
+        }
+        return (parallel, list.Count > 0 ? list : null);
     }
 
     private string NewId()
@@ -913,6 +939,13 @@ public sealed class DoeService : BackgroundService
             if (bad > 0) note = $"已经做完的里有 {bad} 次达不到新的限制，模型会避开那一片";
         }
         if (r.MaxTrials is { } mt) { next = next with { MaxTrials = mt }; what.Add($"最多做 {d.MaxTrials} → {mt} 次"); }
+        if (r.Parallel != null || r.Lanes != null || r.Objective != null)
+        {
+            var (par, lanes) = CheckLanes(next, r.Parallel ?? d.Parallel, r.Lanes ?? d.Lanes);
+            next = next with { Parallel = par, Lanes = lanes };
+            if (par != d.Parallel) what.Add($"同时跑 {d.Parallel} → {par} 组");
+            if (!(lanes ?? Array.Empty<string>()).SequenceEqual(d.Lanes ?? Array.Empty<string>())) what.Add($"能跑的项目改成 {1 + (lanes?.Count ?? 0)} 个");
+        }
         if (r.StopAfterNoImprove is { } sn) { next = next with { StopAfterNoImprove = sn }; what.Add(sn == 0 ? "不管连着几次没变好" : $"连着 {sn} 次没变好就停下来问人"); }
         if (r.StopBelowGain is { } sg) { next = next with { StopBelowGain = sg }; what.Add($"预计提高不到 {sg} 就停"); }
         if (r.ClearStopBelowGain) next = next with { StopBelowGain = null };
@@ -989,8 +1022,10 @@ public sealed class DoeService : BackgroundService
                 Name = name, Variables = vars, Constraints = d.Constraints.Where(c => vars.Any(v => v.Key == c.IfKey) && vars.Any(v => v.Key == c.ThenKey)).ToList(),
                 MaxTrials = r.MaxTrials ?? d.MaxTrials, InitialCount = Math.Max(1, Math.Min(r.InitialCount ?? d.InitialCount, r.MaxTrials ?? d.MaxTrials)),
             });
+            var (rPar, rLanes) = CheckLanes(round, round.Parallel, round.Lanes);
             round = round with
             {
+                Parallel = rPar, Lanes = rLanes,
                 Id = NewId(), Status = "Draft", CreatedBy = by, CreatedAt = _time.GetLocalNow(), StartedAt = null, EndedAt = null, Trials = trials,
                 Changes = Array.Empty<DoeChangeDto>(), PauseAfterCurrent = false, ParentId = d.Id, Held = null, WrittenBack = null,
                 // 「到某个时间就停」：还没到的照上一轮，过了的不带
@@ -1308,7 +1343,9 @@ public sealed class DoeService : BackgroundService
             lock (_gate)
             {
                 var r = _all.Values.FirstOrDefault(x => x.Status == "Running");
-                if (r != null && r.Trials.All(t => t.Status is not ("Starting" or "Running" or "Planned")) && StopReason(r) == null) ask = r;
+                // 几组同时跑：在跑的不够几组、没有排着的，就先问好下一组（在跑的 Ax 当成还没结果，不会挑一样的）
+                if (r != null && r.Trials.All(t => t.Status is not ("Starting" or "Planned"))
+                    && r.Trials.Count(t => t.Status == "Running") < Slots(r) && StopReason(r) == null) ask = r;
             }
             if (ask != null) await PrefetchAsync(ask, ct).ConfigureAwait(false);
             DoeDto? doe = null;
@@ -1319,9 +1356,24 @@ public sealed class DoeService : BackgroundService
                 doe = _all.Values.FirstOrDefault(x => x.Status == "Running");
                 if (!_all.Values.Any(x => x.Status == "Running")) _busy = null;   // DOE 不跑了：不再说等设备
                 _waiting = _busy;
-                if (doe != null && doe.Trials.All(t => t.Status is not ("Starting" or "Running")))
+                var runningN = doe?.Trials.Count(t => t.Status == "Running") ?? 0;
+                string? lane = null;
+                if (doe != null && doe.Trials.Any(t => t.Status == "Starting")) doe = null;   // 一次开始一组
+                else if (doe != null && runningN > 0 && (StopReason(doe) != null || runningN >= Slots(doe)
+                         || Made(doe) + runningN >= doe.MaxTrials || (lane = FreeLane(doe)) == null))
                 {
-                    var held = StopReason(doe);
+                    // 还有在跑的：该停的等它们做完再停；几组都在跑 / 次数够了 / 项目都占着：等
+                    _waiting ??= runningN >= Slots(doe) ? null : StopReason(doe) != null ? "在跑的几组做完再停" : Made(doe) + runningN >= doe.MaxTrials ? null : "另外几个项目的设备被占着";
+                    doe = null;
+                }
+                else if (doe != null && runningN == 0 && StopReason(doe) == null && (lane = FreeLane(doe)) == null)
+                {
+                    _waiting ??= "几个项目的设备都被占着";
+                    doe = null;
+                }
+                if (doe != null)
+                {
+                    var held = runningN == 0 ? StopReason(doe) : null;
                     if (held is { } h)
                     {
                         // 做完了：排着的不跑了；只是停下来问人：排着的留着，接着做以后照跑
@@ -1334,9 +1386,8 @@ public sealed class DoeService : BackgroundService
                     }
                     else
                     {
-                        // 别的实验在跑不用等：设备不冲突就一起跑，冲突了开始时会等着
+                        // 别的实验在跑不用等：设备不冲突就一起跑，冲突了开始时会等着（换一个项目试；都占着等分配变了再试）
                         if (_queue.Get().On) _waiting = "队列开着：停下队列以后才跑下一次";
-                        else if (_busy != null && _busyVersion == _flows.Arbiter.Version) { /* 设备还被占着：等分配变了再试 */ }
                         else
                         {
                             next = doe.Trials.FirstOrDefault(t => t.Status == "Planned");
@@ -1354,6 +1405,12 @@ public sealed class DoeService : BackgroundService
                                 alarm = text;
                                 doe = null;
                             }
+                            else if (next == null && sug == null && runningN > 0)
+                            {
+                                // 在跑的几组 Ax 当成还没结果，所以挑不出新的：等它们做完再看（做完了可能又有能试的，没做成的那一组也要重试）
+                                _waiting ??= "在跑的几组做完再看下一组";
+                                doe = null;
+                            }
                             else if (next == null && sug == null)
                             {
                                 // 都试过了（只在几个值里挑的组合用完了）或者限制太紧，挑不出新的一组
@@ -1366,9 +1423,14 @@ public sealed class DoeService : BackgroundService
                             {
                                 // 「提高不到」：接着做以后至少再跑完一次才再看
                                 var sinceResume = doe.NoImproveSince == 0 || doe.Trials.Any(t => t.No > doe.NoImproveSince && t.Status is "Done" or "AwaitResult" or "Failed");
-                                if (doe.StopBelowGain is { } g && s.Gain is { } gain && gain < g && sinceResume)
+                                if (doe.StopBelowGain is { } g && s.Gain is { } gain && gain < g && sinceResume && runningN > 0)
                                 {
-                                    var text = $"模型预计再做也提高不到 {DoeModel.Fmt(g, 2)}（下一组预计多 {DoeModel.Fmt(gain, 2)}），停下来问人";
+                                    _waiting ??= "在跑的几组做完再看要不要停";
+                                    doe = null;
+                                }
+                                else if (doe.StopBelowGain is { } g2 && s.Gain is { } gain2 && gain2 < g2 && sinceResume)
+                                {
+                                    var text = $"模型预计再做也提高不到 {DoeModel.Fmt(g2, 2)}（下一组预计多 {DoeModel.Fmt(gain2, 2)}），停下来问人";
                                     doe = doe with { Status = "Paused", Held = text };
                                     Commit(doe);
                                     alarm = text;
@@ -1382,7 +1444,7 @@ public sealed class DoeService : BackgroundService
                             }
                             if (doe != null && next != null)
                             {
-                                next = next with { Status = "Starting", StartedAt = _time.GetLocalNow() };
+                                next = next with { Status = "Starting", StartedAt = _time.GetLocalNow(), Lane = lane == doe.ProjectId ? null : lane };
                                 doe = Replace(doe, next);
                                 Commit(doe);
                             }
@@ -1398,6 +1460,26 @@ public sealed class DoeService : BackgroundService
         {
             _tick.Release();
         }
+    }
+
+    /// <summary>同时最多跑几组：设的组数和能跑的项目数里小的那个。</summary>
+    public static int Slots(DoeDto d) => Math.Max(1, Math.Min(d.Parallel, 1 + (d.Lanes?.Count ?? 0)));
+
+    // 几组同时跑时，各项目的设备上次被占着是在设备分配第几版（没变就不再试这个项目）
+    private readonly Dictionary<string, int> _laneBusy = new(StringComparer.Ordinal);
+
+    /// <summary>在锁里调：下一组用哪个项目跑（DOE 自己的在前；这个 DOE 正用着的、设备刚被占着没变过的跳过）。没有空着的是 null。</summary>
+    private string? FreeLane(DoeDto d)
+    {
+        var used = d.Trials.Where(t => t.Status is "Starting" or "Running").Select(t => t.Lane ?? d.ProjectId).ToHashSet(StringComparer.Ordinal);
+        var v = _flows.Arbiter.Version;
+        foreach (var lane in new[] { d.ProjectId }.Concat(d.Lanes ?? Array.Empty<string>()))
+        {
+            if (used.Contains(lane)) continue;
+            if (_laneBusy.TryGetValue($"{d.Id}|{lane}", out var at) && at == v) continue;
+            return lane;
+        }
+        return null;
     }
 
     /// <summary>做了几次：这一轮跑过的（上一轮带过来的不算，没开始成的不算）。</summary>
@@ -1497,8 +1579,15 @@ public sealed class DoeService : BackgroundService
                 if (!_all.TryGetValue(d.Id, out var now) || (byQueue ? now.Status is "Done" or "Stopped" : now.Status != "Running")) throw new OperationCanceledException("DOE 停了");
             var overrides = d.Variables.ToDictionary(v => v.Key, v => DoeModel.Fmt(t.Params.TryGetValue(v.Key, out var x) ? x : v.Current, v.Decimals));
             foreach (var (k, x) in d.Fixed ?? new Dictionary<string, double>()) overrides.TryAdd(k, DoeModel.Fmt(x, 4).TrimEnd('0').TrimEnd('.'));
+            // 别的项目上跑：那个项目的流程可能改过了，再看一次 DOE 改的数它都有
+            if (t.Lane is { } laneId)
+            {
+                var there = Candidates(laneId).Candidates.Select(c => c.Key).ToHashSet(StringComparer.Ordinal);
+                var missing = overrides.Keys.Where(k => !there.Contains(k)).ToList();
+                if (missing.Count > 0) throw FlowRuntimeException.BadRequest($"项目「{laneId}」里没有 {string.Join("、", missing)}（流程改过了？）：这一组没跑，DOE 停下来");
+            }
             // 部署（已经是这一版就不重新部署）和开始一起做：中间不会被别人换成别的项目
-            var (_, run) = await _deployer.DeployAndStartAsync(d.ProjectId, new StartRunRequest(ParameterOverrides: overrides), ct).ConfigureAwait(false);
+            var (_, run) = await _deployer.DeployAndStartAsync(t.Lane ?? d.ProjectId, new StartRunRequest(ParameterOverrides: overrides), ct).ConfigureAwait(false);
             runId = run.RunId;
             try { _recorder.NoteStarter(run.RunId, $"DOE「{d.Name}」第 {t.No} 次", "Runtime"); }
             catch (Exception ex) { _logger.LogWarning(ex, "记不下 DOE 这次是谁开始的"); }
@@ -1516,9 +1605,14 @@ public sealed class DoeService : BackgroundService
             // 要用的设备被别的实验占着：这一次放回去等着（不算没做成、不停下 DOE），下次再试；队列开始的交给队列等
             lock (_gate)
             {
-                if (!byQueue) { _busy = _waiting = "等设备：" + ex.Message; _busyVersion = _flows.Arbiter.Version; }
+                if (!byQueue)
+                {
+                    _busy = _waiting = "等设备：" + ex.Message;
+                    _busyVersion = _flows.Arbiter.Version;
+                    _laneBusy[$"{d.Id}|{t.Lane ?? d.ProjectId}"] = _flows.Arbiter.Version;
+                }
                 if (_all.TryGetValue(d.Id, out var cur0) && cur0.Trials.FirstOrDefault(x => x.No == t.No) is { Status: "Starting" } st0)
-                    CommitOrKeep(Replace(cur0, st0 with { Status = "Planned", StartedAt = null }));
+                    CommitOrKeep(Replace(cur0, st0 with { Status = "Planned", StartedAt = null, Lane = null }));
             }
             Changed?.Invoke(this, EventArgs.Empty);
             if (byQueue) throw;

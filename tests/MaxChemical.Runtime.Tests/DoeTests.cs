@@ -248,6 +248,76 @@ public class DoeTests
     }
 
     [Fact]
+    public async Task Several_trials_run_side_by_side_on_copies_of_the_flow()
+    {
+        await using var h = new Harness();
+        var gate = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var started = new System.Collections.Concurrent.ConcurrentQueue<string>();
+        Task<DevicePlugins.Devices.DeviceParameters> Slow(string who) { started.Enqueue(who); return gate.Task.ContinueWith(_ => FakeDevice.Output()); }
+        h.Devices.Add("pump1").Command("Start", _ => Slow("pump1"), "speed");
+        h.Devices.Add("pump2").Command("Start", _ => Slow("pump2"), "speed");
+        var alarms = new AlarmService(h.Tags, new NoDevices(), h.Runtime, h.Time,
+            new TestOptions<AlarmOptions>(new AlarmOptions { File = Path.Combine(h.Dir, "alarms.json"), RulesFile = Path.Combine(h.Dir, "rules.json") }), NullLogger<AlarmService>.Instance);
+        var audit = new AuditLog(h.Time, new TestOptions<AuditOptions>(new AuditOptions { Folder = Path.Combine(h.Dir, "audit") }), NullLogger<AuditLog>.Instance);
+        var projects = new ProjectStore(new TestOptions<ProjectOptions>(new ProjectOptions { Folder = Path.Combine(h.Dir, "projects") }), NullLogger<ProjectStore>.Instance);
+        var reviews = new FlowReviewStore(projects, h.Time, NullLogger<FlowReviewStore>.Instance);
+        var deployer = new ProjectDeployer(projects, reviews, h.Runtime, new TestOptions<DeviceHostOptions>(new DeviceHostOptions { Simulation = true })) { LoadDevices = false };
+        var hopts = new HistoryOptions { LocalFile = Path.Combine(h.Dir, "history.db"), SpoolFolder = Path.Combine(h.Dir, "spool") };
+        var writer = new HistoryWriter(Microsoft.Extensions.Options.Options.Create(hopts), alarms, h.Time, NullLogger<HistoryWriter>.Instance);
+        var recorder = new HistoryRecorder(h.Runtime, h.Tags, alarms, writer, h.Time, Microsoft.Extensions.Options.Options.Create(hopts), NullLogger<HistoryRecorder>.Instance);
+        var queue = new RunQueueService(h.Runtime, deployer, projects, writer, recorder, alarms, audit, h.Time,
+            new TestOptions<RunQueueOptions>(new RunQueueOptions { File = Path.Combine(h.Dir, "queue.json") }), NullLogger<RunQueueService>.Instance);
+        var doe = new DoeService(h.Runtime, deployer, projects, reviews, null, writer, recorder, queue, alarms, audit, h.Time,
+            new TestOptions<DoeOptions>(new DoeOptions { Folder = Path.Combine(h.Dir, "doe") }), NullLogger<DoeService>.Instance)
+        {
+            CommandLookup = (_, name) => name == "Start"
+                ? new DeviceCommandDto("Start", "", new[] { new CommandParameterDto("speed", "转速", "number", "30", 0, 100, 1, "rpm", Array.Empty<string>()) }, Array.Empty<CommandParameterDto>())
+                : null,
+        };
+        // 同一个流程（步骤 ID 一样），一份用 1 号泵、一份用 2 号泵；另一个流程没有「a」这一步
+        projects.Save("p", Project(new[] { "pump1" }, Dev("a", "pump1", "Start", new() { ["speed"] = "30" })));
+        projects.Save("p2", Project(new[] { "pump2" }, Dev("a", "pump2", "Start", new() { ["speed"] = "30" })));
+        projects.Save("other", Project(new[] { "pump2" }, Dev("x", "pump2", "Start", new() { ["speed"] = "30" })));
+
+        Assert.Contains("没有", Assert.Throws<FlowRuntimeException>(() => doe.SaveDraft(Draft(Speed()) with { Parallel = 2, Lanes = new[] { "other" } }, "李娜")).Message);
+        Assert.Contains("要有 2 个项目", Assert.Throws<FlowRuntimeException>(() => doe.SaveDraft(Draft(Speed()) with { Parallel = 2 }, "李娜")).Message);
+        // 目标从数据里算的（某一台设备的数）不能分到别的设备上
+        Assert.Contains("只能在一个项目上跑", Assert.Throws<FlowRuntimeException>(() => doe.SaveDraft(Draft(Speed()) with
+            { Lanes = new[] { "p2" }, Objective = new DoeObjectiveDto("收率", "%", "max", "tag", "pump1.speed", "avg") }, "李娜")).Message);
+        // 草稿再存一次：同时跑几组、别的项目也存下
+        var d = doe.SaveDraft(Draft(Speed()), "李娜");
+        d = doe.SaveDraft(d with { Parallel = 2, Lanes = new[] { "p2" } }, "李娜");
+        Assert.Equal(2, d.Parallel);
+        Assert.Equal(new[] { "p2" }, d.Lanes);
+        d = doe.Start(d.Id, "李娜");
+
+        var deadline = DateTime.UtcNow.AddSeconds(5);
+        while (doe.Get(d.Id).Trials.Count(t => t.Status == "Running") < 2)
+        {
+            await doe.TickAsync(CancellationToken.None);
+            if (DateTime.UtcNow > deadline) throw new TimeoutException("等不到两组一起跑：" + string.Join(",", doe.Get(d.Id).Trials.Select(t => t.Status)));
+            await Task.Delay(10);
+        }
+        var running = doe.Get(d.Id).Trials.Where(t => t.Status == "Running").ToList();
+        Assert.Equal(new[] { (string?)null, "p2" }, running.Select(t => t.Lane).OrderBy(x => x));   // 一组在 DOE 自己的项目、一组在 p2
+        Assert.NotEqual(running[0].Params["a.speed"], running[1].Params["a.speed"]);
+        Assert.Equal(2, h.Runtime.Active().Count);
+        await doe.TickAsync(CancellationToken.None);
+        Assert.Equal(2, doe.Get(d.Id).Trials.Count(t => t.Status is "Running" or "Starting"));   // 最多两组
+
+        gate.SetResult();
+        deadline = DateTime.UtcNow.AddSeconds(5);
+        while (doe.Get(d.Id).Trials.Count(t => t.Status == "AwaitResult") < 3)
+        {
+            await doe.TickAsync(CancellationToken.None);
+            if (DateTime.UtcNow > deadline) throw new TimeoutException("等不到铺点跑完：" + string.Join(",", doe.Get(d.Id).Trials.Select(t => t.Status)));
+            await Task.Delay(10);
+        }
+        Assert.Contains("pump1", started);
+        Assert.Contains("pump2", started);
+    }
+
+    [Fact]
     public async Task Runs_trials_one_by_one_with_overrides_and_needs_reasons_to_change()
     {
         await using var h = new Harness();

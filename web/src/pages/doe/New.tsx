@@ -48,6 +48,9 @@ export function DoeNew({ id }: { id: string }) {
   const [initial, setInitial] = useState("6");
   const [maxTrials, setMaxTrials] = useState("20");
   const [noImprove, setNoImprove] = useState("5");
+  // 几组同时跑：同一个流程在别的设备上的几个项目（步骤一样，比如复制一份换成 2 号釜）
+  const [parallel, setParallel] = useState("1");
+  const [lanes, setLanes] = useState<string[]>([]);
   const [atOn, setAtOn] = useState(false);
   const [at, setAt] = useState(localInput(null));
   const [err, setErr] = useState<string | null>(null);
@@ -67,6 +70,8 @@ export function DoeNew({ id }: { id: string }) {
     setInitial(String(d.initialCount));
     setMaxTrials(String(d.maxTrials));
     setNoImprove(String(d.stopAfterNoImprove));
+    setParallel(String(d.parallel ?? 1));
+    setLanes(d.lanes ?? []);
     setAtOn(d.stopAt != null);
     setAt(localInput(d.stopAt));
   };
@@ -96,9 +101,12 @@ export function DoeNew({ id }: { id: string }) {
     ? !ok(f.min) || !ok(f.max) || n(f.max) <= n(f.min) || (f.v.hardMin != null && n(f.min) < f.v.hardMin) || (f.v.hardMax != null && n(f.max) > f.v.hardMax)
     : f.choices.filter((c) => ok(c)).length < 2 || f.choices.some((c) => c.trim() !== "" && !ok(c));
   const consBad = (c: ConsForm) => !c.ifKey || !c.thenKey || c.ifKey === c.thenKey || !ok(c.above) || !ok(c.atMost);
-  const nInit = n(initial), nMax = n(maxTrials), nNo = n(noImprove);
-  const countsBad = !(Number.isInteger(nMax) && nMax >= 1 && nMax <= 200) || !(Number.isInteger(nInit) && nInit >= 1 && nInit <= nMax) || !(Number.isInteger(nNo) && nNo >= 0);
-  const objBad = !obj.name.trim() || (obj.source === "tag" && !obj.tag);
+  const nInit = n(initial), nMax = n(maxTrials), nNo = n(noImprove), nPar = n(parallel);
+  const useLanes = lanes.filter((l) => l !== projectId);
+  const parBad = !(Number.isInteger(nPar) && nPar >= 1 && nPar <= 8 && nPar <= 1 + useLanes.length);
+  const countsBad = !(Number.isInteger(nMax) && nMax >= 1 && nMax <= 200) || !(Number.isInteger(nInit) && nInit >= 1 && nInit <= nMax) || !(Number.isInteger(nNo) && nNo >= 0) || parBad;
+  const tagLanes = obj.source === "tag" && useLanes.length > 0;   // 从数据里算的是一台设备的数：不能分到别的设备上
+  const objBad = !obj.name.trim() || (obj.source === "tag" && !obj.tag) || tagLanes;
   const atIso = atOn ? stopAtIso(at) : null;
   const anyBad = !name.trim() || !projectId || !vars.length || vars.some(varBad) || cons.some(consBad) || countsBad || objBad || (atOn && atIso == null);
 
@@ -110,6 +118,7 @@ export function DoeNew({ id }: { id: string }) {
     constraints: cons.map((c) => ({ ifKey: c.ifKey, above: n(c.above), thenKey: c.thenKey, atMost: n(c.atMost) } as DoeConstraintDto)),
     objective: { ...obj, name: obj.name.trim() }, metrics: metrics.filter((m) => m.name.trim()),
     initialCount: nInit, maxTrials: nMax, stopAfterNoImprove: nNo, stopBelowGain: draft?.stopBelowGain ?? null, stopAt: atIso,
+    parallel: nPar, lanes: useLanes.length ? useLanes : null,
   });
 
   const save = async (start: boolean) => {
@@ -163,7 +172,7 @@ export function DoeNew({ id }: { id: string }) {
         </button>
         <button type="button" className="btn primary" style={css("background: var(--text)")} disabled={busy || anyBad || !!whyEdit || !!whyStart}
           title={whyEdit ? tt(whyEdit) : whyStart ? tt(whyStart) : undefined} onClick={() => void save(true)}>
-          <span className="ms" aria-hidden="true" style={css("font-size: 18px;")}>{"play_arrow"}</span>{tt("开始，先跑第 1 组")}
+          <span className="ms" aria-hidden="true" style={css("font-size: 18px;")}>{"play_arrow"}</span>{nPar > 1 && !parBad ? tt(`开始，先一起跑 ${nPar} 组`) : tt("开始，先跑第 1 组")}
         </button>
       </section>
       {err ? <div className="check err" style={css("flex: none")}><span className="ms" aria-hidden="true">{"error"}</span><span style={css("flex: 1")}>{err}</span></div> : null}
@@ -349,8 +358,32 @@ export function DoeNew({ id }: { id: string }) {
             <StopAtPick on={atOn} onOn={setAtOn} value={at} onValue={setAt} />
             <div className="muted" style={css("font-size: 11.5px; margin-top: 2px")}>{tt("到点做完正在跑的这一次就停下来问人，不是直接结束")}</div>
           </div>
-          <div style={css("display: flex; align-items: baseline; gap: 10px; padding: 7px 0; border-bottom: 1px solid var(--line-soft); font-size: 12.5px")}>
-            <span className="muted">{tt("之后每次建议")}</span><span style={css("flex: 1")}></span><span>{tt("1 组（做完一组再算下一组）")}</span>
+          <div style={css("display: flex; align-items: center; gap: 10px; padding: 6px 0; border-bottom: 1px solid var(--line-soft); font-size: 12.5px")}>
+            <span className="muted" style={css("flex: 1")}>{tt("同时跑几组")}</span>
+            <Input value={parallel} onChange={setParallel} label="同时跑几组" width={70} bad={parBad} />
+            <span className="muted" style={css("width: 20px")}>{tt("组")}</span>
+          </div>
+          <div style={css("padding: 7px 0; border-bottom: 1px solid var(--line-soft); font-size: 12.5px")}>
+            <div className="muted">{tt("还能在这些项目上跑（同一个流程在别的设备上）")}</div>
+            <div style={css("display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px")}>
+              {projects.filter((p) => p.id !== projectId && p.nodeCount > 0).map((p) => {
+                const on = lanes.includes(p.id);
+                return (
+                  <button key={p.id} type="button" onClick={() => setLanes((l) => (on ? l.filter((x) => x !== p.id) : [...l, p.id]))} aria-pressed={on}
+                    style={css(`display: inline-flex; align-items: center; gap: 6px; height: 28px; padding: 0 10px 0 6px; border-radius: 99px; font-size: 12px; ${on ? "background: #F2F3F6; box-shadow: inset 0 0 0 1.5px var(--text); font-weight: 600" : "box-shadow: inset 0 0 0 1px var(--edge)"}`)}>
+                    <span className={on ? "chk on" : "chk"} aria-hidden="true">{on ? <span className="ms">{"check"}</span> : null}</span>
+                    {p.name}
+                  </button>
+                );
+              })}
+            </div>
+            <div className="muted" style={css("font-size: 11.5px; margin-top: 6px")}>
+              {tt(tagLanes ? "目标从数据里算时只能在一个项目上跑（算的是那一台设备的数）：要几组一起跑，目标改成人工填"
+                : parBad && Number.isInteger(nPar) && nPar > 1 + useLanes.length
+                ? `同时跑 ${nPar} 组要再选 ${nPar - 1 - useLanes.length} 个项目`
+                : nPar > 1 ? `每次凑够 ${nPar} 组一起跑：下一组的建议把在跑的当成还没结果，不会挑一样的；每组挑一个设备空着的项目，被占着就换一个`
+                  : "一次一组：做完一组再算下一组。要几台一样的设备一起跑，先把流程复制一份换成另一台设备，再在这里选上")}
+            </div>
           </div>
           <div style={css("display: flex; align-items: baseline; gap: 10px; padding: 7px 0; border-bottom: 1px solid var(--line-soft); font-size: 12.5px")}>
             <span className="muted">{tt("一次约")}</span><span style={css("flex: 1")}></span>
@@ -359,7 +392,7 @@ export function DoeNew({ id }: { id: string }) {
           {minutes != null && Number.isFinite(nMax) ? (
             <div style={css("display: flex; align-items: baseline; gap: 10px; padding: 7px 0; border-bottom: 1px solid var(--line-soft); font-size: 12.5px")}>
               <span className="muted">{tt(`${nMax} 次全做完约`)}</span><span style={css("flex: 1")}></span>
-              <span className="mono">{duration(minutes * nMax * 60000)}</span>
+              <span className="mono">{duration((minutes * nMax * 60000) / (Number.isInteger(nPar) && nPar > 1 ? nPar : 1))}</span>
             </div>
           ) : null}
           {vars.length ? (
@@ -377,7 +410,7 @@ export function DoeNew({ id }: { id: string }) {
             {tt("先用拉丁超立方把范围均匀铺开；有结果以后交给 Ax（BoTorch 的高斯过程 + 贝叶斯优化）拟合，一次建议一组最可能更好的参数。")}
           </div>
           <EngineLine style="margin-top: 4px" />
-          <ErrLine text={anyBad && vars.length ? (vars.some(varBad) ? "有的范围不对：要从小到大、不超过设备的上下限（选几个要至少两个值）" : cons.some(consBad) ? "限制要两个不同的变量、填数字" : objBad ? "目标要有名字；从数据里算要选读数" : countsBad ? "次数不对：先铺的不能多于最多做几次" : null) : null} />
+          <ErrLine text={anyBad && vars.length ? (vars.some(varBad) ? "有的范围不对：要从小到大、不超过设备的上下限（选几个要至少两个值）" : cons.some(consBad) ? "限制要两个不同的变量、填数字" : objBad ? (tagLanes ? "目标从数据里算时只能在一个项目上跑：去掉别的项目，或者目标改成人工填" : "目标要有名字；从数据里算要选读数") : countsBad ? "次数不对：先铺的不能多于最多做几次" : null) : null} />
         </section>
       </div>
     </main>

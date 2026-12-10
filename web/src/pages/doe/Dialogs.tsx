@@ -230,6 +230,7 @@ function VarsTab({ d, onClose, onDone }: { d: DoeDto; onClose: () => void; onDon
 
 function GoalTab({ d, onClose, onDone }: { d: DoeDto; onClose: () => void; onDone: (d: DoeDto) => void }) {
   const [max, setMax] = useState(String(d.maxTrials));
+  const [par, setPar] = useState(String(d.parallel ?? 1));
   const [noImp, setNoImp] = useState(String(d.stopAfterNoImprove));
   const [gainOn, setGainOn] = useState(d.stopBelowGain != null);
   const [gain, setGain] = useState(d.stopBelowGain != null ? String(d.stopBelowGain) : "0.5");
@@ -241,11 +242,14 @@ function GoalTab({ d, onClose, onDone }: { d: DoeDto; onClose: () => void; onDon
   const atIso = atOn ? stopAtIso(at) : null;
   const [metrics, setMetrics] = useState<DoeMetricDto[]>(d.metrics);
   const made = d.trials.filter((t) => t.source !== "prior" && (t.status === "Done" || t.status === "AwaitResult" || t.status === "Running" || t.status === "Starting" || (t.status === "Failed" && t.runId != null))).length;
-  const nMax = num(max), nNo = num(noImp), nGain = num(gain);
-  const bad = !(Number.isInteger(nMax) && nMax >= made && nMax <= 200) || !(Number.isInteger(nNo) && nNo >= 0) || (gainOn && !(nGain > 0))
+  const nMax = num(max), nNo = num(noImp), nGain = num(gain), nPar = num(par);
+  const lanesN = 1 + (d.lanes?.length ?? 0);
+  const parBad = !(Number.isInteger(nPar) && nPar >= 1 && nPar <= Math.min(8, lanesN));
+  const bad = parBad || !(Number.isInteger(nMax) && nMax >= made && nMax <= 200) || !(Number.isInteger(nNo) && nNo >= 0) || (gainOn && !(nGain > 0))
     || metrics.some((m) => m.atLeast != null && !Number.isFinite(m.atLeast)) || (atOn && atIso == null);
   const body: EditDoeRequest = {};
   if (nMax !== d.maxTrials) body.maxTrials = nMax;
+  if (nPar !== (d.parallel ?? 1)) body.parallel = nPar;
   if (nNo !== d.stopAfterNoImprove) body.stopAfterNoImprove = nNo;
   if (gainOn && nGain !== d.stopBelowGain) body.stopBelowGain = nGain;
   if (!gainOn && d.stopBelowGain != null) body.clearStopBelowGain = true;
@@ -266,6 +270,11 @@ function GoalTab({ d, onClose, onDone }: { d: DoeDto; onClose: () => void; onDon
           <NumBox value={max} onChange={setMax} label="最多做几次" width={70} bad={!(Number.isInteger(nMax) && nMax >= made && nMax <= 200)} />
           <button type="button" className="round line" style={css("width: 32px; height: 32px")} aria-label={tt("多一次")} onClick={() => setMax(String((Number.isFinite(nMax) ? nMax : d.maxTrials) + 1))}><span className="ms" aria-hidden="true" style={css("font-size: 16px;")}>{"add"}</span></button>
           <span className="muted">{tt(`原来 ${d.maxTrials}${more ? ` · ${more > 0 ? "多" : "少"} ${Math.abs(more)} 次${d.minutesPerRun != null ? `约${more > 0 ? "多" : "少"} ${duration(Math.abs(more) * d.minutesPerRun * 60000)}` : ""}` : ""} · 不能少于已经做了的 ${made} 次`)}</span>
+        </div>
+        <Label text="同时跑几组" />
+        <div style={css("display: flex; align-items: center; gap: 10px; font-size: 12.5px")}>
+          <NumBox value={par} onChange={setPar} label="同时跑几组" width={70} bad={parBad} />
+          <span className="muted">{tt(lanesN > 1 ? `最多 ${Math.min(8, lanesN)} 组（能跑的项目有 ${lanesN} 个）；改少了，在跑的跑完就不再补` : "只有 DOE 自己的项目，一次一组；要几组一起跑，新建 DOE 时选上别的设备上的那几个项目")}</span>
         </div>
         <Label text="什么时候提前停" />
         <div style={css("display: flex; align-items: center; gap: 8px; font-size: 12.5px")}>

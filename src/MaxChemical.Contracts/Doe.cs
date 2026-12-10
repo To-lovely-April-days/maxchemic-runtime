@@ -54,7 +54,9 @@ public sealed record DoeTrialDto(
     double? PredMean,
     double? PredStd,
     string? FilledBy,
-    string? Problem);
+    string? Problem,
+    // 在哪个项目上跑的（几组同时跑时分到几台一样的设备上：同一个流程在不同设备上的几个项目）；null = DOE 自己的项目
+    string? Lane = null);
 
 /// <summary>DOE 的修改记录（谁、什么时候、改了什么、为什么、从第几次起）。</summary>
 public sealed record DoeChangeDto(DateTimeOffset At, string By, string What, string Why, int FromTrial);
@@ -98,7 +100,11 @@ public sealed record DoeDto(
     // 不再试、固定下来的变量（缩小范围时去掉的）：键 → 值，每次跑都带进去
     IReadOnlyDictionary<string, double>? Fixed = null,
     // 写回流程以后：「v9 · 李娜 12-10 17:20 提交审核」
-    string? WrittenBack = null);
+    string? WrittenBack = null,
+    // 同时跑几组（1 = 一次一组，和以前一样）
+    int Parallel = 1,
+    // 除了 ProjectId，还能在这几个项目上跑（同一个流程在别的设备上，比如 2 号釜那一份；变量的步骤要一样）
+    IReadOnlyList<string>? Lanes = null);
 
 public sealed record DoeSummaryDto(
     string Id,
@@ -159,7 +165,9 @@ public sealed record EditDoeRequest(
     DateTimeOffset? StopAt = null,
     bool ClearStopAt = false,
     bool KeepOutOfRange = true,
-    string? Reason = null);
+    string? Reason = null,
+    int? Parallel = null,
+    IReadOnlyList<string>? Lanes = null);
 
 /// <summary>改完以后下一组会是什么（不存）。</summary>
 public sealed record DoePreviewDto(DoeSuggestionDto? Before, DoeSuggestionDto? After, string? Note);

@@ -22,6 +22,9 @@ export function DoeDetail({ id }: { id: string }) {
   const [d, setD] = useState<DoeDto | null>(null);
   const [err, setErr] = useState<string | null>(null);
   const [next, setNext] = useState<DoeSuggestionDto | null>(null);
+  // 几组同时跑：每一组在哪个项目上（项目名）
+  const [projectNames, setProjectNames] = useState<Record<string, string>>({});
+  useEffect(() => { api.projects().then((ps) => setProjectNames(Object.fromEntries(ps.map((p) => [p.id, p.name]))), () => {}); }, []);
   const [pair, setPair] = useState(0);
   const [surface, setSurface] = useState<DoeSurfaceDto | null>(null);
   const [dlg, setDlg] = useState<null | "edit" | "stop" | "add" | "narrow" | "writeback" | "fillMany" | { fill: number }>(null);
@@ -61,7 +64,9 @@ export function DoeDetail({ id }: { id: string }) {
   const made = madeOf(d);
   const awaiting = d.trials.filter((t) => t.status === "AwaitResult");
   const running = d.trials.find((t) => t.status === "Running" || t.status === "Starting") ?? null;
-  const left = Math.max(0, d.maxTrials - made - (running ? 1 : 0));
+  const runningN = d.trials.filter((t) => t.status === "Running" || t.status === "Starting").length;
+  const multi = (d.parallel ?? 1) > 1 || d.trials.some((t) => t.lane);
+  const left = Math.max(0, d.maxTrials - made - runningN);
   const look = statusLook({ status: d.status, held: d.held, runningNo: running?.no ?? null, awaitCount: awaiting.length });
   const unit = d.objective.unit ? " " + d.objective.unit : "";
   const live = running?.runId && run?.runId === running.runId ? run : null;
@@ -112,7 +117,7 @@ export function DoeDetail({ id }: { id: string }) {
             <span style={css("font-size: 20px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis")}>{d.name}</span>
             <span style={{ ...css("font-size: 13px; font-weight: 600; white-space: nowrap"), color: look.color }}>{tt(look.text.split(" · ")[0])}</span>
             <span className="muted" style={css("font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis")}>
-              {tt(ended ? `${made} / ${d.maxTrials} 次${d.held ? ` · ${d.held}` : ""} · 用了 ${usedTime(d)}${d.writtenBack ? ` · 写回：${d.writtenBack}` : ""}` : `第 ${Math.min(made + (running ? 1 : 0), d.maxTrials)} / ${d.maxTrials} 次${d.startedAt ? ` · ${whenAt(d.startedAt)} 开始` : ""}`)}
+              {tt(ended ? `${made} / ${d.maxTrials} 次${d.held ? ` · ${d.held}` : ""} · 用了 ${usedTime(d)}${d.writtenBack ? ` · 写回：${d.writtenBack}` : ""}` : `第 ${runningN > 1 ? `${made + 1}–${Math.min(made + runningN, d.maxTrials)}` : Math.min(made + runningN, d.maxTrials)} / ${d.maxTrials} 次${d.startedAt ? ` · ${whenAt(d.startedAt)} 开始` : ""}`)}
             </span>
           </div>
         </div>
@@ -184,7 +189,7 @@ export function DoeDetail({ id }: { id: string }) {
           <div style={css("display: flex; align-items: baseline; gap: 10px; margin-bottom: 8px")}>
             <h3 style={css("margin: 0")}>{tt("每一次")}</h3>
             <span className="muted" style={css("font-size: 12px")}>
-              {tt(`做完 ${d.trials.filter((t) => t.status === "Done").length} 次 · ${awaiting.length} 次等填${d.objective.name} · ${running ? "1 次在跑" : "没在跑"} · 最多 ${d.maxTrials} 次${(open || d.status === "Draft") && d.stopAt && new Date(d.stopAt).getTime() > Date.now() ? ` · ${stopAtText(d.stopAt)}` : ""}`)}
+              {tt(`做完 ${d.trials.filter((t) => t.status === "Done").length} 次 · ${awaiting.length} 次等填${d.objective.name} · ${runningN ? `${runningN} 次在跑${(d.parallel ?? 1) > 1 ? `（同时最多 ${d.parallel} 组）` : ""}` : "没在跑"} · 最多 ${d.maxTrials} 次${(open || d.status === "Draft") && d.stopAt && new Date(d.stopAt).getTime() > Date.now() ? ` · ${stopAtText(d.stopAt)}` : ""}`)}
             </span>
             <span style={css("flex: 1")}></span>
             <button type="button" className="link" style={css("color: var(--text); font-size: 12.5px")} disabled={!open || !!whyOp} title={whyOp ? tt(whyOp) : undefined} onClick={() => setDlg("add")}>
@@ -213,13 +218,15 @@ export function DoeDetail({ id }: { id: string }) {
               );
               const t = r;
               const isBest = best?.no === t.no;
-              const runTxt = t.status === "Running" && live ? `在跑 · 第 ${live.completedNodes + 1} 步${d.minutesPerRun != null && t.startedAt ? ` · 还要约 ${duration(Math.max(0, d.minutesPerRun * 60000 - (Date.now() - Date.parse(t.startedAt))))}` : ""}` : null;
+              const where = multi ? ` · ${projectNames[t.lane ?? d.projectId] ?? t.lane ?? d.projectName}` : "";
+              const runTxt = t.status === "Running" && live ? `在跑 · 第 ${live.completedNodes + 1} 步${d.minutesPerRun != null && t.startedAt ? ` · 还要约 ${duration(Math.max(0, d.minutesPerRun * 60000 - (Date.now() - Date.parse(t.startedAt))))}` : ""}${where}`
+                : t.status === "Running" || t.status === "Starting" ? `${TRIAL_LOOK[t.status].text}${where}` : null;
               return (
                 <div key={t.no} onClick={() => { if (t.runId) location.hash = "#/history/" + encodeURIComponent(t.runId); }} title={t.runId ? tt("看这一次的运行记录") : undefined}
                   style={{ ...css("display: grid; gap: 10px; align-items: center; padding: 9px 10px; border-radius: 10px; font-size: 12.5px; border-bottom: 1px solid var(--line-soft)"), gridTemplateColumns: cols,
                     background: t.status === "Running" || t.status === "Starting" ? "#F2F3F6" : isBest ? "#F4F3FB" : undefined, cursor: t.runId ? "pointer" : undefined, opacity: t.status === "Skipped" ? 0.5 : 1 }}>
                   <span className="mono">{t.no}</span>
-                  <span style={css("color: var(--muted)")}>{tt(SOURCE_NAMES[t.source] ?? t.source)}</span>
+                  <span style={css("color: var(--muted)")}>{tt(SOURCE_NAMES[t.source] ?? t.source)}{t.runId && where && t.status !== "Running" && t.status !== "Starting" ? <span style={css("display: block; font-size: 11px; white-space: nowrap")}>{where.slice(3)}</span> : null}</span>
                   {d.variables.map((v) => <span key={v.key} className="mono">{fmt(t.params[v.key], v.decimals)}</span>)}
                   <span className="mono" style={{ fontWeight: isBest ? 700 : 500, color: !t.counted ? "var(--faint)" : undefined, textDecoration: !t.counted && t.result != null ? "line-through" : undefined }}>
                     {t.result != null ? fmt(t.result, 1) : ""}

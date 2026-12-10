@@ -414,6 +414,8 @@ export type DoeTrialDto = {
   no: number; source: "init" | "model" | "manual" | "prior" | "confirm"; params: Record<string, number>; status: DoeTrialStatus; runId: string | null;
   startedAt: string | null; endedAt: string | null; result: number | null; metrics: Record<string, number | null>; note: string | null; counted: boolean;
   predMean: number | null; predStd: number | null; filledBy: string | null; problem: string | null;
+  /** 在哪个项目上跑的（几组同时跑时）；没有 = DOE 自己的项目 */
+  lane?: string | null;
 };
 export type DoeChangeDto = { at: string; by: string; what: string; why: string; fromTrial: number };
 export type DoeStatus = "Draft" | "Running" | "Paused" | "Stopped" | "Done";
@@ -424,6 +426,8 @@ export type DoeDto = {
   trials: DoeTrialDto[]; changes: DoeChangeDto[]; pauseAfterCurrent: boolean; parentId: string | null; held: string | null;
   waiting?: string | null; minutesPerRun?: number | null; noImproveSince?: number;
   fixed?: Record<string, number> | null; writtenBack?: string | null;
+  /** 同时跑几组；lanes：除了 projectId 还能在这几个项目上跑（同一个流程在别的设备上） */
+  parallel?: number; lanes?: string[] | null;
 };
 export type DoeCurveDto = { key: string; xs: number[]; mean: number[]; std: number[] };
 export type DoeLooPointDto = { no: number; actual: number; predicted: number };
@@ -451,6 +455,7 @@ export type DoeSurfaceDto = {
 export type EditDoeRequest = {
   variables?: DoeVariableDto[]; constraints?: DoeConstraintDto[]; objective?: DoeObjectiveDto; metrics?: DoeMetricDto[]; maxTrials?: number; stopAfterNoImprove?: number;
   stopBelowGain?: number; clearStopBelowGain?: boolean; stopAt?: string; clearStopAt?: boolean; keepOutOfRange?: boolean; reason?: string;
+  parallel?: number; lanes?: string[];
 };
 export type DoePreviewDto = { before: DoeSuggestionDto | null; after: DoeSuggestionDto | null; note: string | null };
 
