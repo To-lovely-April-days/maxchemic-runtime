@@ -426,3 +426,7 @@ export type ResultFileDto = {
 };
 
 export type NotifyChannelBriefDto = { id: string; kind: string; name: string; enabled: boolean };
+
+// 一个文件填好几次 DOE
+export type DoeFileReadDto = { fileName: string; encoding: string; samples: { sample: string; values: Record<string, number>; no: number | null; note: string | null }[]; why: string | null };
+export type FillManyItem = { no: number; result: number | null; metrics: Record<string, number | null>; note: string | null; counted: boolean; wasStatus?: string | null; wasResult?: number | null };

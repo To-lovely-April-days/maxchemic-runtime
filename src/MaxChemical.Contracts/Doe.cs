@@ -248,3 +248,18 @@ public sealed record ResultFileDto(
     IReadOnlyList<ResultPeakDto> Peaks,
     string? Warn,
     string? Why);
+
+// ---- 一个文件填好几次（DOE 详情页「拖结果文件」）----
+
+/// <summary>文件里的一个样品：认出来的数、对上的第几次（按样品名；对不上是 null）、对不上 / 要注意的原因。</summary>
+public sealed record DoeFileSampleDto(string Sample, IReadOnlyDictionary<string, double> Values, int? No, string? Note);
+
+/// <param name="Samples">文件里认出数的每个样品（一个样品的文件也是一个）。</param>
+public sealed record DoeFileReadDto(string FileName, string Encoding, IReadOnlyList<DoeFileSampleDto> Samples, string? Why);
+
+/// <param name="WasStatus">读文件那时这一次的状态（AwaitResult / Done）；和现在不一样就是被别人改过了，不填。</param>
+/// <param name="WasResult">读文件那时这一次的结果。</param>
+public sealed record FillManyItem(int No, double? Result, Dictionary<string, double?>? Metrics, string? Note, bool Counted, string? WasStatus = null, double? WasResult = null);
+
+/// <summary>一次填好几次：Submit=true 都提交（模型重算），false 先存着。</summary>
+public sealed record FillManyRequest(IReadOnlyList<FillManyItem> Items, bool Submit);

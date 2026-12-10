@@ -1,5 +1,5 @@
 import type {
-  FlowDraftDto, ResultFileDto, NotifyChannelBriefDto, NotifyChannelDto, NotifyQuietDto, NotifyRuleDto, NotifySettingsDto, NotifyTestResultDto, SaveNotifyChannel,
+  FlowDraftDto, ResultFileDto, DoeFileReadDto, FillManyItem, NotifyChannelBriefDto, NotifyChannelDto, NotifyQuietDto, NotifyRuleDto, NotifySettingsDto, NotifyTestResultDto, SaveNotifyChannel,
   CanvasLayoutDto, DeploymentDto, DeviceDto, DeviceTypeDto, FlowDefinition, FlowRunDto, InteractionRequestDto,
   AlarmDto, AlarmRuleDto, AuditPageDto, AuditQuery, AuditVerifyDto, AuthStatusDto, CreateUserRequest, LoginResponse, MeDto, OneTimePasswordDto,
   PermissionMatrixDto, SetupRequest, SignatureRequest, UpdateUserRequest, UserDto, UserRole, DeviceCommandDto, FlowValidationDto, ManualCommandResultDto, SerialPortDto, CommandParameterDto, ControlMeDto, ControlScope, ControlStateDto, ProjectSummaryDto, RuntimeStatus, StartRunRequest, TagDto, TagHistoryDto,
@@ -280,6 +280,8 @@ export const api = {
     call<WriteBackPreviewDto>("GET", `/doe/${encodeURIComponent(id)}/write-back?source=${source}${trial != null ? `&trial=${trial}` : ""}`),
   doeWriteBack: (id: string, body: { source: "trial" | "model"; trialNo: number | null; reviewerId: string | null; attachSummary: boolean; expectedVersion: number | null; params: Record<string, number> }, signature: SignatureRequest) =>
     call<FlowReviewDto>("POST", `/doe/${encodeURIComponent(id)}/write-back`, { ...body, signature }),
+  doeReadFile: (id: string, fileName: string, base64: string) => call<DoeFileReadDto>("POST", `/doe/${encodeURIComponent(id)}/read-file`, { fileName, base64 }),
+  doeFillMany: (id: string, items: FillManyItem[], submit: boolean) => call<DoeDto>("POST", `/doe/${encodeURIComponent(id)}/fill-many`, { items, submit }),
   doeReadResultFile: (id: string, no: number, fileName: string, base64: string) =>
     call<ResultFileDto>("POST", `/doe/${encodeURIComponent(id)}/trials/${no}/read-file`, { fileName, base64 }),
   doeFill: (id: string, no: number, body: { result: number | null; metrics: Record<string, number | null>; note: string | null; counted: boolean; submit: boolean }) =>

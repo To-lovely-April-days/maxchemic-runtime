@@ -11,6 +11,7 @@ import { css } from "../../design/css";
 import { t as tt } from "../../i18n";
 import { AddTrialDialog, EditDialog, FillDialog, StopDialog } from "./Dialogs";
 import { NarrowDialog, WriteBackDialog } from "./Finish";
+import { FillManyDialog } from "./FillMany";
 import { DoeSummaryView, usedTime } from "./Summary";
 import { bestOf, fmt, madeOf, ResultChart, SOURCE_NAMES, statusLook, SurfaceMap, TRIAL_LOOK } from "./ui";
 
@@ -23,7 +24,7 @@ export function DoeDetail({ id }: { id: string }) {
   const [next, setNext] = useState<DoeSuggestionDto | null>(null);
   const [pair, setPair] = useState(0);
   const [surface, setSurface] = useState<DoeSurfaceDto | null>(null);
-  const [dlg, setDlg] = useState<null | "edit" | "stop" | "add" | "narrow" | "writeback" | { fill: number }>(null);
+  const [dlg, setDlg] = useState<null | "edit" | "stop" | "add" | "narrow" | "writeback" | "fillMany" | { fill: number }>(null);
   const [showAll, setShowAll] = useState(false);
   const [summary, setSummary] = useState<DoeSummaryReportDto | null>(null);
   const [quick, setQuick] = useState<Record<number, string>>({});
@@ -189,6 +190,11 @@ export function DoeDetail({ id }: { id: string }) {
             <button type="button" className="link" style={css("color: var(--text); font-size: 12.5px")} disabled={!open || !!whyOp} title={whyOp ? tt(whyOp) : undefined} onClick={() => setDlg("add")}>
               <span className="ms" aria-hidden="true" style={css("font-size: 15px;")}>{"add"}</span>{tt("自己加一组")}
             </button>
+            <button type="button" className="link" style={css("color: var(--text); font-size: 12.5px; margin-left: 12px")}
+              disabled={!!whyFill || !d.trials.some((t) => t.status === "AwaitResult" || t.status === "Done")}
+              title={whyFill ? tt(whyFill) : tt("HPLC 导出的表里有好几个样品：一次填好几次")} onClick={() => setDlg("fillMany")}>
+              <span className="ms" aria-hidden="true" style={css("font-size: 15px;")}>{"upload_file"}</span>{tt("拖结果文件")}
+            </button>
             <button type="button" className="link" style={css("color: var(--text); font-size: 12.5px; margin-left: 12px")} onClick={exportCsv}>
               <span className="ms" aria-hidden="true" style={css("font-size: 15px;")}>{"download"}</span>{tt("导出")}
             </button>
@@ -336,6 +342,7 @@ export function DoeDetail({ id }: { id: string }) {
       {dlg === "writeback" && summary ? <WriteBackDialog d={d} s={summary} onClose={() => setDlg(null)} onDone={(text) => { setDlg(null); setNotice(text); load(); }} /> : null}
       {dlg === "edit" ? <EditDialog d={d} onClose={() => setDlg(null)} onDone={(x) => { setDlg(null); if (x.id !== d.id) goDoe(x.id); else { setD(x); load(); } }} /> : null}
       {dlg === "stop" ? <StopDialog d={d} onClose={() => setDlg(null)} onDone={(x) => { setDlg(null); setD(x); }} /> : null}
+      {dlg === "fillMany" ? <FillManyDialog d={d} onClose={() => setDlg(null)} onDone={(x) => { setDlg(null); setD(x); load(); }} /> : null}
       {dlg === "add" ? <AddTrialDialog d={d} start={next?.params ?? null} onClose={() => setDlg(null)} onDone={(x) => { setDlg(null); setD(x); load(); }} /> : null}
       {dlg && typeof dlg === "object" ? (
         <FillDialog d={d} t={d.trials.find((t) => t.no === dlg.fill)!} best={best} onClose={() => setDlg(null)} onDone={(x) => { setDlg(null); setD(x); load(); }}

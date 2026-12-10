@@ -147,13 +147,31 @@ public class DoeTests
         d = doe.Get(d.Id);
         Assert.Equal(d.Trials.Take(3).Select(t => t.Params["a.speed"].ToString("F1", System.Globalization.CultureInfo.InvariantCulture)), seen.Take(3));   // 参数覆盖带进去了
 
+        // 一次填好几次：有一次不对就一次都不改
+        var first2 = d.Trials.Take(2).ToList();
+        Assert.Throws<FlowRuntimeException>(() => doe.FillMany(d.Id, new[]
+        {
+            (first2[0].No, new FillDoeTrialRequest(70, null, null, true, true)),
+            (first2[1].No, new FillDoeTrialRequest(null, null, null, true, true)),   // 提交没有结果
+        }, "王磊"));
+        Assert.All(doe.Get(d.Id).Trials.Take(2), t => Assert.Equal("AwaitResult", t.Status));
+        Assert.Throws<FlowRuntimeException>(() => doe.FillMany(d.Id, new[] { (first2[0].No, new FillDoeTrialRequest(70, null, null, true, true)), (first2[0].No, new FillDoeTrialRequest(71, null, null, true, true)) }, "王磊"));
+
         // 没填结果也接着跑（第 4 组按已有的先给）；填了以后按模型
-        foreach (var t in d.Trials.Take(3))
+        foreach (var t in d.Trials.Take(1))
+        {
+            Assert.Throws<FlowRuntimeException>(() => doe.Fill(d.Id, t.No, new FillDoeTrialRequest(null, null, null, true, true), "王磊"));   // 提交要有结果
+        }
+        d = doe.FillMany(d.Id, d.Trials.Take(3).Select(t =>
         {
             var x = t.Params["a.speed"];
-            Assert.Throws<FlowRuntimeException>(() => doe.Fill(d.Id, t.No, new FillDoeTrialRequest(null, null, null, true, true), "王磊"));   // 提交要有结果
-            doe.Fill(d.Id, t.No, new FillDoeTrialRequest(80 - (x - 30) * (x - 30) / 10, new() { ["纯度"] = 95 }, null, true, true), "王磊");
-        }
+            return (t.No, new FillDoeTrialRequest(80 - (x - 30) * (x - 30) / 10, new() { ["纯度"] = 95 }, null, true, true));
+        }).ToList(), "王磊");
+        Assert.All(d.Trials.Take(3), t => Assert.Equal("Done", t.Status));
+        // 读文件以后被别人填过了：不填；已经提交过的结果不能空着
+        var t1 = d.Trials[0];
+        Assert.Equal(409, Assert.Throws<FlowRuntimeException>(() => doe.FillMany(d.Id, new[] { (t1.No, new FillDoeTrialRequest(60, null, null, true, true), (string?)"AwaitResult", (double?)null) }, "王磊")).Status);
+        Assert.Throws<FlowRuntimeException>(() => doe.Fill(d.Id, t1.No, new FillDoeTrialRequest(null, null, null, true, false), "王磊"));
         Assert.Equal("model", doe.Next(d.Id)!.Source);
 
         Assert.Throws<FlowRuntimeException>(() => doe.Edit(d.Id, new EditDoeRequest(MaxTrials: 7), "张伟"));   // 要写为什么

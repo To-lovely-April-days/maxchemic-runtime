@@ -366,6 +366,8 @@ public static class ApiGate
             case "doe":
                 if (parts.Length == 5 && parts[2] == "trials" && parts[4] == "fill") return R(Permissions.DoeFill, WriteKind.None, "填 DOE 结果");
                 // 读拖进来的分析仪文件：只读，不改 DOE（填是人点「提交」）
+                if (parts.Length == 3 && parts[2] == "read-file") return R(Permissions.DoeFill, WriteKind.None, "读 DOE 结果文件", audit: false);
+                if (parts.Length == 3 && parts[2] == "fill-many") return R(Permissions.DoeFill, WriteKind.None, "一次填好几次 DOE 结果");
                 if (parts.Length == 5 && parts[2] == "trials" && parts[4] == "read-file") return R(Permissions.DoeFill, WriteKind.None, "读 DOE 结果文件", audit: false);
                 if (parts.Length == 3 && parts[2] == "write-back") return R(Permissions.FlowSubmit, WriteKind.Edit, "DOE 写回流程并提交审核");
                 if (parts.Length == 3)

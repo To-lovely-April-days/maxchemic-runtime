@@ -219,7 +219,7 @@ public static class ResultFileReader
     /// 样品名对应第几次：先看「DOE-08」「第 8 次」「S8」「T8」「Run 8」「#8」这种带前缀的；没有就去掉日期、时间、进样号、平行号、扩展名后
     /// 只剩一个数时用它；分不清（「A3B5」）就不认。
     /// </summary>
-    internal static int? TrialNumber(string s)
+    public static int? TrialNumber(string s)
     {
         var t = Regex.Replace(s, @"\d{4}[-/.]\d{1,2}[-/.]\d{1,2}|(?<!\d)20\d{6}(?!\d)|\d{1,2}:\d{2}(:\d{2})?", " ");
         t = Regex.Replace(t, @"(?i)(inj(ection)?|rep(eat)?|进样|针|重复|平行)\s*[-_#]?\s*\d+|\.[a-z][a-z0-9]{0,3}$", " ");

@@ -431,48 +431,80 @@ public sealed class DoeService : BackgroundService
 
     // ================= 填结果 / 加一组 / 跳过 =================
 
-    public DoeDto Fill(string id, int no, FillDoeTrialRequest r, string by)
+    public DoeDto Fill(string id, int no, FillDoeTrialRequest r, string by) => FillMany(id, new[] { (no, r) }, by);
+
+    /// <summary>一次填好几次，带上读文件那时每一次的样子（被别人改过的不填）。</summary>
+    public DoeDto FillMany(string id, IReadOnlyList<(int No, FillDoeTrialRequest R, string? WasStatus, double? WasResult)> items, string by)
     {
+        lock (_gate)
+        {
+            EnsureLoaded();
+            var d = Find(id);
+            foreach (var (no, _, was, wasResult) in items)
+            {
+                if (was == null) continue;
+                var t = d.Trials.FirstOrDefault(x => x.No == no);
+                if (t != null && (t.Status != was || !Nullable.Equals(t.Result, wasResult)))
+                    throw FlowRuntimeException.Conflict($"第 {no} 次刚被改过（现在是 {(t.Status == "Done" ? $"已填 {t.Result?.ToString("0.###", CultureInfo.InvariantCulture) ?? "—"}" : "等填")}）：重新拖一次文件看看");
+            }
+            return FillMany(id, items.Select(i => (i.No, i.R)).ToList(), by);
+        }
+    }
+
+    /// <summary>
+    /// 一次填好几次（一个文件里好几个样品）：一把锁里全查一遍、全改完再存；有一次不对就一次都不改。
+    /// 提交的那几次，结果也记到各自那一次运行的记录上。
+    /// </summary>
+    public DoeDto FillMany(string id, IReadOnlyList<(int No, FillDoeTrialRequest R)> items, string by)
+    {
+        if (items.Count == 0) throw FlowRuntimeException.BadRequest("没有要填的");
+        if (items.Select(i => i.No).Distinct().Count() != items.Count) throw FlowRuntimeException.BadRequest("同一次填了两遍");
         DoeDto d;
-        (string RunId, List<ExperimentResultInput> Rows)? toHistory = null;
+        var toHistory = new List<(string RunId, List<ExperimentResultInput> Rows)>();
         lock (_gate)
         {
             EnsureLoaded();
             d = Find(id);
-            var t = d.Trials.FirstOrDefault(x => x.No == no) ?? throw FlowRuntimeException.NotFound($"没有第 {no} 次");
-            if (t.Status is not ("AwaitResult" or "Done")) throw FlowRuntimeException.Conflict($"第 {no} 次还没跑完，不能填");
-            if (r.Result is { } v && !double.IsFinite(v)) throw FlowRuntimeException.BadRequest("结果要是数字");
-            if (r.Submit && r.Result == null) throw FlowRuntimeException.BadRequest($"填一下{d.Objective.Name}");
-            var metrics = new Dictionary<string, double?>();
-            foreach (var m in d.Metrics)
+            var anySubmit = false;
+            foreach (var (no, r) in items)
             {
-                var x = r.Metrics?.GetValueOrDefault(m.Name);
-                if (x is { } y && !double.IsFinite(y)) throw FlowRuntimeException.BadRequest($"「{m.Name}」要是数字");
-                metrics[m.Name] = x;
+                var t = d.Trials.FirstOrDefault(x => x.No == no) ?? throw FlowRuntimeException.NotFound($"没有第 {no} 次");
+                if (t.Status is not ("AwaitResult" or "Done")) throw FlowRuntimeException.Conflict($"第 {no} 次还没跑完，不能填");
+                if (r.Result is { } v && !double.IsFinite(v)) throw FlowRuntimeException.BadRequest($"第 {no} 次的结果要是数字");
+                if (r.Submit && r.Result == null) throw FlowRuntimeException.BadRequest($"第 {no} 次：填一下{d.Objective.Name}");
+                if (t.Status == "Done" && r.Result == null) throw FlowRuntimeException.BadRequest($"第 {no} 次已经提交过，{d.Objective.Name}不能空着");
+                var metrics = new Dictionary<string, double?>();
+                foreach (var m in d.Metrics)
+                {
+                    var x = r.Metrics?.GetValueOrDefault(m.Name);
+                    if (x is { } y && !double.IsFinite(y)) throw FlowRuntimeException.BadRequest($"第 {no} 次的「{m.Name}」要是数字");
+                    metrics[m.Name] = x;
+                }
+                var note = string.IsNullOrWhiteSpace(r.Note) ? null : r.Note.Trim();
+                if (note?.Length > 500) throw FlowRuntimeException.BadRequest("备注太长了（最多 500 字）");
+                var nt = t with
+                {
+                    Result = r.Result, Metrics = metrics, Note = note, Counted = r.Counted, FilledBy = by,
+                    Status = r.Submit ? "Done" : t.Status == "Done" ? "Done" : "AwaitResult",
+                };
+                d = Replace(d, nt);
+                anySubmit |= r.Submit;
+                // 提交了：结果也记到这一次运行的记录上（历史实验里看得到）；只换 DOE 这几项，人在历史实验里另外填的留着
+                if (r.Submit && nt.RunId is { } runId)
+                {
+                    var src = $"DOE「{d.Name}」第 {no} 次";
+                    // 只带有数的（空着的不能把人在历史实验里填的删掉）；名字太长的历史实验里放不下，不带
+                    var rows = new List<ExperimentResultInput> { new(d.Objective.Name, nt.Result, d.Objective.Unit, src) };
+                    rows.AddRange(d.Metrics.Where(m => metrics.GetValueOrDefault(m.Name) != null).Select(m => new ExperimentResultInput(m.Name, metrics[m.Name], m.Unit, src)));
+                    rows = rows.Where(x => x.Value != null && x.Name.Trim().Length is > 0 and <= 40).GroupBy(x => x.Name.Trim(), StringComparer.OrdinalIgnoreCase).Select(g => g.First()).ToList();
+                    if (rows.Count > 0) toHistory.Add((runId, rows));
+                }
             }
-            var note = string.IsNullOrWhiteSpace(r.Note) ? null : r.Note.Trim();
-            if (note?.Length > 500) throw FlowRuntimeException.BadRequest("备注太长了（最多 500 字）");
-            var nt = t with
-            {
-                Result = r.Result, Metrics = metrics, Note = note, Counted = r.Counted, FilledBy = by,
-                Status = r.Submit ? "Done" : t.Status == "Done" ? "Done" : "AwaitResult",
-            };
-            d = Replace(d, nt);
             // 填完了：之前排着的模型建议按新结果重算
-            if (r.Submit) d = d with { Trials = d.Trials.Where(x => !(x.Status == "Planned" && x.Source == "model")).ToList() };
+            if (anySubmit) d = d with { Trials = d.Trials.Where(x => !(x.Status == "Planned" && x.Source == "model")).ToList() };
             Commit(d);
-            // 提交了：结果也记到这一次运行的记录上（历史实验里看得到）；只换 DOE 这几项，人在历史实验里另外填的留着
-            if (r.Submit && nt.RunId is { } runId)
-            {
-                var src = $"DOE「{d.Name}」第 {no} 次";
-                // 只带有数的（空着的不能把人在历史实验里填的删掉）；名字太长的历史实验里放不下，不带
-                var rows = new List<ExperimentResultInput> { new(d.Objective.Name, nt.Result, d.Objective.Unit, src) };
-                rows.AddRange(d.Metrics.Where(m => metrics.GetValueOrDefault(m.Name) != null).Select(m => new ExperimentResultInput(m.Name, metrics[m.Name], m.Unit, src)));
-                rows = rows.Where(x => x.Value != null && x.Name.Trim().Length is > 0 and <= 40).GroupBy(x => x.Name.Trim(), StringComparer.OrdinalIgnoreCase).Select(g => g.First()).ToList();
-                if (rows.Count > 0) toHistory = (runId, rows);
-            }
         }
-        if (toHistory is { } th)
+        if (toHistory.Count > 0)
         {
             var at = _time.GetLocalNow();
             _ = Task.Run(async () =>
@@ -481,10 +513,11 @@ public sealed class DoeService : BackgroundService
                 await _historyGate.WaitAsync().ConfigureAwait(false);
                 try
                 {
-                    for (var i = 0; ; i++)
-                        try { await _history.Store.SetResultsAsync(th.RunId, th.Rows, by, at, replaceAll: false, CancellationToken.None).ConfigureAwait(false); return; }
-                        catch (Exception ex) when (i < 2) { _logger.LogInformation(ex, "DOE 的结果记到运行记录 {RunId} 上没成，等一会儿再试", th.RunId); await Task.Delay(TimeSpan.FromSeconds(i == 0 ? 3 : 20)).ConfigureAwait(false); }
-                        catch (Exception ex) { _logger.LogWarning(ex, "DOE 的结果没记到运行记录 {RunId} 上（DOE 里已经存了，可以在历史实验里手填）", th.RunId); return; }
+                    foreach (var th in toHistory)
+                        for (var i = 0; ; i++)
+                            try { await _history.Store.SetResultsAsync(th.RunId, th.Rows, by, at, replaceAll: false, CancellationToken.None).ConfigureAwait(false); break; }
+                            catch (Exception ex) when (i < 2) { _logger.LogInformation(ex, "DOE 的结果记到运行记录 {RunId} 上没成，等一会儿再试", th.RunId); await Task.Delay(TimeSpan.FromSeconds(i == 0 ? 3 : 20)).ConfigureAwait(false); }
+                            catch (Exception ex) { _logger.LogWarning(ex, "DOE 的结果没记到运行记录 {RunId} 上（DOE 里已经存了，可以在历史实验里手填）", th.RunId); break; }
                 }
                 finally { _historyGate.Release(); }
             });

@@ -93,22 +93,69 @@ public static class DoeEndpoints
             return d;
         }));
 
+        // 一个文件里好几个样品：按样品名对上第几次，给人看对应关系（只读）
+        api.MapPost("/{id}/read-file", (string id, ReadResultFileRequest body, HttpContext http, DoeService s) => Guard(() =>
+        {
+            Need(http, Permissions.DoeFill);
+            var d = s.Get(id);
+            var bytes = FileBytes(body);
+            var targets = new[] { d.Objective.Name }.Concat(d.Metrics.Select(m => m.Name)).ToList();
+            var r = ResultFileReader.Read(body.FileName ?? "", bytes, targets, null);
+            var fillable = d.Trials.Where(t => t.Status is "AwaitResult" or "Done").ToDictionary(t => t.No);
+            var raw = r.Samples.Count > 0
+                ? r.Samples.Select(x => (x.Name, x.Values)).ToList()
+                : r.Found.Count > 0 ? new List<(string, IReadOnlyDictionary<string, double>)> { (r.Sample ?? r.FileName, r.Found.ToDictionary(f => f.Target, f => f.Value)) } : new();
+            // 没写样品名的行（名字是「第 N 行（没写样品名）」）不按名字猜；只有文件名的按文件名猜，但要说一声
+            var unnamed = raw.Select(x => x.Item1.EndsWith("（没写样品名）", StringComparison.Ordinal)).ToList();
+            var byFileName = r.Samples.Count == 0 && r.Sample == null;
+            var guesses = raw.Select((x, i) => unnamed[i] ? null : ResultFileReader.TrialNumber(x.Item1)).ToList();
+            var samples = raw.Select((x, i) =>
+            {
+                var no = guesses[i];
+                string? note = null;
+                if (unnamed[i]) note = "这一行没写样品名：选一下是第几次";
+                else if (no == null) note = "从样品名认不出是第几次：选一下";
+                else if (!d.Trials.Any(t => t.No == no)) { note = $"这个 DOE 没有第 {no} 次"; no = null; }
+                else if (!fillable.ContainsKey(no.Value)) { note = $"第 {no} 次还没跑完，不能填"; no = null; }
+                else if (guesses.Count(g => g == no) > 1) { note = $"好几个样品都像第 {no} 次：选一下"; no = null; }
+                else if (fillable[no.Value].Status == "Done") note = $"第 {no} 次已经填过（{fillable[no.Value].Result?.ToString("0.###", System.Globalization.CultureInfo.InvariantCulture) ?? "—"}），会换成文件里的";
+                else if (byFileName) note = "文件里没写样品名，是按文件名认的第几次：看一下对不对";
+                return new DoeFileSampleDto(x.Item1, x.Item2, no, note);
+            }).ToList();
+            return new DoeFileReadDto(r.FileName, r.Encoding, samples, samples.Count == 0 ? (r.Why ?? "文件里没认出能填的数") : null);
+        }));
+
+        api.MapPost("/{id}/fill-many", (string id, FillManyRequest body, HttpContext http, DoeService s) => Act(http, Permissions.DoeFill, () =>
+        {
+            var items = (body.Items ?? Array.Empty<FillManyItem>()).Select(i => (i.No, new FillDoeTrialRequest(i.Result, i.Metrics, i.Note, i.Counted, body.Submit), i.WasStatus, i.WasResult)).ToList();
+            if (items.Count > 200) throw FlowRuntimeException.BadRequest("一次最多填 200 次");
+            var d = s.FillMany(id, items, Who(http));
+            http.Change($"一次填 {items.Count} 次{(body.Submit ? "" : "（先存着）")}：" + string.Join("，", items.Take(20).Select(i => $"第 {i.No} 次 {i.Item2.Result?.ToString("0.###", System.Globalization.CultureInfo.InvariantCulture) ?? "—"}")));
+            return d;
+        }));
+
         api.MapPost("/{id}/trials/{no:int}/read-file", (string id, int no, ReadResultFileRequest body, HttpContext http, DoeService s) => Guard(() =>
         {
             Need(http, Permissions.DoeFill);
             var d = s.Get(id);
             if (d.Trials.All(t => t.No != no)) throw FlowRuntimeException.NotFound($"没有第 {no} 次");
-            byte[] bytes;
-            try { bytes = Convert.FromBase64String(body.Base64 ?? ""); }
-            catch (FormatException) { throw FlowRuntimeException.BadRequest("文件没传对"); }
-            if (bytes.Length == 0) throw FlowRuntimeException.BadRequest("文件是空的");
-            if (bytes.Length > ResultFileReader.MaxBytes) throw FlowRuntimeException.BadRequest("文件太大了（最大 2 MB）：导出结果表就行，不要原始数据");
-            if (bytes.Take(4096).Count(b => b == 0) > 64 && !(bytes.Length >= 2 && ((bytes[0] == 0xFF && bytes[1] == 0xFE) || (bytes[0] == 0xFE && bytes[1] == 0xFF))))
-                throw FlowRuntimeException.BadRequest("这不是文字文件（像是仪器的原始数据）：在工作站软件里导出成 CSV 再拖进来");
+            var bytes = FileBytes(body);
             return ResultFileReader.Read(body.FileName ?? "", bytes, new[] { d.Objective.Name }.Concat(d.Metrics.Select(m => m.Name)).ToList(), (int?)no);
         }));
 
         return app;
+    }
+
+    private static byte[] FileBytes(ReadResultFileRequest body)
+    {
+        byte[] bytes;
+        try { bytes = Convert.FromBase64String(body.Base64 ?? ""); }
+        catch (FormatException) { throw FlowRuntimeException.BadRequest("文件没传对"); }
+        if (bytes.Length == 0) throw FlowRuntimeException.BadRequest("文件是空的");
+        if (bytes.Length > ResultFileReader.MaxBytes) throw FlowRuntimeException.BadRequest("文件太大了（最大 2 MB）：导出结果表就行，不要原始数据");
+        if (bytes.Take(4096).Count(b => b == 0) > 64 && !(bytes.Length >= 2 && ((bytes[0] == 0xFF && bytes[1] == 0xFE) || (bytes[0] == 0xFE && bytes[1] == 0xFF))))
+            throw FlowRuntimeException.BadRequest("这不是文字文件（像是仪器的原始数据）：在工作站软件里导出成 CSV 再拖进来");
+        return bytes;
     }
 
     private static IResult Act(HttpContext http, string key, Func<DoeDto> f) => Guard(() =>
