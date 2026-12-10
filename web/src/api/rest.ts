@@ -1,5 +1,5 @@
 import type {
-  NotifyChannelDto, NotifyQuietDto, NotifyRuleDto, NotifySettingsDto, NotifyTestResultDto, SaveNotifyChannel,
+  FlowDraftDto, NotifyChannelDto, NotifyQuietDto, NotifyRuleDto, NotifySettingsDto, NotifyTestResultDto, SaveNotifyChannel,
   CanvasLayoutDto, DeploymentDto, DeviceDto, DeviceTypeDto, FlowDefinition, FlowRunDto, InteractionRequestDto,
   AlarmDto, AlarmRuleDto, AuditPageDto, AuditQuery, AuditVerifyDto, AuthStatusDto, CreateUserRequest, LoginResponse, MeDto, OneTimePasswordDto,
   PermissionMatrixDto, SetupRequest, SignatureRequest, UpdateUserRequest, UserDto, UserRole, DeviceCommandDto, FlowValidationDto, ManualCommandResultDto, SerialPortDto, CommandParameterDto, ControlMeDto, ControlScope, ControlStateDto, ProjectSummaryDto, RuntimeStatus, StartRunRequest, TagDto, TagHistoryDto,
@@ -243,6 +243,7 @@ export const api = {
   deleteAssistantModel: (id: string) => call<AssistantModelDto>("DELETE", `/assistant/models/${encodeURIComponent(id)}`),
   setAssistantActive: (activeId: string | null, sendData: boolean | null) => call<AssistantSettingsDto>("POST", "/assistant/active", { activeId, sendData }),
   testAssistantModel: (id: string) => call<AssistantTestResultDto>("POST", `/assistant/models/${encodeURIComponent(id)}/test`),
+  draftFlow: (projectId: string, messages: { role: "user" | "assistant"; text: string }[]) => call<FlowDraftDto>("POST", "/assistant/draft-flow", { projectId, messages }),
   assistantChat: (context: { kind: string; id: string | null }, messages: { role: "user" | "assistant"; text: string }[]) =>
     call<AssistantReplyDto>("POST", "/assistant/chat", { context, messages }),
   // DOE

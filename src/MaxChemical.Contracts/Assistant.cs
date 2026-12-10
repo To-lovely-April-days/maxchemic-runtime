@@ -44,3 +44,63 @@ public sealed record AssistantMessageDto(string Role, string Text);
 /// <param name="Sees">「看得到：这个流程、最近 1 h 的数据、报警」</param>
 /// <param name="Sources">这次发给模型的东西（依据）。</param>
 public sealed record AssistantReplyDto(string Text, string ModelName, string Sees, IReadOnlyList<string> Sources, double Seconds, string? Stop);
+
+// ---- 帮你写流程（画板 XtFlow）----
+
+/// <summary>
+/// 让小桐按一句话写流程草稿。Messages 和问小桐一样：前面几轮（assistant 那几轮是上次的草稿 JSON，原样带回来）+ 这次的话。
+/// </summary>
+public sealed record FlowDraftRequest(string ProjectId, IReadOnlyList<AssistantMessageDto> Messages);
+
+/// <summary>
+/// 一步草稿。Do：device 设备命令 / wait 等一段时间 / waitStable 等设备稳住 / waitUntil 等到条件成立 / if 如果 / loop 重复 / parallel 几路同时 / set 设变量 / end 结束。
+/// Branches：if 是 [是, 否]，loop 是 [每一遍]，parallel 是每一路。Problem 不是空的：这一步 Runtime 认不了（设备、命令、参数不对，或者超出范围），放不进流程。
+/// </summary>
+public sealed record DraftStepDto(
+    string Do,
+    string? DeviceId,
+    string? DeviceName,
+    string? Command,
+    IReadOnlyDictionary<string, string> Params,
+    // wait：多久；waitStable：稳住以后再停多久
+    double? WaitValue,
+    // Seconds / Minutes / Hours
+    string? WaitUnit,
+    // waitStable：等哪几台（设备 ID）
+    IReadOnlyList<string> StableDeviceIds,
+    // if / waitUntil 的条件：左边、比较（GreaterThan…）、右边
+    string? Left,
+    string? Op,
+    string? Right,
+    // waitUntil / waitStable 最多等多久（秒）；null = 一直等
+    double? TimeoutSeconds,
+    // loop：几次（数或 $变量）、每遍之间等多久（毫秒）
+    string? Count,
+    double? GapMs,
+    // set：变量名、值、类型（Number / Boolean / String，按值推出来）
+    string? VarName,
+    string? VarValue,
+    string? VarType,
+    IReadOnlyList<IReadOnlyList<DraftStepDto>> Branches,
+    // 给人看的一句话（「升温到 330 ℃」）
+    string Text,
+    string? Problem);
+
+/// <param name="Say">模型说的一句话。</param>
+/// <param name="Assumptions">「我替你定了这几样」：话里没说、模型自己定的。</param>
+/// <param name="Checks">Runtime 检查过的（设备都在画布上、数都在范围里……）。</param>
+/// <param name="Warnings">要人看一眼的（Runtime 做不到的、条件引用的读数前面没读……）。</param>
+/// <param name="Raw">模型回的草稿（JSON），下一轮原样带回来。</param>
+public sealed record FlowDraftDto(
+    string Title,
+    string Say,
+    IReadOnlyList<DraftStepDto> Steps,
+    int StepCount,
+    IReadOnlyList<string> Assumptions,
+    IReadOnlyList<string> Checks,
+    IReadOnlyList<string> Warnings,
+    int Problems,
+    string Raw,
+    string ModelName,
+    string Sees,
+    double Seconds);

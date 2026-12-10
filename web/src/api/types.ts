@@ -394,3 +394,17 @@ export type NotifyQuietDto = { enabled: boolean; start: string; end: string; wee
 export type NotifyLogDto = { at: string; event: string; channelId: string; channelName: string; title: string; ok: boolean; error: string | null; tries: number };
 export type NotifySettingsDto = { channels: NotifyChannelDto[]; rules: NotifyRuleDto[]; quiet: NotifyQuietDto; held: number; recent: NotifyLogDto[]; updatedBy: string | null; updatedAt: string | null };
 export type NotifyTestResultDto = { ok: boolean; text: string };
+
+// 小桐 · 帮你写流程（画板 XtFlow）
+export type DraftStepDto = {
+  do: "device" | "wait" | "waitStable" | "waitUntil" | "if" | "loop" | "parallel" | "set" | "end" | string;
+  deviceId: string | null; deviceName: string | null; command: string | null; params: Record<string, string>;
+  waitValue: number | null; waitUnit: string | null; stableDeviceIds: string[];
+  left: string | null; op: string | null; right: string | null; timeoutSeconds: number | null;
+  count: string | null; gapMs: number | null; varName: string | null; varValue: string | null; varType: string | null;
+  branches: DraftStepDto[][]; text: string; problem: string | null;
+};
+export type FlowDraftDto = {
+  title: string; say: string; steps: DraftStepDto[]; stepCount: number; assumptions: string[]; checks: string[]; warnings: string[];
+  problems: number; raw: string; modelName: string; sees: string; seconds: number;
+};

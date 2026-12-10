@@ -319,6 +319,20 @@ public sealed class AssistantService
         if (question.Length > 2000) throw FlowRuntimeException.BadRequest("问题太长了（最多 2000 字）");
         if (msgs.TakeLast(Math.Max(1, _options.CurrentValue.MaxTurns)).Sum(m => m.Text.Length) > _options.CurrentValue.MaxChars)
             throw FlowRuntimeException.BadRequest("这次对话太长了：点「新的对话」重新开始");
+        var (m, key, send) = Begin(by);
+        try
+        {
+            return await AskAsync(r, m, key, send, msgs, ct).ConfigureAwait(false);
+        }
+        finally
+        {
+            lock (_gate) _asking.Remove(by);
+        }
+    }
+
+    /// <summary>开始问一次：用哪个模型、密钥、发不发数据；一个人同时只能问一个、10 分钟有上限。问完要 _asking.Remove(by)。</summary>
+    private (Model M, string Key, bool Send) Begin(string by)
+    {
         Model m;
         string key;
         bool send;
@@ -337,9 +351,29 @@ public sealed class AssistantService
             if (!_asking.Add(by)) throw FlowRuntimeException.Conflict("上一个问题还没回完");
             q.Enqueue(now0);
         }
+        return (m, key, send);
+    }
+
+    /// <summary>
+    /// 别的功能（帮你写流程）借小桐的模型问一次：同样的模型、限流、出错说人话。system 按「发不发数据」给出系统提示。
+    /// </summary>
+    internal async Task<(string Text, string? Stop, string ModelName, double Seconds)> CompleteAsync(string by, Func<bool, string> system, IReadOnlyList<ChatTurn> turns, CancellationToken ct)
+    {
+        var (m, key, send) = Begin(by);
         try
         {
-            return await AskAsync(r, m, key, send, msgs, ct).ConfigureAwait(false);
+            var sw = Stopwatch.StartNew();
+            ChatResult res;
+            try
+            {
+                res = await CallAsync(m, key, system(send), turns, _options.CurrentValue.MaxTokens, ct).ConfigureAwait(false);
+            }
+            catch (Exception ex) when (ex is not OperationCanceledException || !ct.IsCancellationRequested)
+            {
+                _logger.LogWarning(ex, "小桐没回话");
+                throw new FlowRuntimeException(502, $"{m.Name} 没回话：{Explain(ex)}");
+            }
+            return (res.Text, res.Stop, m.Name, sw.Elapsed.TotalSeconds);
         }
         finally
         {

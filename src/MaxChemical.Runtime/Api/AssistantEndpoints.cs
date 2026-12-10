@@ -63,6 +63,18 @@ public static class AssistantEndpoints
             catch (FlowRuntimeException ex) { return Results.Problem(ex.Message, statusCode: ex.Status); }
         });
 
+        api.MapPost("/draft-flow", async (FlowDraftRequest body, HttpContext http, FlowDrafter d, CancellationToken ct) =>
+        {
+            try
+            {
+                var q = body.Messages?.LastOrDefault()?.Text?.Trim() ?? "";
+                http.Target($"小桐 · 写流程 {body.ProjectId}");
+                http.Change(q.Length > 120 ? q[..120] + "…" : q);
+                return Results.Ok(await d.DraftAsync(body, Who(http), ct));
+            }
+            catch (FlowRuntimeException ex) { return Results.Problem(ex.Message, statusCode: ex.Status); }
+        });
+
         return app;
     }
 

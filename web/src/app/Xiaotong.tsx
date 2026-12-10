@@ -142,7 +142,12 @@ export function Xiaotong({ route }: { route: Route }) {
             {SUGGEST[ctx.kind].map((s) => (
               <button key={s} type="button" onClick={() => void ask(s)} style={css("height: 28px; padding: 0 10px; border-radius: 99px; font-size: 12px; box-shadow: inset 0 0 0 1px var(--edge)")}>{tt(s)}</button>
             ))}
-            {ctx.kind === "flow" ? <span className="muted" title={tt("还没做")} style={css("height: 28px; padding: 0 10px; border-radius: 99px; font-size: 12px; box-shadow: inset 0 0 0 1px var(--line); display: inline-flex; align-items: center; opacity: .6")}>{tt("帮你写流程 · 还没做")}</span> : null}
+            {ctx.kind === "flow" ? (
+              <button type="button" onClick={() => { setOpen(false); window.dispatchEvent(new Event("mc:xt-flow")); }}
+                style={css("height: 28px; padding: 0 10px; border-radius: 99px; font-size: 12px; background: var(--text); color: #fff; display: inline-flex; align-items: center; gap: 4px")}>
+                <span className="ms" aria-hidden="true" style={css("font-size: 15px")}>{"edit_note"}</span>{tt("帮你写流程")}
+              </button>
+            ) : null}
           </div>
         ) : null}
         <div style={css("display: flex; align-items: flex-end; gap: 8px; padding: 8px 8px 8px 12px; border-radius: 14px; box-shadow: inset 0 0 0 1px var(--edge)")}>

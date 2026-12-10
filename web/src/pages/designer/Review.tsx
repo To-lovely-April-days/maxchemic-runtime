@@ -10,7 +10,7 @@ import { t as tt } from "../../i18n";
 
 /**
  * 流程审核（画板 Helm-FlowSubmit / FlowPublish / FlowReturned / FlowReply）：设计器头下面那条「版本」条，和四个弹出框。
- * 通知还没做：交给的人要自己打开这个项目才看得到（「我的项目」里也会标出来）。
+ * 不单独通知交给的人：他打开这个项目才看得到（「我的项目」里也会标出来）；设置 · 通知勾了「流程审核」的会发到群里。
  */
 
 const KIND: Record<FlowChangeDto["kind"], { icon: string; color: string }> = {
@@ -164,7 +164,7 @@ export function SubmitDialog({ id, flowName, r, onClose, onDone }: { id: string;
         <ErrLine text={s.error} />
       </Body>
       <Note>
-        {tt(`提交以后，v${next} 草稿锁住不能改，直到${reviewerName ?? "有人"}审核完，或者你撤回。通知还没做：${reviewerName ?? "审核的人"}要打开这个项目才看得到。`)}
+        {tt(`提交以后，v${next} 草稿锁住不能改，直到${reviewerName ?? "有人"}审核完，或者你撤回。不会单独通知${reviewerName ?? "审核的人"}（设置 · 通知勾了「流程审核」会发到群里），他打开这个项目就看得到。`)}
         <br />
         {tt(latest ? `现在部署着的、以后部署的都还用 v${latest.version}，发布以后才换。` : "发布以后，部署时用发布的版本，不再用草稿。")}
       </Note>
@@ -417,7 +417,7 @@ export function ReplyDialog({ id, r, onClose, onDone }: { id: string; r: Project
         </div>
         <ErrLine text={err} />
       </Body>
-      <Note>{tt("回复不用签名。通知还没做：对方打开这个项目才看得到。")}</Note>
+      <Note>{tt("回复不用签名。不会单独通知对方：他打开这个项目才看得到。")}</Note>
       <Foot>
         <button type="button" className="btn line" onClick={onClose}>{tt("先不回")}</button>
         <button type="button" className="btn primary" style={css("background: var(--text)")} disabled={busy || !text.trim()} onClick={() => void send()}>

@@ -351,6 +351,8 @@ public static class ApiGate
             case "assistant":
                 // 问小桐：登录了就能问（只读：模型不能动设备）；改模型、密钥要管理员、只能在现场
                 if (p == "assistant/chat") return R(Permissions.View, WriteKind.None, "问小桐");
+                // 帮你写流程：只回草稿，不改项目（放进流程、存是设计器里人做的）
+                if (p == "assistant/draft-flow") return R(Permissions.View, WriteKind.None, "让小桐写流程草稿");
                 if (p.StartsWith("assistant/models/", StringComparison.Ordinal) && p.EndsWith("/test", StringComparison.Ordinal)) return R(Permissions.SystemSettings, WriteKind.Edit, "试一下小桐的模型");
                 return R(Permissions.SystemSettings, WriteKind.Edit, delete ? "删小桐的模型" : "改小桐的设置");
             case "notify":

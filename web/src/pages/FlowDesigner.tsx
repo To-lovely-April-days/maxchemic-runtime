@@ -9,9 +9,10 @@ import { go, goFlowDiff, useRouteParam } from "../app/router";
 import { clock } from "../app/format";
 import {
   cloneNode, countNodes, find, insertAfter, insertAt, move, newDeviceCommand, newLogic, parseProject, remove, serializeProject, str, update, walk,
-  type EditNode, type Raw,
+  type EditNode, type Loc, type Raw,
 } from "../flow/archive";
 import { nodeId, readCanvas, title, usedDevices, type CmdState, type Ctx } from "./designer/model";
+import { DraftPanel } from "./designer/Draft";
 import { Library, type AddWhat } from "./designer/Library";
 import { Lanes, type SlotTarget } from "./designer/Lanes";
 import { ListView } from "./designer/ListView";
@@ -121,6 +122,13 @@ function Designer({ id }: { id: string }) {
   const [deployProblems, setDeployProblems] = useState<DeploymentDto | null>(null);
   const [showDiags, setShowDiags] = useState(false);
   const [leaving, setLeaving] = useState<null | "projects" | "canvas" | "queue" | "materials">(null);
+  const [drafting, setDrafting] = useState(false);
+  // 小桐对话里点「帮你写流程」
+  useEffect(() => {
+    const h = () => setDrafting(true);
+    window.addEventListener("mc:xt-flow", h);
+    return () => window.removeEventListener("mc:xt-flow", h);
+  }, []);
   const savedThisSession = useRef(false);
   const run = useLive((s) => s.run);
   const liveDevices = useLive((s) => s.devices);
@@ -265,6 +273,29 @@ function Designer({ id }: { id: string }) {
     setSelected(nodeId(node));
     setTarget(null);
     setConfirming(false);
+  };
+
+  /** 小桐写的草稿放进来：加在选中的那一步后面（没选就加在最后），一次撤销能全拿掉 */
+  const insertDraft = (draft: EditNode[], count: number) => {
+    let list = draft;
+    if (!list.length) return;
+    // 流程里已经有步骤：草稿最后的「结束」不要（放在中间会把后面的停掉；流程自己有结尾）
+    if (ed && ed.nodes.length && list[list.length - 1].kind === "end") list = list.slice(0, -1);
+    if (!list.length) return;
+    apply((ns) => {
+      // 选了哪一步：加在它后面；选的是「结束」、或者没选：加在那个「结束」 / 最后的「结束」前面（结束后面的不会做）
+      const anchor = sel ? find(ns, sel) : null;
+      const loc: Loc = anchor
+        ? anchor.node.kind === "end" ? anchor.loc : { ...anchor.loc, index: anchor.loc.index + 1 }
+        : { parentId: null, slot: null, index: ns.length && ns[ns.length - 1].kind === "end" ? ns.length - 1 : ns.length };
+      let out = ns;
+      list.forEach((n, i) => { out = insertAt(out, { ...loc, index: loc.index + i }, n); });
+      return out;
+    });
+    setSelected(nodeId(list[0]));
+    setTarget(null);
+    setDrafting(false);
+    setReviewMsg(tt(`小桐写的 ${count - (draft.length - list.length)} 步放进来了（还没保存；不要可以撤销）`));
   };
 
   const change: Change = (f, key) => {
@@ -596,6 +627,10 @@ function Designer({ id }: { id: string }) {
           <span className="ms" aria-hidden="true">{"history_edu"}</span>
           <span style={css("flex: 1")}>{tt("版本和审核读不到：") + reviewErr}</span>
         </div>
+      ) : null}
+      {drafting ? (
+        <DraftPanel projectId={id} whyEdit={whyEdit} onClose={() => setDrafting(false)} onInsert={insertDraft}
+          where={sel && selHit && selHit.node.kind !== "end" ? `加在第 ${ctx.numbers.get(sel) ?? "?"} 步「${title(selHit.node)}」后面` : ed.nodes[ed.nodes.length - 1]?.kind === "end" ? "加在最后（「结束」前面）" : "加在最后"} />
       ) : null}
       {reviewMsg ? (
         <div className="check info" style={css("flex: none; align-items: center")}>
