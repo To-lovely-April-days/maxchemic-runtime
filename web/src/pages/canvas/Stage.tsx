@@ -37,7 +37,7 @@ type Drag = {
  * 编辑：点选、拖动设备和管道（拖的过程中画布范围不变，松手算一步撤销）、拖直管末端改长度、从设备库 / 管道卡片拖进来放下。
  * 鼠标位置换算成画布坐标：(屏幕坐标 − 画布左上角) ÷ 缩放 + 画布范围的起点。
  */
-export function Stage({ canvas, fitKey, zoom, setZoom, sel, onSelect, onDrag, onDragEnd, onDropDevice, onDropPipe, onRename, onOpenPanel, liveOn, handle, overlay }: {
+export function Stage({ canvas, fitKey, zoom, setZoom, sel, onSelect, onDrag, onDragEnd, onDropDevice, onDropPipe, onRename, onOpenPanel, liveOn, handle, overlay, readOnly }: {
   canvas: Canvas; zoom: number; setZoom: (z: number) => void;
   /** 变了就按内容重新算画布范围（「适应窗口」） */
   fitKey: number;
@@ -52,6 +52,8 @@ export function Stage({ canvas, fitKey, zoom, setZoom, sel, onSelect, onDrag, on
   liveOn: boolean;
   handle: MutableRefObject<StageHandle | null>;
   overlay: ReactNode;
+  /** 只看（大屏）：不显示缩放按钮；外面再盖 pointer-events: none，点不了、拖不了 */
+  readOnly?: boolean;
 }) {
   const ref = useRef<HTMLDivElement>(null);
   const scrollRef = useRef<HTMLDivElement>(null);
@@ -313,7 +315,7 @@ export function Stage({ canvas, fitKey, zoom, setZoom, sel, onSelect, onDrag, on
       ) : null}{" "}
       {overlay}{" "}
       {curve ? <CurvePop key={curve.tag} tag={curve.tag} device={curve.device} at={curve.at} onClose={() => setCurve(null)} /> : null}
-      <div onPointerDown={(e) => e.stopPropagation()} style={css("position: absolute; right: 14px; bottom: 14px; display: flex; align-items: center; gap: 8px; padding: 4px; border-radius: 99px; background: #fff; box-shadow: 0 0 0 1px var(--line); z-index: 3")}>
+      {readOnly ? null : <div onPointerDown={(e) => e.stopPropagation()} style={css("position: absolute; right: 14px; bottom: 14px; display: flex; align-items: center; gap: 8px; padding: 4px; border-radius: 99px; background: #fff; box-shadow: 0 0 0 1px var(--line); z-index: 3")}>
         <button type="button" className="round line" style={css("width: 32px; height: 32px")} title={tt("缩小")} aria-label={tt("缩小")} disabled={zoom <= 0.4} onClick={() => setZoom(Math.max(0.4, Math.round((zoom - 0.1) * 10) / 10))}>
           <span className="ms " aria-hidden="true" style={css("font-size: 18px;")}>{"remove"}</span>
         </button>{" "}
@@ -321,7 +323,7 @@ export function Stage({ canvas, fitKey, zoom, setZoom, sel, onSelect, onDrag, on
         <button type="button" className="round line" style={css("width: 32px; height: 32px")} title={tt("放大")} aria-label={tt("放大")} disabled={zoom >= 3} onClick={() => setZoom(Math.min(3, Math.round((zoom + 0.1) * 10) / 10))}>
           <span className="ms " aria-hidden="true" style={css("font-size: 18px;")}>{"add"}</span>
         </button>
-      </div>
+      </div>}
     </div>
   );
 }

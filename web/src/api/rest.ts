@@ -24,10 +24,12 @@ export class ApiError extends Error {
  */
 export function terminalId(): string {
   try {
-    let id = localStorage.getItem("mc.terminal");
+    // 大屏（#/screen）算另一个终端：它一直开着，不能让 Runtime 以为这台的操作窗口还在线（控制权交不回来）
+    const key = location.hash.startsWith("#/screen") ? "mc.terminal.screen" : "mc.terminal";
+    let id = localStorage.getItem(key);
     if (!id) {
-      id = "t-" + (crypto.randomUUID?.() ?? Math.random().toString(16).slice(2)).slice(0, 12);
-      localStorage.setItem("mc.terminal", id);
+      id = (key === "mc.terminal" ? "t-" : "s-") + (crypto.randomUUID?.() ?? Math.random().toString(16).slice(2)).slice(0, 12);
+      localStorage.setItem(key, id);
     }
     return id;
   } catch {
@@ -256,7 +258,9 @@ export const api = {
   currentRun: () => maybe(call<FlowRunDto>("GET", "/runs/current")),
   runVariables: (runId: string) => call<Record<string, unknown>>("GET", `/runs/${encodeURIComponent(runId)}/variables`),
   startRun: (req: StartRunRequest = {}) => call<FlowRunDto>("POST", "/runs", req),
-  pauseRun: (runId: string) => call<FlowRunDto>("POST", `/runs/${encodeURIComponent(runId)}/pause`),
+  /** 暂停：keepDevices 设备保持现在的样子（否则让设备暂停正在做的）；reason 选填，记审计 */
+  pauseRun: (runId: string, req: { keepDevices?: boolean; reason?: string } = {}) => call<FlowRunDto>("POST", `/runs/${encodeURIComponent(runId)}/pause`, req),
+  setPauseReason: (runId: string, reason: string) => call<FlowRunDto>("POST", `/runs/${encodeURIComponent(runId)}/pause-reason`, { reason }),
   resumeRun: (runId: string) => call<FlowRunDto>("POST", `/runs/${encodeURIComponent(runId)}/resume`),
   /** 停止整个流程：要签名、写原因 */
   stopRun: (runId: string, signed: Signed = {}) => call<FlowRunDto>("POST", `/runs/${encodeURIComponent(runId)}/stop`, signed),

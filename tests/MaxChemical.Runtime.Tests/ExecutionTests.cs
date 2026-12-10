@@ -248,6 +248,45 @@ public class ExecutionTests
     }
 
     [Fact]
+    public async Task Pause_can_keep_devices_as_they_are_and_records_who_and_why()
+    {
+        await using var h = await WithPumps();
+        h.Devices.Devices["pump1"].HasActiveState = true;
+        await h.DeployAsync(Project(new[] { "pump1" }, Wait("w", 10), Dev("a", "pump1", "Start")));
+        var started = await h.StartAsync();
+        await h.WaitInteractionAsync(InteractionKind.Countdown);
+
+        // 设备保持现在的样子：不暂停设备，接着跑也不用恢复
+        var paused = await h.Runtime.PauseAsync(started.RunId, new PauseRequest(KeepDevices: true, Reason: " 取样看一下颜色 "), "张工", "现场工作站");
+        Assert.Equal(FlowRunState.Paused, paused.State);
+        Assert.NotNull(paused.Pause);
+        Assert.True(paused.Pause!.KeepDevices);
+        Assert.True(paused.Pause.Manual);
+        Assert.Equal("张工", paused.Pause.By);
+        Assert.Equal("取样看一下颜色", paused.Pause.Reason);
+        Assert.Equal(0, h.Devices.Devices["pump1"].PauseCalls);
+
+        // 停着的时候补一句为什么；不在暂停时补不了
+        Assert.Equal("颜色偏黄，等组长看", (await h.Runtime.SetPauseReasonAsync(started.RunId, "颜色偏黄，等组长看")).Pause!.Reason);
+
+        var resumed = await h.Runtime.ResumeAsync(started.RunId);
+        Assert.Null(resumed.Pause);
+        Assert.Equal(0, h.Devices.Devices["pump1"].ResumeCalls);
+        await Assert.ThrowsAsync<FlowRuntimeException>(() => h.Runtime.SetPauseReasonAsync(started.RunId, "x"));
+
+        // 默认：让设备暂停正在做的，接着跑时恢复
+        var again = await h.Runtime.PauseAsync(started.RunId);
+        Assert.False(again.Pause!.KeepDevices);
+        Assert.Null(again.Pause.Reason);
+        Assert.Equal(1, h.Devices.Devices["pump1"].PauseCalls);
+        await h.Runtime.ResumeAsync(started.RunId);
+        Assert.Equal(1, h.Devices.Devices["pump1"].ResumeCalls);
+
+        h.Time.Advance(TimeSpan.FromSeconds(10));
+        Assert.Equal(FlowRunState.Completed, (await h.WaitEndAsync()).State);
+    }
+
+    [Fact]
     public async Task Parallel_wait_all_and_background_branches()
     {
         await using var h = await WithPumps();

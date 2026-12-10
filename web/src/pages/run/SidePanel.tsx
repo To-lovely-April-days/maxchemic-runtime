@@ -178,13 +178,18 @@ type Props = {
   pausedAt: number | null;
   stepNo: Record<string, number>;
   onStop: () => void;
+  /** 打开「暂停这个流程？」（现在能暂停时才给） */
+  onPause?: () => void;
   /** 谁在控制那几行（流程运行页给） */
   control?: ReactNode;
 };
 
-export function SidePanel({ flow, ctx, now, pausedAt, stepNo, onStop, control }: Props) {
+export function SidePanel({ flow, ctx, now, pausedAt, stepNo, onStop, onPause, control }: Props) {
   const ctl = useControl();
   const whyStop = ctl.why("Stop");
+  const whyPause = ctl.why("PauseResume");
+  const [noting, setNoting] = useState<string | null>(null);
+  const [noteErr, setNoteErr] = useState<string | null>(null);
   const variables = useLive((s) => s.variables);
   const interactions = useLive((s) => s.interactions);
   const devices = useLive((s) => s.devices);
@@ -198,6 +203,8 @@ export function SidePanel({ flow, ctx, now, pausedAt, stepNo, onStop, control }:
   // 现在这一步：最里面那层正在做的节点
   const actives = [...ctx.actives].sort((a, b) => b.path.split("/").length - a.path.split("/").length);
   const leafActives = actives.filter((a) => !actives.some((o) => o !== a && o.path.startsWith(a.path + "/")));
+  const isBox = (id: string) => ["loop", "if", "parallel"].includes(info[id]?.node.kind ?? "");
+  const workingSteps = leafActives.filter((a) => !isBox(a.nodeId));
   const failedEv = Object.values(nodes).filter((e) => e.status === "Failed").sort((a, b) => b.at.localeCompare(a.at))[0] ?? null;
 
   let focusId: string | null = decision?.nodeId ?? null;
@@ -238,7 +245,21 @@ export function SidePanel({ flow, ctx, now, pausedAt, stepNo, onStop, control }:
   } else if (run.state === "Stopped") {
     head = { icon: <StepIcon shape="dark" icon="stop" look="cancelled" size={40} container />, small: flow.name, title: tt("已停止"), state: "", color: C.muted };
   } else if (paused) {
-    head = { icon: focus ? iconOf(focus, "paused") : <StepIcon shape="line" icon="pause" look="paused" size={40} container={false} />, small: focus ? smallLine(focus) : "", title: run.state === "Pausing" ? tt("正在暂停") : tt("暂停了"), state: run.state === "Pausing" ? tt("这一步做完就停") : tt("已暂停"), color: C.amber, bold: true };
+    // 暂停是在两步之间停：点暂停时正在做的那一步还会做完（循环、判断、同时做这些「框」不算一步）
+    const finishing = workingSteps.length > 0 && run.state !== "Pausing";
+    const manual = run.pause?.manual !== false;
+    const lastDone = Object.values(nodes).filter((e) => e.status === "Succeeded" && info[e.nodeId] && !(info[e.nodeId].node.kind === "loop" || info[e.nodeId].node.kind === "if" || info[e.nodeId].node.kind === "parallel"))
+      .sort((a, b) => b.at.localeCompare(a.at))[0];
+    const lastNode = lastDone ? info[lastDone.nodeId]?.node ?? null : null;
+    const lastLoop = lastDone ? info[lastDone.nodeId]?.loop ?? null : null;
+    const lastIter = lastLoop ? currentIter(lastLoop.path, run, nodes) : null;
+    const lastTotal = lastLoop ? loopTotal(lastLoop.node) : null;
+    head = {
+      icon: <StepIcon shape="dark" icon="pause" look="paused" size={40} container />,
+      small: finishing ? `「${workingSteps[0].displayName}」做完就停` : lastNode ? `${stepNo[lastNode.nodeId] ? `第 ${stepNo[lastNode.nodeId]} 步` : `「${lastNode.displayName}」`}做完后停的${lastIter != null ? ` · ${lastTotal ? `第 ${lastIter + 1} / ${lastTotal} 遍` : `第 ${lastIter + 1} 遍`}` : ""}` : "",
+      title: run.state === "Pausing" ? tt("正在暂停") : manual ? tt("手动暂停了") : tt("暂停了"),
+      state: run.state === "Pausing" || finishing ? tt("这一步做完就停") : tt("已暂停"), color: C.amber, bold: true,
+    };
   } else if (focus) {
     head = { icon: iconOf(focus, "running"), small: smallLine(focus), title: focus.displayName, state: tt("正在做"), color: C.green };
   } else {
@@ -309,12 +330,39 @@ export function SidePanel({ flow, ctx, now, pausedAt, stepNo, onStop, control }:
         </>
       ) : paused ? (
         <>
-          {run.message ? <Row name="为什么">{run.message}</Row> : null}
-          {focus ? <Row name="停在">{focus.displayName}</Row> : null}
+          {run.pause?.manual !== false && (run.pause?.by || run.pause?.where) ? <Row name="谁停的">{[run.pause?.by, run.pause?.where].filter(Boolean).join(" · ")}</Row> : null}
           {pausedAt ? <Row name="停下的时间" mono>{clock(new Date(pausedAt).toISOString(), true)}</Row> : null}
           {pausedAt ? <Row name="已经停了" mono color={C.amber}>{duration(now - pausedAt)}</Row> : null}
-          <Heading title="现在各台设备在做什么" />
+          {run.pause?.reason ? <Row name="为什么">{run.pause.reason}</Row>
+            : run.pause?.manual !== false ? <Row name="为什么" color={C.muted}>{tt("没写")}</Row>
+            : run.message ? <Row name="为什么">{run.message}</Row> : null}
+          {noting != null ? (
+            <div style={css("padding: 8px 0; border-bottom: 1px solid var(--line-soft)")}>
+              <div className="pv" style={css("height: 34px")}>
+                <input autoFocus value={noting} maxLength={500} placeholder={tt("比如：取样看一下颜色")} aria-label={tt("为什么停")} onChange={(e) => setNoting(e.target.value)}
+                  onKeyDown={(e) => { if (e.key === "Escape") setNoting(null); }} style={css("font-family: inherit; font-weight: 400; font-size: 12.5px")} />
+              </div>
+              {noteErr ? <div style={css("font-size: 11.5px; color: var(--red); margin-top: 4px")}>{noteErr}</div> : null}
+              <div style={css("display: flex; gap: 12px; justify-content: flex-end; margin-top: 6px; font-size: 12px")}>
+                <button type="button" className="link" style={css("color: var(--muted)")} onClick={() => setNoting(null)}>{tt("不写了")}</button>
+                <button type="button" className="link" style={css("color: var(--text); font-weight: 600")} disabled={!noting.trim()}
+                  onClick={() => { setNoteErr(null); api.setPauseReason(run.runId, noting.trim()).then(() => setNoting(null), (e: Error) => setNoteErr(e.message)); }}>{tt("记上")}</button>
+              </div>
+            </div>
+          ) : null}
+          <Heading title="现在各台设备在做什么" note={run.pause ? (run.pause.keepDevices ? "选了保持现在的样子" : "选了让设备暂停正在做的") : undefined} />
           {flowDevices.map(({ id, name, dev }) => <DeviceRow key={id} name={name} dev={dev} />)}
+          <Heading title="接着跑" />
+          {(() => {
+            const lastDone = Object.values(nodes).filter((e) => e.status === "Succeeded" && info[e.nodeId] && !["loop", "if", "parallel"].includes(info[e.nodeId].node.kind))
+              .sort((a, b) => b.at.localeCompare(a.at))[0];
+            const loopOfLast = lastDone ? info[lastDone.nodeId]?.loop ?? null : null;
+            const iterOfLast = loopOfLast ? currentIter(loopOfLast.path, run, nodes) : null;
+            const from = workingSteps.length ? `「${workingSteps[0].displayName}」做完以后的下一步` : lastDone ? nextOf(lastDone.nodeId, info, iterOfLast) ?? tt("没有了，接着跑就做完") : null;
+            return from ? <Row name="从哪开始">{from}</Row> : null;
+          })()}
+          <Row name="停多久都行">{tt("不会自己接着跑，要人点「接着跑」")}</Row>
+          {run.pause?.keepDevices === false ? <Row name="设备">{tt("接着跑时先恢复设备暂停的事，再往下走")}</Row> : null}
         </>
       ) : (
         <>
@@ -348,6 +396,13 @@ export function SidePanel({ flow, ctx, now, pausedAt, stepNo, onStop, control }:
       <div style={css("display: flex; align-items: center; gap: 14px; padding-top: 12px; font-size: 12.5px")}>
         {(paused || decision) && run ? (
           <>
+            {paused && run.pause?.manual !== false && noting == null ? (
+              <button type="button" className="link" style={css(whyPause ? "color: var(--faint); cursor: default" : "color: var(--text)")} disabled={!!whyPause}
+                title={whyPause ? tt(whyPause) : tt("记进审计和这次运行的操作记录")} onClick={() => { setNoting(run.pause?.reason ?? ""); setNoteErr(null); }}>
+                <span className="ms" aria-hidden="true" style={css("font-size: 15px;")}>{whyPause ? "lock" : "edit_note"}</span>
+                {tt(run.pause?.reason ? "改一下为什么" : "补一句为什么")}
+              </button>
+            ) : null}
             <span style={css("flex: 1")}></span>
             <button type="button" className="link" style={css(whyStop ? "color: var(--faint); cursor: default" : "color: var(--red)")} onClick={onStop}
               disabled={!!whyStop} title={whyStop ? tt(whyStop) : undefined}>
@@ -361,7 +416,8 @@ export function SidePanel({ flow, ctx, now, pausedAt, stepNo, onStop, control }:
               <span className="ms" aria-hidden="true" style={css("font-size: 15px;")}>{ctl.canOperate ? "skip_next" : "lock"}</span>
               {tt("跳过这一步")}
             </button>
-            <button type="button" className="link" style={css("color: var(--text); opacity: .45; cursor: default")} disabled title={tt("还没做")}>
+            <button type="button" className="link" style={css(onPause ? "color: var(--text)" : "color: var(--text); opacity: .45; cursor: default")} disabled={!onPause}
+              title={onPause ? tt("在两步之间停：正在做的这一步做完就停") : whyPause ? tt(whyPause) : tt("现在不能暂停")} onMouseDown={(e) => e.stopPropagation()} onClick={() => onPause?.()}>
               <span className="ms" aria-hidden="true" style={css("font-size: 15px;")}>{ctl.canOperate ? "pause_circle" : "lock"}</span>
               {tt("做完这一步就暂停")}
             </button>

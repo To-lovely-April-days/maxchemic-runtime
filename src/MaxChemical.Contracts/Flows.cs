@@ -237,7 +237,21 @@ public sealed record FlowRunDto(
     string? Error,
     // 这次运行是从检查点恢复的
     bool Recovered,
-    IReadOnlyDictionary<string, string> ParameterOverrides);
+    IReadOnlyDictionary<string, string> ParameterOverrides,
+    // 暂停着（Pausing / Paused / Resuming）的时候：谁、什么时候、为什么停的，设备怎么样了
+    PauseInfoDto? Pause = null);
+
+/// <summary>
+/// 暂停（画板 Helm-PauseAsk）。KeepDevices：停着的时候设备保持现在的样子（泵照常打、炉子照常保温）；
+/// 否则让设备暂停正在做的（泵停、停止加热……，接着跑时恢复）。Reason 选填，记进审计和运行记录。
+/// 流程总是在两步之间停：正在做的这一步会做完。
+/// </summary>
+public sealed record PauseRequest(bool KeepDevices = false, string? Reason = null);
+
+/// <summary>暂停的情况。Manual=false 是出错后自动停下等人处理的。</summary>
+public sealed record PauseInfoDto(DateTimeOffset At, string? By, string? Where, string? Reason, bool KeepDevices, bool Manual);
+
+public sealed record PauseReasonRequest(string Reason);
 
 public enum NodeRunStatus
 {

@@ -69,6 +69,8 @@ public sealed class FlowRun : IExpressionScope
     internal CancellationTokenSource EndCts { get; }
 
     internal AsyncGate PauseGate { get; } = new(open: true);
+    /// <summary>暂停的情况（暂停时写，接着跑以后清掉）。</summary>
+    internal volatile PauseInfoDto? PauseInfo;
     internal WaitBlockCounter WaitBlocks { get; } = new();
     internal SemaphoreSlim ControlLock { get; } = new(1, 1);
     internal Task? Completion { get; set; }
@@ -299,8 +301,9 @@ public sealed class FlowRun : IExpressionScope
             error = Error;
             ended = EndedAt;
         }
+        var pause = state is FlowRunState.Pausing or FlowRunState.Paused or FlowRunState.Resuming ? PauseInfo : null;
         return new FlowRunDto(RunId, Flow.FlowId, Flow.Version, Flow.Name, state, Simulation, StartedAt, ended,
-            CompletedNodes, TotalNodes, active, message, error, Recovered, Flow.ParameterOverrides);
+            CompletedNodes, TotalNodes, active, message, error, Recovered, Flow.ParameterOverrides, pause);
     }
 
     internal RunCheckpoint ToCheckpoint(DateTimeOffset now) => new(

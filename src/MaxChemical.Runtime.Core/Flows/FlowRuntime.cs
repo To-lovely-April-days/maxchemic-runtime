@@ -461,15 +461,24 @@ public sealed class FlowRuntime : IRunObserver, IFlowRunControl
 
     // ================= 暂停 / 继续 / 停止 =================
 
-    public async Task<FlowRunDto> PauseAsync(string runId)
+    /// <summary>暂停：在两步之间停（正在做的这一步做完）。req.KeepDevices 时设备保持现在的样子，否则让设备暂停正在做的。</summary>
+    public async Task<FlowRunDto> PauseAsync(string runId, PauseRequest? req = null, string? by = null, string? where = null)
     {
         var run = Get(runId);
         await run.ControlLock.WaitAsync().ConfigureAwait(false);
         try
         {
-            if (!run.TrySetState(FlowRunState.Pausing, FlowRunState.Running))
+            if (run.State != FlowRunState.Running)
                 throw FlowRuntimeException.Conflict($"流程现在是 {run.State}，不能暂停");
-            await PauseCoreAsync(run).ConfigureAwait(false);
+            var reason = req?.Reason?.Trim();
+            if (reason?.Length > 500) throw FlowRuntimeException.BadRequest("原因太长了（最多 500 字）");
+            run.PauseInfo = new PauseInfoDto(_time.GetLocalNow(), by, where, string.IsNullOrEmpty(reason) ? null : reason, req?.KeepDevices == true, Manual: true);
+            if (!run.TrySetState(FlowRunState.Pausing, FlowRunState.Running))
+            {
+                run.PauseInfo = null;
+                throw FlowRuntimeException.Conflict($"流程现在是 {run.State}，不能暂停");
+            }
+            await PauseCoreAsync(run, req?.KeepDevices == true).ConfigureAwait(false);
             return run.ToDto();
         }
         finally
@@ -495,21 +504,68 @@ public sealed class FlowRuntime : IRunObserver, IFlowRunControl
         }
     }
 
-    /// <summary>旧引擎 PauseAsync：节点之间停住，同时暂停有活跃状态的设备（泵、加热……）。</summary>
-    private async Task PauseCoreAsync(FlowRun run)
+    /// <summary>
+    /// 旧引擎 PauseAsync：节点之间停住，同时暂停有活跃状态的设备（泵、加热……）。
+    /// keepDevices：设备保持现在的样子（不动设备，只是流程不往下走）。
+    /// </summary>
+    private async Task PauseCoreAsync(FlowRun run, bool keepDevices = false)
     {
         run.PauseGate.Close();
-        _logger.LogInformation("暂停运行 {RunId}，同时暂停设备的活跃状态", run.RunId);
-        var targets = _devices.All().Where(d => SafeHasActiveStates(d.Device)).ToList();
-        await ForEachDeviceAsync(targets, d => d.PauseAllActiveStatesAsync(), "暂停", TimeSpan.FromSeconds(_options.CurrentValue.StopDevicesTimeoutSeconds)).ConfigureAwait(false);
+        if (keepDevices)
+        {
+            _logger.LogInformation("暂停运行 {RunId}，设备保持现在的样子", run.RunId);
+        }
+        else
+        {
+            _logger.LogInformation("暂停运行 {RunId}，同时暂停设备的活跃状态", run.RunId);
+            var targets = _devices.All().Where(d => SafeHasActiveStates(d.Device)).ToList();
+            await ForEachDeviceAsync(targets, d => d.PauseAllActiveStatesAsync(), "暂停", TimeSpan.FromSeconds(_options.CurrentValue.StopDevicesTimeoutSeconds)).ConfigureAwait(false);
+        }
         run.TrySetState(FlowRunState.Paused, FlowRunState.Pausing);
     }
 
     private async Task ResumeCoreAsync(FlowRun run)
     {
-        _logger.LogInformation("继续运行 {RunId}，同时恢复设备的暂停状态", run.RunId);
-        await ForEachDeviceAsync(_devices.All(), d => d.ResumeAllPausedStatesAsync(), "恢复", TimeSpan.FromSeconds(_options.CurrentValue.StopDevicesTimeoutSeconds)).ConfigureAwait(false);
-        if (run.TrySetState(FlowRunState.Running, FlowRunState.Resuming)) run.PauseGate.Open();
+        // 暂停时没动设备的，接着跑也不用恢复设备
+        if (run.PauseInfo?.KeepDevices == true)
+        {
+            _logger.LogInformation("继续运行 {RunId}（暂停时设备保持原样，不用恢复）", run.RunId);
+        }
+        else
+        {
+            _logger.LogInformation("继续运行 {RunId}，同时恢复设备的暂停状态", run.RunId);
+            await ForEachDeviceAsync(_devices.All(), d => d.ResumeAllPausedStatesAsync(), "恢复", TimeSpan.FromSeconds(_options.CurrentValue.StopDevicesTimeoutSeconds)).ConfigureAwait(false);
+        }
+        if (run.TrySetState(FlowRunState.Running, FlowRunState.Resuming))
+        {
+            run.PauseInfo = null;
+            run.PauseGate.Open();
+        }
+    }
+
+    /// <summary>暂停着的时候补一句为什么（画板 Helm-PauseManual「补一句为什么」）。只对人点的暂停。</summary>
+    public async Task<FlowRunDto> SetPauseReasonAsync(string runId, string reason)
+    {
+        var run = Get(runId);
+        var text = reason?.Trim() ?? "";
+        if (text.Length == 0) throw FlowRuntimeException.BadRequest("写一句为什么");
+        if (text.Length > 500) throw FlowRuntimeException.BadRequest("原因太长了（最多 500 字）");
+        // 和暂停 / 接着跑用同一把锁：不会在刚接着跑的时候把旧的暂停写回去
+        await run.ControlLock.WaitAsync().ConfigureAwait(false);
+        try
+        {
+            var info = run.PauseInfo;
+            if (run.State is not (FlowRunState.Paused or FlowRunState.Pausing) || info == null)
+                throw FlowRuntimeException.Conflict("流程现在没有暂停");
+            if (!info.Manual) throw FlowRuntimeException.Conflict("这次是出错后自动停下的，原因在出错信息里");
+            run.PauseInfo = info with { Reason = text };
+        }
+        finally
+        {
+            run.ControlLock.Release();
+        }
+        StateChanged(run);
+        return run.ToDto();
     }
 
     private static bool SafeHasActiveStates(IDevice d)
@@ -600,7 +656,9 @@ public sealed class FlowRuntime : IRunObserver, IFlowRunControl
         await run.ControlLock.WaitAsync().ConfigureAwait(false);
         try
         {
-            if (!run.TrySetState(FlowRunState.Pausing, FlowRunState.Running)) return false;
+            if (run.State != FlowRunState.Running) return false;
+            run.PauseInfo = new PauseInfoDto(_time.GetLocalNow(), null, null, null, KeepDevices: false, Manual: false);
+            if (!run.TrySetState(FlowRunState.Pausing, FlowRunState.Running)) { run.PauseInfo = null; return false; }
             await PauseCoreAsync(run).ConfigureAwait(false);
             return true;
         }

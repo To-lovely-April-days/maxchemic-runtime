@@ -53,6 +53,15 @@ public static class ApiGate
         return null;
     }
 
+    public static bool? BodyBool(this HttpContext http, string name)
+    {
+        if (!http.Items.TryGetValue(BodyKey, out var b) || b is not JsonElement { ValueKind: JsonValueKind.Object } body) return null;
+        foreach (var p in body.EnumerateObject())
+            if (string.Equals(p.Name, name, StringComparison.OrdinalIgnoreCase) && p.Value.ValueKind is JsonValueKind.True or JsonValueKind.False)
+                return p.Value.GetBoolean();
+        return null;
+    }
+
     public static IResult Problem(int status, string code, string title, string detail)
         => Results.Problem(detail, statusCode: status, title: title, extensions: new Dictionary<string, object?> { ["code"] = code });
 
@@ -282,6 +291,7 @@ public static class ApiGate
                     switch (parts[2])
                     {
                         case "pause": return R(Permissions.RunOperate, WriteKind.Scoped, "暂停流程", ControlScope.PauseResume);
+                        case "pause-reason": return R(Permissions.RunOperate, WriteKind.Scoped, "补暂停原因", ControlScope.PauseResume);
                         case "resume": return R(Permissions.RunOperate, WriteKind.Scoped, "接着跑", ControlScope.PauseResume);
                         case "stop": return R(Permissions.RunStop, WriteKind.Scoped, "停止整个流程", ControlScope.Stop);
                     }

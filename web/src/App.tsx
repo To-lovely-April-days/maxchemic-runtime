@@ -5,6 +5,7 @@ import { Users } from "./pages/Users";
 import { Audit } from "./pages/Audit";
 import { History } from "./pages/History";
 import { Data } from "./pages/Data";
+import { BigScreen } from "./pages/BigScreen";
 import { LockScreen, useIdleLock, useLocked } from "./app/lock";
 import { useMe, refreshMe } from "./app/permissions";
 import { useEffect } from "react";
@@ -28,7 +29,8 @@ export default function App() {
   const me = useMe();
   const lock = useLocked();
   const inside = route !== "login" && !!me && !me.user.mustChangePassword;
-  useIdleLock(inside);
+  // 大屏用「观察员」账号登录时不自动锁屏（墙上的屏幕没人碰）；别的账号照常锁
+  useIdleLock(inside && !(route === "screen" && me?.user.role === "Viewer"));
   useEffect(() => {
     if (!inside) return;
     void refreshMe();
@@ -38,6 +40,14 @@ export default function App() {
     return () => { clearInterval(h); window.removeEventListener("focus", focus); };
   }, [inside]);
   if (!inside) return <Login />;
+  if (route === "screen") {
+    return (
+      <>
+        <BigScreen />
+        {lock ? <LockScreen lock={lock} /> : null}
+      </>
+    );
+  }
 
   return (
     <div style={css("height: 100vh; min-width: 1280px; overflow: hidden; background: var(--bg); color: var(--text); font-family: Poppins, 'Noto Sans SC', system-ui, sans-serif; font-size: 13px; line-height: 1.45; font-variant-numeric: tabular-nums; display: flex; flex-direction: column")}>

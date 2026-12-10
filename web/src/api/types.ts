@@ -86,7 +86,11 @@ export type FlowRunDto = {
   runId: string; flowId: string; flowVersion: string; flowName: string; state: FlowRunState; simulation: boolean;
   startedAt: string; endedAt: string | null; completedNodes: number; totalNodes: number; activeNodes: ActiveNodeDto[];
   message: string | null; error: string | null; recovered: boolean; parameterOverrides: Record<string, string>;
+  /** 暂停着的时候才有：谁、什么时候、为什么停的，设备保持原样还是暂停了 */
+  pause?: PauseInfoDto | null;
 };
+/** manual=false 是出错后自动停下等人处理的 */
+export type PauseInfoDto = { at: string; by: string | null; where: string | null; reason: string | null; keepDevices: boolean; manual: boolean };
 export type NodeRunStatus = "Running" | "Succeeded" | "Failed" | "Skipped" | "Retrying" | "Cancelled";
 export type NodeStatusChangedDto = {
   runId: string; nodeId: string; displayName: string; path: string; status: NodeRunStatus; at: string;

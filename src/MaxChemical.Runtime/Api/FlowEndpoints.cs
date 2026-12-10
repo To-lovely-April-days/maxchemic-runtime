@@ -97,7 +97,23 @@ public static class FlowEndpoints
             });
         });
 
-        api.MapPost("/runs/{id}/pause", (string id, HttpContext http, FlowRuntime flows) => { NoteRun(http, flows, id); return Guard(() => flows.PauseAsync(id)); });
+        // 暂停：正文选填 { "keepDevices": true, "reason": "…" }（不带正文 = 设备暂停正在做的、不写原因，和以前一样）
+        api.MapPost("/runs/{id}/pause", (string id, HttpContext http, FlowRuntime flows) =>
+        {
+            NoteRun(http, flows, id);
+            var keep = http.BodyBool("keepDevices") == true;
+            var reason = http.BodyString("reason");
+            http.Change(keep ? "设备保持现在的样子" : "设备暂停正在做的");
+            var session = http.AuthSession();
+            return Guard(() => flows.PauseAsync(id, new PauseRequest(keep, reason), session?.DisplayName, session?.Where ?? ApiGate.OriginOf(http).Where));
+        });
+        // 暂停着的时候补一句为什么
+        api.MapPost("/runs/{id}/pause-reason", (string id, PauseReasonRequest body, HttpContext http, FlowRuntime flows) =>
+        {
+            NoteRun(http, flows, id);
+            http.Change(body.Reason?.Trim() is { Length: > 60 } t ? t[..60] + "…" : body.Reason?.Trim());
+            return Guard(() => flows.SetPauseReasonAsync(id, body.Reason ?? ""));
+        });
         api.MapPost("/runs/{id}/resume", (string id, HttpContext http, FlowRuntime flows) => { NoteRun(http, flows, id); return Guard(() => flows.ResumeAsync(id)); });
         // 停止整个流程：正文 { "reason": "…", "signature": { "password": "…", "meaning": "Execute" } }（ApiGate 核对签名）
         api.MapPost("/runs/{id}/stop", (string id, HttpContext http, FlowRuntime flows) =>

@@ -111,6 +111,9 @@ export function Login() {
     }
   };
 
+  // 大屏窗口登录以后留在大屏上
+  const done = () => { if (!location.hash.startsWith("#/screen")) go("projects"); };
+
   const submitLogin = () => run(async () => {
     const r = await api.login(no.trim(), password);
     if (r.mustChangePassword) {
@@ -121,18 +124,18 @@ export function Login() {
       setMode("change");
       return;
     }
-    go("projects");
+    done();
   });
 
   const submitChange = () => run(async () => {
     await api.changePassword(oneTime, p1);
     await api.me();
-    go("projects");
+    done();
   });
 
   const submitSetup = () => run(async () => {
     await api.setup({ name: name.trim(), shortName: short.trim() || null, employeeNo: no.trim(), department: dept.trim() || null, password: p1 });
-    go("projects");
+    done();
   });
 
   const remoteSetup = status?.needsSetup && !status.isField;

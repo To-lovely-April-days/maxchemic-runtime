@@ -59,7 +59,8 @@ export function TopBar({ route }: { route: Route }) {
         ></span>
         {lost ? tt("和 Runtime 失联") : `${online}/${devices.length} ${tt("在线")}`}
       </span>{" "}
-      <button type="button" title={tt("投放到大屏（还没做）")} aria-label={tt("投放到大屏")} disabled style={css("color: var(--slate); opacity: .45")}>
+      <button type="button" title={tt("投放到大屏：在新窗口打开只看的大屏画面（要另外登录，建议用观察员账号），拖到大屏上按 F11 全屏")} aria-label={tt("投放到大屏")} style={css("color: var(--slate)")}
+        onClick={() => window.open(location.pathname + "#/screen", "mc-screen", "noopener")}>
         <span className="ms line" aria-hidden="true" style={css("font-size: 22px;")}>{"cast"}</span>
       </button>{" "}
       <button type="button" title={tt("语言（还没做）")} aria-label={tt("语言")} disabled style={css("color: var(--slate); opacity: .45")}>

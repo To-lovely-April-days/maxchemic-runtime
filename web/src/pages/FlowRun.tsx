@@ -14,6 +14,7 @@ import { StepStrip } from "./run/StepStrip";
 import { Curves } from "./run/Curves";
 import { SidePanel } from "./run/SidePanel";
 import { StopRunDialog } from "./run/StopDialog";
+import { PauseAsk } from "./run/PauseAsk";
 import { P } from "../app/permissions";
 
 /** 流程运行（#/run）：画板 Helm-FlowRun / Helm-FlowPause / Helm-FlowError。 */
@@ -28,7 +29,7 @@ function useNow(ms: number): number {
 }
 
 /** 步骤编号：「开始」是第 1 步，往后按步骤条上的顺序 */
-function numberSteps(nodes: FlowNode[]): Record<string, number> {
+export function numberSteps(nodes: FlowNode[]): Record<string, number> {
   const out: Record<string, number> = {};
   let k = 1;
   const walk = (seq: FlowNode[]) => {
@@ -80,8 +81,9 @@ export function FlowRun() {
 
   useTagSubscription(flow?.deviceIds ?? []);
 
-  // 暂停的时间：只有在这一页亲眼看到它停下才知道
-  const [pausedAt, setPausedAt] = useState<number | null>(null);
+  // 暂停的时间：Runtime 记着（run.pause.at）；旧的 Runtime 没有时，只有在这一页亲眼看到它停下才知道
+  const [seenPausedAt, setPausedAt] = useState<number | null>(null);
+  const pausedAt = run?.pause?.at ? new Date(run.pause.at).getTime() : seenPausedAt;
   const prevState = useRef<string | null>(null);
   useEffect(() => {
     const st = run?.state ?? null;
@@ -108,6 +110,7 @@ export function FlowRun() {
   const [busy, setBusy] = useState(false);
   const [actErr, setActErr] = useState<string | null>(null);
   const [confirmStop, setConfirmStop] = useState(false);
+  const [askPause, setAskPause] = useState(false);
   const act = async (f: () => Promise<unknown>) => {
     setBusy(true);
     setActErr(null);
@@ -122,6 +125,7 @@ export function FlowRun() {
     }
   };
   useEffect(() => { if (!isActive(run)) setConfirmStop(false); }, [run]);
+  useEffect(() => { if (run?.state !== "Running") setAskPause(false); }, [run?.state]);
 
   // 控制权（画板 Helm-FlowRemote / CtrlOn / CtrlField / CtrlWait）
   const control = useControl();
@@ -290,14 +294,21 @@ export function FlowRun() {
                 <Lock on={!!whyStart} />
               </button>
             )}
-            <button type="button" className="orig" disabled={busy || !r || r.state !== "Running" || !!whyPause} title={whyPause ? tt(whyPause) : undefined}
-              style={css(whyPause ? "opacity: .6" : undefined)} onClick={() => r && void act(() => api.pauseRun(r.runId))}>
-              <span className="od" style={css("background: var(--amber)")}>
-                <span className="ms" aria-hidden="true" style={css("font-size: 15px; color: #fff;")}>{"pause"}</span>
-              </span>
-              {tt("暂停")}
-              <Lock on={!!whyPause} />
-            </button>
+            <span style={css("position: relative; display: inline-flex")}>
+              <button type="button" className="orig" disabled={busy || !r || r.state !== "Running" || !!whyPause} title={whyPause ? tt(whyPause) : undefined}
+                style={css(whyPause ? "opacity: .6" : askPause ? "box-shadow: inset 0 0 0 1.5px var(--text)" : undefined)} aria-expanded={askPause}
+                onMouseDown={(e) => e.stopPropagation()} onClick={() => setAskPause((v) => !v)}>
+                <span className="od" style={css("background: var(--amber)")}>
+                  <span className="ms" aria-hidden="true" style={css("font-size: 15px; color: #fff;")}>{"pause"}</span>
+                </span>
+                {tt("暂停")}
+                <Lock on={!!whyPause} />
+              </button>
+              {askPause && r && r.state === "Running" ? (
+                <PauseAsk run={r} flow={flow} ctx={ctx} stepNo={stepNo} onClose={() => setAskPause(false)}
+                  onDone={() => setAskPause(false)} />
+              ) : null}
+            </span>
             <button type="button" className="orig" disabled={busy || !active || r?.state === "Stopping" || !!whyStop} title={whyStop ? tt(whyStop) : undefined}
               style={css(whyStop ? "opacity: .6" : undefined)} onClick={() => setConfirmStop(true)}>
               <span className="od" style={css("background: var(--red)")}>
@@ -374,6 +385,7 @@ export function FlowRun() {
           <Curves flow={flow} ctx={ctx} now={now} />
         </div>
         <SidePanel flow={flow} ctx={ctx} now={now} pausedAt={pausedAt} stepNo={stepNo} onStop={() => setConfirmStop(true)}
+          onPause={r?.state === "Running" && !whyPause ? () => setAskPause(true) : undefined}
           control={<ControlRows />} />
       </div>
       {confirmStop && r && active ? <StopRunDialog run={r} onClose={() => setConfirmStop(false)} /> : null}
