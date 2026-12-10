@@ -539,14 +539,14 @@ public sealed class AssistantService
     {
         sb.AppendLine();
         sb.AppendLine($"DOE「{d.Name}」，用项目「{d.ProjectName}」，状态 {d.Status}{(d.Held != null ? $"（{d.Held}）" : "")}，最多 {d.MaxTrials} 次。");
-        sb.AppendLine($"目标：{d.Objective.Name}（{d.Objective.Unit}），{(d.Objective.Direction == "min" ? "越小越好" : "越大越好")}。怎么选下一组：{DoeModel.Method}（先拉丁超立方铺 {d.InitialCount} 组）。");
+        sb.AppendLine($"目标：{d.Objective.Name}（{d.Objective.Unit}），{(d.Objective.Direction == "min" ? "越小越好" : "越大越好")}。怎么选下一组：{_doe.Engine.Name}（先铺 {d.InitialCount} 组，再按模型挑）。");
         sb.AppendLine("变量：" + string.Join("；", d.Variables.Select(v => $"{v.Label}（{v.Key}，{v.Unit}）{(v.Kind == "choice" ? string.Join("/", v.Choices) : $"{N(v.Min)}–{N(v.Max)}")}，流程里原来 {N(v.Current)}")));
         if (d.Fixed is { Count: > 0 } f) sb.AppendLine("固定的：" + string.Join("，", f.Select(kv => $"{kv.Key}={N(kv.Value)}")));
         sb.AppendLine("每一次（次 · 怎么来 · 参数 · 状态 · 结果 · 建议时的预计）：");
         foreach (var t in d.Trials.Take(120))
             sb.AppendLine($"- {t.No} · {t.Source} · {string.Join(", ", d.Variables.Select(v => N(t.Params.GetValueOrDefault(v.Key))))} · {t.Status}{(t.Counted ? "" : "（不算进模型）")} · {N(t.Result)} · {(t.PredMean is { } pm ? $"{N(pm)} ± {N(t.PredStd)}" : "—")}{(t.Problem != null ? " · " + t.Problem : "")}");
         if (DoeModel.Best(d) is { } best) sb.AppendLine($"现在最好：第 {best.No} 次，{N(best.Result)} {d.Objective.Unit}。");
-        if (_doe.Next(d.Id) is { } next)
+        if (_doe.PeekNext(d.Id) is { } next)
             sb.AppendLine($"下一组建议：第 {next.No} 次（{next.Source}），{string.Join(", ", d.Variables.Select(v => $"{v.Label}={N(next.Params.GetValueOrDefault(v.Key))}"))}{(next.PredMean is { } m ? $"，预计 {N(m)} ± {N(next.PredStd)}" : "")}。");
         if (d.Changes.Count > 0) sb.AppendLine("改过：" + string.Join("；", d.Changes.TakeLast(10).Select(x => $"{x.At:MM-dd HH:mm} {x.By} {x.What}（{x.Why}）")));
     }

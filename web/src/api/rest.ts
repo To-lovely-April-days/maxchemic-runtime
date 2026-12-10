@@ -9,7 +9,7 @@ import type {
   InterlocksDto, InterlockRuleDto, InterlockBypassDto,
   MaterialsDto, MaterialDto, MaterialLogDto, RefillMaterialRequest, RunQueueDto,
   AssistantModelDto, AssistantSettingsDto, AssistantStatusDto, AssistantReplyDto, AssistantTestResultDto,
-  DoeDto, DoeSummaryDto, DoeCandidatesDto, DoeSuggestionDto, DoeSurfaceDto, EditDoeRequest, DoePreviewDto, DoeVariableDto, DoeSummaryReportDto, WriteBackPreviewDto,
+  DoeDto, DoeEngineStatusDto, DoeSummaryDto, DoeCandidatesDto, DoeSuggestionDto, DoeSurfaceDto, EditDoeRequest, DoePreviewDto, DoeVariableDto, DoeSummaryReportDto, WriteBackPreviewDto,
 } from "./types";
 
 /**
@@ -263,6 +263,7 @@ export const api = {
     call<AssistantReplyDto>("POST", "/assistant/chat", { context, messages }),
   // DOE
   doeList: () => call<DoeSummaryDto[]>("GET", "/doe"),
+  doeEngine: () => call<DoeEngineStatusDto>("GET", "/doe/engine"),
   doe: (id: string) => call<DoeDto>("GET", `/doe/${encodeURIComponent(id)}`),
   doeNext: (id: string) => call<DoeSuggestionDto | null>("GET", `/doe/${encodeURIComponent(id)}/next`),
   doeSurface: (id: string, x: string, y: string) => call<DoeSurfaceDto | null>("GET", `/doe/${encodeURIComponent(id)}/surface?x=${encodeURIComponent(x)}&y=${encodeURIComponent(y)}`),

@@ -391,6 +391,8 @@ export type DoeSummaryReportDto = {
 };
 export type WriteBackChangeDto = { key: string; label: string; step: string | null; unit: string | null; now: number | null; new: number; decimals: number };
 export type WriteBackPreviewDto = { baseVersion: string | null; nextVersion: number; changes: WriteBackChangeDto[]; blocked: string | null; baseVersionNo: number | null; note: string | null };
+/** 出建议的：ax（services/doe，Ax / BoTorch）或 builtin（Runtime 自己的高斯过程） */
+export type DoeEngineStatusDto = { kind: "ax" | "builtin"; name: string; url: string | null; ok: boolean; error: string | null };
 export type DoeSummaryDto = {
   id: string; name: string; projectId: string; projectName: string; status: DoeStatus; held: string | null; doneCount: number; awaitCount: number; maxTrials: number;
   runningNo: number | null; best: number | null; bestNo: number | null; objectiveName: string; objectiveUnit: string | null; direction: "max" | "min";

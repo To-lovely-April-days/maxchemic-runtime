@@ -128,6 +128,9 @@ public sealed record DoeSummaryDto(
 public sealed record DoeCandidatesDto(string ProjectId, string ProjectName, string? Version, int StepCount, double? MinutesPerRun, IReadOnlyList<DoeVariableDto> Candidates);
 
 /// <summary>下一组建议（模型给的带预计；还在铺点的没有）。</summary>
+/// <summary>出建议的东西：Kind ax / builtin；Ok 现在能不能用；Error 不能用时为什么。</summary>
+public sealed record DoeEngineStatusDto(string Kind, string Name, string? Url, bool Ok, string? Error);
+
 public sealed record DoeSuggestionDto(int No, string Source, IReadOnlyDictionary<string, double> Params, double? PredMean, double? PredStd, string Text);
 
 /// <summary>模型觉得哪里好：两个变量画一张图，其他变量固定在 Fixed 的值。Mean[i][j] 对应 Ys[i]、Xs[j]。</summary>

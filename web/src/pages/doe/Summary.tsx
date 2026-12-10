@@ -8,7 +8,8 @@ import { fmt, madeOf, ResultChart, vfmt } from "./ui";
 
 /**
  * 做完 / 停了以后的总结（画板 Helm-DoeDone）：最好的一次、模型算的最好点、每个变量影响多大、只动一个变量时怎么变、模型靠不靠谱。
- * 都是 Runtime 按做完的几次和模型算的；「原来」是流程里现在写的值，真跑过就用实测的，没跑过只给模型预计（写明）。
+ * 这几张图是 Runtime 自己的高斯过程按做完的几次画的（和 Ax 挑下一组用的模型不是同一个，大致一样）；
+ * 「原来」是流程里现在写的值，真跑过就用实测的，没跑过只给模型预计（写明）。
  */
 export function DoeSummaryView({ d, busy, whyOp, onShowAll, onConfirm }: {
   d: DoeDto; busy: boolean; whyOp: string | null; onShowAll: () => void; onConfirm: (params: Record<string, number>) => void;

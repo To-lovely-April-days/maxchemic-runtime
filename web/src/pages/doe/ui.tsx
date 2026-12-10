@@ -1,3 +1,6 @@
+import { useEffect, useState } from "react";
+import { api } from "../../api/rest";
+import type { DoeEngineStatusDto } from "../../api/types";
 import type { DoeDto, DoeStatus, DoeSummaryDto, DoeSurfaceDto, DoeTrialDto, DoeVariableDto } from "../../api/types";
 import { css } from "../../design/css";
 import { t as tt } from "../../i18n";
@@ -190,4 +193,24 @@ export function stopAtText(iso: string | null | undefined): string | null {
   const d = new Date(iso);
   const p = (n: number) => String(n).padStart(2, "0");
   return `到 ${p(d.getMonth() + 1)}-${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())} 就停`;
+}
+
+/** 「建议：Ax 1.3.1 · BoTorch 0.18.1」；连不上的时候说铺点照跑、要问模型时会停下来。 */
+export function EngineLine({ style }: { style?: string }) {
+  const [e, setE] = useState<DoeEngineStatusDto | null>(null);
+  useEffect(() => {
+    let alive = true;
+    const get = () => api.doeEngine().then((x) => { if (alive) setE(x); }, () => {});
+    void get();
+    const h = window.setInterval(get, 30000);
+    return () => { alive = false; window.clearInterval(h); };
+  }, []);
+  if (!e) return null;
+  return (
+    <div style={{ ...css("font-size: 11.5px; line-height: 1.6"), ...(style ? css(style) : {}), color: e.ok ? "var(--muted)" : "#BA7517" }}>
+      {e.ok
+        ? tt(`建议：${e.name}${e.kind === "ax" ? "（services/doe）" : ""}`)
+        : tt(`建议服务（${e.name}）连不上${e.error ? `：${e.error}` : ""}。铺点照跑，要问模型的时候 DOE 会停下来等人`)}
+    </div>
+  );
 }

@@ -9,7 +9,7 @@ import { P } from "../../app/permissions";
 import { goDoe } from "../../app/router";
 import { css } from "../../design/css";
 import { t as tt } from "../../i18n";
-import { fmt, localInput, SpreadPreview, StopAtPick, stopAtIso } from "./ui";
+import { EngineLine, fmt, localInput, SpreadPreview, StopAtPick, stopAtIso } from "./ui";
 
 /**
  * 新建 DOE / 改草稿（#/doe/new、#/doe/<草稿 ID>，画板 Helm-DoeNew）：左边从流程里挑变量，中间定范围、限制、目标，右边定怎么试。
@@ -374,8 +374,9 @@ export function DoeNew({ id }: { id: string }) {
             </>
           ) : null}
           <div className="muted" style={css("font-size: 11.5px; margin-top: 10px; line-height: 1.6")}>
-            {tt("先用拉丁超立方把范围均匀铺开；有结果以后用高斯过程拟合，按「期望提升」一次建议一组最可能更好的参数。这是 Runtime 自己算的，不是 Ax / BoTorch。")}
+            {tt("先用拉丁超立方把范围均匀铺开；有结果以后交给 Ax（BoTorch 的高斯过程 + 贝叶斯优化）拟合，一次建议一组最可能更好的参数。")}
           </div>
+          <EngineLine style="margin-top: 4px" />
           <ErrLine text={anyBad && vars.length ? (vars.some(varBad) ? "有的范围不对：要从小到大、不超过设备的上下限（选几个要至少两个值）" : cons.some(consBad) ? "限制要两个不同的变量、填数字" : objBad ? "目标要有名字；从数据里算要选读数" : countsBad ? "次数不对：先铺的不能多于最多做几次" : null) : null} />
         </section>
       </div>

@@ -22,7 +22,8 @@ public static class DoeEndpoints
         api.MapGet("", (DoeService s) => s.List());
         api.MapGet("/candidates/{projectId}", (string projectId, DoeService s) => Guard(() => s.Candidates(projectId)));
         api.MapGet("/{id}", (string id, DoeService s) => Guard(() => s.Get(id)));
-        api.MapGet("/{id}/next", (string id, DoeService s) => Guard(() => s.Next(id)));
+        api.MapGet("/{id}/next", (string id, DoeService s, CancellationToken ct) => GuardAsync(() => s.NextAsync(id, ct)));
+        api.MapGet("/engine", (DoeService s, CancellationToken ct) => GuardAsync(() => s.EngineStatusAsync(ct)));
         api.MapGet("/{id}/summary", (string id, DoeService s) => Guard(() => s.Summary(id)));
         api.MapGet("/{id}/write-back", (string id, string source, int? trial, DoeService s) => Guard(() => s.WriteBackPreview(id, source, trial)));
         api.MapGet("/{id}/surface", (string id, string x, string y, DoeService s) => Guard(() => s.Surface(id, x, y)));
@@ -45,7 +46,13 @@ public static class DoeEndpoints
         api.MapPost("/{id}/start", (string id, HttpContext http, DoeService s) => Act(http, Permissions.RunOperate, () => s.Start(id, Who(http))));
         api.MapPost("/{id}/resume", (string id, HttpContext http, DoeService s) => Act(http, Permissions.RunOperate, () => s.Resume(id, Who(http))));
         api.MapPost("/{id}/pause-after", (string id, OnRequest body, HttpContext http, DoeService s) => Act(http, Permissions.RunOperate, () => s.PauseAfterCurrent(id, body.On)));
-        api.MapPost("/{id}/skip", (string id, HttpContext http, DoeService s) => Act(http, Permissions.RunOperate, () => s.SkipNext(id, Who(http))));
+        api.MapPost("/{id}/skip", (string id, HttpContext http, DoeService s, CancellationToken ct) => GuardAsync(async () =>
+        {
+            Need(http, Permissions.RunOperate);
+            var d = await s.SkipNextAsync(id, Who(http), ct);
+            http.Target($"DOE「{d.Name}」");
+            return d;
+        }));
         api.MapPost("/{id}/trials", (string id, AddDoeTrialRequest body, HttpContext http, DoeService s) => Act(http, Permissions.RunOperate, () => s.AddTrial(id, body.Params ?? new(), Who(http))));
         api.MapPost("/{id}/stop", (string id, ReasonRequest body, HttpContext http, DoeService s) => Act(http, Permissions.DoeEdit, () =>
         {
@@ -84,7 +91,7 @@ public static class DoeEndpoints
             http.Change($"DOE 写回 · 交给{r.Reviewer ?? "谁有空谁"}审核");
             return r;
         }));
-        api.MapPost("/{id}/preview", (string id, EditDoeRequest body, DoeService s) => Guard(() => s.Preview(id, body)));
+        api.MapPost("/{id}/preview", (string id, EditDoeRequest body, DoeService s, CancellationToken ct) => GuardAsync(() => s.PreviewAsync(id, body, ct)));
         api.MapPost("/{id}/next-round", (string id, NextRoundRequest body, HttpContext http, DoeService s) => Act(http, Permissions.DoeEdit, () => s.NextRound(id, body, Who(http))));
         api.MapPost("/{id}/trials/{no:int}/fill", (string id, int no, FillDoeTrialRequest body, HttpContext http, DoeService s) => Act(http, Permissions.DoeFill, () =>
         {
@@ -172,6 +179,18 @@ public static class DoeEndpoints
     {
         var s = http.AuthSession() ?? throw new FlowRuntimeException(401, "先登录");
         if (Permissions.Refuse(s.Role, key) is { } no) throw new FlowRuntimeException(403, no);
+    }
+
+    private static async Task<IResult> GuardAsync<T>(Func<Task<T>> action)
+    {
+        try
+        {
+            return Results.Ok(await action());
+        }
+        catch (FlowRuntimeException ex)
+        {
+            return Results.Problem(ex.Message, statusCode: ex.Status);
+        }
     }
 
     private static IResult Guard<T>(Func<T> action)

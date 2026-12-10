@@ -83,6 +83,15 @@ public static class DeviceHostServiceCollectionExtensions
         services.AddSingleton<Materials.MaterialService>();
         services.AddHostedService(sp => sp.GetRequiredService<Materials.MaterialService>());
         services.Configure<Doe.DoeOptions>(configuration.GetSection(Doe.DoeOptions.Section));
+        // DOE 出建议：Ax（services/doe，默认）或 Runtime 自己的高斯过程（Doe:Engine = builtin）
+        services.AddSingleton<Doe.IDoeEngine>(sp =>
+        {
+            var o = sp.GetRequiredService<Microsoft.Extensions.Options.IOptions<Doe.DoeOptions>>().Value;
+            return string.Equals(o.Engine, "builtin", StringComparison.OrdinalIgnoreCase)
+                ? new Doe.BuiltinDoeEngine()
+                : new Doe.AxDoeEngine(new HttpClient { Timeout = Timeout.InfiniteTimeSpan }, o.AxUrl);
+        });
+        services.AddHostedService<Doe.AxServiceHost>();
         services.AddSingleton<Doe.DoeService>();
         services.AddHostedService(sp => sp.GetRequiredService<Doe.DoeService>());
         // 小桐（设置里选模型、填密钥；ISecretProtector 由 Runtime 注册）

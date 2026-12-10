@@ -15,7 +15,7 @@
 | `web` | 新界面：React + Vite + TypeScript，打包后放进 Runtime 的 `wwwroot`（不进仓库）。`src/design` 是从画板转出来的组件，`src/pages` 是接了真数据的页面，`src/api` 是接口和实时连接 |
 | `samples/projects` | 示例项目（`.mcp`，全用模拟模式能跑的驱动）：拷到 Runtime 的 `Projects` 文件夹里就能在「我的项目」里看到。`samples/make-samples.py` 重新生成 |
 | `tools/design-import.py` | 把 `docs/design/canvas` 的画板转成 `web/src/design/*.tsx`（用 htlab-helm 仓库的 `tools/dc2tsx.py`），并把画板里的图片换成 `web/public/design` 下的文件 |
-| `services/doe` | Python 服务：Ax（BoTorch / GPyTorch）出实验建议，Bluesky 排队执行 |
+| `services/doe` | Python 服务：Ax（BoTorch / GPyTorch）出 DOE 的下一组建议，Runtime 通过 HTTP 调它（排队执行在 Runtime 里） |
 | `docs/architecture` | Runtime 架构设计（从旧仓库拷来的定稿） |
 | `docs/design` | 界面设计稿：88 张画板（`docs/design/canvas/*.dc.html`）和页面清单 |
 
@@ -30,6 +30,17 @@ dotnet run --project src/MaxChemical.Runtime --no-build   # http://localhost:508
 ```
 
 只编译 Runtime 不会更新 `Plugins`（Runtime 不引用驱动项目），改了驱动要编译整个解决方案。
+
+DOE 的建议服务（Ax）：在 `services/doe` 里建一个 Python 3.11 的环境、装上锁定的版本，再告诉 Runtime 用哪个 Python，Runtime 启动时把它带起来（退出了 10 s 后再起，Runtime 停的时候一起停）：
+
+```powershell
+cd services/doe
+uv venv --python 3.11 .venv                      # 或 python -m venv .venv
+uv pip install --python .venv/Scripts/python.exe -r requirements.lock   # Ax 1.3.1、BoTorch 0.18.1、PyTorch 2.15（约 1 GB）
+.venv/Scripts/python.exe -m pytest -q tests      # 先装 pytest、httpx：真的跑 Ax
+```
+
+Runtime 在自己上面几层找得到 `services/doe/.venv` 的（开发时的目录）就自己用它；装到别处的在 `appsettings.json` 的 `Doe` 节写 `AxPython`（`.venv` 里的 python.exe 的完整路径）和 `AxDir`（`services/doe` 的完整路径）。端口上已经有 Ax 服务在答应的就不另起；也可以自己开服务（`uvicorn app.main:app --host 127.0.0.1 --port 5090`），Runtime 只照 `AxUrl` 去连。离线的工作站：在联网的电脑上 `uv pip download` / `pip download -r requirements.lock` 打包好再装。不想装 Python 的：`Doe:Engine` 写 `builtin`，用 Runtime 自己的高斯过程。
 
 Mac / Linux 上也能编译、跑测试（Runtime 也能跑起来，只是串口、BLE 这些要在 Windows 上试）：所有 `dotnet` 命令加 `-p:EnableWindowsTargeting=true`，例如 `dotnet test tests/MaxChemical.Runtime.Tests -p:EnableWindowsTargeting=true`。
 
@@ -193,7 +204,7 @@ uvicorn app.main:app --port 5090
      - 和设计稿不一样：示例只有仓库里有的两个（两段加氢、升温后连续反应），说明按存档里的设备和步数写；设计稿的「釜式合成」「DOE 寻优示例」没有，不显示。
    - DOE 第一半（画板 `Helm-DoeList` / `DoeNew` / `DoeEdit` / `DoeEditVar` / `DoeEditGoal` / `DoeFill`；顶栏「DOE」，`#/doe`）：
      - 新建：选一个项目（发布过的用最新发布的版本），从流程里挑变量——每一步里的数：设备命令的数字参数（单位、上下限、小数位来自驱动）、等待时长、重复次数、每遍之间等。默认范围是现在的值上下 30 %（按小数位取整），不能超过驱动的上下限（上下限、单位由 Runtime 从项目和驱动里读，界面送来的不算）；可以连续取或只在几个值里挑，可以加「A 高于多少时 B 不超过多少」的限制。目标：名字、单位、越大 / 越小越好，每次跑完人工填，或者从这次运行记下的一个读数算（最后的值 / 最大 / 最小 / 平均）；可以另外记几个数（选择性、纯度），给了下限就是限制。怎么试：先铺几组、最多做几次、连着几次没变好停下来问人。
-     - 跑：开始时先用拉丁超立方把前几组铺开排好；之后每次一组，用高斯过程（RBF 核，长度和噪声按边际似然挑）拟合已有结果，按期望提升挑下一组，在跑 / 等结果的几次按预计值先算进去；有下限的数再乘上达到下限的概率。**这是 Runtime 自己用 C# 算的，不是 Ax / BoTorch**，界面上写着。每一次部署项目、开始流程，参数用参数覆盖「{节点}.{参数}」带进去，运行记录里记着这次的参数和「DOE「…」第 N 次」。同一时间只跑一个 DOE；有别的流程在跑、队列开着时等着（队列也会等 DOE）。出错 / 被停的那次记成「没做成」，不算进模型；「这次做完就暂停」「连着几次没变好」停下来时排着的几组留着，接着做以后照跑；能试的组合都试过了（只在几个值里挑时）就算做完；停了、做完的不能再开始，要接着做就另开一轮（新一轮的「最多做几次」只数新做的）；开始不了（部署不上）DOE 暂停、报警告。Runtime 重启后在跑的 DOE 先暂停。
+     - 跑：开始时先用拉丁超立方把前几组铺开排好；之后每次一组，交给 **Ax**（`services/doe`，Ax 1.3.1 · BoTorch 0.18.1）：Runtime 每次把这个 DOE 的变量、限制、目标和每一次整个发过去（做完的带结果，在跑 / 等结果 / 排着的当还没结果，没做成 / 跳过 / 不算进模型的当没做成），服务现场建一个 Ax 实验挑下一组，带回预计和不确定度、预计能多出多少（期望提升，「提高不到就停」用它）；服务不存东西，哪边重启都不会对不上。结果不到 2 次时 Ax 接着铺点。有下限的数是 Ax 的结果限制；「A 超过多少时 B 不能超过多少」这种限制 Ax 管不了，挑出来再查、不合格的重挑。Ax 连不上、出错：铺点照跑，到要问模型时 DOE 停下来写「下一组建议没要到：…」（连不上、出错的原因）、报警告（不偷偷换成别的算法）；接着做就再问。几个地方同时要同一组建议只问一次，Ax 一次只算一个。有结果的不到 2 次时接着铺点；另外记的数有 2 次以上的值才当限制；范围改窄以后，以前在范围外做的几次不放进 Ax；取整以后和以前做过的一样也照样建议（在好的地方再做一次也有用）。`Doe:Engine` 写 `builtin` 就用 Runtime 自己的高斯过程（RBF 核 + 期望提升，以前一直用的）。DOE 页、新建页写着现在用的是哪个、连不连得上（`GET doe/engine`）。总结页的几张图（模型觉得哪里好、每个变量影响多大、留一法）还是 Runtime 自己的高斯过程画的，图上写着。每一次部署项目、开始流程，参数用参数覆盖「{节点}.{参数}」带进去，运行记录里记着这次的参数和「DOE「…」第 N 次」。同一时间只跑一个 DOE；有别的流程在跑、队列开着时等着（队列也会等 DOE）。出错 / 被停的那次记成「没做成」，不算进模型；「这次做完就暂停」「连着几次没变好」停下来时排着的几组留着，接着做以后照跑；能试的组合都试过了（只在几个值里挑时）就算做完；停了、做完的不能再开始，要接着做就另开一轮（新一轮的「最多做几次」只数新做的）；开始不了（部署不上）DOE 暂停、报警告。Runtime 重启后在跑的 DOE 先暂停。
      - 详情：每一次（怎么来的、参数、结果、在跑第几步、预计 ± ）、下一组建议（改一下 = 自己加一组、跳过这组）、结果曲线（黑线是到这一次为止最好的）、模型觉得哪里好（两两变量的预计结果热图，其他变量固定在最好那次）、改过什么；导出 CSV；点一行看那次的运行记录。
      - 填结果：结果、另外记的数、备注、这次正不正常（有问题的只留记录不算进模型）；% 的数超过 100 会提醒；可以先存着不提交；提交后排着的模型建议重算。
      - 把分析仪导出的 CSV 拖进来（画板 DoeFill）：填结果的框里拖进 HPLC / GC 导出的 CSV、TXT（或点「选文件」），Runtime 读文件：编码认带 BOM 的 UTF-8 / UTF-16，没有 BOM 先按 UTF-8，不是就按 GB18030（国产工作站常见）；分隔认逗号、Tab、分号。只认名字对得上的数：「名字, 数」这样的行、或者表头里，有这个 DOE 的目标和另外记的数的名字（也认常见的英文写法：收率 / Yield、选择性 / Selectivity、纯度 / Purity、转化率 / Conversion），认出来的填进输入框，写清楚从文件第几行来的；表里有好几个样品时有样品名那一列时按样品名对上第几次（「DOE-08」「第 8 次」「S8」；日期、时间、进样号、平行号不算，分不清的不认），对不上就让人点一个；没有样品名列又有好几行的不填；峰表里的「含量」这类列是每个峰的，不拿来当结果；名字后面紧跟的那一格才算（横着排好几个数的不认）；分号分隔的文件认「82,3」这种小数逗号；换文件、换样品时上一次自动填的先清掉；% 的项填进 0–1 之间的数会提醒是不是小数；文件里的样品名看着像别的一次会提醒。峰表（名字 + 面积 %）列出来，点一个峰把它的面积 % 填进选的那一项——哪个峰是产物 Runtime 不猜。填上的只是输入框里的数，提交还是人点。最大 2 MB；仪器原始数据（不是文字）会说「导出成 CSV 再拖进来」。接口：`POST doe/{id}/trials/{no}/read-file`（要能填 DOE 结果的权限，只读，不记审计）。

@@ -91,6 +91,105 @@ public class DoeTests
         public event EventHandler<DeviceStatusChangedDto>? StatusChanged { add { } remove { } }
     }
 
+    private sealed class DownEngine : IDoeEngine
+    {
+        public string Name => "Ax（测试：连不上）";
+        public Task<(DoeSuggestionDto Suggestion, double? Gain)?> SuggestAsync(DoeDto d, int seed, CancellationToken ct) => throw new DoeEngineException("连不上 127.0.0.1:5090");
+        public Task<DoeEngineStatusDto> StatusAsync(CancellationToken ct) => Task.FromResult(new DoeEngineStatusDto("ax", Name, null, false, "连不上"));
+    }
+
+    /// <summary>建议服务（Ax）连不上：铺点照跑，到要问模型时停下来问人，写为什么（不偷偷换成别的算法）。</summary>
+    [Fact]
+    public async Task Doe_pauses_when_the_suggestion_service_is_down()
+    {
+        await using var h = new Harness();
+        var seen = new List<string>();
+        h.Devices.Add("pump1").Command("Start", c => { seen.Add(Convert.ToDouble(c.Variables.First(v => v.Name == "speed").Value, System.Globalization.CultureInfo.InvariantCulture).ToString("F1", System.Globalization.CultureInfo.InvariantCulture)); return Task.FromResult(FakeDevice.Output()); }, "speed");
+        var alarms = new AlarmService(h.Tags, new NoDevices(), h.Runtime, h.Time,
+            new TestOptions<AlarmOptions>(new AlarmOptions { File = Path.Combine(h.Dir, "alarms.json"), RulesFile = Path.Combine(h.Dir, "rules.json") }), NullLogger<AlarmService>.Instance);
+        var audit = new AuditLog(h.Time, new TestOptions<AuditOptions>(new AuditOptions { Folder = Path.Combine(h.Dir, "audit") }), NullLogger<AuditLog>.Instance);
+        var projects = new ProjectStore(new TestOptions<ProjectOptions>(new ProjectOptions { Folder = Path.Combine(h.Dir, "projects") }), NullLogger<ProjectStore>.Instance);
+        var reviews = new FlowReviewStore(projects, h.Time, NullLogger<FlowReviewStore>.Instance);
+        var deployer = new ProjectDeployer(projects, reviews, h.Runtime, new TestOptions<DeviceHostOptions>(new DeviceHostOptions { Simulation = true })) { LoadDevices = false };
+        var hopts = new HistoryOptions { LocalFile = Path.Combine(h.Dir, "history.db"), SpoolFolder = Path.Combine(h.Dir, "spool") };
+        var writer = new HistoryWriter(Microsoft.Extensions.Options.Options.Create(hopts), alarms, h.Time, NullLogger<HistoryWriter>.Instance);
+        var recorder = new HistoryRecorder(h.Runtime, h.Tags, alarms, writer, h.Time, Microsoft.Extensions.Options.Options.Create(hopts), NullLogger<HistoryRecorder>.Instance);
+        var queue = new RunQueueService(h.Runtime, deployer, projects, writer, recorder, alarms, audit, h.Time,
+            new TestOptions<RunQueueOptions>(new RunQueueOptions { File = Path.Combine(h.Dir, "queue.json") }), NullLogger<RunQueueService>.Instance);
+        var opts = new TestOptions<DoeOptions>(new DoeOptions { Folder = Path.Combine(h.Dir, "doe") });
+        DoeService New() => new(h.Runtime, deployer, projects, reviews, null, writer, recorder, queue, alarms, audit, h.Time, opts, NullLogger<DoeService>.Instance, new DownEngine())
+        {
+            CommandLookup = (_, name) => name == "Start"
+                ? new DeviceCommandDto("Start", "", new[] { new CommandParameterDto("speed", "转速", "number", "30", 0, 100, 1, "rpm", Array.Empty<string>()) }, Array.Empty<CommandParameterDto>())
+                : null,
+        };
+        var doe = New();
+        projects.Save("p", Project(new[] { "pump1" }, Dev("a", "pump1", "Start", new() { ["speed"] = "30" })));
+        var d = doe.Start(doe.SaveDraft(Draft(Speed()), "李娜").Id, "李娜");
+        var deadline = DateTime.UtcNow.AddSeconds(5);
+        while (doe.Get(d.Id).Status == "Running")
+        {
+            await doe.TickAsync(CancellationToken.None);
+            if (DateTime.UtcNow > deadline) throw new TimeoutException("等不到停下：" + string.Join(",", doe.Get(d.Id).Trials.Select(t => t.Status)));
+            await Task.Delay(10);
+        }
+        d = doe.Get(d.Id);
+        Assert.Equal("Paused", d.Status);
+        Assert.Contains("下一组建议没要到", d.Held);
+        Assert.Contains("连不上", d.Held);
+        Assert.Equal(3, d.Trials.Count(t => t.Status == "AwaitResult"));                                  // 铺点照跑
+        Assert.Equal(503, (await Assert.ThrowsAsync<FlowRuntimeException>(() => doe.NextAsync(d.Id, CancellationToken.None))).Status);
+        Assert.False((await doe.EngineStatusAsync(CancellationToken.None)).Ok);
+    }
+
+    private sealed class FakeHttp : HttpMessageHandler
+    {
+        public Func<HttpRequestMessage, string?, HttpResponseMessage> Reply { get; set; } = (_, _) => new HttpResponseMessage(System.Net.HttpStatusCode.OK);
+        public string? Body;
+        protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct)
+        {
+            Body = request.Content == null ? null : await request.Content.ReadAsStringAsync(ct);
+            return Reply(request, Body);
+        }
+    }
+
+    /// <summary>Ax 引擎：发过去的是什么（做完的带结果，在跑 / 等结果 / 排着的当还没结果，其余当没做成）、回来的怎么换成建议。</summary>
+    [Fact]
+    public async Task Ax_engine_maps_trials_and_reads_suggestions()
+    {
+        var fake = new FakeHttp();
+        var ax = new AxDoeEngine(new HttpClient(fake), "http://127.0.0.1:5090/");
+        DoeTrialDto T(int no, string status, double? result, bool counted = true) =>
+            new(no, "init", new Dictionary<string, double> { ["a.speed"] = 10 + no }, status, null, null, null, result, new Dictionary<string, double?>(), null, counted, null, null, null, null);
+        var d = Draft(Speed()) with
+        {
+            Trials = new[] { T(1, "Done", 70), T(2, "Done", 60, counted: false), T(3, "AwaitResult", null), T(4, "Failed", null), T(5, "Skipped", null) },
+            Objective = new DoeObjectiveDto("收率", "%", "min", "manual"),
+        };
+        fake.Reply = (_, _) => new HttpResponseMessage(System.Net.HttpStatusCode.OK)
+        {
+            Content = new StringContent("""{"suggestions":[{"params":{"a.speed":33.5},"source":"model","mean":71.2,"std":2.1,"gain":1.5}],"engine":"Ax 1.3.1 · BoTorch 0.18.1"}""", System.Text.Encoding.UTF8, "application/json"),
+        };
+        var s = await ax.SuggestAsync(d, 7, CancellationToken.None);
+        Assert.NotNull(s);
+        Assert.Equal((6, "model", 33.5, 71.2, 2.1, 1.5), (s!.Value.Suggestion.No, s.Value.Suggestion.Source, s.Value.Suggestion.Params["a.speed"], s.Value.Suggestion.PredMean, s.Value.Suggestion.PredStd, s.Value.Gain));
+        Assert.Equal("Ax 1.3.1 · BoTorch 0.18.1", ax.Name);
+        using var body = System.Text.Json.JsonDocument.Parse(fake.Body!);
+        Assert.Equal("min", body.RootElement.GetProperty("direction").GetString());
+        Assert.Equal(new[] { "done", "failed", "pending", "failed", "failed" }, body.RootElement.GetProperty("trials").EnumerateArray().Select(t => t.GetProperty("status").GetString()));
+        Assert.Equal(70, body.RootElement.GetProperty("trials")[0].GetProperty("result").GetDouble());
+
+        fake.Reply = (_, _) => new HttpResponseMessage(System.Net.HttpStatusCode.Conflict);
+        Assert.Null(await ax.SuggestAsync(d, 7, CancellationToken.None));                              // 挑不出了
+        fake.Reply = (_, _) => new HttpResponseMessage(System.Net.HttpStatusCode.OK) { Content = new StringContent("<html>别的程序</html>") };
+        await Assert.ThrowsAsync<DoeEngineException>(() => ax.SuggestAsync(d, 7, CancellationToken.None));   // 看不懂的：当成出错
+        fake.Reply = (_, _) => new HttpResponseMessage((System.Net.HttpStatusCode)422) { Content = new StringContent("""{"detail":"Ax 挑不出下一组：限制矛盾"}""") };
+        Assert.Contains("限制矛盾", (await Assert.ThrowsAsync<DoeEngineException>(() => ax.SuggestAsync(d, 7, CancellationToken.None))).Message);
+        fake.Reply = (_, _) => throw new HttpRequestException("拒绝连接");
+        await Assert.ThrowsAsync<DoeEngineException>(() => ax.SuggestAsync(d, 7, CancellationToken.None));
+        Assert.False((await ax.StatusAsync(CancellationToken.None)).Ok);
+    }
+
     [Fact]
     public async Task Queue_runs_the_next_trials_of_a_doe()
     {
@@ -229,7 +328,7 @@ public class DoeTests
         var t1 = d.Trials[0];
         Assert.Equal(409, Assert.Throws<FlowRuntimeException>(() => doe.FillMany(d.Id, new[] { (t1.No, new FillDoeTrialRequest(60, null, null, true, true), (string?)"AwaitResult", (double?)null) }, "王磊")).Status);
         Assert.Throws<FlowRuntimeException>(() => doe.Fill(d.Id, t1.No, new FillDoeTrialRequest(null, null, null, true, false), "王磊"));
-        Assert.Equal("model", doe.Next(d.Id)!.Source);
+        Assert.Equal("model", (await doe.NextAsync(d.Id, CancellationToken.None))!.Source);
 
         Assert.Throws<FlowRuntimeException>(() => doe.Edit(d.Id, new EditDoeRequest(MaxTrials: 7), "张伟"));   // 要写为什么
         d = doe.Edit(d.Id, new EditDoeRequest(MaxTrials: 5, Reason: "今天只有这么多原料"), "张伟");

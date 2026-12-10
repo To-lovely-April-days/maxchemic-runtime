@@ -13,7 +13,7 @@ import { AddTrialDialog, EditDialog, FillDialog, StopDialog } from "./Dialogs";
 import { NarrowDialog, WriteBackDialog } from "./Finish";
 import { FillManyDialog } from "./FillMany";
 import { DoeSummaryView, usedTime } from "./Summary";
-import { bestOf, fmt, madeOf, ResultChart, SOURCE_NAMES, statusLook, SurfaceMap, TRIAL_LOOK, stopAtText } from "./ui";
+import { bestOf, fmt, madeOf, ResultChart, SOURCE_NAMES, statusLook, SurfaceMap, TRIAL_LOOK, stopAtText, EngineLine } from "./ui";
 
 /** DOE 详情（#/doe/<ID>，画板 Helm-DoeEdit 的底页）：每一次、下一组建议、结果曲线、模型觉得哪里好。 */
 export function DoeDetail({ id }: { id: string }) {
@@ -291,6 +291,7 @@ export function DoeDetail({ id }: { id: string }) {
               </div>
             </>
           ) : <div className="muted" style={css("font-size: 12.5px; padding: 8px 0")}>{tt(d.status === "Draft" ? "还没开始" : open && full ? `次数做满了（${d.maxTrials} 次），不再建议` : open ? "现在没有建议" : "DOE 停了，不再建议")}</div>}
+          <EngineLine style="margin-top: 6px" />
 
           <div style={css("display: flex; align-items: baseline; gap: 8px; margin-top: 18px")}>
             <h3 style={css("margin: 0")}>{tt(`${d.objective.name} · 每一次`)}</h3>
@@ -303,6 +304,7 @@ export function DoeDetail({ id }: { id: string }) {
               <div style={css("display: flex; align-items: baseline; gap: 8px; margin-top: 18px")}>
                 <h3 style={css("margin: 0")}>{tt("模型觉得哪里好")}</h3>
                 <span className="muted" style={css("font-size: 12px")}>{tt(d.objective.direction === "min" ? "越深越好（越小）" : "越深越好")}</span>
+                <span className="muted" style={css("font-size: 11px")} title={tt("这张图是 Runtime 自己的高斯过程画的，和 Ax 挑下一组用的模型不是同一个，大致一样")}>{tt("· Runtime 画的")}</span>
               </div>
               <div className="seg" style={css("font-size: 11.5px; margin: 8px 0; flex-wrap: wrap")}>
                 {pairs.slice(0, 6).map(([a, b], i) => (

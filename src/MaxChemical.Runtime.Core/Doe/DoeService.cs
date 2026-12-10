@@ -20,6 +20,12 @@ public sealed class DoeOptions
     public string Folder { get; set; } = "State/doe";
     public int CheckIntervalMs { get; set; } = 1000;
     public int MaxTrials { get; set; } = 200;
+    /// <summary>出建议的：ax（services/doe 的 Python 服务，Ax / BoTorch）或 builtin（Runtime 自己的高斯过程）。</summary>
+    public string Engine { get; set; } = "ax";
+    public string AxUrl { get; set; } = "http://127.0.0.1:5090";
+    /// <summary>配了就由 Runtime 带起 Ax 服务：Python 的路径（services/doe/.venv 里的）和 services/doe 目录。</summary>
+    public string? AxPython { get; set; }
+    public string? AxDir { get; set; }
 }
 
 /// <summary>
@@ -57,8 +63,9 @@ public sealed class DoeService : BackgroundService
 
     public DoeService(FlowRuntime flows, ProjectDeployer deployer, ProjectStore projects, FlowReviewStore reviews, DevicePluginCatalog? catalog,
         HistoryWriter history, HistoryRecorder recorder, RunQueueService queue, AlarmService alarms, AuditLog audit, TimeProvider time,
-        IOptionsMonitor<DoeOptions> options, ILogger<DoeService> logger)
+        IOptionsMonitor<DoeOptions> options, ILogger<DoeService> logger, IDoeEngine? engine = null)
     {
+        Engine = engine ?? new BuiltinDoeEngine();
         _flows = flows;
         _deployer = deployer;
         _projects = projects;
@@ -81,6 +88,63 @@ public sealed class DoeService : BackgroundService
     }
 
     public event EventHandler? Changed;
+
+    /// <summary>出下一组建议的（Ax 或 Runtime 自己的）。</summary>
+    public IDoeEngine Engine { get; }
+
+    public Task<DoeEngineStatusDto> EngineStatusAsync(CancellationToken ct) => Engine.StatusAsync(ct);
+
+    // ================= 建议（在锁外面问，问完回到锁里按「DOE 没变过」来用） =================
+
+    private readonly Dictionary<string, (string Key, (DoeSuggestionDto Suggestion, double? Gain)? Sug, string? Error)> _sugCache = new();
+
+    // DOE 变了（多了一次、结果、算不算、改了设置）建议就要重算
+    private static string SugKey(DoeDto d) =>
+        $"{d.Trials.Count}|{d.Changes.Count}|{d.Status}|{string.Join(",", d.Trials.Select(t => $"{t.No}{t.Status}{t.Result}{t.Counted}"))}";
+
+    /// <summary>按这个 DOE 现在的样子问一次建议（问过的、DOE 没变过的不重问；上次出错的重问）。在锁外面调。</summary>
+    private readonly Dictionary<string, (string Key, Task Task)> _asking = new();
+
+    private Task PrefetchAsync(DoeDto d, CancellationToken ct)
+    {
+        var key = SugKey(d);
+        lock (_sugCache)
+        {
+            if (_sugCache.TryGetValue(d.Id, out var c) && c.Key == key && c.Error == null) return Task.CompletedTask;
+            // 同一个样子已经在问了（定时检查、几个页面一起要）：等那一个，不重复问
+            if (_asking.TryGetValue(d.Id, out var a) && a.Key == key && !a.Task.IsCompleted) return a.Task;
+            var t = AskAsync(d, key, ct);
+            _asking[d.Id] = (key, t);
+            return t;
+        }
+    }
+
+    private async Task AskAsync(DoeDto d, string key, CancellationToken ct)
+    {
+        await Task.Yield();
+        try
+        {
+            var s = await Engine.SuggestAsync(d, Seed(d), ct).ConfigureAwait(false);
+            lock (_sugCache) _sugCache[d.Id] = (key, s, null);
+        }
+        catch (DoeEngineException ex)
+        {
+            _logger.LogWarning("DOE「{Name}」要建议没要到：{Error}", d.Name, ex.Message);
+            lock (_sugCache) _sugCache[d.Id] = (key, null, ex.Message);
+        }
+    }
+
+    /// <summary>锁里用：这个样子的 DOE 问过建议了吗（没问过 / DOE 变过了返回 false）。</summary>
+    private bool TryPrefetched(DoeDto d, out (DoeSuggestionDto Suggestion, double? Gain)? sug, out string? error)
+    {
+        lock (_sugCache)
+        {
+            if (_sugCache.TryGetValue(d.Id, out var c) && c.Key == SugKey(d)) { sug = c.Sug; error = c.Error; return true; }
+        }
+        sug = null;
+        error = null;
+        return false;
+    }
 
     /// <summary>驱动类型 + 命令名 → 命令的参数表（测试里不装驱动插件时用）。</summary>
     internal Func<string, string, DeviceCommandDto?>? CommandLookup { get; set; }
@@ -123,21 +187,35 @@ public sealed class DoeService : BackgroundService
     private DoeDto Find(string id) => _all.TryGetValue(id, out var d) ? d : throw FlowRuntimeException.NotFound("没有这个 DOE");
 
     /// <summary>下一组会是什么（不存）。</summary>
-    public DoeSuggestionDto? Next(string id)
+    /// <summary>下一组（只看排着的和问过的建议，不去问；小桐用）。</summary>
+    public DoeSuggestionDto? PeekNext(string id)
+    {
+        DoeDto d;
+        lock (_gate) { EnsureLoaded(); if (!_all.TryGetValue(id, out var found)) return null; d = found; }
+        if (d.Trials.FirstOrDefault(t => t.Status == "Planned") is { } planned)
+            return new DoeSuggestionDto(planned.No, planned.Source, planned.Params, planned.PredMean, planned.PredStd, "排好的");
+        return TryPrefetched(d, out var s, out _) ? s?.Suggestion : null;
+    }
+
+    public async Task<DoeSuggestionDto?> NextAsync(string id, CancellationToken ct)
     {
         DoeDto d;
         lock (_gate) { EnsureLoaded(); d = Find(id); }
         if (d.Trials.FirstOrDefault(t => t.Status == "Planned") is { } planned)
             return new DoeSuggestionDto(planned.No, planned.Source, planned.Params, planned.PredMean, planned.PredStd, planned.Source == "init" ? "排好的铺点" : planned.Source == "manual" ? "自己加的" : "模型给的");
-        var stamp = $"{d.Status}|{d.Trials.Count}|{d.Changes.Count}|{string.Join(",", d.Trials.Select(t => t.Status + t.Result + t.Counted))}";
-        lock (_nextCache)
-            if (_nextCache.TryGetValue(id, out var c) && c.Stamp == stamp) return c.Next;
-        var s = DoeModel.Suggest(d, Seed(d))?.Suggestion;
-        lock (_nextCache) _nextCache[id] = (stamp, s);
-        return s;
+        // DOE 问的时候刚好变了：按新的样子再问一次
+        for (var k = 0; k < 2; k++)
+        {
+            await PrefetchAsync(d, ct).ConfigureAwait(false);
+            if (TryPrefetched(d, out var s, out var error))
+            {
+                if (error != null) throw new FlowRuntimeException(503, $"下一组建议没要到：{error}");
+                return s?.Suggestion;
+            }
+            lock (_gate) d = Find(id);
+        }
+        return null;
     }
-
-    private readonly Dictionary<string, (string Stamp, DoeSuggestionDto? Next)> _nextCache = new();
 
     public DoeSurfaceDto? Surface(string id, string x, string y)
     {
@@ -445,6 +523,9 @@ public sealed class DoeService : BackgroundService
         }
         DoeDto d;
         DoeTrialDto next;
+        var askRound = 0;
+    again:
+        DoeDto? needAsk = null;
         lock (_gate)
         {
             EnsureLoaded();
@@ -476,9 +557,16 @@ public sealed class DoeService : BackgroundService
                 throw FlowRuntimeException.Conflict($"DOE「{d.Name}」{h.Text}");
             }
             var planned = d.Trials.FirstOrDefault(t => t.Status == "Planned");
-            if (planned == null)
+            if (planned == null && !TryPrefetched(d, out _, out _)) needAsk = d;
+            else if (planned == null)
             {
-                var sug = DoeModel.Suggest(d, Seed(d)) ?? throw FlowRuntimeException.Conflict($"DOE「{d.Name}」挑不出新的一组了：能试的组合都试过了，或者限制太紧");
+                TryPrefetched(d, out var got, out var engineError);
+                if (engineError != null)
+                {
+                    Commit(d with { Held = $"下一组建议没要到：{engineError}" });
+                    throw FlowRuntimeException.Conflict($"DOE「{d.Name}」下一组建议没要到：{engineError}");
+                }
+                var sug = got ?? throw FlowRuntimeException.Conflict($"DOE「{d.Name}」挑不出新的一组了：能试的组合都试过了，或者限制太紧");
                 // 「提高不到」和 DOE 自己跑时一样算（排进队列以后至少再跑完一次才看）
                 var sinceQueued = d.NoImproveSince == 0 || d.Trials.Any(t => t.No > d.NoImproveSince && t.Status is "Done" or "AwaitResult" or "Failed");
                 if (d.StopBelowGain is { } g && sug.Gain is { } gain && gain < g && sinceQueued)
@@ -490,9 +578,21 @@ public sealed class DoeService : BackgroundService
                 planned = NewTrial(sug.Suggestion.No, sug.Suggestion.Source, sug.Suggestion.Params, sug.Suggestion.PredMean, sug.Suggestion.PredStd);
                 d = d with { Trials = d.Trials.Append(planned).ToList() };
             }
-            next = planned with { Status = "Starting", StartedAt = now };
-            d = Replace(d with { Held = $"交给队列跑（{by} 排的）" }, next);
-            Commit(d);
+            if (needAsk == null)
+            {
+                next = planned! with { Status = "Starting", StartedAt = now };
+                d = Replace(d with { Held = $"交给队列跑（{by} 排的）" }, next);
+                Commit(d);
+            }
+            else next = null!;
+        }
+        if (needAsk != null)
+        {
+            // 要问模型：在锁外面问好再回来（最多三回，DOE 一直在变就算了）
+            if (askRound >= 2) throw FlowRuntimeException.Conflict($"DOE「{d.Name}」一直在变，这一次先不跑");
+            await PrefetchAsync(needAsk, ct).ConfigureAwait(false);
+            askRound++;
+            goto again;
         }
         Changed?.Invoke(this, EventArgs.Empty);
         // 开始了就用开始时拿到的运行编号（跑得很快的，回来时可能已经跑完、记成等结果了）
@@ -697,23 +797,38 @@ public sealed class DoeService : BackgroundService
     }
 
     /// <summary>跳过下一组（排着的第一组；没有排着的就跳过模型现在的建议，换一组）。</summary>
-    public DoeDto SkipNext(string id, string by)
+    public async Task<DoeDto> SkipNextAsync(string id, string by, CancellationToken ct)
     {
         DoeDto d;
-        lock (_gate)
+        for (var attempt = 0; ; attempt++)
         {
-            EnsureLoaded();
-            d = Find(id);
-            if (d.Status is "Done" or "Stopped") throw FlowRuntimeException.Conflict("这个 DOE 停了");
-            var planned = d.Trials.FirstOrDefault(t => t.Status == "Planned");
-            if (planned == null)
+            DoeDto? ask = null;
+            lock (_gate)
             {
-                var s = DoeModel.Suggest(d, Seed(d)) ?? throw FlowRuntimeException.Conflict("现在没有建议");
-                planned = NewTrial(s.Suggestion.No, s.Suggestion.Source, s.Suggestion.Params, s.Suggestion.PredMean, s.Suggestion.PredStd);
-                d = d with { Trials = d.Trials.Append(planned).ToList() };
+                EnsureLoaded();
+                d = Find(id);
+                if (d.Status is "Done" or "Stopped") throw FlowRuntimeException.Conflict("这个 DOE 停了");
+                var planned = d.Trials.FirstOrDefault(t => t.Status == "Planned");
+                if (planned == null)
+                {
+                    if (!TryPrefetched(d, out var s, out var error)) ask = d;
+                    else
+                    {
+                        if (error != null) throw new FlowRuntimeException(503, $"下一组建议没要到：{error}");
+                        if (s is not { } got) throw FlowRuntimeException.Conflict("现在没有建议");
+                        planned = NewTrial(got.Suggestion.No, got.Suggestion.Source, got.Suggestion.Params, got.Suggestion.PredMean, got.Suggestion.PredStd);
+                        d = d with { Trials = d.Trials.Append(planned).ToList() };
+                    }
+                }
+                if (ask == null)
+                {
+                    d = Replace(d, planned! with { Status = "Skipped", Problem = $"{by}跳过了" });
+                    Commit(d);
+                    break;
+                }
             }
-            d = Replace(d, planned with { Status = "Skipped", Problem = $"{by}跳过了" });
-            Commit(d);
+            if (attempt >= 2) throw FlowRuntimeException.Conflict("DOE 一直在变，等一下再跳过");
+            await PrefetchAsync(ask, ct).ConfigureAwait(false);
         }
         Changed?.Invoke(this, EventArgs.Empty);
         return d;
@@ -722,16 +837,22 @@ public sealed class DoeService : BackgroundService
     // ================= 跑着的时候改 =================
 
     /// <summary>改完以后下一组会变成什么（不存）。</summary>
-    public DoePreviewDto Preview(string id, EditDoeRequest r)
+    public async Task<DoePreviewDto> PreviewAsync(string id, EditDoeRequest r, CancellationToken ct)
     {
         DoeDto d;
         lock (_gate) { EnsureLoaded(); d = Find(id); }
-        var before = Next(id);
+        DoeSuggestionDto? before;
+        try { before = await NextAsync(id, ct).ConfigureAwait(false); }
+        catch (FlowRuntimeException) { before = null; }
         var after = Apply(d, r, "预览", out var note);
         var planned = after.Trials.FirstOrDefault(t => t.Status == "Planned");
-        var s = planned != null
-            ? new DoeSuggestionDto(planned.No, planned.Source, planned.Params, planned.PredMean, planned.PredStd, "排好的")
-            : DoeModel.Suggest(after, Seed(after))?.Suggestion;
+        DoeSuggestionDto? s = null;
+        if (planned != null) s = new DoeSuggestionDto(planned.No, planned.Source, planned.Params, planned.PredMean, planned.PredStd, "排好的");
+        else
+        {
+            try { s = (await Engine.SuggestAsync(after, Seed(after), ct).ConfigureAwait(false))?.Suggestion; }
+            catch (DoeEngineException ex) { note = (note == null ? "" : note + "；") + $"算不出改了以后的下一组：{ex.Message}"; }
+        }
         return new DoePreviewDto(before, s, note);
     }
 
@@ -1178,7 +1299,14 @@ public sealed class DoeService : BackgroundService
                 FinishTrial(doeId, t.No, run, value, problem);
             }
 
-            // 2. 在跑的 DOE：接下一次
+            // 2. 在跑的 DOE：接下一次（要问模型的先在锁外面问好）
+            DoeDto? ask = null;
+            lock (_gate)
+            {
+                var r = _all.Values.FirstOrDefault(x => x.Status == "Running");
+                if (r != null && r.Trials.All(t => t.Status is not ("Starting" or "Running" or "Planned")) && StopReason(r) == null) ask = r;
+            }
+            if (ask != null) await PrefetchAsync(ask, ct).ConfigureAwait(false);
             DoeDto? doe = null;
             DoeTrialDto? next = null;
             string? alarm = null;
@@ -1207,8 +1335,21 @@ public sealed class DoeService : BackgroundService
                         else
                         {
                             next = doe.Trials.FirstOrDefault(t => t.Status == "Planned");
-                            var sug = next == null ? DoeModel.Suggest(doe, Seed(doe)) : null;
-                            if (next == null && sug == null)
+                            (DoeSuggestionDto Suggestion, double? Gain)? sug = null;
+                            string? engineError = null;
+                            if (next == null && !TryPrefetched(doe, out sug, out engineError))
+                                doe = null;   // 建议还没问到（DOE 刚变过），下一轮再看
+                            else if (engineError != null)
+                            {
+                                // 要不到建议（服务连不上、出错）：停下来问人（不偷偷换成别的算法）
+                                var text = $"下一组建议没要到：{engineError}";
+                                doe = doe with { Status = "Paused", Held = text };
+                                Commit(doe);
+                                AuditSys(doe, "DOE 停下来等人", text);
+                                alarm = text;
+                                doe = null;
+                            }
+                            else if (next == null && sug == null)
                             {
                                 // 都试过了（只在几个值里挑的组合用完了）或者限制太紧，挑不出新的一组
                                 doe = doe with { Status = "Done", EndedAt = _time.GetLocalNow(), Held = "挑不出新的一组了：能试的组合都试过了，或者限制太紧" };
