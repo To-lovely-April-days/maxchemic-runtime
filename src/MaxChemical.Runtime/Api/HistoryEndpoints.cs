@@ -25,7 +25,7 @@ public static class HistoryEndpoints
             Db(writer, async () =>
             {
                 var page = await writer.Store.ListAsync(new HistoryStore.Query(from, to, flow, state, who, q), offset ?? 0, limit ?? 50, ct);
-                return Results.Ok(page with { Items = page.Items.Select(e => recorder.Fix(recorder.Live(e.RunId) ?? e) with { Results = e.Results }).ToList() });
+                return Results.Ok(page with { Items = page.Items.Select(e => recorder.Fix(recorder.Live(e.RunId) ?? e) with { Results = e.Results, Pauses = null }).ToList() });
             }));
 
         api.MapGet("/experiments/facets", (HistoryWriter writer, CancellationToken ct) =>
@@ -188,7 +188,7 @@ public static class HistoryEndpoints
                     var live = recorder.Live(id);
                     // 刚结束、还没写进库的：用内存里的（结果是直接写库的，读不到就是没填）
                     if (db == null && live == null) return Problem(404, $"没有运行记录「{id}」");
-                    var e = recorder.Fix(live is { } l ? l with { Results = db?.Results } : db!);
+                    var e = recorder.Fix(live is { } l ? l with { Results = db?.Results, Pauses = null } : db!);
                     if (e.State is not (nameof(FlowRunState.Completed) or nameof(FlowRunState.Stopped) or nameof(FlowRunState.Error) or "Interrupted" or "Unknown"))
                         return Problem(409, $"「{e.FlowName} · {e.RunId}」还没结束，结束以后才能导出");
                     runs.Add(e);

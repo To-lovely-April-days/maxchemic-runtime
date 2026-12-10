@@ -541,11 +541,10 @@ public sealed class FlowRuntime : IRunObserver, IFlowRunControl
             _logger.LogInformation("继续运行 {RunId}，同时恢复设备的暂停状态", run.RunId);
             await ForEachDeviceAsync(_devices.All(), d => d.ResumeAllPausedStatesAsync(), "恢复", TimeSpan.FromSeconds(_options.CurrentValue.StopDevicesTimeoutSeconds)).ConfigureAwait(false);
         }
+        // 先把这一段收进记录，再改状态（状态一变就通知出去，通知里要带着这一段）
+        if (run.State == FlowRunState.Resuming) run.ClosePause(_time.GetLocalNow());
         if (run.TrySetState(FlowRunState.Running, FlowRunState.Resuming))
-        {
-            run.PauseInfo = null;
             run.PauseGate.Open();
-        }
     }
 
     /// <summary>暂停着的时候补一句为什么（画板 Helm-PauseManual「补一句为什么」）。只对人点的暂停。</summary>
@@ -721,6 +720,7 @@ public sealed class FlowRuntime : IRunObserver, IFlowRunControl
         foreach (var (name, value) in cp.Variables) run.RestoreVariable(name, value);
         run.RestoreOutputs(cp.Outputs);
         run.RestoreProgress(cp.CompletedNodes, cp.TotalNodes);
+        run.RestorePauses(cp.Pauses);
         run.Lease = _devices.AcquireRunLease($"流程「{cp.Flow.Name}」（等待恢复）");
         Track(run);
 

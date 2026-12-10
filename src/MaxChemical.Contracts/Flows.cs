@@ -276,7 +276,12 @@ public sealed record FlowRunDto(
     bool Recovered,
     IReadOnlyDictionary<string, string> ParameterOverrides,
     // 暂停着（Pausing / Paused / Resuming）的时候：谁、什么时候、为什么停的，设备怎么样了
-    PauseInfoDto? Pause = null);
+    PauseInfoDto? Pause = null,
+    // 这次运行停过的几段（曲线上画出来）；正在停的那段 To 是空的
+    IReadOnlyList<PauseSpanDto>? Pauses = null);
+
+/// <summary>停过的一段：从几点到几点、谁停的、为什么；Manual=false 是出错以后自动停下等人处理的。To 空着是还在停。</summary>
+public sealed record PauseSpanDto(DateTimeOffset From, DateTimeOffset? To, string? By, string? Reason, bool Manual);
 
 /// <summary>
 /// 暂停（画板 Helm-PauseAsk）。KeepDevices：停着的时候设备保持现在的样子（泵照常打、炉子照常保温）；

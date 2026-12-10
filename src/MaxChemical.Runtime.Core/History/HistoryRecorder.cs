@@ -417,7 +417,7 @@ public sealed class HistoryRecorder : BackgroundService
     private ExperimentDto ToExperiment(FlowRunDto r, RunTrack t) => new(
         r.RunId, r.FlowName, t.Flow?.ProjectId, t.Flow?.ProjectName, r.FlowVersion, r.State.ToString(), r.Simulation, r.StartedAt, r.EndedAt,
         r.EndedAt is { } end ? Math.Round((end - r.StartedAt).TotalSeconds, 3) : null,
-        r.TotalNodes, r.CompletedNodes, r.Message, r.Error, t.StartedBy, t.Terminal, r.ParameterOverrides, r.Recovered);
+        r.TotalNodes, r.CompletedNodes, r.Message, r.Error, t.StartedBy, t.Terminal, r.ParameterOverrides, r.Recovered, Pauses: r.Pauses);
 
     private static bool IsTerminal(FlowRunState s) => s is FlowRunState.Completed or FlowRunState.Stopped or FlowRunState.Error;
 

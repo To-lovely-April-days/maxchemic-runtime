@@ -96,7 +96,11 @@ export type FlowRunDto = {
   message: string | null; error: string | null; recovered: boolean; parameterOverrides: Record<string, string>;
   /** 暂停着的时候才有：谁、什么时候、为什么停的，设备保持原样还是暂停了 */
   pause?: PauseInfoDto | null;
+  /** 这次运行停过的几段（正在停的那段 to 是空的） */
+  pauses?: PauseSpanDto[] | null;
 };
+/** 停过的一段：manual=false 是出错以后自动停下等人处理的 */
+export type PauseSpanDto = { from: string; to: string | null; by: string | null; reason: string | null; manual: boolean };
 /** manual=false 是出错后自动停下等人处理的 */
 export type PauseInfoDto = { at: string; by: string | null; where: string | null; reason: string | null; keepDevices: boolean; manual: boolean };
 export type NodeRunStatus = "Running" | "Succeeded" | "Failed" | "Skipped" | "Retrying" | "Cancelled";
@@ -201,6 +205,8 @@ export type ExperimentDto = {
   simulation: boolean; startedAt: string; endedAt: string | null; durationSeconds: number | null; totalNodes: number; completedNodes: number;
   message: string | null; error: string | null; startedBy: string | null; terminal: string | null; parameterOverrides: Record<string, string>; recovered: boolean;
   results?: ExperimentResultDto[] | null;
+  /** 停过的几段（只在一次运行的详情里有） */
+  pauses?: PauseSpanDto[] | null;
 };
 export type ExperimentResultDto = { name: string; value: number; unit: string | null; source: string | null; filledBy: string; filledAt: string };
 export type ExperimentResultInput = { name: string; value: number | null; unit: string | null; source: string | null };

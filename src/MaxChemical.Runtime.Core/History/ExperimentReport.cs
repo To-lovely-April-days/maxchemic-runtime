@@ -128,6 +128,13 @@ public static class ExperimentReport
             summary.Add(new object?[] { "", "" });
             foreach (var n in d.Notes) summary.Add(new object?[] { "备注", $"{Time(n.At)} {n.Author}：{n.Text}" });
         }
+        if (e.Pauses is { Count: > 0 } pauses)
+        {
+            summary.Add(new object?[] { "", "" });
+            foreach (var p in pauses)
+                summary.Add(new object?[] { "暂停", $"{Time(p.From)} – {(p.To is { } to ? Time(to) : "没接着跑")}" +
+                    $"（{(p.Manual ? p.By ?? "有人" : "出错自动停下")}{(string.IsNullOrWhiteSpace(p.Reason) ? "" : "：" + p.Reason)}）" });
+        }
         if (d.Signatures is { Count: > 0 } signs)
         {
             summary.Add(new object?[] { "", "" });

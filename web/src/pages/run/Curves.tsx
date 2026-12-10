@@ -146,6 +146,12 @@ export function Curves({ flow, ctx, now }: { flow: FlowDefinition; ctx: StepCtx;
       start = end;
     }
   }
+  // 停过的几段（正在停的画到现在）：曲线底下一块淡琥珀色
+  const stops = (run?.pauses ?? []).map((p) => {
+    const a = Math.max(L, X(Math.max(t0, new Date(p.from).getTime())));
+    const b = Math.min(R, X(p.to ? new Date(p.to).getTime() : tEnd));
+    return { p, a, b };
+  }).filter((s) => s.b - s.a >= 1);
   const BAND = {
     done: ["#E8EAEE", "#4B5160", "500"], now: ["#16181D", "#fff", "600"], paused: ["#FAEEDA", "#BA7517", "600"], failed: ["#FCEBEB", "#C42626", "600"],
   } as const;
@@ -214,6 +220,14 @@ export function Curves({ flow, ctx, now }: { flow: FlowDefinition; ctx: StepCtx;
                 </g>
               );
             })}
+            {stops.map(({ p, a, b }, i) => (
+              <g key={"p" + i}>
+                <rect x={a} y={T} width={Math.max(1.5, b - a)} height={B - T} fill="#FAEEDA" opacity={0.75}>
+                  <title>{tt(`暂停 ${clock(p.from, true)} – ${p.to ? clock(p.to, true) : "现在"}${p.manual ? ` · ${p.by ?? ""}` : " · 出错自动停下"}${p.reason ? ` · ${p.reason}` : ""}`)}</title>
+                </rect>
+                {b - a > 28 ? <text x={(a + b) / 2} y={T + 12} textAnchor="middle" fontSize="10.5" fill="#BA7517" fontWeight="600">{tt("暂停")}</text> : null}
+              </g>
+            ))}
             {live ? <rect x={nowX} y={T} width={Math.max(0, R - nowX)} height={B - T} fill="#F7F8FA" /> : null}
             {series.map((s) => {
               const parts: string[][] = [[]];

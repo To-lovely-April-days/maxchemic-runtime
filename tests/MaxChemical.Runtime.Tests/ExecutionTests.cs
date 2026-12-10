@@ -269,8 +269,13 @@ public class ExecutionTests
         // 停着的时候补一句为什么；不在暂停时补不了
         Assert.Equal("颜色偏黄，等组长看", (await h.Runtime.SetPauseReasonAsync(started.RunId, "颜色偏黄，等组长看")).Pause!.Reason);
 
+        Assert.Null(Assert.Single(h.Runtime.Current!.Pauses!).To);                           // 正在停的那段还没结束
         var resumed = await h.Runtime.ResumeAsync(started.RunId);
         Assert.Null(resumed.Pause);
+        var span = Assert.Single(resumed.Pauses!);                                               // 停过的一段：谁、为什么、到几点
+        Assert.Equal("张工", span.By);
+        Assert.Equal("颜色偏黄，等组长看", span.Reason);
+        Assert.NotNull(span.To);
         Assert.Equal(0, h.Devices.Devices["pump1"].ResumeCalls);
         await Assert.ThrowsAsync<FlowRuntimeException>(() => h.Runtime.SetPauseReasonAsync(started.RunId, "x"));
 
@@ -283,7 +288,25 @@ public class ExecutionTests
         Assert.Equal(1, h.Devices.Devices["pump1"].ResumeCalls);
 
         h.Time.Advance(TimeSpan.FromSeconds(10));
-        Assert.Equal(FlowRunState.Completed, (await h.WaitEndAsync()).State);
+        var end = await h.WaitEndAsync();
+        Assert.Equal(FlowRunState.Completed, end.State);
+        Assert.Equal(2, end.Pauses!.Count);
+    }
+
+    [Fact]
+    public async Task Stopping_a_paused_run_keeps_the_pause_on_record()
+    {
+        await using var h = await WithPumps();
+        await h.DeployAsync(Project(new[] { "pump1" }, Wait("w", 10), Dev("a", "pump1", "Start")));
+        var started = await h.StartAsync();
+        await h.WaitInteractionAsync(InteractionKind.Countdown);
+        await h.Runtime.PauseAsync(started.RunId, new PauseRequest(Reason: "取样"), "张工", "现场工作站");
+        Assert.Contains(h.Runtime.Current!.Pauses!, p => p.To == null);
+        await h.Runtime.StopAsync(started.RunId);
+        var end = await h.WaitEndAsync();
+        var span = Assert.Single(end.Pauses!);
+        Assert.NotNull(span.To);
+        Assert.Equal("取样", span.Reason);
     }
 
     [Fact]

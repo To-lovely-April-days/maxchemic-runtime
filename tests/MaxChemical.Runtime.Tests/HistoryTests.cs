@@ -352,6 +352,13 @@ public class HistoryTests
         var run = await h.WaitEndAsync();
         await rig.FlushAsync();
         var d = (await rig.Writer.Store.DetailAsync(run.RunId, CancellationToken.None))!;
+        // 停过的几段存进库、详情里读得回来
+        var t0 = h.Time.GetLocalNow();
+        rig.Writer.Enqueue(new RunItem(d.Experiment with { Pauses = new[] { new PauseSpanDto(t0, t0.AddMinutes(3), "张伟", "取样", true) } }));
+        await rig.FlushAsync();
+        d = (await rig.Writer.Store.DetailAsync(run.RunId, CancellationToken.None))!;
+        Assert.Equal("取样", Assert.Single(d.Experiment.Pauses!).Reason);
+        Assert.Null((await rig.Writer.Store.ListAsync(new HistoryStore.Query(), 0, 10, CancellationToken.None)).Items.Single().Pauses);   // 列表里不带
 
         var options = new ReportRequest("excel", RawData: true, Watermark: "仅供内部使用");
         d = d with { Signatures = new[] { new ExperimentSignatureDto(SignatureMeaning.Review, "u-li", "李娜", h.Time.GetLocalNow()), new ExperimentSignatureDto(SignatureMeaning.Execute, "u-zhang", "张伟", h.Time.GetLocalNow()) } };
@@ -375,6 +382,7 @@ public class HistoryTests
         Assert.Contains(summary.CellsUsed(), c => c.GetString() == "仅供内部使用");
         Assert.Contains(summary.CellsUsed(), c => c.GetString() == "执行" && c.CellRight().GetString().StartsWith("张伟 · "));
         Assert.Contains(summary.CellsUsed(), c => c.GetString() == "审核" && c.CellRight().GetString().StartsWith("李娜 · "));
+        Assert.Contains(summary.CellsUsed(), c => c.GetString() == "暂停" && c.CellRight().GetString().Contains("张伟：取样"));
     }
 
     [Fact]

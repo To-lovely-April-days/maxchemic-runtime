@@ -427,6 +427,7 @@ public sealed class HistoryStore
         ("experiment_records", "result_message", "TEXT NULL", "TEXT NULL"),
         ("experiment_records", "recovered", "BOOLEAN NULL", "INTEGER NULL"),
         ("experiment_records", "devices", "TEXT NULL", "TEXT NULL"),
+        ("experiment_records", "pauses", "TEXT NULL", "TEXT NULL"),
         ("experiment_node_records", "node_status", "VARCHAR(20) NULL", "TEXT NULL"),
         ("experiment_node_records", "node_path", "VARCHAR(500) NULL", "TEXT NULL"),
         ("experiment_node_records", "attempt", "INT NULL", "INTEGER NULL"),
@@ -472,17 +473,18 @@ public sealed class HistoryStore
             ("@err", r.Error), ("@sim", r.Simulation), ("@op", Cut(r.StartedBy, 100)), ("@state", Cut(r.State, 20)), ("@pid", Cut(r.ProjectId, 100)),
             ("@pname", Cut(r.ProjectName, 200)), ("@ver", Cut(r.FlowVersion, 100)), ("@over", r.ParameterOverrides.Count == 0 ? null : JsonSerializer.Serialize(r.ParameterOverrides, Json)),
             ("@term", Cut(r.Terminal, 100)), ("@msg", r.Message), ("@rec", r.Recovered),
+            ("@pauses", r.Pauses is { Count: > 0 } ps ? JsonSerializer.Serialize(ps, Json) : null),
         };
         const string set = "experiment_name=@name, flow_name=@flow, start_time=@start, end_time=@end, duration_seconds=@dur, is_successful=@ok, " +
                            "total_nodes=@total, completed_nodes=@done, error_message=@err, simulation_mode=@sim, operator_name=COALESCE(@op, operator_name), " +
                            "run_state=@state, project_id=@pid, project_name=@pname, flow_version=@ver, parameter_overrides=@over, " +
-                           "terminal=COALESCE(@term, terminal), result_message=@msg, recovered=@rec";
+                           "terminal=COALESCE(@term, terminal), result_message=@msg, recovered=@rec, pauses=COALESCE(@pauses, pauses)";
         await using (var up = Command(c, tx, $"UPDATE experiment_records SET {set} WHERE experiment_id=@id", values))
             if (await up.ExecuteNonQueryAsync(ct).ConfigureAwait(false) > 0) return;
         await using var ins = Command(c, tx,
             "INSERT INTO experiment_records (experiment_id, experiment_name, flow_name, start_time, end_time, duration_seconds, is_successful, total_nodes, completed_nodes, " +
-            "error_message, simulation_mode, operator_name, run_state, project_id, project_name, flow_version, parameter_overrides, terminal, result_message, recovered) " +
-            "VALUES (@id, @name, @flow, @start, @end, @dur, @ok, @total, @done, @err, @sim, @op, @state, @pid, @pname, @ver, @over, @term, @msg, @rec)", values);
+            "error_message, simulation_mode, operator_name, run_state, project_id, project_name, flow_version, parameter_overrides, terminal, result_message, recovered, pauses) " +
+            "VALUES (@id, @name, @flow, @start, @end, @dur, @ok, @total, @done, @err, @sim, @op, @state, @pid, @pname, @ver, @over, @term, @msg, @rec, @pauses)", values);
         await ins.ExecuteNonQueryAsync(ct).ConfigureAwait(false);
     }
 
@@ -799,6 +801,10 @@ public sealed class HistoryStore
         await using (var cmd = Command(c, null, "SELECT devices FROM experiment_records WHERE experiment_id=@id", ("@id", runId)))
             if (await cmd.ExecuteScalarAsync(ct).ConfigureAwait(false) is string json && json.Length > 0)
                 devices = JsonSerializer.Deserialize<List<ExperimentDeviceDto>>(json, Json) ?? new();
+        // 停过的几段（曲线上画）
+        await using (var cmd = Command(c, null, "SELECT pauses FROM experiment_records WHERE experiment_id=@id", ("@id", runId)))
+            if (await cmd.ExecuteScalarAsync(ct).ConfigureAwait(false) is string pj && pj.Length > 0)
+                try { run = run with { Pauses = JsonSerializer.Deserialize<List<PauseSpanDto>>(pj, Json) }; } catch (JsonException) { }
 
         var nodes = await NodesAsync(c, runId, ct).ConfigureAwait(false);
 

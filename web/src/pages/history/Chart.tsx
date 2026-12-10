@@ -1,5 +1,5 @@
 import { useLayoutEffect, useRef, useState } from "react";
-import type { NodeRecordDto, TagHistoryDto } from "../../api/types";
+import type { NodeRecordDto, TagHistoryDto, PauseSpanDto } from "../../api/types";
 import { clock, num } from "../../app/format";
 import { t as tt } from "../../i18n";
 import { topLevel } from "./model";
@@ -11,8 +11,10 @@ export const COLORS = ["#3B33A6", "#1AA3C8", "#E07A1F", "#C8262B", "#087A45", "#
  * 历史实验的曲线（画板 Helm-History「概要」里那条）：上面一条是顶层每一步的时间段，下面是读数，横轴是这次运行的开始到结束。
  * 宽度跟着容器走。同一张图里的读数要同一个单位（不同单位分开画，见 Curves）。
  */
-export function Chart({ series, nodes, from, to, height = 110, bands = true, colors, mono, width }: {
+export function Chart({ series, nodes, from, to, height = 110, bands = true, colors, mono, width, pauses }: {
   series: TagHistoryDto[]; nodes: NodeRecordDto[]; from: number; to: number; height?: number; bands?: boolean; colors?: string[]; mono?: boolean;
+  /** 停过的几段：画一块淡琥珀色的底，上面写「暂停」 */
+  pauses?: PauseSpanDto[] | null;
   /** 给了就固定宽（打印用：打印前页面是藏着的，量不到宽度） */
   width?: number;
 }) {
@@ -42,6 +44,11 @@ export function Chart({ series, nodes, from, to, height = 110, bands = true, col
 
   const phases = bands ? topLevel(nodes).map((n) => ({ n, a: x(new Date(n.startedAt).getTime()), b: x(new Date(n.endedAt!).getTime()) })).filter((p) => p.b - p.a >= 2) : [];
   const mid = from + span / 2;
+  const stops = (pauses ?? []).map((p) => {
+    const a = Math.max(L, x(new Date(p.from).getTime()));
+    const b = Math.min(R, x(p.to ? new Date(p.to).getTime() : to));
+    return { p, a, b };
+  }).filter((s) => s.b - s.a >= 1);
 
   return (
     <div ref={box} style={{ width: "100%" }}>
@@ -56,6 +63,14 @@ export function Chart({ series, nodes, from, to, height = 110, bands = true, col
             </g>
           );
         })}
+        {stops.map(({ p, a, b }, i) => (
+          <g key={"p" + i}>
+            <rect x={a} y={top} width={Math.max(1.5, b - a)} height={B - top} fill="#FAEEDA" opacity={0.75}>
+              <title>{tt(`暂停 ${clock(p.from, true)} – ${p.to ? clock(p.to, true) : "没接着跑"}${p.manual ? ` · ${p.by ?? ""}` : " · 出错自动停下"}${p.reason ? ` · ${p.reason}` : ""}`)}</title>
+            </rect>
+            {b - a > 28 ? <text x={(a + b) / 2} y={top + 11} textAnchor="middle" fontSize="10" fill="#BA7517" fontWeight="600">{tt("暂停")}</text> : null}
+          </g>
+        ))}
         <line x1={L} y1={B} x2={R} y2={B} stroke="#E2E4E9" />
         <text x={L} y={top + 8} fontSize="10" fill="#9AA1AC" fontFamily="JetBrains Mono, monospace">{num(hi - pad)}</text>
         <text x={L} y={B - 3} fontSize="10" fill="#9AA1AC" fontFamily="JetBrains Mono, monospace">{num(lo + pad)}</text>

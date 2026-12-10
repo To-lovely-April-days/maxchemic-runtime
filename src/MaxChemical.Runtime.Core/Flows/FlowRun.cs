@@ -74,6 +74,28 @@ public sealed class FlowRun : IExpressionScope
     internal AsyncGate PauseGate { get; } = new(open: true);
     /// <summary>暂停的情况（暂停时写，接着跑以后清掉）。</summary>
     internal volatile PauseInfoDto? PauseInfo;
+    // 停过的几段（接着跑、停止时把正在停的那段收进来）；最多留 200 段
+    private readonly List<PauseSpanDto> _pauses = new();
+
+    /// <summary>Runtime 重启后续跑：把重启前停过的几段接回来（重启时还在停的那段停到存检查点的时候）。</summary>
+    internal void RestorePauses(IEnumerable<PauseSpanDto>? spans)
+    {
+        if (spans == null) return;
+        lock (_stateLock) _pauses.AddRange(spans.Take(200 - _pauses.Count));
+    }
+
+    /// <summary>这一段停完了（接着跑了、或者停着的时候被停止）：记下来，清掉 PauseInfo。</summary>
+    internal void ClosePause(DateTimeOffset at)
+    {
+        lock (_stateLock)
+        {
+            if (PauseInfo is { } p)
+            {
+                if (_pauses.Count < 200) _pauses.Add(new PauseSpanDto(p.At, at, p.By, p.Reason, p.Manual));
+                PauseInfo = null;
+            }
+        }
+    }
     internal WaitBlockCounter WaitBlocks { get; } = new();
     internal SemaphoreSlim ControlLock { get; } = new(1, 1);
     internal Task? Completion { get; set; }
@@ -110,6 +132,12 @@ public sealed class FlowRun : IExpressionScope
         lock (_stateLock)
         {
             if (_state is FlowRunState.Completed or FlowRunState.Stopped or FlowRunState.Error) return;
+            // 停着的时候结束（被停止、急停：这时已经是 Stopping）：那一段停到结束为止
+            if (PauseInfo is { } p)
+            {
+                if (_pauses.Count < 200) _pauses.Add(new PauseSpanDto(p.At, at, p.By, p.Reason, p.Manual));
+                PauseInfo = null;
+            }
             _state = final;
             Message = message;
             Error = error;
@@ -318,16 +346,21 @@ public sealed class FlowRun : IExpressionScope
         FlowRunState state;
         string? message, error;
         DateTimeOffset? ended;
+        List<PauseSpanDto> pauses;
+        PauseInfoDto? info;
         lock (_stateLock)
         {
             state = _state;
             message = Message;
             error = Error;
             ended = EndedAt;
+            pauses = _pauses.ToList();
+            info = PauseInfo;
         }
-        var pause = state is FlowRunState.Pausing or FlowRunState.Paused or FlowRunState.Resuming ? PauseInfo : null;
+        var pause = state is FlowRunState.Pausing or FlowRunState.Paused or FlowRunState.Resuming ? info : null;
+        if (pause != null) pauses.Add(new PauseSpanDto(pause.At, null, pause.By, pause.Reason, pause.Manual));
         return new FlowRunDto(RunId, Flow.FlowId, Flow.Version, Flow.Name, state, Simulation, StartedAt, ended,
-            CompletedNodes, TotalNodes, active, message, error, Recovered, Flow.ParameterOverrides, pause);
+            CompletedNodes, TotalNodes, active, message, error, Recovered, Flow.ParameterOverrides, pause, pauses.Count > 0 ? pauses : null);
     }
 
     internal RunCheckpoint ToCheckpoint(DateTimeOffset now) => new(
@@ -343,7 +376,19 @@ public sealed class FlowRun : IExpressionScope
         EndRequested: EndRequested,
         Variables: new Dictionary<string, object?>(_variables, StringComparer.Ordinal),
         Outputs: SnapshotOutputs(),
-        Frames: Frames.Snapshot());
+        Frames: Frames.Snapshot(),
+        Pauses: PausesForCheckpoint(now));
+
+    // 存检查点时：停过的几段 + 正在停的那段（先当它停到现在）
+    private List<PauseSpanDto> PausesForCheckpoint(DateTimeOffset now)
+    {
+        lock (_stateLock)
+        {
+            var list = _pauses.ToList();
+            if (PauseInfo is { } p && list.Count < 200) list.Add(new PauseSpanDto(p.At, now, p.By, p.Reason, p.Manual));
+            return list;
+        }
+    }
 }
 
 public sealed record OutputCheckpoint(string DeviceId, string Command, long Seq, DateTimeOffset At, Dictionary<string, object?> Values);
@@ -362,7 +407,9 @@ public sealed record RunCheckpoint(
     bool EndRequested,
     Dictionary<string, object?> Variables,
     List<OutputCheckpoint> Outputs,
-    List<FrameCheckpoint> Frames)
+    List<FrameCheckpoint> Frames,
+    // 停过的几段（续跑时接回来，曲线上画）；旧的检查点没有
+    List<PauseSpanDto>? Pauses = null)
 {
     public const int CurrentFormat = 1;
 }
