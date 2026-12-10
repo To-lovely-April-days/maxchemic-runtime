@@ -24,6 +24,12 @@ public static class NotifyEndpoints
             return accounts.Users().Where(u => !u.Disabled).OrderBy(u => u.Name, StringComparer.Ordinal)
                 .Select(u => new NotifyPersonDto(u.Id, AccountService.DisplayName(u), !string.IsNullOrWhiteSpace(u.Phone), !string.IsNullOrWhiteSpace(u.Email))).ToList();
         }));
+        // 运行页「暂停中」：停超过几分钟提醒谁（只给地方的名字）
+        api.MapGet("/pause-brief", (HttpContext http, NotificationService s) => Guard(() =>
+        {
+            if (http.AuthSession() == null) throw new FlowRuntimeException(401, "先登录");
+            return s.PauseBrief();
+        }));
         api.MapGet("/settings", (HttpContext http, NotificationService s) => Guard(() => { Need(http); return s.Settings(); }));
 
         api.MapPost("/channels", (SaveNotifyChannelRequest body, HttpContext http, NotificationService s) => Guard(() =>
@@ -59,6 +65,7 @@ public static class NotifyEndpoints
             var names = r.Channels.ToDictionary(c => c.Id, c => c.Name);
             http.Change(string.Join("；", r.Rules.Where(x => x.ChannelIds.Count > 0).Select(x => $"{x.Event} → {string.Join("、", x.ChannelIds.Select(i => names.GetValueOrDefault(i, i)))}"))
                 + (r.Rules.Any(x => x.ToDuty) ? $"；发给当班的人：{string.Join("、", r.Rules.Where(x => x.ToDuty).Select(x => x.Event))}" : "")
+                + $"；暂停 {r.PauseMinutes} min 算太久"
                 + (r.Escalate.Enabled ? $"；严重报警 {r.Escalate.Minutes} min 没人确认再提醒，最多 {r.Escalate.Times} 次，再找 {r.Escalate.UserIds.Count} 人" : "；没人确认不再提醒")
                 + $"；夜里{(r.Quiet.Enabled ? $" {r.Quiet.Start}–{r.Quiet.End}{(r.Quiet.Weekend ? " + 周末" : "")}" : "不管")}");
             return r;

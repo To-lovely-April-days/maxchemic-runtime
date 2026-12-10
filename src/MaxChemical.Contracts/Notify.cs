@@ -90,13 +90,18 @@ public sealed record NotifySettingsDto(
     // 现在当班的人（名字）
     IReadOnlyList<string> OnDutyNow,
     NotifyEscalateDto Escalate,
+    // 暂停超过几分钟算「停太久了」
+    int PauseMinutes,
     // 攒着等早上发的有几条
     int Held,
     IReadOnlyList<NotifyLogDto> Recent,
     string? UpdatedBy,
     DateTimeOffset? UpdatedAt);
 
-public sealed record SaveNotifyRulesRequest(IReadOnlyList<NotifyRuleDto> Rules, NotifyQuietDto Quiet, NotifyPeopleDto? People = null, NotifyEscalateDto? Escalate = null);
+public sealed record SaveNotifyRulesRequest(IReadOnlyList<NotifyRuleDto> Rules, NotifyQuietDto Quiet, NotifyPeopleDto? People = null, NotifyEscalateDto? Escalate = null, int? PauseMinutes = null);
+
+/// <summary>运行页「暂停中」用：停超过几分钟提醒、发到哪（地方的名字，勾了当班的人就加一个「当班的人」）。To 空着就是不提醒。</summary>
+public sealed record NotifyPauseBriefDto(int Minutes, IReadOnlyList<string> To);
 
 /// <summary>发过的一条（最近 100 条）：Ok=false 时 Error 写为什么。</summary>
 public sealed record NotifyLogDto(DateTimeOffset At, string Event, string ChannelId, string ChannelName, string Title, bool Ok, string? Error, int Tries);

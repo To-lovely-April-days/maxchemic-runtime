@@ -1,5 +1,5 @@
-import { useState, type ReactNode } from "react";
-import type { FlowDefinition, FlowNode, InteractionRequestDto } from "../../api/types";
+import { useEffect, useState, type ReactNode } from "react";
+import type { FlowDefinition, FlowNode, InteractionRequestDto, NotifyPauseBriefDto } from "../../api/types";
 import { api } from "../../api/rest";
 import { useLive } from "../../api/live";
 import { clock, duration, num, NONE } from "../../app/format";
@@ -361,7 +361,7 @@ export function SidePanel({ flow, ctx, now, pausedAt, stepNo, onStop, onPause, c
             const from = workingSteps.length ? `「${workingSteps[0].displayName}」做完以后的下一步` : lastDone ? nextOf(lastDone.nodeId, info, iterOfLast) ?? tt("没有了，接着跑就做完") : null;
             return from ? <Row name="从哪开始">{from}</Row> : null;
           })()}
-          <Row name="停多久都行">{tt("不会自己接着跑，要人点「接着跑」")}</Row>
+          <PauseRemind />
           {run.pause?.keepDevices === false ? <Row name="设备">{tt("接着跑时先恢复设备暂停的事，再往下走")}</Row> : null}
         </>
       ) : (
@@ -484,4 +484,19 @@ function Outputs({ outputs }: { outputs: Record<string, unknown> }) {
       {typeof outputs.Message === "string" ? <Row name="设备上次回">{outputs.Message}</Row> : null}
     </>
   );
+}
+
+/** 暂停中「停太久了」：设置 · 通知里勾了就写停超过几分钟提醒谁；没勾就只说不会自己接着跑。 */
+function PauseRemind() {
+  const [b, setB] = useState<NotifyPauseBriefDto | null>(null);
+  // 一分钟看一次（停着的时候有人改了设置也跟上）
+  useEffect(() => {
+    const get = () => { api.notifyPauseBrief().then(setB, () => setB(null)); };
+    get();
+    const h = window.setInterval(get, 60000);
+    return () => window.clearInterval(h);
+  }, []);
+  if (b && b.to.length)
+    return <Row name={`停超过 ${b.minutes} min`}>{tt(`提醒${b.to.join("、")}，不会自己接着跑`)}</Row>;
+  return <Row name="停多久都行">{tt(b ? "不会自己接着跑，要人点「接着跑」（停太久了不提醒：设置 · 通知里没勾）" : "不会自己接着跑，要人点「接着跑」")}</Row>;
 }

@@ -27,12 +27,13 @@ const EVENTS = [
   { id: "alarm.critical", name: "严重报警", sub: "超上限、设备断线、联锁触发 · 夜里也发" },
   { id: "alarm.warning", name: "警告", sub: "接近上限这类" },
   { id: "interaction", name: "等人确认", sub: "流程里「等人确认」那一步" },
+  { id: "run.paused", name: "停太久了", sub: "暂停了还没接着跑" },
   { id: "run.ended", name: "做完了", sub: "流程跑完、被停下、出错停了" },
   { id: "doe.await", name: "DOE 要填结果", sub: "离线分析的值等人填" },
   { id: "review", name: "流程审核", sub: "提交、退回、发布" },
 ];
 // 能发给当班的人的几种事（和 Runtime 的 DutyEvents 一样）
-const DUTY_EVENTS = ["alarm.critical", "alarm.warning", "interaction", "run.ended"];
+const DUTY_EVENTS = ["alarm.critical", "alarm.warning", "interaction", "run.paused", "run.ended"];
 // 一 … 日；值是 0 = 周日 … 6 = 周六
 const DAYS = [1, 2, 3, 4, 5, 6, 0];
 const DAY_NAME = "日一二三四五六";
@@ -48,6 +49,7 @@ export function Notify() {
   const [people, setPeople] = useState<NotifyPeopleDto>({ robotId: null, emailId: null });
   const [reviewToPeople, setReviewToPeople] = useState(false);
   const [toDuty, setToDuty] = useState<Record<string, boolean>>({});
+  const [pauseMin, setPauseMin] = useState(30);
   const [esc, setEsc] = useState<NotifyEscalateDto>({ enabled: false, minutes: 15, times: 3, userIds: [] });
   const [dirty, setDirty] = useState(false);
   // 值班表单独存（「存值班表」）
@@ -68,6 +70,7 @@ export function Notify() {
     setReviewToPeople(!!x.rules.find((r) => r.event === "review")?.toPeople);
     setToDuty(Object.fromEntries(x.rules.map((r) => [r.event, !!r.toDuty])));
     setEsc(x.escalate ?? { enabled: false, minutes: 15, times: 3, userIds: [] });
+    setPauseMin(x.pauseMinutes ?? 30);
     setShifts(x.duty ?? []);
     setDirty(false);
     setDutyDirty(false);
@@ -107,7 +110,8 @@ export function Notify() {
     setErr(null);
     try {
       const x = await api.saveNotifyRules(EVENTS.map((e) => ({ event: e.id, channelIds: rules[e.id] ?? [], toPeople: e.id === "review" && reviewToPeople, toDuty: DUTY_EVENTS.includes(e.id) && !!toDuty[e.id] })), quiet, people,
-        esc.enabled ? esc : { ...esc, minutes: Number.isInteger(esc.minutes) && esc.minutes >= 1 && esc.minutes <= 240 ? esc.minutes : 15, times: Number.isInteger(esc.times) && esc.times >= 1 && esc.times <= 10 ? esc.times : 3 });
+        esc.enabled ? esc : { ...esc, minutes: Number.isInteger(esc.minutes) && esc.minutes >= 1 && esc.minutes <= 240 ? esc.minutes : 15, times: Number.isInteger(esc.times) && esc.times >= 1 && esc.times <= 10 ? esc.times : 3 },
+        pauseMin);
       // 值班表改了还没存的留着
       const keep = dutyDirty ? shifts : null;
       take(x);
@@ -124,7 +128,8 @@ export function Notify() {
   const setShift = (i: number, ch: Partial<DutyShiftDto>) => { setShifts((l) => l.map((x, k) => (k === i ? { ...x, ...ch } : x))); setDutyDirty(true); };
   const canPeople = !!people.robotId || !!people.emailId;
   const setE = (x: Partial<NotifyEscalateDto>) => { setEsc((e) => ({ ...e, ...x })); setDirty(true); };
-  const escBad = esc.enabled && (!Number.isInteger(esc.minutes) || esc.minutes < 1 || esc.minutes > 240 || !Number.isInteger(esc.times) || esc.times < 1 || esc.times > 10);
+  const pauseBad = !Number.isInteger(pauseMin) || pauseMin < 1 || pauseMin > 720;
+  const escBad = pauseBad || esc.enabled && (!Number.isInteger(esc.minutes) || esc.minutes < 1 || esc.minutes > 240 || !Number.isInteger(esc.times) || esc.times < 1 || esc.times > 10);
   const critOn = (rules["alarm.critical"] ?? []).length > 0 || !!toDuty["alarm.critical"];
   const test = async (id: string) => {
     setTests((t) => ({ ...t, [id]: "busy" }));
@@ -221,7 +226,15 @@ export function Notify() {
               <div key={e.id} style={{ ...css("display: grid; gap: 12px; align-items: center; padding: 9px 0; border-bottom: 1px solid var(--line-soft); font-size: 13px"), gridTemplateColumns: cols }}>
                 <div>
                   <div style={css("font-weight: 600")}>{tt(e.name)}</div>
-                  <div style={css("font-size: 11.5px; color: var(--muted)")}>{tt(e.sub)}</div>
+                  {e.id === "run.paused" ? (
+                    <div style={css("font-size: 11.5px; color: var(--muted); display: flex; align-items: center; gap: 4px")}>
+                      {tt("暂停超过")}
+                      <input type="number" min={1} max={720} step={1} value={Number.isFinite(pauseMin) ? pauseMin : ""} disabled={!!why} aria-label={tt("暂停超过几分钟算太久")}
+                        onChange={(ev) => { setPauseMin(ev.target.valueAsNumber); setDirty(true); }} className="mono"
+                        style={{ ...css("height: 22px; width: 52px; border-radius: 6px; border: 1px solid var(--edge); padding: 0 4px; background: #fff; font-size: 11.5px"), borderColor: pauseBad ? "var(--red)" : undefined }} />
+                      {tt("min 还没接着跑")}
+                    </div>
+                  ) : <div style={css("font-size: 11.5px; color: var(--muted)")}>{tt(e.sub)}</div>}
                 </div>
                 {channels.map((c) => {
                   const on = (rules[e.id] ?? []).includes(c.id);
@@ -416,7 +429,7 @@ export function Notify() {
         <span style={css("font-size: 12px; color: var(--faint)")}>{tt(dirty ? "改了还没存" : "存了马上生效、记进审计")}</span>
         <span style={css("flex: 1")}></span>
         {dirty ? <button type="button" className="btn line" disabled={busy} onClick={() => { if (!s) return; const keep = dutyDirty ? shifts : null; take(s); if (keep) { setShifts(keep); setDutyDirty(true); } }}>{tt("不改了")}</button> : null}
-        <button type="button" className="btn primary" style={css("background: var(--text)")} disabled={!!why || busy || !dirty || escBad} title={why ? tt(why) : escBad ? tt("「没人确认」的分钟数、次数不对") : undefined} onClick={() => void save()}>{tt("保存")}</button>
+        <button type="button" className="btn primary" style={css("background: var(--text)")} disabled={!!why || busy || !dirty || escBad} title={why ? tt(why) : pauseBad ? tt("「停太久了」的分钟数要 1–720") : escBad ? tt("「没人确认」的分钟数、次数不对") : undefined} onClick={() => void save()}>{tt("保存")}</button>
       </div>
 
       <Section title="最近发过的" note={s ? tt(`最近 ${Math.min(s.recent.length, 20)} 条 · Runtime 重启后清空`) : undefined}>

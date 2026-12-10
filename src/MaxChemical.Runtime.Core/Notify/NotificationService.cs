@@ -39,9 +39,9 @@ public sealed class NotificationService : BackgroundService
 {
     public static readonly string[] Kinds = { "wecom", "dingtalk", "feishu", "webhook", "email" };
     /// <summary>能发给当班的人的几种事。</summary>
-    public static readonly string[] DutyEvents = { "alarm.critical", "alarm.warning", "interaction", "run.ended" };
+    public static readonly string[] DutyEvents = { "alarm.critical", "alarm.warning", "interaction", "run.paused", "run.ended" };
 
-    public static readonly string[] Events = { "alarm.critical", "alarm.warning", "interaction", "run.ended", "doe.await", "review" };
+    public static readonly string[] Events = { "alarm.critical", "alarm.warning", "interaction", "run.paused", "run.ended", "doe.await", "review" };
 
     private readonly AlarmService _alarms;
     private readonly InteractionManager _interactions;
@@ -111,6 +111,7 @@ public sealed class NotificationService : BackgroundService
         public NotifyPeopleDto People { get; set; } = new(null, null);
         public List<DutyShiftDto> Duty { get; set; } = new();
         public NotifyEscalateDto Escalate { get; set; } = new(false, 15, 3, Array.Empty<string>());
+        public int PauseMinutes { get; set; } = 30;
         public string? UpdatedBy { get; set; }
         public DateTimeOffset? UpdatedAt { get; set; }
     }
@@ -153,7 +154,20 @@ public sealed class NotificationService : BackgroundService
         {
             var d = Load();
             return new NotifySettingsDto(d.Channels.Select(ToDto).ToList(), Events.Select(e => d.Rules.FirstOrDefault(r => r.Event == e) ?? new NotifyRuleDto(e, Array.Empty<string>())).ToList(),
-                d.Quiet, d.People, d.Duty, OnDuty(d.Duty, _time.GetLocalNow()).Select(id => FindUser?.Invoke(id)?.Name ?? $"{id}（停用了）").ToList(), d.Escalate, d.Held.Count, _recent.AsEnumerable().Reverse().ToList(), d.UpdatedBy, d.UpdatedAt);
+                d.Quiet, d.People, d.Duty, OnDuty(d.Duty, _time.GetLocalNow()).Select(id => FindUser?.Invoke(id)?.Name ?? $"{id}（停用了）").ToList(), d.Escalate, d.PauseMinutes, d.Held.Count, _recent.AsEnumerable().Reverse().ToList(), d.UpdatedBy, d.UpdatedAt);
+        }
+    }
+
+    /// <summary>运行页「暂停中」用：停超过几分钟提醒、发到哪。</summary>
+    public NotifyPauseBriefDto PauseBrief()
+    {
+        lock (_gate)
+        {
+            var d = Load();
+            var rule = d.Rules.FirstOrDefault(r => r.Event == "run.paused");
+            var to = d.Channels.Where(c => c.Enabled && (rule?.ChannelIds ?? Array.Empty<string>()).Contains(c.Id)).Select(c => c.Name).ToList();
+            if (rule?.ToDuty == true && d.Duty.Count > 0 && (d.People.RobotId != null || d.People.EmailId != null)) to.Add("当班的人");
+            return new NotifyPauseBriefDto(d.PauseMinutes, to);
         }
     }
 
@@ -238,7 +252,7 @@ public sealed class NotificationService : BackgroundService
             var people = new NotifyPeopleDto(
                 d.People.RobotId == c.Id && c.Kind is not ("wecom" or "dingtalk") ? null : d.People.RobotId,
                 d.People.EmailId == c.Id && c.Kind != "email" ? null : d.People.EmailId);
-            Save(new Data { People = people, Duty = d.Duty, Escalate = d.Escalate, Channels = list, Rules = d.Rules, Quiet = d.Quiet, Held = d.Held, UpdatedBy = by, UpdatedAt = _time.GetLocalNow() });
+            Save(new Data { People = people, Duty = d.Duty, Escalate = d.Escalate, PauseMinutes = d.PauseMinutes, Channels = list, Rules = d.Rules, Quiet = d.Quiet, Held = d.Held, UpdatedBy = by, UpdatedAt = _time.GetLocalNow() });
             return ToDto(c);
         }
     }
@@ -251,7 +265,7 @@ public sealed class NotificationService : BackgroundService
             var c = d.Channels.FirstOrDefault(x => x.Id == id) ?? throw FlowRuntimeException.NotFound("没有这个地方");
             Save(new Data
             {
-                Duty = d.Duty, Escalate = d.Escalate,
+                Duty = d.Duty, Escalate = d.Escalate, PauseMinutes = d.PauseMinutes,
                 // 发给人用的那个地方被删了：不再发给人（设置里重新选）
                 People = new NotifyPeopleDto(d.People.RobotId == id ? null : d.People.RobotId, d.People.EmailId == id ? null : d.People.EmailId),
                 Channels = d.Channels.Where(x => x.Id != id).ToList(),
@@ -290,7 +304,9 @@ public sealed class NotificationService : BackgroundService
                 throw FlowRuntimeException.BadRequest("发给人用的邮件要选一个「邮件」");
             var quiet = new NotifyQuietDto(q.Enabled, s.ToString("hh\\:mm", CultureInfo.InvariantCulture), e.ToString("hh\\:mm", CultureInfo.InvariantCulture), q.Weekend);
             var esc = r.Escalate is { } x ? CheckEscalate(x) : d.Escalate;
-            Save(new Data { People = people, Duty = d.Duty, Escalate = esc, Channels = d.Channels, Rules = rules, Quiet = quiet, Held = d.Held, UpdatedBy = by, UpdatedAt = _time.GetLocalNow() });
+            var pauseMin = r.PauseMinutes ?? d.PauseMinutes;
+            if (pauseMin is < 1 or > 720) throw FlowRuntimeException.BadRequest("暂停多久算太久：1–720 分钟");
+            Save(new Data { People = people, Duty = d.Duty, Escalate = esc, PauseMinutes = pauseMin, Channels = d.Channels, Rules = rules, Quiet = quiet, Held = d.Held, UpdatedBy = by, UpdatedAt = _time.GetLocalNow() });
         }
         _work.Writer.TryWrite(_ => { Tick(); return Task.CompletedTask; });   // 关了夜里：攒着的马上发
         return Settings();
@@ -473,7 +489,7 @@ public sealed class NotificationService : BackgroundService
             if (sends.Count > 0 && !ignoreQuiet && msg.Level != "critical" && IsQuiet(d.Quiet, now))
             {
                 if (d.Held.Count >= 500) return "没发给人：夜里攒的太多了";
-                Save(new Data { People = d.People, Duty = d.Duty, Escalate = d.Escalate, Channels = d.Channels, Rules = d.Rules, Quiet = d.Quiet, Held = d.Held.Append(new HeldItem(msg.Event, msg.Title + (msg.Lines.Count > 0 ? " · " + Cut(msg.Lines[0], 60) : ""), now, Array.Empty<string>(), people.Select(x => x.UserId).ToList())).ToList(), UpdatedBy = d.UpdatedBy, UpdatedAt = d.UpdatedAt });
+                Save(new Data { People = d.People, Duty = d.Duty, Escalate = d.Escalate, PauseMinutes = d.PauseMinutes, Channels = d.Channels, Rules = d.Rules, Quiet = d.Quiet, Held = d.Held.Append(new HeldItem(msg.Event, msg.Title + (msg.Lines.Count > 0 ? " · " + Cut(msg.Lines[0], 60) : ""), now, Array.Empty<string>(), people.Select(x => x.UserId).ToList())).ToList(), UpdatedBy = d.UpdatedBy, UpdatedAt = d.UpdatedAt });
                 return $"夜里，攒着早上一起发给{string.Join("、", reached)}" + (notes.Count > 0 ? "；" + string.Join("；", notes) : "");
             }
         }
@@ -506,7 +522,7 @@ public sealed class NotificationService : BackgroundService
             if (level != "critical" && IsQuiet(d.Quiet, now))
             {
                 if (d.Held.Count >= 500) return "没发：夜里攒的太多了";
-                Save(new Data { People = d.People, Duty = d.Duty, Escalate = d.Escalate, Channels = d.Channels, Rules = d.Rules, Quiet = d.Quiet, Held = d.Held.Append(new HeldItem(msg.Event, msg.Title + (n.Lines.Count > 1 ? " · " + Cut(n.Lines[0], 60) : ""), now, targets.Select(t => t.Id).ToList())).ToList(), UpdatedBy = d.UpdatedBy, UpdatedAt = d.UpdatedAt });
+                Save(new Data { People = d.People, Duty = d.Duty, Escalate = d.Escalate, PauseMinutes = d.PauseMinutes, Channels = d.Channels, Rules = d.Rules, Quiet = d.Quiet, Held = d.Held.Append(new HeldItem(msg.Event, msg.Title + (n.Lines.Count > 1 ? " · " + Cut(n.Lines[0], 60) : ""), now, targets.Select(t => t.Id).ToList())).ToList(), UpdatedBy = d.UpdatedBy, UpdatedAt = d.UpdatedAt });
                 return $"夜里，攒着早上一起发到{string.Join("、", targets.Select(t => t.Name))}" + (n.UserIds is { Count: > 0 } u2 ? "；" + SendToPeople(u2, msg) : "");
             }
         }
@@ -553,7 +569,7 @@ public sealed class NotificationService : BackgroundService
                     foreach (var t in targets) LogLocked(new NotifyLogDto(now, ev, t.Id, t.Name, title, false, "夜里攒的太多了（500 条），这条没攒", 0));
                 }
                 else
-                    Save(new Data { People = d.People, Duty = d.Duty, Escalate = d.Escalate, Channels = d.Channels, Rules = d.Rules, Quiet = d.Quiet, Held = d.Held.Append(new HeldItem(ev, title, now, targets.Select(t => t.Id).ToList())).ToList(), UpdatedBy = d.UpdatedBy, UpdatedAt = d.UpdatedAt });
+                    Save(new Data { People = d.People, Duty = d.Duty, Escalate = d.Escalate, PauseMinutes = d.PauseMinutes, Channels = d.Channels, Rules = d.Rules, Quiet = d.Quiet, Held = d.Held.Append(new HeldItem(ev, title, now, targets.Select(t => t.Id).ToList())).ToList(), UpdatedBy = d.UpdatedBy, UpdatedAt = d.UpdatedAt });
                 targets.Clear();
             }
         }
@@ -611,7 +627,7 @@ public sealed class NotificationService : BackgroundService
         lock (_gate)
         {
             var d = Load();
-            Save(new Data { People = d.People, Duty = shifts, Escalate = d.Escalate, Channels = d.Channels, Rules = d.Rules, Quiet = d.Quiet, Held = d.Held, UpdatedBy = by, UpdatedAt = _time.GetLocalNow() });
+            Save(new Data { People = d.People, Duty = shifts, Escalate = d.Escalate, PauseMinutes = d.PauseMinutes, Channels = d.Channels, Rules = d.Rules, Quiet = d.Quiet, Held = d.Held, UpdatedBy = by, UpdatedAt = _time.GetLocalNow() });
         }
         return Settings();
     }
@@ -722,6 +738,7 @@ public sealed class NotificationService : BackgroundService
     public void Tick()
     {
         Escalate();
+        PausedTooLong();
         var now = _time.GetLocalNow();
         List<HeldItem> held;
         lock (_gate)
@@ -730,7 +747,7 @@ public sealed class NotificationService : BackgroundService
             try { d = Load(); } catch (FlowRuntimeException) { return; }
             if (d.Held.Count == 0 || IsQuiet(d.Quiet, now)) return;
             held = d.Held;
-            Save(new Data { People = d.People, Duty = d.Duty, Escalate = d.Escalate, Channels = d.Channels, Rules = d.Rules, Quiet = d.Quiet, Held = new(), UpdatedBy = d.UpdatedBy, UpdatedAt = d.UpdatedAt });
+            Save(new Data { People = d.People, Duty = d.Duty, Escalate = d.Escalate, PauseMinutes = d.PauseMinutes, Channels = d.Channels, Rules = d.Rules, Quiet = d.Quiet, Held = new(), UpdatedBy = d.UpdatedBy, UpdatedAt = d.UpdatedAt });
         }
         foreach (var g in held.SelectMany(h => h.ChannelIds.Select(c => (c, h))).GroupBy(x => x.c))
         {
@@ -808,6 +825,38 @@ public sealed class NotificationService : BackgroundService
                 lock (_gate) LogLocked(new NotifyLogDto(now, "alarm.escalate", "", "没人确认再提醒", msg.Title, false, "没有地方发：「严重报警」没勾地方、没勾当班的人，「再找谁」也空着", 0));
             _logger.LogWarning("严重报警「{Title}」{Min} min 没人确认，第 {No} 次提醒", a.Title, mins, no);
         }
+    }
+
+    /// <summary>
+    /// 停太久了：流程暂停超过 PauseMinutes 还没接着跑，按「停太久了」勾的发一次（一次暂停只发一次；接着跑了又停是新的一次）。
+    /// 不是严重的事：夜里照样攒着（当班的人马上收到）。
+    /// </summary>
+    private void PausedTooLong()
+    {
+        // 「暂停中」（在等这一步做完）也算：停的时间从点暂停那一刻算
+        if (_flows.Current is not { State: FlowRunState.Paused or FlowRunState.Pausing, Pause: { } p } r) return;
+        var now = _time.GetLocalNow();
+        int minutes;
+        lock (_gate)
+        {
+            Data d;
+            try { d = Load(); } catch (FlowRuntimeException) { return; }
+            minutes = d.PauseMinutes;
+            // 现在没地方发（没勾地方、勾了当班的人但这会儿没人当班）：先不算发过，等有人了再发
+            var rule = d.Rules.FirstOrDefault(x => x.Event == "run.paused");
+            var any = d.Channels.Any(c => c.Enabled && (rule?.ChannelIds ?? Array.Empty<string>()).Contains(c.Id))
+                || (rule?.ToDuty == true && OnDuty(d.Duty, now).Count > 0);
+            if (!any) return;
+        }
+        var since = p.At > _bornAt ? p.At : _bornAt;
+        if (now - since < TimeSpan.FromMinutes(minutes)) return;
+        var key = $"pause:{r.RunId}:{p.At.UtcTicks}";
+        if (!Mark(key)) return;
+        var lines = new List<string> { $"{p.At.ToLocalTime():HH:mm} 停下的，已经 {(int)Math.Floor((now - p.At).TotalMinutes)} min" + (p.Manual ? "，不会自己接着跑" : "") };
+        lines.Add(p.Manual ? $"{p.By ?? "有人"}{(string.IsNullOrWhiteSpace(p.Where) ? "" : $"在{Cut(p.Where, 40)}")}点的暂停" : "出错以后自动停下了，还在等人选重试、跳过还是停下（运行页）");
+        if (!string.IsNullOrWhiteSpace(p.Reason)) lines.Add("为什么：" + Cut(p.Reason, 200));
+        lines.Add(p.KeepDevices ? "设备保持着停下时的样子" : "设备暂停了正在做的");
+        Raise("run.paused", key, $"停太久了：{r.FlowName}{(r.Simulation ? "（模拟）" : "")}", lines, "warning");
     }
 
     public static bool IsQuiet(NotifyQuietDto q, DateTimeOffset now)

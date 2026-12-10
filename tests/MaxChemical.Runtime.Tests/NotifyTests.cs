@@ -381,6 +381,72 @@ public class NotifyTests
         }
     }
 
+    [Fact]
+    public async Task Paused_too_long_is_sent_once_per_pause()
+    {
+        await using var h = new Harness();
+        h.Devices.Add("pump1").Command("Start");
+        var alarms = new AlarmService(h.Tags, new NoDevices(), h.Runtime, h.Time,
+            new TestOptions<AlarmOptions>(new AlarmOptions { File = Path.Combine(h.Dir, "alarms.json"), RulesFile = Path.Combine(h.Dir, "rules.json") }), NullLogger<AlarmService>.Instance);
+        var projects = new ProjectStore(new TestOptions<ProjectOptions>(new ProjectOptions { Folder = Path.Combine(h.Dir, "projects") }), NullLogger<ProjectStore>.Instance);
+        var reviews = new FlowReviewStore(projects, h.Time, NullLogger<FlowReviewStore>.Instance);
+        var fake = new Fake();
+        var s = new NotificationService(alarms, h.Interactions, h.Runtime, null, reviews, projects, () => "1 号工作站", fake, new Rot(), h.Time,
+            new TestOptions<NotifyOptions>(new NotifyOptions { File = Path.Combine(h.Dir, "notify.json"), RetrySeconds = new[] { 0 }, TickSeconds = 3600 }), NullLogger<NotificationService>.Instance);
+        var wx = s.SaveChannel(new SaveNotifyChannelRequest(null, "wecom", "实验群", true, "https://qyapi.weixin.qq.com/cgi-bin/webhook/send?key=k-0001", null, null, null, null, false, null, null, null, null), "管理员");
+        var rules = s.Settings().Rules.Select(x => x.Event == "run.paused" ? x with { ChannelIds = new[] { wx.Id } } : x).ToList();
+        var quiet = new NotifyQuietDto(false, "22:00", "07:00", false);
+        Assert.Equal(30, s.Settings().PauseMinutes);
+        Assert.Equal(Array.Empty<string>(), s.PauseBrief().To);
+        Assert.Throws<FlowRuntimeException>(() => s.SaveRules(new SaveNotifyRulesRequest(rules, quiet, null, null, 0), "管理员"));
+        var none = s.Settings().Rules;                                                               // 先不勾地方
+        s.SaveRules(new SaveNotifyRulesRequest(none, quiet, null, null, 20), "管理员");
+        Assert.Equal(20, s.PauseBrief().Minutes);
+        Assert.Empty(s.PauseBrief().To);
+        await h.DeployAsync(Project(new[] { "pump1" }, Wait("w", 10), Dev("a", "pump1", "Start")));
+        await s.StartAsync(CancellationToken.None);
+        try
+        {
+            var started = await h.StartAsync();
+            await h.WaitInteractionAsync(InteractionKind.Countdown);
+            await h.Runtime.PauseAsync(started.RunId, new PauseRequest(KeepDevices: true, Reason: "取样"), "张工", "现场工作站");
+            h.Time.Advance(TimeSpan.FromMinutes(19));
+            s.Tick();
+            await Task.Delay(100);
+            Assert.Equal(0, fake.Count);
+            h.Time.Advance(TimeSpan.FromMinutes(1));
+            s.Tick();                                                                                  // 到点了但没地方发：不算发过
+            await Task.Delay(100);
+            Assert.Equal(0, fake.Count);
+            s.SaveRules(new SaveNotifyRulesRequest(rules, quiet), "管理员");
+            Assert.Equal(20, s.Settings().PauseMinutes);                                             // 没传就照旧
+            Assert.Equal(new[] { "实验群" }, s.PauseBrief().To);
+            s.Tick();
+            await Until(() => fake.Count == 1);
+            Assert.StartsWith("停太久了：", fake.Sent[0].Msg.Title);
+            Assert.Contains("张工在现场工作站点的暂停", fake.Sent[0].Msg.Lines);
+            Assert.Contains("为什么：取样", fake.Sent[0].Msg.Lines);
+            h.Time.Advance(TimeSpan.FromMinutes(60));
+            s.Tick();
+            await Task.Delay(100);
+            Assert.Equal(1, fake.Count);                                                             // 一次暂停只发一次
+
+            // 接着跑了又停：是新的一次
+            await h.Runtime.ResumeAsync(started.RunId);
+            await h.Runtime.PauseAsync(started.RunId);
+            h.Time.Advance(TimeSpan.FromMinutes(21));
+            s.Tick();
+            await Until(() => fake.Count == 2);
+            await h.Runtime.ResumeAsync(started.RunId);
+            await h.WaitEndAsync();
+        }
+        finally
+        {
+            await s.StopAsync(CancellationToken.None);
+            s.Dispose();
+        }
+    }
+
     // 周三（2026-12-02）
     [Theory]
     [InlineData(new[] { 3 }, "08:00", "20:00", 12, true)]
