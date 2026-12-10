@@ -42,6 +42,7 @@ public sealed record VariableDefinition(string Name, string Type, string Defined
 [JsonDerivedType(typeof(LogNode), "log")]
 [JsonDerivedType(typeof(NotifyNode), "notify")]
 [JsonDerivedType(typeof(HoldNode), "hold")]
+[JsonDerivedType(typeof(SampleNode), "sample")]
 public abstract record FlowNode(string NodeId, string DisplayName, ErrorPolicy? OnError)
 {
     /// <summary>这一步最多做多久（秒，暂停的时间也算）；到了还没做完就当这一步出错，按出错策略处理。null = 不限。新设计器加的。</summary>
@@ -185,6 +186,17 @@ public sealed record NotifyNode(string NodeId, string DisplayName, ErrorPolicy? 
 /// </summary>
 public sealed record HoldNode(string NodeId, string DisplayName, ErrorPolicy? OnError, IReadOnlyList<FlowNode> Body, IReadOnlyList<string> DeviceIds,
     double? MaxWaitSeconds, string OnTimeout, bool Urgent)
+    : FlowNode(NodeId, DisplayName, OnError);
+
+/// <summary>
+/// 「样品」（资源调度第 5 批）：Action =
+/// create 新建一个样品放到 LocationId（架子不写格子放第一个空格）；
+/// wait 等 LocationId（Slot）上有样品（人放好、扫完码）再往下走，MaxWaitMinutes 为空一直等，到了按 OnTimeout（error 按出错处理 / continue 接着做）；
+/// move 把 From 那一步这次运行最近新建的样品移到 LocationId（Slot）；used 把它记成用完了。
+/// 现在只记、不搬（没有机械手）。
+/// </summary>
+public sealed record SampleNode(string NodeId, string DisplayName, ErrorPolicy? OnError, string Action, string? LocationId, string? Slot,
+    string? Container, string? Content, string? From, double? MaxWaitMinutes, string OnTimeout)
     : FlowNode(NodeId, DisplayName, OnError);
 
 public enum ConditionOperator
@@ -418,6 +430,8 @@ public enum InteractionKind
     ErrorDecision,
     // Runtime 重启后发现上次没跑完：续跑 / 安全停止
     Recovery,
+    // 流程「样品 · 等到位」：等人把样品放到某个位置、扫完码
+    SampleWait,
 }
 
 public sealed record InteractionOptionDto(string Id, string Label, bool IsDefault);

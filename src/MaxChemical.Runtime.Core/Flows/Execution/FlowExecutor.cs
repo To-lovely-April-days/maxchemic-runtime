@@ -57,6 +57,9 @@ internal interface IFlowRunControl
     /// </summary>
     Task<IAsyncDisposable?> AcquireTurnsAsync(FlowRun run, IReadOnlyCollection<string> deviceIds, HoldNode? hold, string step, NodeContext ctx, DateTimeOffset? deadline = null);
 
+    /// <summary>样品记录（资源调度第 5 批）；没开是 null。</summary>
+    ISampleBook? Samples { get; }
+
     /// <summary>时间窗超了：报警（同一步只报一次）；pause 时暂停这个实验（设备保持现在的样子），等人接着跑。</summary>
     Task WindowMissedAsync(FlowRun run, string text, bool pause);
 }
@@ -125,6 +128,7 @@ internal sealed class FlowExecutor
             [typeof(LogNode)] = new LogExecutor(),
             [typeof(NotifyNode)] = new NotifyExecutor(),
             [typeof(HoldNode)] = new HoldExecutor(),
+            [typeof(SampleNode)] = new SampleExecutor(),
         };
     }
 
@@ -352,7 +356,7 @@ internal sealed class FlowExecutor
             else
                 run.Frames.End(frame);
             // 发通知做完也马上写：断电续跑时不会把同一条通知再发一遍
-            if (isCommand || node is NotifyNode) Control.SaveCheckpointNow(run);
+            if (isCommand || node is NotifyNode or SampleNode) Control.SaveCheckpointNow(run);
         }
 
         if (!ctx.ResumeInBackground) run.NodeCompleted();

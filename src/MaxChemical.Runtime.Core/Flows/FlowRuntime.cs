@@ -1133,6 +1133,9 @@ public sealed class FlowRuntime : IRunObserver, IFlowRunControl
     /// <summary>流程里「发通知」交给谁发（通知服务启动时接上）；返回一句话：发到了哪、为什么没发。</summary>
     public Func<FlowNotice, string>? Notifier { get; set; }
 
+    /// <summary>样品记录（SampleService 建起来时挂上）：流程里「样品」这一步用。</summary>
+    public ISampleBook? Samples { get; set; }
+
     string IFlowRunControl.Notify(FlowNotice notice) => Notifier?.Invoke(notice) ?? "没发：通知没开";
 
     // ================= 轮流用的设备（ISA-88 申请 / 释放） =================

@@ -78,7 +78,12 @@ export type LogNode = NodeBase & { kind: "log"; items: string[]; note: string | 
 export type NotifyNode = NodeBase & { kind: "notify"; title: string; text: string | null; level: string; channelIds: string[] };
 /** 连着用：里面用到的轮流用设备开始前一起借、做完一起还（onTimeout：alarm 报警接着等 / pause 暂停这个实验 / error 按出错处理） */
 export type HoldNode = NodeBase & { kind: "hold"; body: FlowNode[]; deviceIds: string[]; maxWaitSeconds: number | null; onTimeout: "alarm" | "pause" | "error"; urgent: boolean };
-export type FlowNode = DeviceCommandNode | IfNode | LoopNode | ParallelNode | WaitNode | SetVariableNode | EndNode | LogNode | NotifyNode | HoldNode;
+/** 样品（资源调度第 5 批）：create 新建 / wait 等样品到位 / move 移到 / used 用完（只记、不搬） */
+export type SampleNode = NodeBase & {
+  kind: "sample"; action: "create" | "wait" | "move" | "used"; locationId: string | null; slot: string | null; container: string | null; content: string | null;
+  from: string | null; maxWaitMinutes: number | null; onTimeout: "error" | "continue";
+};
+export type FlowNode = DeviceCommandNode | IfNode | LoopNode | ParallelNode | WaitNode | SetVariableNode | EndNode | LogNode | NotifyNode | HoldNode | SampleNode;
 
 export type FlowDefinition = {
   flowId: string; version: string; name: string; projectId: string | null; projectName: string | null; compiledAt: string;
@@ -154,7 +159,7 @@ export type StartRunRequest = {
   deploymentVersion?: string;
 };
 
-export type InteractionKind = "Countdown" | "StabilityWait" | "ConditionMet" | "ErrorDecision" | "Recovery";
+export type InteractionKind = "Countdown" | "StabilityWait" | "ConditionMet" | "ErrorDecision" | "Recovery" | "SampleWait";
 export type InteractionOptionDto = { id: string; label: string; isDefault: boolean };
 export type InteractionRequestDto = {
   interactionId: string; runId: string; nodeId: string | null; kind: InteractionKind; title: string; message: string;
@@ -371,6 +376,24 @@ export type MaterialDto = {
   updatedBy?: string | null; updatedAt?: string | null; amountAt?: string | null; trackProblem?: string | null;
 };
 export type MaterialsDto = { items: MaterialDto[]; now: string };
+
+// ---- 样品和位置（资源调度第 5 批，画板 Helm-Samples） ----
+export type SampleLocationDto = {
+  id: string; code: string; name: string; kind: "rack" | "spot"; rows: number; cols: number; capacity: number | null;
+  deviceId: string | null; out: boolean; note: string | null; updatedBy?: string | null; updatedAt?: string | null;
+};
+export type SampleDto = {
+  id: string; container: string; content: string; locationId: string | null; slot: string | null; state: "here" | "used";
+  createdBy: string; createdAt: string; movedAt: string; runId: string | null; flowName: string | null; nodeId: string | null;
+  stepName: string | null; simulation: boolean; note: string | null; stepKey?: string | null;
+};
+export type SampleMoveDto = {
+  at: string; sampleId: string; what: "create" | "move" | "used" | "edit"; fromLocationId: string | null; fromSlot: string | null;
+  toLocationId: string | null; toSlot: string | null; by: string; runId: string | null; note: string | null;
+};
+export type SamplesDto = { locations: SampleLocationDto[]; samples: SampleDto[]; now: string };
+export type SampleScanDto = { code: string; kind: "sample" | "location" | "slot" | "unknown"; sample: SampleDto | null; location: SampleLocationDto | null; slot: string | null };
+export type RegisterSampleRequest = { code: string | null; container: string; content: string; locationId: string | null; slot: string | null; note: string | null };
 export type MaterialLogDto = {
   at: string; materialId: string; kind: "refill" | "set" | "used" | "create" | "delete"; amount: number | null; before: number | null; after: number | null;
   batch: string | null; by: string | null; runId: string | null; note: string | null;

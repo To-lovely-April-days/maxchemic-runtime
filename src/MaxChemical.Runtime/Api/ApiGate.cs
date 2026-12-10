@@ -403,6 +403,9 @@ public static class ApiGate
                     _ when delete => "从队列里拿掉",
                     _ => "排队",
                 });
+            case "samples":
+                if (parts.Length >= 2 && parts[1] == "locations") return R(Permissions.SampleLocationEdit, WriteKind.None, delete ? "删样品位置" : "加 / 改样品位置");
+                return R(Permissions.SampleMove, WriteKind.None, parts.Length == 3 && parts[2] == "move" ? "移样品" : parts.Length == 3 && parts[2] == "used" ? "样品记成用完了" : "登记样品");
             case "materials":
                 if (parts.Length == 3 && parts[2] == "refill") return R(Permissions.MaterialRefill, WriteKind.None, "补料");
                 return R(Permissions.MaterialEdit, WriteKind.None, delete ? "删原料" : "登记 / 改原料");

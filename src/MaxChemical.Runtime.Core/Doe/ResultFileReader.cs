@@ -36,8 +36,10 @@ public static class ResultFileReader
     private static readonly HashSet<string> TotalRows = new() { "total", "totals", "sum", "合计", "总计", "总和" };
 
     /// <param name="trialNo">DOE 的第几次（按样品名对上）；历史实验里是 null：好几个样品时都让人点。</param>
-    public static ResultFileDto Read(string fileName, byte[] bytes, IReadOnlyList<string> targets, int? trialNo)
+    /// <param name="codes">这一次的样品码（流程「样品」步骤新建的）：样品名里有这个码的先对上，比按数字猜准。</param>
+    public static ResultFileDto Read(string fileName, byte[] bytes, IReadOnlyList<string> targets, int? trialNo, IReadOnlyCollection<string>? codes = null)
     {
+        bool Mine(string name) => codes != null && codes.Any(c => HasCode(name, c));
         var (text, enc) = Decode(bytes);
         var (rows, sep) = Split(text);
         var found = new List<ResultFoundDto>();
@@ -114,8 +116,9 @@ public static class ResultFileReader
                 else if (list.Count > 1 && sampleCol >= 0)
                 {
                     samples.AddRange(list.Take(100).Select(x => new ResultSampleDto(x.Name.Length > 0 ? Cut(x.Name, 60) : $"第 {x.Line + 1} 行（没写样品名）", x.Values)));
-                    var hits = trialNo == null ? new List<((int Line, string Name, Dictionary<string, double> Values) x, int k)>()
-                        : list.Take(100).Select((x, k) => (x, k)).Where(x => x.x.Name.Length > 0 && TrialNumber(x.x.Name) == trialNo).ToList();
+                    var hits = list.Take(100).Select((x, k) => (x, k)).Where(x => x.x.Name.Length > 0 && Mine(x.x.Name)).ToList();
+                    if (hits.Count == 0 && trialNo != null)
+                        hits = list.Take(100).Select((x, k) => (x, k)).Where(x => x.x.Name.Length > 0 && TrialNumber(x.x.Name) == trialNo).ToList();
                     if (hits.Count == 1)
                     {
                         matched = hits[0].k;
@@ -146,7 +149,7 @@ public static class ResultFileReader
         sample = tableSample ?? sample;
         if (samples.Count > 1 && matched == null)
             warn = trialNo is { } tno ? $"表里有 {samples.Count} 个样品，从样品名认不出哪个是第 {tno} 次：点一下选一个" : $"表里有 {samples.Count} 个样品：点一下选这一次是哪个";
-        else if (warn == null && trialNo != null && sample != null && samples.Count <= 1 && TrialNumber(sample) is { } n && n != trialNo)
+        else if (warn == null && trialNo != null && sample != null && samples.Count <= 1 && !Mine(sample) && TrialNumber(sample) is { } n && n != trialNo)
             warn = $"文件里的样品是「{Cut(sample, 40)}」，看着像第 {n} 次，不是第 {trialNo} 次：确认一下是不是拖错了文件";
         string? why = null;
         if (found.Count == 0 && samples.Count == 0)
@@ -221,7 +224,9 @@ public static class ResultFileReader
     /// </summary>
     public static int? TrialNumber(string s)
     {
-        var t = Regex.Replace(s, @"\d{4}[-/.]\d{1,2}[-/.]\d{1,2}|(?<!\d)20\d{6}(?!\d)|\d{1,2}:\d{2}(:\d{2})?", " ");
+        // Runtime 给的样品码（S-1211-003）不是第几次：先去掉
+        var t = Regex.Replace(s, @"(?i)(?<![A-Za-z0-9])S-\d{4}-\d{3,}(?![A-Za-z0-9])", " ");
+        t = Regex.Replace(t, @"\d{4}[-/.]\d{1,2}[-/.]\d{1,2}|(?<!\d)20\d{6}(?!\d)|\d{1,2}:\d{2}(:\d{2})?", " ");
         t = Regex.Replace(t, @"(?i)(inj(ection)?|rep(eat)?|进样|针|重复|平行)\s*[-_#]?\s*\d+|\.[a-z][a-z0-9]{0,3}$", " ");
         var pre = Regex.Matches(t, @"(?i)(doe|第|run|trial|no\.?|s|t|#)\s*[-_#]?\s*0*(\d{1,4})(?!\d)").Select(m => int.Parse(m.Groups[2].Value, CultureInfo.InvariantCulture)).Distinct().ToList();
         if (pre.Count == 1) return pre[0];
@@ -231,4 +236,9 @@ public static class ResultFileReader
     }
 
     private static string Cut(string s, int n) => s.Length <= n ? s : s[..n] + "…";
+
+    /// <summary>样品名里有这个码（前后不是字母数字：S-1211-001 不会对上 S-1211-0012）。</summary>
+    public static bool HasCode(string name, string code) =>
+        code.Length > 0 && Regex.IsMatch(name, @"(?<![A-Za-z0-9])" + Regex.Escape(code) + @"(?![A-Za-z0-9])", RegexOptions.IgnoreCase);
+
 }

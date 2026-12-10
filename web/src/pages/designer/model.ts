@@ -52,7 +52,7 @@ export function title(n: EditNode): string {
 }
 
 export const KIND_NAME: Record<EditNode["kind"], string> = {
-  device: "设备命令", if: "如果", loop: "重复", parallel: "两路同时", wait: "等待", setVariable: "设变量", end: "结束", log: "记一笔", notify: "发通知", hold: "连着用", unknown: "不认识的步骤",
+  device: "设备命令", if: "如果", loop: "重复", parallel: "两路同时", wait: "等待", setVariable: "设变量", end: "结束", log: "记一笔", notify: "发通知", hold: "连着用", sample: "样品", unknown: "不认识的步骤",
 };
 
 // ---- 图标 ----
@@ -93,6 +93,7 @@ export function symbolOf(n: EditNode): Sym {
     case "end": return { shape: "general", icon: "flag" };
     case "log": return { shape: "general", icon: "edit_note" };
     case "notify": return { shape: "general", icon: "notifications" };
+    case "sample": return str(props(n).SampleAction) === "wait" ? { shape: "logic", icon: "hourglass_top" } : { shape: "general", icon: "science" };
     default: return { shape: "general", icon: "help" };
   }
 }
@@ -299,6 +300,15 @@ export function summary(ctx: Ctx, n: EditNode): Part[] {
       if (!items.length && !note) return [{ text: "还没写记什么", muted: true }];
       return [{ text: `${items.map((x) => varName(x) ?? (x.split(".").length >= 3 ? x.split(".").slice(2).join(".") : x)).join("、")}${items.length ? " → 运行记录" : ""}${note ? (items.length ? " · " : "") + note : ""}`, muted: false }];
     }
+    case "sample": {
+      const a = str(p.SampleAction, "create");
+      const at = str(p.LocationId) ? `${str(p.LocationName) || "选好的位置"}${str(p.Slot) ? " · " + str(p.Slot) : ""}` : "";
+      const from = str(p.From) ? `第 ${ctx.numbers.get(str(p.From)) ?? "?"} 步新建的样品` : "";
+      if (a === "wait") return [{ text: at ? `等样品放到 ${at}${str(p.MaxWaitMinutes) ? ` · 最多等 ${str(p.MaxWaitMinutes)} min` : ""}` : "还没选等哪个位置", muted: !at }];
+      if (a === "move") return [{ text: from && at ? `${from} → ${at}` : "还没选样品或位置", muted: !(from && at) }];
+      if (a === "used") return [{ text: from ? `${from}记成用完了` : "还没选是哪一步新建的样品", muted: !from }];
+      return [{ text: at ? `新建「${str(p.Content) || "样品"}」放到 ${at}` : "还没选放到哪", muted: !at }];
+    }
     case "notify": {
       const t = str(p.Title).trim();
       const k = notifyChannels(n).length;
@@ -406,6 +416,7 @@ function doneWhenBase(ctx: Ctx, n: EditNode): string {
     case "end": return "流程到这里结束";
     case "log": return "立刻";
     case "notify": return "交出去就算（不等发完）";
+    case "sample": return str(props(n).SampleAction) === "wait" ? "样品放到了（人扫完码）" : "立刻（只记、不搬）";
     case "hold": return "里面几步做完、借的设备还回去";
     default: return "";
   }

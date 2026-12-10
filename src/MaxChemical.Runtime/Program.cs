@@ -84,6 +84,7 @@ app.MapReviewEndpoints();
 app.MapInterlockEndpoints();
 app.MapQueueEndpoints();
 app.MapMaterialEndpoints();
+app.MapSampleEndpoints();
 app.MapDoeEndpoints();
 app.MapAssistantEndpoints();
 app.MapNotifyEndpoints();

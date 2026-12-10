@@ -33,6 +33,8 @@ export const P = {
   InterlockReset: "safety.interlock.reset",
   MaterialEdit: "material.edit",
   MaterialRefill: "material.refill",
+  SampleLocationEdit: "sample.location",
+  SampleMove: "sample.move",
   DoeEdit: "doe.edit",
   DoeFill: "doe.fill",
 } as const;

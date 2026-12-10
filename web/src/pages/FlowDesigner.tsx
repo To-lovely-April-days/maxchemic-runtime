@@ -121,7 +121,7 @@ function Designer({ id }: { id: string }) {
   const [actionError, setActionError] = useState<string | null>(null);
   const [deployProblems, setDeployProblems] = useState<DeploymentDto | null>(null);
   const [showDiags, setShowDiags] = useState(false);
-  const [leaving, setLeaving] = useState<null | "projects" | "canvas" | "queue" | "materials" | "sched">(null);
+  const [leaving, setLeaving] = useState<null | "projects" | "canvas" | "queue" | "materials" | "sched" | "samples">(null);
   const [drafting, setDrafting] = useState(false);
   // 小桐对话里点「帮你写流程」
   useEffect(() => {
@@ -343,7 +343,7 @@ function Designer({ id }: { id: string }) {
     }
   };
 
-  const saveAndGo = async (to: "projects" | "canvas" | "queue" | "materials" | "sched") => {
+  const saveAndGo = async (to: "projects" | "canvas" | "queue" | "materials" | "sched" | "samples") => {
     setBusy(to === "canvas" ? "back" : "save");
     const ok = !dirty || (await doSave());
     setBusy(null);

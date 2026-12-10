@@ -1,3 +1,4 @@
+using MaxChemical.Runtime.Core.Samples;
 using MaxChemical.Contracts;
 using MaxChemical.Runtime.Core.Accounts;
 using MaxChemical.Runtime.Core.Doe;
@@ -101,7 +102,7 @@ public static class DoeEndpoints
         }));
 
         // 一个文件里好几个样品：按样品名对上第几次，给人看对应关系（只读）
-        api.MapPost("/{id}/read-file", (string id, ReadResultFileRequest body, HttpContext http, DoeService s) => Guard(() =>
+        api.MapPost("/{id}/read-file", (string id, ReadResultFileRequest body, HttpContext http, DoeService s, SampleService sampleBook) => Guard(() =>
         {
             Need(http, Permissions.DoeFill);
             var d = s.Get(id);
@@ -115,7 +116,10 @@ public static class DoeEndpoints
             // 没写样品名的行（名字是「第 N 行（没写样品名）」）不按名字猜；只有文件名的按文件名猜，但要说一声
             var unnamed = raw.Select(x => x.Item1.EndsWith("（没写样品名）", StringComparison.Ordinal)).ToList();
             var byFileName = r.Samples.Count == 0 && r.Sample == null;
-            var guesses = raw.Select((x, i) => unnamed[i] ? null : ResultFileReader.TrialNumber(x.Item1)).ToList();
+            // 样品名里有哪一次的样品码，就是那一次（流程「样品」步骤新建的码）；没有再按数字猜
+            var codes = CodesOf(d, sampleBook);
+            int? ByCode(string name) => codes.Where(c => ResultFileReader.HasCode(name, c.Code)).OrderByDescending(c => c.Code.Length).Select(c => (int?)c.No).FirstOrDefault();
+            var guesses = raw.Select((x, i) => unnamed[i] ? null : ByCode(x.Item1) ?? ResultFileReader.TrialNumber(x.Item1)).ToList();
             var samples = raw.Select((x, i) =>
             {
                 var no = guesses[i];
@@ -141,13 +145,14 @@ public static class DoeEndpoints
             return d;
         }));
 
-        api.MapPost("/{id}/trials/{no:int}/read-file", (string id, int no, ReadResultFileRequest body, HttpContext http, DoeService s) => Guard(() =>
+        api.MapPost("/{id}/trials/{no:int}/read-file", (string id, int no, ReadResultFileRequest body, HttpContext http, DoeService s, SampleService sampleBook) => Guard(() =>
         {
             Need(http, Permissions.DoeFill);
             var d = s.Get(id);
             if (d.Trials.All(t => t.No != no)) throw FlowRuntimeException.NotFound($"没有第 {no} 次");
             var bytes = FileBytes(body);
-            return ResultFileReader.Read(body.FileName ?? "", bytes, new[] { d.Objective.Name }.Concat(d.Metrics.Select(m => m.Name)).ToList(), (int?)no);
+            return ResultFileReader.Read(body.FileName ?? "", bytes, new[] { d.Objective.Name }.Concat(d.Metrics.Select(m => m.Name)).ToList(), (int?)no,
+                CodesOf(d, sampleBook).Where(c => c.No == no).Select(c => c.Code).ToList());
         }));
 
         return app;
@@ -204,4 +209,9 @@ public static class DoeEndpoints
             return Results.Problem(ex.Message, statusCode: ex.Status);
         }
     }
+
+    /// <summary>每一次的样品码（那一次的运行里流程「样品」步骤新建的）。</summary>
+    private static List<(string Code, int No)> CodesOf(DoeDto d, SampleService samples) =>
+        d.Trials.Where(t => t.RunId != null).SelectMany(t => samples.OfRun(t.RunId!).Select(x => (x.Id, t.No))).ToList();
+
 }

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useState, useRef } from "react";
 import { api } from "../../api/rest";
 import { useLive } from "../../api/live";
 import type { DoeDto, DoeSuggestionDto, DoeSummaryReportDto, DoeSurfaceDto, DoeTrialDto } from "../../api/types";
@@ -24,6 +24,27 @@ export function DoeDetail({ id }: { id: string }) {
   const [next, setNext] = useState<DoeSuggestionDto | null>(null);
   // 几组同时跑：每一组在哪个项目上（项目名）
   const [projectNames, setProjectNames] = useState<Record<string, string>>({});
+  // 每一次的样品码（流程「样品」步骤新建的，按运行对上）
+  const [codes, setCodes] = useState<Record<string, string[]>>({});
+  const codesRef = useRef(codes);
+  codesRef.current = codes;
+  const runKey = (d?.trials ?? []).map((t) => `${t.runId ?? ""}:${t.status}`).join(",");
+  useEffect(() => {
+    // 每一次按它的运行要（在跑的过一会儿再要一次，跑完的要过就不再要）
+    const read = () => {
+      for (const t of d?.trials ?? []) {
+        if (!t.runId) continue;
+        const live = t.status === "Running" || t.status === "Starting";
+        if (!live && codesRef.current[t.runId]) continue;
+        const id = t.runId;
+        api.runSamples(id).then((x) => setCodes((m) => ({ ...m, [id]: x.map((y) => y.id) })), () => {});
+      }
+    };
+    read();
+    const timer = setInterval(read, 5000);
+    return () => clearInterval(timer);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [runKey]);
   useEffect(() => { api.projects().then((ps) => setProjectNames(Object.fromEntries(ps.map((p) => [p.id, p.name]))), () => {}); }, []);
   const [pair, setPair] = useState(0);
   const [surface, setSurface] = useState<DoeSurfaceDto | null>(null);
@@ -226,7 +247,8 @@ export function DoeDetail({ id }: { id: string }) {
                   style={{ ...css("display: grid; gap: 10px; align-items: center; padding: 9px 10px; border-radius: 10px; font-size: 12.5px; border-bottom: 1px solid var(--line-soft)"), gridTemplateColumns: cols,
                     background: t.status === "Running" || t.status === "Starting" ? "#F2F3F6" : isBest ? "#F4F3FB" : undefined, cursor: t.runId ? "pointer" : undefined, opacity: t.status === "Skipped" ? 0.5 : 1 }}>
                   <span className="mono">{t.no}</span>
-                  <span style={css("color: var(--muted)")}>{tt(SOURCE_NAMES[t.source] ?? t.source)}{t.runId && where && t.status !== "Running" && t.status !== "Starting" ? <span style={css("display: block; font-size: 11px; white-space: nowrap")}>{where.slice(3)}</span> : null}</span>
+                  <span style={css("color: var(--muted)")}>{tt(SOURCE_NAMES[t.source] ?? t.source)}{t.runId && where && t.status !== "Running" && t.status !== "Starting" ? <span style={css("display: block; font-size: 11px; white-space: nowrap")}>{where.slice(3)}</span> : null}
+                    {t.runId && codes[t.runId]?.length ? <span className="mono" title={tt("这一次的样品码：读结果文件时按码对上")} style={css("display: block; font-size: 11px; white-space: nowrap; color: var(--text-2)")}>{codes[t.runId].join(" ")}</span> : null}</span>
                   {d.variables.map((v) => <span key={v.key} className="mono">{fmt(t.params[v.key], v.decimals)}</span>)}
                   <span className="mono" style={{ fontWeight: isBest ? 700 : 500, color: !t.counted ? "var(--faint)" : undefined, textDecoration: !t.counted && t.result != null ? "line-through" : undefined }}>
                     {t.result != null ? fmt(t.result, 1) : ""}

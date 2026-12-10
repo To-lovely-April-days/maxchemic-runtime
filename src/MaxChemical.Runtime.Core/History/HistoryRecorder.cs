@@ -408,6 +408,7 @@ public sealed class HistoryRecorder : BackgroundService
         LogNode => "log",
         NotifyNode => "notify",
         HoldNode => "hold",
+        SampleNode => "sample",
         _ => "unknown",
     };
 

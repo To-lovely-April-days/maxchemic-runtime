@@ -88,6 +88,10 @@ public static class DeviceHostServiceCollectionExtensions
         services.Configure<Materials.MaterialOptions>(configuration.GetSection(Materials.MaterialOptions.Section));
         services.AddSingleton<Materials.MaterialService>();
         services.AddHostedService(sp => sp.GetRequiredService<Materials.MaterialService>());
+        // 样品和位置（资源调度第 5 批，画板 Helm-Samples）
+        services.Configure<Samples.SampleOptions>(configuration.GetSection(Samples.SampleOptions.Section));
+        services.AddSingleton<Samples.SampleService>();
+        services.AddHostedService(sp => sp.GetRequiredService<Samples.SampleService>());
         services.Configure<Doe.DoeOptions>(configuration.GetSection(Doe.DoeOptions.Section));
         // DOE 出建议：Ax（services/doe，默认）或 Runtime 自己的高斯过程（Doe:Engine = builtin）
         services.AddSingleton<Doe.IDoeEngine>(sp =>

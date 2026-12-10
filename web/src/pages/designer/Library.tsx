@@ -24,6 +24,7 @@ const GENERAL: Item[] = [
   { key: "var", label: "设变量", sym: { shape: "general", icon: "data_object" }, what: { logic: "setVariable" } },
   { key: "log", label: "记一笔", sym: { shape: "general", icon: "edit_note" }, what: { logic: "log" }, title: "把这时候的读数、变量记进运行记录（旧程序打不开带这一步的流程）" },
   { key: "note", label: "发通知", sym: { shape: "general", icon: "notifications" }, what: { logic: "notify" }, title: "按设置 · 通知发到群里或邮箱（旧程序打不开带这一步的流程）" },
+  { key: "sample", label: "样品", sym: { shape: "general", icon: "science" }, what: { logic: "sample" }, title: "新建样品、等样品放到位、记成移到哪 / 用完了（只记、不搬；旧程序打不开带这一步的流程）" },
   { key: "end", label: "结束", sym: { shape: "general", icon: "flag" }, what: { logic: "end" }, title: "流程走到这里就结束" },
 ];
 

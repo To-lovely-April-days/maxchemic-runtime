@@ -306,6 +306,8 @@ public sealed class SchedulePlanner : BackgroundService
                     case LoopNode l: Walk(l.Body, times * (int.TryParse(l.Count, out var c) ? Math.Max(1, c) : 3)); break;
                     case ParallelNode p: foreach (var b in p.Branches) Walk(b, times); break;
                     case HoldNode h: Walk(h.Body, times); break;
+                    // 等样品到位：等人放，粗估 5 min
+                    case SampleNode { Action: "wait" }: sum += 300 * times; break;
                 }
             }
         }

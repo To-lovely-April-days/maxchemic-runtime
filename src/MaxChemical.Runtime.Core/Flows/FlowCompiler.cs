@@ -60,6 +60,7 @@ public sealed class FlowCompiler
 
         var nodes = CompileList(archive.Nodes, ctx, "");
         CheckWindows(ctx);
+        CheckSamples(ctx);
         var defaultPolicy = ReadPolicy(archive.FlowProperties.TryGetValue("DefaultErrorPolicy", out var dp) ? dp : null, ctx, null, null) ?? ErrorPolicy.Abort;
 
         var flow = new FlowDefinition(
@@ -239,6 +240,7 @@ public sealed class FlowCompiler
             case "log": return CompileLog(props, ctx, id, name, policy);
             case "notify": return CompileNotify(props, ctx, id, name, policy);
             case "hold": return CompileHold(a, props, ctx, id, name, policy, path);
+            case "sample": return CompileSample(props, ctx, id, name, policy);
             default:
                 ctx.Error(id, name, $"不认识的节点类型「{a.LogicCommandType}」");
                 return null;
@@ -642,6 +644,44 @@ public sealed class FlowCompiler
         return new LogNode(id, name, policy, items, string.IsNullOrEmpty(note) ? null : note);
     }
 
+    private static readonly string[] SampleActions = { "create", "wait", "move", "used" };
+
+    // 「样品」：位置在不在、格子对不对跑的时候才知道（位置是 Runtime 里登记的，不在项目里）
+    private static SampleNode? CompileSample(Dictionary<string, object?> props, Ctx ctx, string id, string name, ErrorPolicy? policy)
+    {
+        var action = (Values.Str(props, "SampleAction", "create") ?? "create").Trim().ToLowerInvariant();
+        if (!SampleActions.Contains(action)) { ctx.Error(id, name, $"「样品」不认识的做法「{action}」"); return null; }
+        string? Opt(string key) => Values.Str(props, key, "")?.Trim() is { Length: > 0 } v ? v : null;
+        var loc = Opt("LocationId");
+        if (action != "used" && loc == null) { ctx.Error(id, name, action == "wait" ? "「等样品到位」要选等哪个位置" : "「样品」要选放到哪个位置"); return null; }
+        var from = Opt("From");
+        if (action is "move" or "used")
+        {
+            if (from == null) { ctx.Error(id, name, "要选是前面哪一步新建的样品"); return null; }
+            ctx.SampleUses.Add((id, name, from));
+        }
+        if (action == "create") ctx.SampleCreates.Add(id);
+        double? maxWait = null;
+        if (action == "wait" && Opt("MaxWaitMinutes") is { } mw)
+        {
+            if (!double.TryParse(mw, NumberStyles.Float, CultureInfo.InvariantCulture, out var m) || m <= 0)
+                ctx.Error(id, name, "最多等多久要是大于 0 的分钟数（一直等就空着）");
+            else maxWait = m;
+        }
+        var onTimeout = (Opt("OnTimeout") ?? "error").ToLowerInvariant();
+        if (onTimeout is not ("error" or "continue")) { ctx.Warning(id, name, $"等不到时不认识「{onTimeout}」，按出错处理"); onTimeout = "error"; }
+        return new SampleNode(id, name, policy, action, loc, Opt("Slot"), Opt("Container"), Opt("Content"), from, maxWait, onTimeout);
+    }
+
+    private static void CheckSamples(Ctx ctx)
+    {
+        foreach (var (id, name, from) in ctx.SampleUses)
+        {
+            if (!ctx.SampleCreates.Contains(from)) ctx.Error(id, name, "要用的样品得是前面一步「样品 · 新建」新建的");
+            else if (ctx.Order.TryGetValue(from, out var at) && ctx.Order.TryGetValue(id, out var me) && at > me) ctx.Error(id, name, "新建样品的那一步要在这一步前面");
+        }
+    }
+
     private static readonly string[] NotifyLevels = { "info", "warning", "critical" };
 
     private static NotifyNode? CompileNotify(Dictionary<string, object?> props, Ctx ctx, string id, string name, ErrorPolicy? policy)
@@ -823,6 +863,9 @@ public sealed class FlowCompiler
         public Dictionary<string, string> Paths { get; } = new(StringComparer.Ordinal);
         public Stack<string> Stack { get; } = new();
         public List<(string Id, string Name, TimeWindow Window)> Windows { get; } = new();
+        // 「样品」：新建样品的那几步、要用前面哪一步新建的样品的
+        public HashSet<string> SampleCreates { get; } = new(StringComparer.Ordinal);
+        public List<(string Id, string Name, string From)> SampleUses { get; } = new();
         public Dictionary<string, VariableDefinition> Variables { get; } = new(StringComparer.Ordinal);
         public bool HasErrors => Diagnostics.Any(d => d.Severity == FlowDiagnosticSeverity.Error);
 

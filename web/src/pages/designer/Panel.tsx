@@ -3,7 +3,7 @@ import { api } from "../../api/rest";
 import { css } from "../../design/css";
 import { t as tt } from "../../i18n";
 import { deviceIcon, deviceImage } from "../../app/deviceImages";
-import type { CommandParameterDto, DeviceUsageDto, NotifyChannelBriefDto, NotifyPersonDto } from "../../api/types";
+import type { CommandParameterDto, DeviceUsageDto, NotifyChannelBriefDto, NotifyPersonDto, SampleLocationDto } from "../../api/types";
 import { combineOf, execOf, moreConds, policyOf, props, setExec, setParam, setPolicy, setProps, setTimeLimit, str, timeLimitOf, walk, waitMode, type EditNode, type MoreCond, type Policy, type Raw } from "../../flow/archive";
 import {
   cleanVar, commandOf, deviceName, deviceOf, isExpr, mentions, nodeId, OPS, overrides, suggestions, symbolOf, TIME_UNITS, title, whoDoes, type Ctx,
@@ -980,6 +980,78 @@ function LogPanel({ ctx, node, change }: { ctx: Ctx; node: EditNode; change: Cha
   );
 }
 
+/** 「样品」（资源调度第 5 批）：位置是样品页里加的；现在只记、不搬（没有机械手）。 */
+function SamplePanel({ ctx, node, change }: { ctx: Ctx; node: EditNode; change: Change }) {
+  const p = props(node);
+  const action = str(p.SampleAction, "create");
+  const [locs, setLocs] = useState<SampleLocationDto[] | null>(null);
+  const [err, setErr] = useState<string | null>(null);
+  useEffect(() => { api.samples().then((x) => setLocs(x.locations), (e: Error) => setErr(e.message)); }, []);
+  const set = (q: Raw, key?: string) => change((n) => setProps(n, q), key);
+  const loc = locs?.find((l) => l.id === str(p.LocationId)) ?? null;
+  const myId = str(node.raw.NodeId);
+  const mine = ctx.numbers.get(myId) ?? 0;
+  const creates: { value: string; label: string }[] = [{ value: "", label: tt("选一步") }];
+  walk(ctx.nodes, (n) => {
+    const id = str(n.raw.NodeId);
+    const no = ctx.numbers.get(id) ?? 0;
+    if (n.kind === "sample" && str(props(n).SampleAction, "create") === "create" && id !== myId && no < mine) creates.push({ value: id, label: `第 ${no} 步 · ${str(n.raw.DisplayName) || id}` });
+  });
+  const slots: { value: string; label: string }[] = [{ value: "", label: tt(action === "wait" ? "哪一格都行" : "第一个空格") }];
+  if (loc?.kind === "rack") for (let r = 0; r < loc.rows; r++) for (let c = 1; c <= loc.cols; c++) { const k = `${String.fromCharCode(65 + r)}${c}`; slots.push({ value: k, label: k }); }
+  const needLoc = action !== "used";
+  return (
+    <>
+      <Label>{tt("做什么")}</Label>
+      <Seg value={action} onChange={(v) => set({ SampleAction: v })}
+        options={[{ value: "create", label: "新建" }, { value: "wait", label: "等到位" }, { value: "move", label: "移到" }, { value: "used", label: "用完" }]} />
+      {action === "move" || action === "used" ? (
+        <>
+          <Label hint={tt("· 这次运行里那一步最近新建的")}>{tt("哪个样品")}</Label>
+          <Select value={str(p.From)} onChange={(v) => set({ From: v || null })} options={creates} />
+          {creates.length === 1 ? <Hint>{tt("前面还没有「样品 · 新建」的步骤。")}</Hint> : null}
+        </>
+      ) : null}
+      {needLoc ? (
+        <>
+          <Label hint={tt("· 在「流程设计 · 样品」里加")}>{tt(action === "wait" ? "等哪个位置" : "放到哪")}</Label>
+          {err ? <Hint color="var(--red)">{err}</Hint> : !locs ? <Hint>{tt("在读…")}</Hint> : null}
+          {locs ? (
+            <Select value={str(p.LocationId)} onChange={(v) => set({ LocationId: v, LocationName: locs.find((l) => l.id === v)?.name ?? "", Slot: "" })}
+              options={[{ value: "", label: tt("选一个位置") }, ...locs.map((l) => ({ value: l.id, label: `${l.name} · ${l.code}` }))]} />
+          ) : null}
+          {locs && !locs.length ? <Hint>{tt("还没有位置：先去「流程设计 · 样品」加架子或单个位置。")}</Hint> : null}
+          {loc?.kind === "rack" ? (
+            <>
+              <Label>{tt("哪一格")}</Label>
+              <Select value={str(p.Slot)} onChange={(v) => set({ Slot: v })} options={slots} mono />
+            </>
+          ) : null}
+        </>
+      ) : null}
+      {action === "create" ? (
+        <>
+          <Label>{tt("容器")}</Label>
+          <Box value={str(p.Container)} mono={false} placeholder={tt("2 mL 样品瓶")} onChange={(v) => set({ Container: v }, "container")} />
+          <Label hint={tt("· 不写用这一步的名字")}>{tt("里面是什么")}</Label>
+          <Box value={str(p.Content)} mono={false} placeholder={tt("反应液 · 取样 2 h")} onChange={(v) => set({ Content: v }, "content")} />
+        </>
+      ) : null}
+      {action === "wait" ? (
+        <>
+          <Label hint={tt("· 空着一直等")}>{tt("最多等多久（min）")}</Label>
+          <Box value={str(p.MaxWaitMinutes)} placeholder="30" bad={str(p.MaxWaitMinutes).trim() !== "" && !(Number(p.MaxWaitMinutes) > 0)} onChange={(v) => set({ MaxWaitMinutes: v }, "maxwait")} />
+          <Label>{tt("等不到怎么办")}</Label>
+          <Seg value={str(p.OnTimeout, "error")} onChange={(v) => set({ OnTimeout: v })} options={[{ value: "error", label: "按出错处理" }, { value: "continue", label: "接着做" }]} />
+        </>
+      ) : null}
+      <Hint>{tt(action === "wait"
+        ? "流程停在这一步，等人把样品放好、在样品页扫完码再往下走；等的时候可以点「不等了」或者停止流程。"
+        : "现在没有能自己搬瓶子的设备：这一步只记一笔（样品码、位置写进运行记录），不真的搬。接上机械手以后，搬的命令放在这一步前面。")}</Hint>
+    </>
+  );
+}
+
 function NotifyPanel({ node, change }: { node: EditNode; change: Change }) {
   const p = props(node);
   const chosen = notifyChannels(node);
@@ -1058,6 +1130,7 @@ export function Panel(pr: Props) {
     case "end": body = <Hint>{tt("流程走到这里就结束，后面的步骤不再做。")}</Hint>; break;
     case "log": body = <LogPanel ctx={ctx} node={node} change={change} />; break;
     case "notify": body = <NotifyPanel node={node} change={change} />; break;
+    case "sample": body = <SamplePanel ctx={ctx} node={node} change={change} />; break;
     default: body = <Hint>{tt("这一步在存档里的类型这里还不认识，保存时原样留着。")}</Hint>;
   }
   return (

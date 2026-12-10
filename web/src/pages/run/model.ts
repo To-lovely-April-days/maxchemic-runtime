@@ -152,6 +152,7 @@ export function nodeIcon(n: FlowNode): { icon: string; shape: Shape } {
     case "setVariable": return { icon: "edit_note", shape: "square" };
     case "log": return { icon: "edit_note", shape: "square" };
     case "notify": return { icon: "notifications", shape: "square" };
+    case "sample": return n.action === "wait" ? { icon: "hourglass_top", shape: "dark" } : { icon: "science", shape: "square" };
     case "end": return { icon: "flag", shape: "dark" };
     case "deviceCommand": {
       const s = n.commandName + " " + n.displayName;
@@ -164,6 +165,8 @@ export function nodeIcon(n: FlowNode): { icon: string; shape: Shape } {
                   : "settings_remote";
       return { icon, shape: "line" };
     }
+    // Runtime 比界面新、多了这里不认识的步骤：别让整页空白
+    default: return { icon: "help", shape: "square" };
   }
 }
 
@@ -208,6 +211,7 @@ export function defSub(n: FlowNode): string {
     case "setVariable": return `记到 ${n.variable}`;
     case "log": return n.items.length ? `记 ${n.items.length} 样 → 运行记录` : "记备注";
     case "notify": return `发通知「${n.title}」`;
+    case "sample": return n.action === "wait" ? "等样品到位" : n.action === "move" ? "样品移到…（只记）" : n.action === "used" ? "样品用完了" : `新建样品「${n.content ?? n.displayName}」`;
     case "if": return condText(n.condition);
     case "end": return "";
   }

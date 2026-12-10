@@ -130,6 +130,16 @@ function AskCard({ req, now, flow }: { req: InteractionRequestDto; now: number; 
         {unstable.length ? <Row name="还没稳">{unstable.join("、")}</Row> : null}
       </div>
     );
+  } else if (req.kind === "SampleWait") {
+    // 等样品到位：等了多久、最多等到几点
+    const since = typeof d.since === "string" ? Date.parse(d.since) : new Date(req.createdAt).getTime();
+    body = (
+      <div style={css("margin-top: 6px")}>
+        {typeof d.where === "string" ? <Row name="位置">{d.where}</Row> : null}
+        <Row name="已经等了" mono>{duration(now - since)}</Row>
+        <Row name="最多等到" mono>{req.deadline ? clock(req.deadline) : tt("一直等")}</Row>
+      </div>
+    );
   } else if (req.kind === "ConditionMet") {
     body = (
       <div style={css("margin-top: 6px")}>
@@ -142,7 +152,7 @@ function AskCard({ req, now, flow }: { req: InteractionRequestDto; now: number; 
   return (
     <div style={css("background: var(--well); border-radius: 14px; padding: 12px 14px; margin-bottom: 12px")}>
       <div style={css("display: flex; align-items: center; gap: 8px")}>
-        <span className="ms" aria-hidden="true" style={css("font-size: 18px; color: var(--text)")}>{req.kind === "Countdown" ? "timer" : req.kind === "StabilityWait" ? "balance" : "rule"}</span>
+        <span className="ms" aria-hidden="true" style={css("font-size: 18px; color: var(--text)")}>{req.kind === "Countdown" ? "timer" : req.kind === "StabilityWait" ? "balance" : req.kind === "SampleWait" ? "science" : "rule"}</span>
         <span style={css("font-size: 13px; font-weight: 600; flex: 1; min-width: 0")}>{req.title}</span>
         {node && node.displayName !== req.title ? <span className="muted" style={css("font-size: 11px; white-space: nowrap")}>{node.displayName}</span> : null}
       </div>

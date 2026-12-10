@@ -38,6 +38,8 @@ public static class Permissions
     public const string DoeEdit = "doe.edit";
     public const string DoeFill = "doe.fill";
     public const string DeviceUsage = "device.usage";
+    public const string SampleLocationEdit = "sample.location";
+    public const string SampleMove = "sample.move";
 
     public sealed record Rule(string Key, string Group, string Action, UserRole MinRole, string Where, bool Sign, bool Reason, string Refusal);
 
@@ -57,6 +59,8 @@ public static class Permissions
         new(DoeFill, "DOE", "填 DOE 每一次的结果", UserRole.Operator, "any", false, false, "只能看的账号不能填结果"),
         new(MaterialEdit, "原料", "登记、改、删原料", UserRole.Engineer, "any", false, false, "登记和改原料要工艺员或管理员"),
         new(MaterialRefill, "原料", "补料、改余量", UserRole.Operator, "any", false, false, "只能看的账号不能补料"),
+        new(SampleLocationEdit, "样品", "加、改、删放样品的位置（架子、单个位置）", UserRole.Engineer, "any", false, false, "加和改位置要工艺员或管理员"),
+        new(SampleMove, "样品", "登记样品、移样品（扫码）、记成用完了", UserRole.Operator, "any", false, false, "只能看的账号不能动样品"),
         new(DeviceOperate, "设备", "调试、手动发命令、连接 / 断开设备，确认「要人看」的设备", UserRole.Operator, "control", false, false, "只能看的账号不能操作设备"),
         new(DeviceUsage, "设备", "改设备在几个实验之间怎么用（独占 / 轮流用 / 同时用、谁先给、交出去之前做什么）", UserRole.Engineer, "field", false, false, "改设备怎么用要工艺员或管理员"),
         new(AlarmAck, "报警", "确认报警", UserRole.Operator, "control", false, false, "只能看的账号不能确认报警"),

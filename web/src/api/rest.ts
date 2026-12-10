@@ -9,8 +9,7 @@ import type {
   InterlocksDto, InterlockRuleDto, InterlockBypassDto,
   MaterialsDto, MaterialDto, MaterialLogDto, RefillMaterialRequest, RunQueueDto,
   AssistantModelDto, AssistantSettingsDto, AssistantStatusDto, AssistantReplyDto, AssistantTestResultDto,
-  DoeDto, DoeEngineStatusDto, DoeSummaryDto, DoeCandidatesDto, DoeSuggestionDto, DoeSurfaceDto, EditDoeRequest, DoePreviewDto, DoeVariableDto, DoeSummaryReportDto, WriteBackPreviewDto,
-} from "./types";
+  DoeDto, DoeEngineStatusDto, DoeSummaryDto, DoeCandidatesDto, DoeSuggestionDto, DoeSurfaceDto, EditDoeRequest, DoePreviewDto, DoeVariableDto, DoeSummaryReportDto, WriteBackPreviewDto, SamplesDto, SampleScanDto, SampleMoveDto, SampleDto, SampleLocationDto, RegisterSampleRequest } from "./types";
 
 /**
  * Runtime 返回的错误：message 是给人看的一句话（Runtime 里已经写成人话），code 给界面分辨要做什么：
@@ -242,6 +241,15 @@ export const api = {
   deleteMaterial: (id: string) => call<MaterialDto>("DELETE", `/materials/${encodeURIComponent(id)}`),
   refillMaterial: (id: string, body: RefillMaterialRequest) => call<MaterialDto>("POST", `/materials/${encodeURIComponent(id)}/refill`, body),
   materialLog: (id: string) => call<MaterialLogDto[]>("GET", `/materials/${encodeURIComponent(id)}/log`),
+  samples: () => call<SamplesDto>("GET", "/samples"),
+  sampleScan: (code: string) => call<SampleScanDto>("GET", `/samples/scan?code=${encodeURIComponent(code)}`),
+  sampleLog: (id: string) => call<SampleMoveDto[]>("GET", `/samples/${encodeURIComponent(id)}/log`),
+  runSamples: (runId: string) => call<SampleDto[]>("GET", `/samples/run/${encodeURIComponent(runId)}`),
+  saveSampleLocation: (location: SampleLocationDto) => call<SampleLocationDto>("POST", "/samples/locations", { location }),
+  deleteSampleLocation: (id: string) => call<SampleLocationDto>("DELETE", `/samples/locations/${encodeURIComponent(id)}`),
+  registerSample: (body: RegisterSampleRequest) => call<SampleDto>("POST", "/samples", body),
+  moveSample: (id: string, locationId: string, slot: string | null, note: string | null = null) => call<SampleDto>("POST", `/samples/${encodeURIComponent(id)}/move`, { locationId, slot, note }),
+  sampleUsed: (id: string, note: string | null = null) => call<SampleDto>("POST", `/samples/${encodeURIComponent(id)}/used`, { note }),
   // 小桐
   notifyChannelsBrief: () => call<NotifyChannelBriefDto[]>("GET", "/notify/channels/brief"),
   notifySettings: () => call<NotifySettingsDto>("GET", "/notify/settings"),
