@@ -368,3 +368,12 @@ export type EditDoeRequest = {
   stopBelowGain?: number; clearStopBelowGain?: boolean; stopAt?: string; clearStopAt?: boolean; keepOutOfRange?: boolean; reason?: string;
 };
 export type DoePreviewDto = { before: DoeSuggestionDto | null; after: DoeSuggestionDto | null; note: string | null };
+
+// ---- 小桐（画板 Helm-Xiaotong / XtDoe；设置 · 小桐） ----
+
+export type AssistantProvider = "anthropic" | "openai";
+export type AssistantModelDto = { id: string; name: string; provider: AssistantProvider; baseUrl: string | null; model: string; hasKey: boolean; keyHint: string | null; updatedBy: string | null; updatedAt: string | null };
+export type AssistantSettingsDto = { models: AssistantModelDto[]; activeId: string | null; sendData: boolean; updatedBy: string | null; updatedAt: string | null };
+export type AssistantStatusDto = { ready: boolean; modelName: string | null; provider: AssistantProvider | null; sendData: boolean; why: string | null };
+export type AssistantReplyDto = { text: string; modelName: string; sees: string; sources: string[]; seconds: number; stop: string | null };
+export type AssistantTestResultDto = { ok: boolean; text: string; seconds: number };

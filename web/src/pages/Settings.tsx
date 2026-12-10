@@ -6,6 +6,7 @@ import { Notify } from "./settings/Notify";
 import { DataBackup } from "./settings/DataBackup";
 import { Drivers } from "./settings/Drivers";
 import { About } from "./settings/About";
+import { AssistantSettings } from "./settings/Assistant";
 
 /**
  * 设置（#/settings/<分页>，画板 Helm-SetGeneral / SetNotify / SetData / SetDrivers / SetAbout）。
@@ -16,6 +17,7 @@ const TABS: { id: SettingsTab; icon: string; title: string; sub: string }[] = [
   { id: "notify", icon: "notifications", title: "通知", sub: "发给谁、夜里怎么发" },
   { id: "data", icon: "database", title: "数据和备份", sub: "存多久、备份到哪" },
   { id: "drivers", icon: "extension", title: "设备驱动", sub: "已装的驱动插件" },
+  { id: "assistant", icon: "smart_toy", title: "小桐", sub: "用哪个模型、密钥" },
   { id: "about", icon: "info", title: "关于", sub: "版本、许可" },
 ];
 
@@ -53,7 +55,7 @@ export function Settings() {
           })}
         </nav>
         <section className="card" style={css("flex: 1; min-width: 0; overflow: auto; padding-top: 4px")}>
-          {tab === "general" ? <General /> : tab === "notify" ? <Notify /> : tab === "data" ? <DataBackup /> : tab === "drivers" ? <Drivers /> : <About />}
+          {tab === "general" ? <General /> : tab === "notify" ? <Notify /> : tab === "data" ? <DataBackup /> : tab === "drivers" ? <Drivers /> : tab === "assistant" ? <AssistantSettings /> : <About />}
         </section>
       </div>
     </main>

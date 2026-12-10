@@ -1,3 +1,4 @@
+using Microsoft.AspNetCore.DataProtection;
 using System.Text.Json.Serialization;
 using MaxChemical.Contracts;
 using MaxChemical.Logging;
@@ -39,6 +40,11 @@ builder.Services.AddSignalR().AddJsonProtocol(o => o.PayloadSerializerOptions.Co
 builder.Services.AddSingleton(new RuntimeClock(DateTimeOffset.Now));
 
 builder.Services.AddDeviceHost(builder.Configuration);
+// 小桐的模型密钥加密存盘（State/keys；Windows 上再用 DPAPI 保护）
+var keysDir = new DirectoryInfo(Path.Combine(AppContext.BaseDirectory, "State", "keys"));
+var dataProtection = builder.Services.AddDataProtection().SetApplicationName("MaxChemical.Runtime").PersistKeysToFileSystem(keysDir);
+if (OperatingSystem.IsWindows()) dataProtection.ProtectKeysWithDpapi();
+builder.Services.AddSingleton<MaxChemical.Runtime.Core.Assistant.ISecretProtector, MaxChemical.Runtime.Assistant.DataProtectionSecrets>();
 builder.Services.AddFlowRuntime(builder.Configuration);   // 要在 AddDeviceHost 之后：启动时设备已部署，关闭时先停流程
 builder.Services.AddHostedService<DeviceEventBroadcaster>();
 builder.Services.AddHostedService<TagBroadcaster>();
@@ -78,6 +84,7 @@ app.MapInterlockEndpoints();
 app.MapQueueEndpoints();
 app.MapMaterialEndpoints();
 app.MapDoeEndpoints();
+app.MapAssistantEndpoints();
 app.MapHub<RuntimeHub>("/hubs/runtime");
 
 try

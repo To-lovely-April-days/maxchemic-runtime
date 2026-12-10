@@ -348,6 +348,11 @@ public static class ApiGate
                         _ => R(Permissions.InterlockEdit, WriteKind.Edit, "改联锁"),
                     };
                 return R(Permissions.InterlockEdit, WriteKind.Edit, delete ? "删联锁" : "改联锁");
+            case "assistant":
+                // 问小桐：登录了就能问（只读：模型不能动设备）；改模型、密钥要管理员、只能在现场
+                if (p == "assistant/chat") return R(Permissions.View, WriteKind.None, "问小桐");
+                if (p.StartsWith("assistant/models/", StringComparison.Ordinal) && p.EndsWith("/test", StringComparison.Ordinal)) return R(Permissions.SystemSettings, WriteKind.Edit, "试一下小桐的模型");
+                return R(Permissions.SystemSettings, WriteKind.Edit, delete ? "删小桐的模型" : "改小桐的设置");
             case "doe":
                 if (parts.Length == 5 && parts[2] == "trials" && parts[4] == "fill") return R(Permissions.DoeFill, WriteKind.None, "填 DOE 结果");
                 if (parts.Length == 3 && parts[2] == "write-back") return R(Permissions.FlowSubmit, WriteKind.Edit, "DOE 写回流程并提交审核");

@@ -7,6 +7,7 @@ import type {
   ProjectReviewDto, FlowReviewDto, FlowVersionDto, FlowDiffDto,
   InterlocksDto, InterlockRuleDto, InterlockBypassDto,
   MaterialsDto, MaterialDto, MaterialLogDto, RefillMaterialRequest, RunQueueDto,
+  AssistantModelDto, AssistantSettingsDto, AssistantStatusDto, AssistantReplyDto, AssistantTestResultDto,
   DoeDto, DoeSummaryDto, DoeCandidatesDto, DoeSuggestionDto, DoeSurfaceDto, EditDoeRequest, DoePreviewDto, DoeVariableDto, DoeSummaryReportDto, WriteBackPreviewDto,
 } from "./types";
 
@@ -229,6 +230,15 @@ export const api = {
   deleteMaterial: (id: string) => call<MaterialDto>("DELETE", `/materials/${encodeURIComponent(id)}`),
   refillMaterial: (id: string, body: RefillMaterialRequest) => call<MaterialDto>("POST", `/materials/${encodeURIComponent(id)}/refill`, body),
   materialLog: (id: string) => call<MaterialLogDto[]>("GET", `/materials/${encodeURIComponent(id)}/log`),
+  // 小桐
+  assistantStatus: () => call<AssistantStatusDto>("GET", "/assistant/status"),
+  assistantSettings: () => call<AssistantSettingsDto>("GET", "/assistant/settings"),
+  saveAssistantModel: (m: { id: string | null; name: string; provider: string; baseUrl: string | null; model: string; apiKey: string | null }) => call<AssistantModelDto>("POST", "/assistant/models", m),
+  deleteAssistantModel: (id: string) => call<AssistantModelDto>("DELETE", `/assistant/models/${encodeURIComponent(id)}`),
+  setAssistantActive: (activeId: string | null, sendData: boolean | null) => call<AssistantSettingsDto>("POST", "/assistant/active", { activeId, sendData }),
+  testAssistantModel: (id: string) => call<AssistantTestResultDto>("POST", `/assistant/models/${encodeURIComponent(id)}/test`),
+  assistantChat: (context: { kind: string; id: string | null }, messages: { role: "user" | "assistant"; text: string }[]) =>
+    call<AssistantReplyDto>("POST", "/assistant/chat", { context, messages }),
   // DOE
   doeList: () => call<DoeSummaryDto[]>("GET", "/doe"),
   doe: (id: string) => call<DoeDto>("GET", `/doe/${encodeURIComponent(id)}`),

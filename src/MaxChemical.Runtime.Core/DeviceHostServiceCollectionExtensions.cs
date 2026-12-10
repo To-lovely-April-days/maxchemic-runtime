@@ -82,6 +82,10 @@ public static class DeviceHostServiceCollectionExtensions
         services.Configure<Doe.DoeOptions>(configuration.GetSection(Doe.DoeOptions.Section));
         services.AddSingleton<Doe.DoeService>();
         services.AddHostedService(sp => sp.GetRequiredService<Doe.DoeService>());
+        // 小桐（设置里选模型、填密钥；ISecretProtector 由 Runtime 注册）
+        services.Configure<Assistant.AssistantOptions>(configuration.GetSection(Assistant.AssistantOptions.Section));
+        services.AddSingleton(_ => Assistant.ChatProviders.Default(new HttpClient { Timeout = Timeout.InfiniteTimeSpan }));
+        services.AddSingleton<Assistant.AssistantService>();
 
         // 账号、登录、签名和审计记录（架构 4.10）
         services.Configure<Audit.AuditOptions>(configuration.GetSection(Audit.AuditOptions.Section));
