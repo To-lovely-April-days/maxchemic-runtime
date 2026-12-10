@@ -157,7 +157,9 @@ public sealed record LogNode(string NodeId, string DisplayName, ErrorPolicy? OnE
 /// 发通知（新设计器加的，旧程序打不开）：按设置 · 通知里的地方发一条。Title / Text 里 ${变量} 换成当时的值。
 /// Level：info / warning / critical（critical 夜里也发）。发不出去不让流程停下：结果写进这一步的输出。
 /// </summary>
-public sealed record NotifyNode(string NodeId, string DisplayName, ErrorPolicy? OnError, string Title, string? Text, string Level, IReadOnlyList<string> ChannelIds)
+public sealed record NotifyNode(string NodeId, string DisplayName, ErrorPolicy? OnError, string Title, string? Text, string Level, IReadOnlyList<string> ChannelIds,
+    // 也发给这几个人（账号 ID）：设置 · 通知里选好的群机器人 @ 他的手机号、邮箱发给他
+    IReadOnlyList<string>? UserIds = null)
     : FlowNode(NodeId, DisplayName, OnError);
 
 public enum ConditionOperator

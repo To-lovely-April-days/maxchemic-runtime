@@ -104,7 +104,12 @@ public static class DeviceHostServiceCollectionExtensions
             sp.GetRequiredService<Doe.DoeService>(), sp.GetRequiredService<Projects.FlowReviewStore>(), sp.GetRequiredService<Projects.ProjectStore>(),
             () => sp.GetRequiredService<Settings.SystemSettingsStore>().StationName,
             sp.GetRequiredService<Notify.INotifySender>(), sp.GetRequiredService<Assistant.ISecretProtector>(), sp.GetRequiredService<TimeProvider>(),
-            sp.GetRequiredService<IOptionsMonitor<Notify.NotifyOptions>>(), sp.GetRequiredService<ILogger<Notify.NotificationService>>()));
+            sp.GetRequiredService<IOptionsMonitor<Notify.NotifyOptions>>(), sp.GetRequiredService<ILogger<Notify.NotificationService>>())
+        {
+            // 发给人：按账号找名字、手机号、邮箱（用的时候才取账号服务，免得启动时互相等）
+            FindUser = id => sp.GetRequiredService<Accounts.AccountService>().GetUser(id) is { Disabled: false } u
+                ? (Accounts.AccountService.DisplayName(u), u.Phone, u.Email) : null,
+        });
         services.AddHostedService(sp => sp.GetRequiredService<Notify.NotificationService>());
 
         // 账号、登录、签名和审计记录（架构 4.10）

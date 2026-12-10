@@ -447,9 +447,10 @@ public sealed class FlowCompiler
         var level = Values.Str(props, "Level", "info") ?? "info";
         if (!NotifyLevels.Contains(level)) { ctx.Warning(id, name, $"不认识的级别「{level}」，按普通的发"); level = "info"; }
         var channels = Values.ToStringList(props.TryGetValue("ChannelIds", out var c) ? c : null).Where(x => x.Length > 0).Distinct().ToList();
-        if (channels.Count == 0) ctx.Warning(id, name, "「发通知」没选发到哪：这一步不会发出去");
+        var users = Values.ToStringList(props.TryGetValue("UserIds", out var u) ? u : null).Where(x => x.Length > 0).Distinct().Take(50).ToList();
+        if (channels.Count == 0 && users.Count == 0) ctx.Warning(id, name, "「发通知」没选发到哪、也没选发给谁：这一步不会发出去");
         var text = Values.Str(props, "Text", "")?.Trim();
-        return new NotifyNode(id, name, policy, title, string.IsNullOrEmpty(text) ? null : text, level, channels);
+        return new NotifyNode(id, name, policy, title, string.IsNullOrEmpty(text) ? null : text, level, channels, users);
     }
 
     private SetVariableNode? CompileSetVariable(Dictionary<string, object?> props, Ctx ctx, string id, string name, ErrorPolicy? policy)

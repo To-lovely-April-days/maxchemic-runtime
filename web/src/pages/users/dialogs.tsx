@@ -94,6 +94,7 @@ export function AddUserDialog({ onClose, onChanged }: { onClose: () => void; onC
   const [no, setNo] = useState("");
   const [dept, setDept] = useState("");
   const [phone, setPhone] = useState("");
+  const [email, setEmail] = useState("");
   const [role, setRole] = useState<UserRole>("Operator");
   const [remote, setRemote] = useState(false);
   const [tried, setTried] = useState(false);
@@ -107,7 +108,7 @@ export function AddUserDialog({ onClose, onChanged }: { onClose: () => void; onC
     if (!ok) return;
     let res: OneTimePasswordDto | null = null;
     await s.submit(async (sig) => {
-      res = await api.createUser({ name: name.trim(), shortName: short.trim() || null, employeeNo: no.trim(), department: dept.trim() || null, phone: phone.trim() || null, role, allowRemote: remote }, sig);
+      res = await api.createUser({ name: name.trim(), shortName: short.trim() || null, employeeNo: no.trim(), department: dept.trim() || null, phone: phone.trim() || null, role, allowRemote: remote, email: email.trim() || null }, sig);
     }, () => {
       if (!res) return;
       onChanged((res as OneTimePasswordDto).user);
@@ -128,6 +129,8 @@ export function AddUserDialog({ onClose, onChanged }: { onClose: () => void; onC
           <div><Label text="部门" note="选填" /><TextBox value={dept} onChange={setDept} label="部门" /></div>
           <div><Label text="手机" note="选填" /><TextBox value={phone} onChange={setPhone} label="手机" mono /></div>
         </div>
+        <Label text="邮箱" note="选填 · 通知发给这个人时用（手机号用来在群里 @ 他）" />
+        <TextBox value={email} onChange={setEmail} label="邮箱" mono placeholder="name@example.com" />
         <Label text="角色" />
         <Seg value={role} options={ROLE_OPTIONS} onPick={setRole} />
         <div style={css("font-size: 11.5px; color: var(--muted); margin-top: 4px")}>{tt(ROLE_TEXT[role])}</div>
@@ -165,13 +168,14 @@ export function EditUserDialog({ user, onClose, onChanged }: { user: UserDto; on
   const [short, setShort] = useState(user.shortName ?? "");
   const [dept, setDept] = useState(user.department ?? "");
   const [phone, setPhone] = useState(user.phone ?? "");
+  const [email, setEmail] = useState(user.email ?? "");
   const [remote, setRemote] = useState(user.allowRemote);
   if (!me) return null;
   const ok = !!name.trim() && !!s.password && !s.busy;
   const go = async () => {
     if (!ok) return;
     let res: UserDto | null = null;
-    await s.submit(async (sig) => { res = await api.updateUser(user.id, { name: name.trim(), shortName: short.trim() || null, department: dept.trim() || null, phone: phone.trim() || null, allowRemote: remote }, sig); }, () => {
+    await s.submit(async (sig) => { res = await api.updateUser(user.id, { name: name.trim(), shortName: short.trim() || null, department: dept.trim() || null, phone: phone.trim() || null, allowRemote: remote, email: email.trim() }, sig); }, () => {
       if (res) onChanged(res);
       onClose();
     });
@@ -186,6 +190,8 @@ export function EditUserDialog({ user, onClose, onChanged }: { user: UserDto; on
           <div><Label text="部门" note="选填" /><TextBox value={dept} onChange={setDept} label="部门" /></div>
           <div><Label text="手机" note="选填" /><TextBox value={phone} onChange={setPhone} label="手机" mono /></div>
         </div>
+        <Label text="邮箱" note="选填 · 通知发给这个人时用（手机号用来在群里 @ 他）" />
+        <TextBox value={email} onChange={setEmail} label="邮箱" mono placeholder="name@example.com" />
         <Label text="在哪能用" />
         <div>
           <Check on disabled title="现场工作站总是能用">{tt("现场工作站")}</Check>

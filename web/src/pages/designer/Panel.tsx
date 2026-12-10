@@ -3,7 +3,7 @@ import { api } from "../../api/rest";
 import { css } from "../../design/css";
 import { t as tt } from "../../i18n";
 import { deviceIcon, deviceImage } from "../../app/deviceImages";
-import type { CommandParameterDto, NotifyChannelBriefDto } from "../../api/types";
+import type { CommandParameterDto, NotifyChannelBriefDto, NotifyPersonDto } from "../../api/types";
 import { combineOf, moreConds, policyOf, props, setParam, setPolicy, setProps, setTimeLimit, str, timeLimitOf, walk, waitMode, type EditNode, type MoreCond, type Policy, type Raw } from "../../flow/archive";
 import {
   cleanVar, commandOf, deviceName, deviceOf, isExpr, mentions, nodeId, OPS, overrides, suggestions, symbolOf, TIME_UNITS, title, whoDoes, type Ctx,
@@ -722,7 +722,9 @@ function NotifyPanel({ node, change }: { node: EditNode; change: Change }) {
   const chosen = notifyChannels(node);
   const [chs, setChs] = useState<NotifyChannelBriefDto[] | null>(null);
   const [err, setErr] = useState<string | null>(null);
-  useEffect(() => { api.notifyChannelsBrief().then(setChs, (e: Error) => setErr(e.message)); }, []);
+  const [folks, setFolks] = useState<NotifyPersonDto[] | null>(null);
+  useEffect(() => { api.notifyChannelsBrief().then(setChs, (e: Error) => setErr(e.message)); api.notifyPeople().then(setFolks, () => setFolks([])); }, []);
+  const users = Array.isArray(p.UserIds) ? (p.UserIds as unknown[]).map(String) : [];
   const set = (q: Raw, key?: string) => change((n) => setProps(n, q), key);
   const missing = chs ? chosen.filter((id) => !chs.some((c) => c.id === id)) : [];
   return (
@@ -746,6 +748,21 @@ function NotifyPanel({ node, change }: { node: EditNode; change: Change }) {
           </Check>
         );
       })}
+      <Label hint={tt("· 设置 · 通知里选的群 @ 他、发到他的邮箱")}>{tt("也发给谁")}</Label>
+      {!folks ? <Hint>{tt("在读…")}</Hint> : null}
+      <div style={css("max-height: 160px; overflow: auto")}>
+        {folks ? users.filter((id) => !folks.some((u) => u.id === id)).map((id) => (
+          <Check key={id} on onChange={() => set({ UserIds: users.filter((x) => x !== id) })} sub={tt("这个账号停用了或者删了，收不到：点一下拿掉")}>
+            {tt("（停用的账号）")}
+          </Check>
+        )) : null}
+        {folks?.map((u) => (
+          <Check key={u.id} on={users.includes(u.id)} sub={u.hasPhone || u.hasEmail ? undefined : tt("账号里没有手机号和邮箱，收不到")}
+            onChange={(v) => set({ UserIds: v ? [...users, u.id] : users.filter((x) => x !== u.id) })}>
+            {u.name}
+          </Check>
+        ))}
+      </div>
       {missing.length ? (
         <Hint color="var(--amber-deep)">
           {tt(`有 ${missing.length} 个选过的地方已经被删了，发不过去。`)}

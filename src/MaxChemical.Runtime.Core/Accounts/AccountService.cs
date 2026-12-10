@@ -371,6 +371,7 @@ public sealed class AccountService : BackgroundService
         lock (_lock)
         {
             var u = NewUser(r.Name, r.ShortName, r.EmployeeNo, r.Department, r.Phone, r.Role, r.AllowRemote);
+            u.Email = CheckEmail(r.Email);
             var otp = PasswordHasher.OneTimePassword();
             u.PasswordHash = PasswordHasher.Hash(otp, O.PasswordIterations);
             u.MustChangePassword = true;
@@ -398,6 +399,7 @@ public sealed class AccountService : BackgroundService
             u.ShortName = Clean(r.ShortName);
             u.Department = Clean(r.Department);
             u.Phone = Clean(r.Phone);
+            if (r.Email != null) u.Email = CheckEmail(r.Email);   // null：不改（旧的界面不带这一项）；""：清掉
             u.AllowRemote = r.AllowRemote;
             ended = r.AllowRemote ? new() : _sessions.Values.Where(s => s.UserId == u.Id && !s.IsField).Select(s => s.Id).ToList();
             SaveUsers();
@@ -563,6 +565,14 @@ public sealed class AccountService : BackgroundService
 
     private static string? Clean(string? s) => string.IsNullOrWhiteSpace(s) ? null : s.Trim();
 
+    private static string? CheckEmail(string? s)
+    {
+        var e = Clean(s);
+        if (e == null) return null;
+        if (e.Length > 200 || e.Contains(' ') || !System.Net.Mail.MailAddress.TryCreate(e, out var a) || a.Address != e) throw Bad("email-bad", $"「{(e.Length > 40 ? e[..40] + "…" : e)}」不像邮箱地址");
+        return e;
+    }
+
     private static AuthException Bad(string code, string message, int status = 400) => new(status, code, "做不了", message);
 
     // ================= 实时连接（算「在线」，作废时通知） =================
@@ -671,7 +681,7 @@ public sealed class AccountService : BackgroundService
         var live = _sessions.Values.Where(s => s.UserId == u.Id && now < s.ExpiresAt && (connected.Contains(s.Id) || now - s.LastSeen < OnlineWindow)).ToList();
         return new UserDto(u.Id, u.Name, u.ShortName, u.EmployeeNo, u.Department, u.Phone, u.Role, u.RoleUntil, u.RevertTo, u.AllowRemote,
             u.SignHash != null, u.MustChangePassword, u.Disabled, u.DisabledAt, u.DisabledBy, u.DisableReason, u.DisableAt,
-            u.LastLoginAt, u.LastLoginWhere, live.Count > 0, live.Select(s => s.IsField ? AuditLog.Field : s.Ip).Distinct().ToList(), u.CreatedAt);
+            u.LastLoginAt, u.LastLoginWhere, live.Count > 0, live.Select(s => s.IsField ? AuditLog.Field : s.Ip).Distinct().ToList(), u.CreatedAt, u.Email);
     }
 
     private static string PathOf(string file) => Path.IsPathRooted(file) ? file : Path.Combine(AppContext.BaseDirectory, file);
@@ -761,6 +771,7 @@ public sealed class AccountService : BackgroundService
         public string EmployeeNo { get; set; } = "";
         public string? Department { get; set; }
         public string? Phone { get; set; }
+        public string? Email { get; set; }
         public UserRole Role { get; set; }
         public DateTimeOffset? RoleUntil { get; set; }
         public UserRole? RevertTo { get; set; }

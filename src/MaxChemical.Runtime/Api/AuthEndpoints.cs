@@ -108,6 +108,7 @@ public static class AuthEndpoints
                 if (before.ShortName != after.ShortName) changes.Add($"称呼 {before.ShortName ?? "无"} → {after.ShortName ?? "无"}");
                 if (before.Department != after.Department) changes.Add($"部门 {before.Department ?? "无"} → {after.Department ?? "无"}");
                 if (before.Phone != after.Phone) changes.Add("改了手机号");
+                if (before.Email != after.Email) changes.Add("改了邮箱");
                 if (before.AllowRemote != after.AllowRemote) changes.Add(after.AllowRemote ? "办公室电脑能用了" : "办公室电脑不能用了");
                 http.Change(changes.Count == 0 ? "没有变化" : string.Join("；", changes));
                 return after;

@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { api } from "../../api/rest";
-import type { NotifyChannelDto, NotifyKind, NotifyQuietDto, NotifySettingsDto, NotifyTestResultDto } from "../../api/types";
+import type { NotifyChannelDto, NotifyKind, NotifyPeopleDto, NotifyQuietDto, NotifySettingsDto, NotifyTestResultDto } from "../../api/types";
 import { whenAt } from "../../app/format";
 import { Body, ErrLine, Foot, Head, Label, Modal, Note, TextBox } from "../../app/dialog";
 import { can, P, roleWhy, useMe } from "../../app/permissions";
@@ -40,6 +40,8 @@ export function Notify() {
   const [s, setS] = useState<NotifySettingsDto | null>(null);
   const [rules, setRules] = useState<Record<string, string[]>>({});
   const [quiet, setQuiet] = useState<NotifyQuietDto>({ enabled: false, start: "22:00", end: "07:00", weekend: false });
+  const [people, setPeople] = useState<NotifyPeopleDto>({ robotId: null, emailId: null });
+  const [reviewToPeople, setReviewToPeople] = useState(false);
   const [dirty, setDirty] = useState(false);
   const [err, setErr] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -50,6 +52,8 @@ export function Notify() {
     setS(x);
     setRules(Object.fromEntries(x.rules.map((r) => [r.event, r.channelIds])));
     setQuiet(x.quiet);
+    setPeople(x.people ?? { robotId: null, emailId: null });
+    setReviewToPeople(!!x.rules.find((r) => r.event === "review")?.toPeople);
     setDirty(false);
   }, []);
   const load = useCallback(() => { api.notifySettings().then((x) => { take(x); setErr(null); }, (e: Error) => setErr(e.message)); }, [take]);
@@ -79,7 +83,7 @@ export function Notify() {
   const save = async () => {
     setBusy(true);
     setErr(null);
-    try { take(await api.saveNotifyRules(EVENTS.map((e) => ({ event: e.id, channelIds: rules[e.id] ?? [] })), quiet)); }
+    try { take(await api.saveNotifyRules(EVENTS.map((e) => ({ event: e.id, channelIds: rules[e.id] ?? [], toPeople: e.id === "review" && reviewToPeople })), quiet, people)); }
     catch (e) { setErr((e as Error).message); } finally { setBusy(false); }
   };
   const test = async (id: string) => {
@@ -190,6 +194,30 @@ export function Notify() {
             ))}
           </div>
         ) : null}
+      </Section>
+
+      <Section title="发给人" note={tt("账号里填了手机号、邮箱的人才收得到（在「账号」里填）")}>
+        <Row name="在哪个群里 @ 他" sub={tt("企业微信、钉钉群机器人按手机号 @；飞书的按手机号 @ 不了")}>
+          <select value={people.robotId ?? ""} disabled={!!why} aria-label={tt("在哪个群里 @ 他")} onChange={(e) => { setPeople({ ...people, robotId: e.target.value || null }); setDirty(true); }}
+            style={css("height: 34px; border-radius: 8px; border: 1px solid var(--edge); background: #fff; padding: 0 8px; font-size: 13px; min-width: 220px")}>
+            <option value="">{tt("不在群里 @")}</option>
+            {channels.filter((c) => c.kind === "wecom" || c.kind === "dingtalk").map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
+          </select>
+        </Row>
+        <Row name="用哪个邮箱发给他" sub={tt("用这个邮件的服务器发到他自己的邮箱")}>
+          <select value={people.emailId ?? ""} disabled={!!why} aria-label={tt("用哪个邮箱发给他")} onChange={(e) => { setPeople({ ...people, emailId: e.target.value || null }); setDirty(true); }}
+            style={css("height: 34px; border-radius: 8px; border: 1px solid var(--edge); background: #fff; padding: 0 8px; font-size: 13px; min-width: 220px")}>
+            <option value="">{tt("不发邮件")}</option>
+            {channels.filter((c) => c.kind === "email").map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
+          </select>
+        </Row>
+        <Row name="流程审核也发给有关的人" sub={tt("提交了 → 交给的审核人（交给「谁都行」的不单独发，只发到上面勾的群）；退回、发布了 → 起草的人")}>
+          <label style={css("display: inline-flex; align-items: center; gap: 6px; font-size: 13px")}>
+            <input type="checkbox" checked={reviewToPeople} disabled={!!why || (!people.robotId && !people.emailId)} onChange={(e) => { setReviewToPeople(e.target.checked); setDirty(true); }} style={css("accent-color: var(--text)")} />
+            {tt(!people.robotId && !people.emailId ? "先在上面选在哪 @ 他或者用哪个邮箱" : "发给他")}
+          </label>
+        </Row>
+        <div className="muted" style={css("font-size: 12px; margin-top: 6px")}>{tt("流程里的「发通知」也可以选发给谁。夜里（下面）不是严重的同样攒到早上。")}</div>
       </Section>
 
       <Section title="夜里" note={s?.held ? tt(`现在攒着 ${s.held} 条，夜里一过发一条汇总`) : tt("只发严重报警，别的攒着，夜里一过发一条汇总")}>

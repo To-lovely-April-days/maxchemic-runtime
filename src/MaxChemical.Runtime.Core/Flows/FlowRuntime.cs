@@ -1001,4 +1001,4 @@ public sealed class FlowRuntime : IRunObserver, IFlowRunControl
 }
 
 /// <summary>流程里的一条通知：哪次运行、哪一步、标题和几行字、级别、发到哪几个地方。</summary>
-public sealed record FlowNotice(string RunId, string FlowName, string NodeId, string Title, IReadOnlyList<string> Lines, string Level, IReadOnlyList<string> ChannelIds, bool Simulation = false);
+public sealed record FlowNotice(string RunId, string FlowName, string NodeId, string Title, IReadOnlyList<string> Lines, string Level, IReadOnlyList<string> ChannelIds, bool Simulation = false, IReadOnlyList<string>? UserIds = null);

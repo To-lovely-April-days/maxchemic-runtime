@@ -219,6 +219,70 @@ public class NotifyTests
         Assert.Contains(bad.Diagnostics, d => d.Severity == FlowDiagnosticSeverity.Error && d.Message.Contains("没写记什么"));
     }
 
+    [Fact]
+    public async Task Send_to_people()
+    {
+        await using var h = new Harness();
+        h.Devices.Add("pump1").Command("Start");
+        var alarms = new AlarmService(h.Tags, new NoDevices(), h.Runtime, h.Time,
+            new TestOptions<AlarmOptions>(new AlarmOptions { File = Path.Combine(h.Dir, "alarms.json"), RulesFile = Path.Combine(h.Dir, "rules.json") }), NullLogger<AlarmService>.Instance);
+        var projects = new ProjectStore(new TestOptions<ProjectOptions>(new ProjectOptions { Folder = Path.Combine(h.Dir, "projects") }), NullLogger<ProjectStore>.Instance);
+        var reviews = new FlowReviewStore(projects, h.Time, NullLogger<FlowReviewStore>.Instance);
+        var fake = new Fake();
+        var s = new NotificationService(alarms, h.Interactions, h.Runtime, null, reviews, projects, () => "1 号工作站", fake, new Rot(), h.Time,
+            new TestOptions<NotifyOptions>(new NotifyOptions { File = Path.Combine(h.Dir, "notify.json"), RetrySeconds = new[] { 0 } }), NullLogger<NotificationService>.Instance)
+        {
+            FindUser = id => id switch { "u-li" => ("李娜", "13800000001", "lina@example.com"), "u-zhang" => ("张伟", "13800000002", null), "u-wang" => ("王磊", null, null), _ => null },
+        };
+        var wx = s.SaveChannel(new SaveNotifyChannelRequest(null, "wecom", "实验群", true, "https://qyapi.weixin.qq.com/cgi-bin/webhook/send?key=k-0001", null, "all", null, null, false, null, null, null, null), "管理员");
+        var mail = s.SaveChannel(new SaveNotifyChannelRequest(null, "email", "值班邮箱", true, null, null, null, "smtp.example.com", 587, true, null, null, "robot@example.com", new[] { "duty@example.com" }), "管理员");
+        var fs = s.SaveChannel(new SaveNotifyChannelRequest(null, "feishu", "飞书群", true, "https://open.feishu.cn/open-apis/bot/v2/hook/x1234567", null, null, null, null, false, null, null, null, null), "管理员");
+        var rules = s.Settings().Rules;
+        Assert.Throws<FlowRuntimeException>(() => s.SaveRules(new SaveNotifyRulesRequest(rules, new NotifyQuietDto(false, "22:00", "07:00", false), new NotifyPeopleDto(fs.Id, null)), "管理员"));   // 飞书 @ 不了手机号
+        s.SaveRules(new SaveNotifyRulesRequest(rules, new NotifyQuietDto(false, "22:00", "07:00", false), new NotifyPeopleDto(wx.Id, mail.Id)), "管理员");
+        var outputs = new Dictionary<string, IReadOnlyDictionary<string, object?>?>();
+        h.Runtime.NodeStatusChanged += (_, e) => { if (e.Status == NodeRunStatus.Succeeded) lock (outputs) outputs[e.NodeId] = e.Outputs; };
+        await h.DeployAsync(Project(new[] { "pump1" },
+            Logic("n", "Notify", new() { ["Title"] = "取样", ["ChannelIds"] = Array.Empty<string>(), ["UserIds"] = new[] { "u-li", "u-zhang", "u-wang" } })));
+        await s.StartAsync(CancellationToken.None);
+        try
+        {
+            await h.StartAsync();
+            await h.WaitEndAsync();
+            var result = (string)outputs["n"]!["结果"]!;
+            Assert.Contains("发给李娜", result);
+            Assert.Contains("王磊的账号里没有手机号、邮箱", result);
+            await Until(() => fake.Count == 2);
+            Assert.Equal("13800000001,13800000002", fake.Sent.Single(x => x.Ch.Kind == "wecom").Ch.Mention);   // 群里一条，@ 这几个人（不 @ 群里原来设的人）
+            Assert.Equal(new[] { "lina@example.com" }, fake.Sent.Single(x => x.Ch.Kind == "email").Ch.To);
+
+            // 夜里：攒着，早上给他发一条汇总
+            s.SaveRules(new SaveNotifyRulesRequest(rules, new NotifyQuietDto(true, "07:00", "09:00", false), null), "管理员");
+            Assert.Equal(wx.Id, s.Settings().People.RobotId);                                  // 没传就照旧
+            await h.StartAsync();
+            await h.WaitEndAsync();
+            Assert.Equal(1, s.Settings().Held);
+            h.Time.Advance(TimeSpan.FromHours(2));
+            s.Tick();
+            await Until(() => fake.Count == 5);                                               // 每个人一条：李娜群里 + 邮件，张伟群里
+            Assert.Contains(fake.Sent.Skip(2), x => x.Msg.Title.Contains("给你的") && x.Ch.Kind == "email");
+
+            // 发给人用的群改成了飞书：不再用它发给人
+            s.SaveChannel(new SaveNotifyChannelRequest(wx.Id, "feishu", "实验群", true, "https://open.feishu.cn/open-apis/bot/v2/hook/x7654321", null, null, null, null, false, null, null, null, null), "管理员");
+            Assert.Null(s.Settings().People.RobotId);
+            Assert.Equal(mail.Id, s.Settings().People.EmailId);
+
+            // 删掉发给人用的那个地方：不再发给人
+            s.DeleteChannel(mail.Id, "管理员");
+            Assert.Null(s.Settings().People.EmailId);
+        }
+        finally
+        {
+            await s.StopAsync(CancellationToken.None);
+            s.Dispose();
+        }
+    }
+
     [Theory]
     [InlineData("22:00", "07:00", 23, true)]
     [InlineData("22:00", "07:00", 6, true)]

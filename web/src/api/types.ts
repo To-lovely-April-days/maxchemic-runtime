@@ -158,6 +158,7 @@ export type UserDto = {
   role: UserRole; roleUntil: string | null; revertTo: UserRole | null; allowRemote: boolean; signPasswordSet: boolean;
   mustChangePassword: boolean; disabled: boolean; disabledAt: string | null; disabledBy: string | null; disableReason: string | null;
   disableAt: string | null; lastLoginAt: string | null; lastLoginWhere: string | null; online: boolean; onlineWhere: string[]; createdAt: string;
+  email?: string | null;
 };
 export type AuthStatusDto = { needsSetup: boolean; isField: boolean; minPasswordLength: number; station: string };
 export type SetupRequest = { name: string; shortName?: string | null; employeeNo: string; department?: string | null; password: string; allowRemote?: boolean };
@@ -174,8 +175,8 @@ export type PermissionRowDto = {
   where: "any" | "control" | "field"; sign: boolean; reason: boolean;
 };
 export type PermissionMatrixDto = { rows: PermissionRowDto[]; roleNames: Record<UserRole, string> };
-export type CreateUserRequest = { name: string; shortName?: string | null; employeeNo: string; department?: string | null; phone?: string | null; role: UserRole; allowRemote: boolean };
-export type UpdateUserRequest = { name: string; shortName?: string | null; department?: string | null; phone?: string | null; allowRemote: boolean };
+export type CreateUserRequest = { name: string; shortName?: string | null; employeeNo: string; department?: string | null; phone?: string | null; role: UserRole; allowRemote: boolean; email?: string | null };
+export type UpdateUserRequest = { name: string; shortName?: string | null; department?: string | null; phone?: string | null; allowRemote: boolean; email?: string | null };
 /** 一次性密码只在这里出现一次 */
 export type OneTimePasswordDto = { user: UserDto; oneTimePassword: string | null; expiresAt: string | null };
 
@@ -395,10 +396,12 @@ export type SaveNotifyChannel = {
   id: string | null; kind: NotifyKind; name: string; enabled: boolean; url: string | null; signSecret: string | null; mention: string | null;
   smtpHost: string | null; smtpPort: number | null; smtpStartTls: boolean; smtpUser: string | null; password: string | null; from: string | null; to: string[] | null;
 };
-export type NotifyRuleDto = { event: string; channelIds: string[] };
+export type NotifyRuleDto = { event: string; channelIds: string[]; toPeople?: boolean };
 export type NotifyQuietDto = { enabled: boolean; start: string; end: string; weekend: boolean };
 export type NotifyLogDto = { at: string; event: string; channelId: string; channelName: string; title: string; ok: boolean; error: string | null; tries: number };
-export type NotifySettingsDto = { channels: NotifyChannelDto[]; rules: NotifyRuleDto[]; quiet: NotifyQuietDto; held: number; recent: NotifyLogDto[]; updatedBy: string | null; updatedAt: string | null };
+export type NotifyPeopleDto = { robotId: string | null; emailId: string | null };
+export type NotifyPersonDto = { id: string; name: string; hasPhone: boolean; hasEmail: boolean };
+export type NotifySettingsDto = { channels: NotifyChannelDto[]; rules: NotifyRuleDto[]; quiet: NotifyQuietDto; people: NotifyPeopleDto; held: number; recent: NotifyLogDto[]; updatedBy: string | null; updatedAt: string | null };
 export type NotifyTestResultDto = { ok: boolean; text: string };
 
 // 小桐 · 帮你写流程（画板 XtFlow）

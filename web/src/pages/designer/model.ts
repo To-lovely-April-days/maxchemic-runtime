@@ -299,7 +299,9 @@ export function summary(ctx: Ctx, n: EditNode): Part[] {
     case "notify": {
       const t = str(p.Title).trim();
       const k = notifyChannels(n).length;
-      return [{ text: t ? `「${t}」→ ${k ? `${k} 个地方` : "还没选发到哪"}` : "还没写标题", muted: !t || !k }];
+      const u = Array.isArray(p.UserIds) ? (p.UserIds as unknown[]).length : 0;
+      const to = [k ? `${k} 个地方` : "", u ? `${u} 个人` : ""].filter(Boolean).join("、");
+      return [{ text: t ? `「${t}」→ ${to || "还没选发到哪"}` : "还没写标题", muted: !t || !to }];
     }
     default:
       return [{ text: `存档里的类型「${str(n.raw.LogicCommandType || n.raw.CommandType)}」这里不认识`, muted: true }];

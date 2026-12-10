@@ -105,6 +105,7 @@ public sealed class NotificationService : BackgroundService
         public List<NotifyRuleDto> Rules { get; set; } = new();
         public NotifyQuietDto Quiet { get; set; } = new(false, "22:00", "07:00", false);
         public List<HeldItem> Held { get; set; } = new();
+        public NotifyPeopleDto People { get; set; } = new(null, null);
         public string? UpdatedBy { get; set; }
         public DateTimeOffset? UpdatedAt { get; set; }
     }
@@ -130,8 +131,14 @@ public sealed class NotificationService : BackgroundService
         public DateTimeOffset? UpdatedAt { get; set; }
     }
 
-    /// <summary>夜里攒着的一条：发到哪几个地方。</summary>
-    public sealed record HeldItem(string Event, string Title, DateTimeOffset At, IReadOnlyList<string> ChannelIds);
+    /// <summary>夜里攒着的一条：发到哪几个地方、哪几个人。</summary>
+    public sealed record HeldItem(string Event, string Title, DateTimeOffset At, IReadOnlyList<string> ChannelIds, IReadOnlyList<string>? UserIds = null);
+
+    /// <summary>发给一个人：@ 他的手机号（群机器人）或者发到他的邮箱。</summary>
+    private sealed record Person(string UserId, string Name, string? Phone, string? Email);
+
+    /// <summary>按账号 ID 找人（名字、手机号、邮箱；停用的返回 null）。Runtime 启动时接上账号。</summary>
+    public Func<string, (string Name, string? Phone, string? Email)?>? FindUser { get; set; }
 
     private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web) { WriteIndented = true };
 
@@ -141,7 +148,7 @@ public sealed class NotificationService : BackgroundService
         {
             var d = Load();
             return new NotifySettingsDto(d.Channels.Select(ToDto).ToList(), Events.Select(e => d.Rules.FirstOrDefault(r => r.Event == e) ?? new NotifyRuleDto(e, Array.Empty<string>())).ToList(),
-                d.Quiet, d.Held.Count, _recent.AsEnumerable().Reverse().ToList(), d.UpdatedBy, d.UpdatedAt);
+                d.Quiet, d.People, d.Held.Count, _recent.AsEnumerable().Reverse().ToList(), d.UpdatedBy, d.UpdatedAt);
         }
     }
 
@@ -222,7 +229,11 @@ public sealed class NotificationService : BackgroundService
             }
             var list = d.Channels.Select(x => x.Id == c.Id ? c : x).ToList();
             if (old == null) list.Add(c);
-            Save(new Data { Channels = list, Rules = d.Rules, Quiet = d.Quiet, Held = d.Held, UpdatedBy = by, UpdatedAt = _time.GetLocalNow() });
+            // 发给人用的那个地方改了发法、不合用了：不再用它发给人
+            var people = new NotifyPeopleDto(
+                d.People.RobotId == c.Id && c.Kind is not ("wecom" or "dingtalk") ? null : d.People.RobotId,
+                d.People.EmailId == c.Id && c.Kind != "email" ? null : d.People.EmailId);
+            Save(new Data { People = people, Channels = list, Rules = d.Rules, Quiet = d.Quiet, Held = d.Held, UpdatedBy = by, UpdatedAt = _time.GetLocalNow() });
             return ToDto(c);
         }
     }
@@ -235,10 +246,12 @@ public sealed class NotificationService : BackgroundService
             var c = d.Channels.FirstOrDefault(x => x.Id == id) ?? throw FlowRuntimeException.NotFound("没有这个地方");
             Save(new Data
             {
+                // 发给人用的那个地方被删了：不再发给人（设置里重新选）
+                People = new NotifyPeopleDto(d.People.RobotId == id ? null : d.People.RobotId, d.People.EmailId == id ? null : d.People.EmailId),
                 Channels = d.Channels.Where(x => x.Id != id).ToList(),
                 Rules = d.Rules.Select(r => r with { ChannelIds = r.ChannelIds.Where(x => x != id).ToList() }).ToList(),
                 Quiet = d.Quiet,
-                Held = d.Held.Select(h => h with { ChannelIds = h.ChannelIds.Where(x => x != id).ToList() }).Where(h => h.ChannelIds.Count > 0).ToList(),
+                Held = d.Held.Select(h => h with { ChannelIds = h.ChannelIds.Where(x => x != id).ToList() }).Where(h => h.ChannelIds.Count > 0 || h.UserIds is { Count: > 0 }).ToList(),
                 UpdatedBy = by, UpdatedAt = _time.GetLocalNow(),
             });
             return ToDto(c);
@@ -261,10 +274,16 @@ public sealed class NotificationService : BackgroundService
                 if (rules.Any(x => x.Event == rule.Event)) throw FlowRuntimeException.BadRequest("同一种事写了两遍");
                 var chs = (rule.ChannelIds ?? Array.Empty<string>()).Distinct().ToList();
                 if (chs.FirstOrDefault(x => !ids.Contains(x)) != null) throw FlowRuntimeException.Conflict("有一个地方已经被删了，刷新一下再存");
-                rules.Add(new NotifyRuleDto(rule.Event, chs));
+                // 「也发给有关的人」现在只有流程审核有
+                rules.Add(new NotifyRuleDto(rule.Event, chs, rule.Event == "review" && rule.ToPeople));
             }
+            var people = r.People ?? d.People;
+            if (people.RobotId is { } rid && d.Channels.FirstOrDefault(c => c.Id == rid) is not { Kind: "wecom" or "dingtalk" })
+                throw FlowRuntimeException.BadRequest("发给人用的群机器人要是企业微信或钉钉（飞书机器人按手机号 @ 不了人）");
+            if (people.EmailId is { } eid && d.Channels.FirstOrDefault(c => c.Id == eid) is not { Kind: "email" })
+                throw FlowRuntimeException.BadRequest("发给人用的邮件要选一个「邮件」");
             var quiet = new NotifyQuietDto(q.Enabled, s.ToString("hh\\:mm", CultureInfo.InvariantCulture), e.ToString("hh\\:mm", CultureInfo.InvariantCulture), q.Weekend);
-            Save(new Data { Channels = d.Channels, Rules = rules, Quiet = quiet, Held = d.Held, UpdatedBy = by, UpdatedAt = _time.GetLocalNow() });
+            Save(new Data { People = people, Channels = d.Channels, Rules = rules, Quiet = quiet, Held = d.Held, UpdatedBy = by, UpdatedAt = _time.GetLocalNow() });
         }
         _work.Writer.TryWrite(_ => { Tick(); return Task.CompletedTask; });   // 关了夜里：攒着的马上发
         return Settings();
@@ -373,15 +392,69 @@ public sealed class NotificationService : BackgroundService
         }
     }
 
-    private void OnReview(string projectId, string text)
+    private void OnReview(string projectId, string text, IReadOnlyList<string> people)
     {
         // 在审核的锁里：只排队
         _work.Writer.TryWrite(_ =>
         {
             var name = _projects.List(null).FirstOrDefault(p => p.Id == projectId)?.Name ?? projectId;
             Raise("review", $"review:{projectId}:{text}", $"流程审核：{name}", new[] { text }, "info");
+            bool toPeople;
+            lock (_gate)
+            {
+                try { toPeople = Load().Rules.FirstOrDefault(r => r.Event == "review")?.ToPeople == true; }
+                catch (FlowRuntimeException) { toPeople = false; }
+            }
+            if (toPeople && people.Count > 0)
+                SendToPeople(people, new NotifyMessage("review", $"流程审核：{name}", new[] { text }, "info", _time.GetLocalNow(), _station()));
             return Task.CompletedTask;
         });
+    }
+
+    /// <summary>
+    /// 发给这几个人：设置里选的群机器人 @ 他的手机号、选的邮件发到他的邮箱（两样都有就都发）。夜里不是严重的攒着。
+    /// 返回一句话（发给了谁、谁收不到为什么）。
+    /// </summary>
+    private string SendToPeople(IReadOnlyList<string> userIds, NotifyMessage msg)
+    {
+        var now = _time.GetLocalNow();
+        var sends = new List<(string ChannelId, Person P)>();
+        var notes = new List<string>();
+        var reached = new List<string>();
+        lock (_gate)
+        {
+            Data d;
+            try { d = Load(); } catch (FlowRuntimeException ex) { return "没发给人：" + ex.Message; }
+            var robot = d.Channels.FirstOrDefault(c => c.Id == d.People.RobotId && c.Enabled);
+            var mail = d.Channels.FirstOrDefault(c => c.Id == d.People.EmailId && c.Enabled);
+            if (robot == null && mail == null) return "没发给人：设置 · 通知里还没选「发给人」用哪个群机器人 / 邮件（或者关着）";
+            var people = new List<Person>();
+            foreach (var id in userIds.Distinct().Take(50))
+            {
+                if (FindUser?.Invoke(id) is not { } u) { notes.Add($"没有这个账号或者停用了（{id}）"); continue; }
+                var p = new Person(id, u.Name, u.Phone, u.Email);
+                var any = false;
+                if (robot != null && !string.IsNullOrWhiteSpace(p.Phone)) { sends.Add((robot.Id, p)); any = true; }
+                if (mail != null && !string.IsNullOrWhiteSpace(p.Email)) { sends.Add((mail.Id, p)); any = true; }
+                if (any) { reached.Add(p.Name); people.Add(p); }
+                else notes.Add($"{p.Name}的账号里没有{(robot != null ? "手机号" : "")}{(robot != null && mail != null ? "、" : "")}{(mail != null ? "邮箱" : "")}");
+            }
+            // 群机器人：几个人合成一条，一次 @ 所有人（不是每人一条，群里不会刷屏）
+            var viaRobot = sends.Where(x => x.ChannelId == robot?.Id).Select(x => x.P).ToList();
+            if (viaRobot.Count > 1)
+            {
+                sends.RemoveAll(x => x.ChannelId == robot!.Id);
+                sends.Insert(0, (robot!.Id, new Person("", string.Join("、", viaRobot.Select(x => x.Name)), string.Join(",", viaRobot.Select(x => x.Phone)), null)));
+            }
+            if (sends.Count > 0 && msg.Level != "critical" && IsQuiet(d.Quiet, now))
+            {
+                if (d.Held.Count >= 500) return "没发给人：夜里攒的太多了";
+                Save(new Data { People = d.People, Channels = d.Channels, Rules = d.Rules, Quiet = d.Quiet, Held = d.Held.Append(new HeldItem(msg.Event, msg.Title + (msg.Lines.Count > 0 ? " · " + Cut(msg.Lines[0], 60) : ""), now, Array.Empty<string>(), people.Select(x => x.UserId).ToList())).ToList(), UpdatedBy = d.UpdatedBy, UpdatedAt = d.UpdatedAt });
+                return $"夜里，攒着早上一起发给{string.Join("、", reached)}" + (notes.Count > 0 ? "；" + string.Join("；", notes) : "");
+            }
+        }
+        foreach (var (ch, p) in sends) Enqueue(ch, msg, 1, p);
+        return (reached.Count > 0 ? $"交给通知发给{string.Join("、", reached)}" : "没发给人") + (notes.Count > 0 ? "；" + string.Join("；", notes) : "");
     }
 
     // 别人的事件是在别人的线程（有的在锁里）发来的：只记一下，查设置、存盘、发都放到后台
@@ -404,16 +477,17 @@ public sealed class NotificationService : BackgroundService
             Data d;
             try { d = Load(); } catch (FlowRuntimeException ex) { return "没发：" + ex.Message; }
             targets = d.Channels.Where(c => c.Enabled && n.ChannelIds.Contains(c.Id)).ToList();
-            if (n.ChannelIds.Count == 0) return "没发：这一步没选发到哪";
-            if (targets.Count == 0) return "没发：选的地方都关着或者被删了（设置 · 通知）";
+            if (n.ChannelIds.Count == 0) return n.UserIds is { Count: > 0 } u0 ? SendToPeople(u0, msg) : "没发：这一步没选发到哪";
+            if (targets.Count == 0) return "没发：选的地方都关着或者被删了（设置 · 通知）" + (n.UserIds is { Count: > 0 } u1 ? "；" + SendToPeople(u1, msg) : "");
             if (level != "critical" && IsQuiet(d.Quiet, now))
             {
                 if (d.Held.Count >= 500) return "没发：夜里攒的太多了";
-                Save(new Data { Channels = d.Channels, Rules = d.Rules, Quiet = d.Quiet, Held = d.Held.Append(new HeldItem(msg.Event, msg.Title + (n.Lines.Count > 1 ? " · " + Cut(n.Lines[0], 60) : ""), now, targets.Select(t => t.Id).ToList())).ToList(), UpdatedBy = d.UpdatedBy, UpdatedAt = d.UpdatedAt });
-                return $"夜里，攒着早上一起发到{string.Join("、", targets.Select(t => t.Name))}";
+                Save(new Data { People = d.People, Channels = d.Channels, Rules = d.Rules, Quiet = d.Quiet, Held = d.Held.Append(new HeldItem(msg.Event, msg.Title + (n.Lines.Count > 1 ? " · " + Cut(n.Lines[0], 60) : ""), now, targets.Select(t => t.Id).ToList())).ToList(), UpdatedBy = d.UpdatedBy, UpdatedAt = d.UpdatedAt });
+                return $"夜里，攒着早上一起发到{string.Join("、", targets.Select(t => t.Name))}" + (n.UserIds is { Count: > 0 } u2 ? "；" + SendToPeople(u2, msg) : "");
             }
         }
         foreach (var c in targets) Enqueue(c.Id, msg, 1);
+        if (n.UserIds is { Count: > 0 } u3) return $"交给通知发到{string.Join("、", targets.Select(t => t.Name))}；" + SendToPeople(u3, msg);
         return $"交给通知发到{string.Join("、", targets.Select(t => t.Name))}（发没发出去看设置 · 通知的「最近发过的」）" + (targets.Count < n.ChannelIds.Count ? "；有的地方关着或者被删了" : "");
     }
 
@@ -451,14 +525,14 @@ public sealed class NotificationService : BackgroundService
                     foreach (var t in targets) LogLocked(new NotifyLogDto(now, ev, t.Id, t.Name, title, false, "夜里攒的太多了（500 条），这条没攒", 0));
                     return;
                 }
-                    Save(new Data { Channels = d.Channels, Rules = d.Rules, Quiet = d.Quiet, Held = d.Held.Append(new HeldItem(ev, title, now, targets.Select(t => t.Id).ToList())).ToList(), UpdatedBy = d.UpdatedBy, UpdatedAt = d.UpdatedAt });
+                    Save(new Data { People = d.People, Channels = d.Channels, Rules = d.Rules, Quiet = d.Quiet, Held = d.Held.Append(new HeldItem(ev, title, now, targets.Select(t => t.Id).ToList())).ToList(), UpdatedBy = d.UpdatedBy, UpdatedAt = d.UpdatedAt });
                 return;
             }
         }
         foreach (var c in targets) Enqueue(c.Id, msg, 1);
     }
 
-    private void Enqueue(string channelId, NotifyMessage msg, int tries)
+    private void Enqueue(string channelId, NotifyMessage msg, int tries, Person? person = null)
     {
         SemaphoreSlim lane;
         lock (_lanes)
@@ -469,7 +543,7 @@ public sealed class NotificationService : BackgroundService
             try
             {
                 await lane.WaitAsync(ct).ConfigureAwait(false);
-                try { await SendOneAsync(channelId, msg, tries, ct).ConfigureAwait(false); }
+                try { await SendOneAsync(channelId, msg, tries, ct, person).ConfigureAwait(false); }
                 finally { lane.Release(); }
             }
             catch (OperationCanceledException) when (ct.IsCancellationRequested) { }
@@ -477,7 +551,7 @@ public sealed class NotificationService : BackgroundService
         });
     }
 
-    private async Task SendOneAsync(string channelId, NotifyMessage msg, int tries, CancellationToken ct)
+    private async Task SendOneAsync(string channelId, NotifyMessage msg, int tries, CancellationToken ct, Person? person = null)
     {
         ChannelSend send;
         string name;
@@ -491,12 +565,12 @@ public sealed class NotificationService : BackgroundService
                 if (msg.Event == "digest") LogLocked(new NotifyLogDto(now, msg.Event, channelId, c.Name, msg.Title, false, "这个地方关着，夜里的汇总没发", 0));
                 return;
             }
-            name = c.Name;
+            name = person == null ? c.Name : $"{c.Name} · {person.Name}";
             if (tries == 1)
             {
                 if (!_perChannel.TryGetValue(channelId, out var q)) _perChannel[channelId] = q = new Queue<DateTimeOffset>();
                 while (q.Count > 0 && now - q.Peek() >= TimeSpan.FromMinutes(1)) q.Dequeue();
-                var cost = c.Kind == "wecom" && !string.IsNullOrWhiteSpace(c.Mention) ? 2 : 1;   // 要 @ 人的企业微信一条发两次
+                var cost = c.Kind == "wecom" && (!string.IsNullOrWhiteSpace(c.Mention) || person != null) ? 2 : 1;   // 要 @ 人的企业微信一条发两次
                 // 严重的不受这个限制（流程里的通知、警告多了，不能把严重报警挤掉）
                 if (msg.Level != "critical" && q.Count + cost > Math.Max(1, _options.CurrentValue.MaxPerMinute))
                 {
@@ -510,6 +584,16 @@ public sealed class NotificationService : BackgroundService
             {
                 LogLocked(new NotifyLogDto(now, msg.Event, channelId, name, msg.Title, false, "地址或密钥解不开（换过电脑？）：重新填一遍", tries));
                 return;
+            }
+            // 发给一个人：群里只 @ 他（不 @ 群里原来设的人）；邮件只发到他的邮箱
+            if (person != null)
+            {
+                if (send.Kind == "email" ? string.IsNullOrWhiteSpace(person.Email) : send.Kind is not ("wecom" or "dingtalk") || string.IsNullOrWhiteSpace(person.Phone))
+                {
+                    LogLocked(new NotifyLogDto(now, msg.Event, channelId, name, msg.Title, false, "这个地方现在不能用来发给人（发法改了）：到设置 · 通知「发给人」重新选", tries));
+                    return;
+                }
+                send = send.Kind == "email" ? send with { To = new[] { person.Email! } } : send with { Mention = person.Phone };
             }
         }
         try
@@ -528,7 +612,7 @@ public sealed class NotificationService : BackgroundService
             {
                 var wait = TimeSpan.FromSeconds(Math.Max(0, delays[tries - 1]));
                 _logger.LogInformation("通知没发出去（{Channel}，第 {Tries} 次）：{Why}；{Wait} 后再试", name, tries, why, wait);
-                _ = RetryLaterAsync(channelId, msg, tries + 1, wait);
+                _ = RetryLaterAsync(channelId, msg, tries + 1, wait, person);
                 return;
             }
             _logger.LogWarning("通知没发出去（{Channel}）：{Why}", name, why);
@@ -536,12 +620,12 @@ public sealed class NotificationService : BackgroundService
         }
     }
 
-    private async Task RetryLaterAsync(string channelId, NotifyMessage msg, int tries, TimeSpan wait)
+    private async Task RetryLaterAsync(string channelId, NotifyMessage msg, int tries, TimeSpan wait, Person? person = null)
     {
         try
         {
             if (wait > TimeSpan.Zero) await Task.Delay(wait, _time, _stopping).ConfigureAwait(false);
-            Enqueue(channelId, msg, tries);
+            Enqueue(channelId, msg, tries, person);
         }
         catch (OperationCanceledException) { }
     }
@@ -561,7 +645,7 @@ public sealed class NotificationService : BackgroundService
             try { d = Load(); } catch (FlowRuntimeException) { return; }
             if (d.Held.Count == 0 || IsQuiet(d.Quiet, now)) return;
             held = d.Held;
-            Save(new Data { Channels = d.Channels, Rules = d.Rules, Quiet = d.Quiet, Held = new(), UpdatedBy = d.UpdatedBy, UpdatedAt = d.UpdatedAt });
+            Save(new Data { People = d.People, Channels = d.Channels, Rules = d.Rules, Quiet = d.Quiet, Held = new(), UpdatedBy = d.UpdatedBy, UpdatedAt = d.UpdatedAt });
         }
         foreach (var g in held.SelectMany(h => h.ChannelIds.Select(c => (c, h))).GroupBy(x => x.c))
         {
@@ -569,6 +653,13 @@ public sealed class NotificationService : BackgroundService
             var lines = items.Take(30).Select(h => $"{h.At:MM-dd HH:mm} {h.Title}").ToList();
             if (items.Count > 30) lines.Add($"还有 {items.Count - 30} 条，到软件里看");
             Enqueue(g.Key, new NotifyMessage("digest", $"夜里攒下的 {items.Count} 条", lines, "info", now, _station()), 1);
+        }
+        foreach (var g in held.Where(h => h.UserIds != null).SelectMany(h => h.UserIds!.Select(u => (u, h))).GroupBy(x => x.u))
+        {
+            var items = g.Select(x => x.h).OrderBy(h => h.At).ToList();
+            var lines = items.Take(30).Select(h => $"{h.At:MM-dd HH:mm} {h.Title}").ToList();
+            if (items.Count > 30) lines.Add($"还有 {items.Count - 30} 条，到软件里看");
+            SendToPeople(new[] { g.Key }, new NotifyMessage("digest", $"夜里攒下的 {items.Count} 条（给你的）", lines, "info", now, _station()));
         }
     }
 

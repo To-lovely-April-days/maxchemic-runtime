@@ -17,6 +17,13 @@ public static class NotifyEndpoints
             if (http.AuthSession() == null) throw new FlowRuntimeException(401, "先登录");
             return s.Brief();
         }));
+        // 流程里「发通知」选人用：名字、有没有手机号 / 邮箱（不给号码本身）
+        api.MapGet("/people", (HttpContext http, AccountService accounts) => Guard(() =>
+        {
+            if (http.AuthSession() == null) throw new FlowRuntimeException(401, "先登录");
+            return accounts.Users().Where(u => !u.Disabled).OrderBy(u => u.Name, StringComparer.Ordinal)
+                .Select(u => new NotifyPersonDto(u.Id, AccountService.DisplayName(u), !string.IsNullOrWhiteSpace(u.Phone), !string.IsNullOrWhiteSpace(u.Email))).ToList();
+        }));
         api.MapGet("/settings", (HttpContext http, NotificationService s) => Guard(() => { Need(http); return s.Settings(); }));
 
         api.MapPost("/channels", (SaveNotifyChannelRequest body, HttpContext http, NotificationService s) => Guard(() =>

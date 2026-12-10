@@ -103,7 +103,7 @@ internal sealed class NotifyExecutor : INodeExecutor
         var lines = node.Text == null ? new List<string>() : FlowText.Fill(node.Text, x.Run).Replace("\r\n", "\n").Split('\n').Select(l => l.TrimEnd()).Where(l => l.Length > 0).ToList();
         lines.Add($"流程「{x.Run.Flow.Name}」· {node.DisplayName}");
         string result;
-        try { result = x.Executor.Control.Notify(new FlowNotice(x.Run.RunId, x.Run.Flow.Name, node.NodeId, title, lines, node.Level, node.ChannelIds, x.Run.Simulation)); }
+        try { result = x.Executor.Control.Notify(new FlowNotice(x.Run.RunId, x.Run.Flow.Name, node.NodeId, title, lines, node.Level, node.ChannelIds, x.Run.Simulation, node.UserIds)); }
         catch (Exception ex) { x.Executor.Logger.LogWarning(ex, "流程里的通知没交出去"); result = "没发：" + ex.Message; }
         x.Executor.Logger.LogInformation("发通知「{Title}」：{Result}", title, result);
         return Task.FromResult<IReadOnlyDictionary<string, object?>?>(new Dictionary<string, object?> { ["标题"] = title, ["结果"] = result });

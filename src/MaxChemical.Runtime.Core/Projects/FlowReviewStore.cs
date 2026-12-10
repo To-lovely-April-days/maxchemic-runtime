@@ -35,11 +35,12 @@ public sealed class FlowReviewStore
     public sealed record Who(string Id, string Name, string Role);
 
     /// <summary>审核有了进展（提交、退回、发布）：项目 ID 和一句话。通知用；在锁里发出，接的人只能排个队，不能回头调这里。</summary>
-    public event Action<string, string>? Happened;
+    public event Action<string, string, IReadOnlyList<string>>? Happened;
 
-    private void Tell(string id, string text)
+    /// <param name="people">这件事和谁有关（账号 ID）：提交了 → 交给的审核人；退回、发布了 → 起草的人。</param>
+    private void Tell(string id, string text, params string?[] people)
     {
-        try { Happened?.Invoke(id, text); }
+        try { Happened?.Invoke(id, text, people.Where(p => !string.IsNullOrEmpty(p)).Select(p => p!).Distinct().ToList()); }
         catch (Exception ex) { _logger.LogWarning(ex, "审核通知没送出去"); }
     }
 
@@ -143,7 +144,7 @@ public sealed class FlowReviewStore
             WriteText(Path.Combine(Folder(id), "pending.mcp"), draft);
             st.Review = review;
             Save(id, st);
-            Tell(id, $"v{review.Version} 等审核：{by.Name} 提交，改了 {changes.Count} 处" + (reviewer != null ? $"，交给{reviewer.Name}" : ""));
+            Tell(id, $"v{review.Version} 等审核：{by.Name} 提交，改了 {changes.Count} 处" + (reviewer != null ? $"，交给{reviewer.Name}" : ""), reviewer?.Id);
             return review;
         }
     }
@@ -225,7 +226,7 @@ public sealed class FlowReviewStore
                 thread.Add(new ReviewMessageDto("comment", by.Name, by.Role, now, c.Comment, c.Id, false));
             st.Review = r with { Status = "Returned", Changes = changes, Thread = thread, ReturnComment = Cut(comment, 1000), ReturnedBy = by.Name, ReturnedAt = now };
             Save(id, st);
-            Tell(id, $"v{r.Version} 被{by.Name}退回：{Cut(comment, 80)}");
+            Tell(id, $"v{r.Version} 被{by.Name}退回：{Cut(comment, 80)}", r.SubmittedById);
             return st.Review;
         }
     }
@@ -270,7 +271,7 @@ public sealed class FlowReviewStore
             st.Review = null;
             Save(id, st);
             TryDelete(pending);
-            Tell(id, $"v{r.Version} 发布了：{r.SubmittedBy} 起草，{by.Name} 批准");
+            Tell(id, $"v{r.Version} 发布了：{r.SubmittedBy} 起草，{by.Name} 批准", r.SubmittedById);
             _logger.LogInformation("项目 {Id} 发布 v{Version}：{Drafter} 起草，{Approver} 批准", id, r.Version, r.SubmittedBy, by.Name);
             return v;
         }

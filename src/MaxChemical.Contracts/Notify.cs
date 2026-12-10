@@ -52,7 +52,17 @@ public sealed record SaveNotifyChannelRequest(
 /// 一种事发到哪几个地方。Event：alarm.critical 严重报警（含联锁触发）/ alarm.warning 警告 / interaction 等人确认 /
 /// run.ended 流程做完或出错停了 / doe.await DOE 等填结果 / review 流程审核（提交、退回、发布）。
 /// </summary>
-public sealed record NotifyRuleDto(string Event, IReadOnlyList<string> ChannelIds);
+/// <param name="ToPeople">也发给和这件事有关的人（现在只有流程审核：提交了 → 交给的审核人；退回、发布了 → 起草的人）。</param>
+public sealed record NotifyRuleDto(string Event, IReadOnlyList<string> ChannelIds, bool ToPeople = false);
+
+/// <summary>
+/// 发给人怎么发：Robot 是哪个企业微信 / 钉钉群机器人（在群里 @ 这个人的手机号），Email 是哪个邮件地方（用它的服务器发到这个人的邮箱）。
+/// 都空着就发不了给人。账号里填了手机号 / 邮箱的人才收得到。
+/// </summary>
+public sealed record NotifyPeopleDto(string? RobotId, string? EmailId);
+
+/// <summary>流程里「发通知」选人用：名字、有没有手机号 / 邮箱（不给号码本身）。</summary>
+public sealed record NotifyPersonDto(string Id, string Name, bool HasPhone, bool HasEmail);
 
 /// <summary>夜里：Start–End 之间只发严重报警，别的攒到 End 一起发一条；Weekend=true 周末全天按夜里算。</summary>
 public sealed record NotifyQuietDto(bool Enabled, string Start, string End, bool Weekend);
@@ -61,13 +71,14 @@ public sealed record NotifySettingsDto(
     IReadOnlyList<NotifyChannelDto> Channels,
     IReadOnlyList<NotifyRuleDto> Rules,
     NotifyQuietDto Quiet,
+    NotifyPeopleDto People,
     // 攒着等早上发的有几条
     int Held,
     IReadOnlyList<NotifyLogDto> Recent,
     string? UpdatedBy,
     DateTimeOffset? UpdatedAt);
 
-public sealed record SaveNotifyRulesRequest(IReadOnlyList<NotifyRuleDto> Rules, NotifyQuietDto Quiet);
+public sealed record SaveNotifyRulesRequest(IReadOnlyList<NotifyRuleDto> Rules, NotifyQuietDto Quiet, NotifyPeopleDto? People = null);
 
 /// <summary>发过的一条（最近 100 条）：Ok=false 时 Error 写为什么。</summary>
 public sealed record NotifyLogDto(DateTimeOffset At, string Event, string ChannelId, string ChannelName, string Title, bool Ok, string? Error, int Tries);

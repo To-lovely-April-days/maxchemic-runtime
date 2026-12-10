@@ -56,7 +56,9 @@ public sealed record UserDto(
     bool Online,
     // 在线的话在哪：「现场工作站」「192.168.1.20」，可能不止一处
     IReadOnlyList<string> OnlineWhere,
-    DateTimeOffset CreatedAt);
+    DateTimeOffset CreatedAt,
+    // 邮箱（通知发给这个人时用），可以不填
+    string? Email = null);
 
 /// <summary>GET /auth/status：登录页先问这个。没有任何账号时 NeedsSetup=true，要在现场工作站上建第一个管理员。</summary>
 public sealed record AuthStatusDto(bool NeedsSetup, bool IsField, int MinPasswordLength, string Station);
@@ -103,12 +105,13 @@ public sealed record PermissionMatrixDto(IReadOnlyList<PermissionRowDto> Rows, I
 
 // ---- 管理账号（管理员 + 签名） ----
 
-public sealed record CreateUserRequest(string Name, string? ShortName, string EmployeeNo, string? Department, string? Phone, UserRole Role, bool AllowRemote);
+public sealed record CreateUserRequest(string Name, string? ShortName, string EmployeeNo, string? Department, string? Phone, UserRole Role, bool AllowRemote, string? Email = null);
 
 /// <summary>加人 / 重设登录密码的结果：一次性密码只在这里出现一次，不存明文、不记审计。</summary>
 public sealed record OneTimePasswordDto(UserDto User, string? OneTimePassword, DateTimeOffset? ExpiresAt);
 
-public sealed record UpdateUserRequest(string Name, string? ShortName, string? Department, string? Phone, bool AllowRemote);
+/// <param name="Email">null 不改，"" 清掉。</param>
+public sealed record UpdateUserRequest(string Name, string? ShortName, string? Department, string? Phone, bool AllowRemote, string? Email = null);
 
 /// <summary>改角色。Until 给了就是临时的，到时间自动改回原来的角色。Reason 必填。</summary>
 public sealed record ChangeRoleRequest(UserRole Role, DateTimeOffset? Until, string? Reason);

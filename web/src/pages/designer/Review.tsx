@@ -164,7 +164,7 @@ export function SubmitDialog({ id, flowName, r, onClose, onDone }: { id: string;
         <ErrLine text={s.error} />
       </Body>
       <Note>
-        {tt(`提交以后，v${next} 草稿锁住不能改，直到${reviewerName ?? "有人"}审核完，或者你撤回。不会单独通知${reviewerName ?? "审核的人"}（设置 · 通知勾了「流程审核」会发到群里），他打开这个项目就看得到。`)}
+        {tt(`提交以后，v${next} 草稿锁住不能改，直到${reviewerName ?? "有人"}审核完，或者你撤回。设置 · 通知打开了「流程审核也发给有关的人」会发给${reviewerName ?? "审核的人"}（群里 @ 他或者发邮件），他打开这个项目也看得到。`)}
         <br />
         {tt(latest ? `现在部署着的、以后部署的都还用 v${latest.version}，发布以后才换。` : "发布以后，部署时用发布的版本，不再用草稿。")}
       </Note>
