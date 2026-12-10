@@ -55,6 +55,7 @@ public static class DeviceHostServiceCollectionExtensions
         services.Configure<History.HistoryOptions>(configuration.GetSection(History.HistoryOptions.Section));
         services.AddSingleton<History.HistoryWriter>();
         services.AddHostedService(sp => sp.GetRequiredService<History.HistoryWriter>());
+        services.AddSingleton<History.DataViewStore>();
         services.AddSingleton<History.HistoryRecorder>();
         services.AddHostedService(sp => sp.GetRequiredService<History.HistoryRecorder>());
         services.AddHostedService<FlowRuntimeHost>();

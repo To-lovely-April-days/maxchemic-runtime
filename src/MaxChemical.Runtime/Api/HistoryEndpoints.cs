@@ -42,14 +42,16 @@ public static class HistoryEndpoints
             }));
 
         // 读数：tags 用逗号分开（设备ID.参数名），maxPoints 默认 800
-        api.MapGet("/experiments/{id}/series", (string id, string? tags, int? maxPoints, HistoryWriter writer, HistoryRecorder recorder, CancellationToken ct) =>
+        // from / to 选填：只取这一段（数据页看最近 10 min 时用）
+        api.MapGet("/experiments/{id}/series", (string id, string? tags, int? maxPoints, DateTimeOffset? from, DateTimeOffset? to,
+                HistoryWriter writer, HistoryRecorder recorder, CancellationToken ct) =>
             Db(writer, async () =>
             {
                 var e = recorder.Live(id) ?? await writer.Store.GetAsync(id, ct);
                 if (e == null) return Missing(id);
                 var list = new List<TagHistoryDto>();
-                foreach (var tag in (tags ?? "").Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries).Distinct().Take(16))
-                    if (await writer.Store.SeriesAsync(id, tag, Math.Clamp(maxPoints ?? 800, 10, 20000), e.Simulation, ct) is { } h)
+                foreach (var tag in (tags ?? "").Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries).Distinct().Take(32))
+                    if (await writer.Store.SeriesAsync(id, tag, Math.Clamp(maxPoints ?? 800, 10, 20000), e.Simulation, ct, from, to, edges: true) is { } h)
                         list.Add(h);
                 return Results.Ok(list);
             }));

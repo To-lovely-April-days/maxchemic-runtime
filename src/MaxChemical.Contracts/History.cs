@@ -161,3 +161,19 @@ public sealed record ReportDto(
     ExperimentDetailDto Detail,
     IReadOnlyList<TagHistoryDto> Curves,
     IReadOnlyList<AuditEntryDto> Operations);
+
+// ---- 数据页（画板 Helm-Data / Helm-DataCompare）----
+
+/// <summary>
+/// 数据页「存过的组合」：一组字段，大家共用（存在 Runtime 上，换一台电脑也有）。
+/// 字段写法：设备读数是 "{设备ID}.{参数名}"，流程变量是 "var:{变量名}"。
+/// </summary>
+public sealed record DataViewDto(string Id, string Name, IReadOnlyList<string> Fields, string By, DateTimeOffset At, string? ById = null);
+
+public sealed record DataViewRequest(string Name, IReadOnlyList<string> Fields);
+
+/// <summary>
+/// 导出 CSV：一次或几次运行里选的字段，全部的点（不抽稀）。
+/// 一次运行：每行一个时刻，每个字段一列；几次运行（对比）：每行一个点，带「开始后多少秒」，方便对齐。
+/// </summary>
+public sealed record DataExportRequest(IReadOnlyList<string> Runs, IReadOnlyList<string> Fields, DateTimeOffset? From = null, DateTimeOffset? To = null);

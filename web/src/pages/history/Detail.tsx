@@ -6,6 +6,7 @@ import { stamp } from "../../app/dialog";
 import { css } from "../../design/css";
 import { t as tt } from "../../i18n";
 import { Chart, COLORS } from "./Chart";
+import { goData } from "../../app/router";
 import { ENDED, iterationOf, nodeLook, paramName, runDuration, spanOf, spanText, stateLook, whatText } from "./model";
 
 /** 在跑的那次：详情每次刷新（读数笔数变了）就重新取曲线；结束了的不变 */
@@ -142,6 +143,9 @@ export function Summary({ d, ops, now, onTab, noteButton, store }: {
               <span style={css("flex: 1")}></span>
               <button type="button" className="link" style={css("color: var(--text); font-size: 12px")} onClick={() => onTab("curves")}>
                 {tt("看全部曲线")}
+              </button>
+              <button type="button" className="link" style={css("color: var(--text); font-size: 12px")} onClick={() => goData({ run: e.runId, fields: [first.tag] })}>
+                {tt("在数据页打开")}
                 <span className="ms" aria-hidden="true" style={css("font-size: 14px;")}>{"arrow_forward"}</span>
               </button>
             </div>
@@ -294,6 +298,13 @@ export function Curves({ d, now }: { d: ExperimentDetailDto; now: number }) {
             </label>
           );
         })}
+        <span style={css("flex: 1")}></span>
+        <button type="button" className="link" style={css("color: var(--text); font-size: 12px")} disabled={!picked.length}
+          title={picked.length ? tt("把勾的这几路带到数据页：同一台设备同一单位放一格，能放大、能和别的运行对比") : tt("先勾一路读数")}
+          onClick={() => goData({ run: d.experiment.runId, fields: picked })}>
+          {tt("在数据页打开")}
+          <span className="ms" aria-hidden="true" style={css("font-size: 14px;")}>{"arrow_forward"}</span>
+        </button>
       </div>
       {err ? <Empty>{tt("读数取不到：") + err}</Empty> : null}
       {groups.map(([unit, tags], i) => (

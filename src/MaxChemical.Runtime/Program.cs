@@ -71,6 +71,7 @@ app.MapAlarmEndpoints();
 app.MapControlEndpoints();
 app.MapAuthEndpoints();
 app.MapHistoryEndpoints();
+app.MapDataEndpoints();
 app.MapHub<RuntimeHub>("/hubs/runtime");
 
 try

@@ -35,4 +35,7 @@ public sealed class HistoryOptions
 
     /// <summary>数据库写不进去以后，隔多久再试一次。</summary>
     public double RetrySeconds { get; set; } = 30;
+
+    /// <summary>数据页「存过的组合」（大家共用，换电脑也有）。</summary>
+    public string DataViewsFile { get; set; } = "State/data-views.json";
 }

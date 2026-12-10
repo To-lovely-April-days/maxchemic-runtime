@@ -695,7 +695,12 @@ public sealed class HistoryStore
     /// 一路读数（Tag = 设备ID.参数名；设备 ID 里可能有点，按最后一个点分）。点太多时按时间分段，每段保留最小和最大值（和实时曲线一样）。
     /// maxPoints ≤ 0 表示全要（导出原始数据用）。
     /// </summary>
-    public async Task<TagHistoryDto?> SeriesAsync(string runId, string tag, int maxPoints, bool simulation, CancellationToken ct)
+    /// <summary>
+    /// 一路读数。from / to 给了就只取这段（含两头），数据页看最近 10 min 时不用把全程都读出来。
+    /// edges：再带上这一段前、后最近的各一笔（画图用，线能画到边上；导出不要）。
+    /// </summary>
+    public async Task<TagHistoryDto?> SeriesAsync(string runId, string tag, int maxPoints, bool simulation, CancellationToken ct,
+        DateTimeOffset? from = null, DateTimeOffset? to = null, bool edges = false)
     {
         var dot = tag.LastIndexOf('.');
         if (dot <= 0 || dot == tag.Length - 1) return null;
@@ -705,18 +710,36 @@ public sealed class HistoryStore
         var points = new List<TagPointDto>();
         string? unit = null;
         await using var c = await OpenAsync(ct).ConfigureAwait(false);
-        await using (var cmd = Command(c, null,
-                         "SELECT timestamp, parameter_value, unit FROM experiment_device_data WHERE experiment_id=@id AND device_id=@dev AND parameter_name=@p AND node_id IS NULL ORDER BY timestamp, id",
-                         ("@id", runId), ("@dev", dev), ("@p", name)))
-        await using (var r = await cmd.ExecuteReaderAsync(ct).ConfigureAwait(false))
+        const string Select = "SELECT timestamp, parameter_value, unit FROM experiment_device_data WHERE experiment_id=@id AND device_id=@dev AND parameter_name=@p AND node_id IS NULL";
+        var args = new List<(string, object?)> { ("@id", runId), ("@dev", dev), ("@p", name) };
+        var sql = Select;
+        if (from is { } f) { sql += " AND timestamp >= @from"; args.Add(("@from", T(f))); }
+        if (to is { } u) { sql += " AND timestamp <= @to"; args.Add(("@to", T(u))); }
+
+        async Task ReadAsync(string text, List<TagPointDto> into)
+        {
+            await using var cmd = Command(c, null, text, args.ToArray());
+            await using var r = await cmd.ExecuteReaderAsync(ct).ConfigureAwait(false);
             while (await r.ReadAsync(ct).ConfigureAwait(false))
             {
                 if (!double.TryParse(r.GetString(1), NumberStyles.Float, CultureInfo.InvariantCulture, out var v) || !double.IsFinite(v)) continue;
                 unit ??= Str(r, 2);
-                points.Add(new TagPointDto(ReadTime(r, 0)!.Value, v, q));
+                into.Add(new TagPointDto(ReadTime(r, 0)!.Value, v, q));
             }
-        if (points.Count == 0) return null;
-        return new TagHistoryDto(tag, unit ?? "", maxPoints > 0 ? Downsample(points, maxPoints) : points);
+        }
+
+        await ReadAsync(sql + " ORDER BY timestamp, id", points);
+        if (!edges || (from == null && to == null)) return points.Count == 0 ? null : new TagHistoryDto(tag, unit ?? "", maxPoints > 0 ? Downsample(points, maxPoints) : points);
+        // 只取一段时：两头各多带一笔（这一段前最近的、后最近的），线才能画到边上
+        var extra = new List<TagPointDto>();
+        if (from != null) await ReadAsync(Select + " AND timestamp < @from ORDER BY timestamp DESC, id DESC LIMIT 1", extra);
+        var before = extra.Count;
+        if (to != null) await ReadAsync(Select + " AND timestamp > @to ORDER BY timestamp, id LIMIT 1", extra);
+        // 先抽稀这一段，再接上两头（两头离得远也不影响这一段的分辨率）
+        var list = new List<TagPointDto>(maxPoints > 0 ? Downsample(points, maxPoints) : points);
+        if (before > 0) list.Insert(0, extra[0]);
+        if (extra.Count > before) list.Add(extra[before]);
+        return list.Count == 0 ? null : new TagHistoryDto(tag, unit ?? "", list);
     }
 
     /// <summary>按时间分成 maxPoints/2 段，每段留最小和最大（按原来的先后），尖峰不会被抽掉。</summary>

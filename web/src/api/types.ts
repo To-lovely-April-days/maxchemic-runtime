@@ -219,3 +219,8 @@ export type ReportDto = {
   reportId: string; generatedAt: string; generatedBy: string; fingerprint: string; options: ReportRequest; detail: ExperimentDetailDto;
   curves: TagHistoryDto[]; operations: AuditEntryDto[];
 };
+
+// ---- 数据页（画板 Helm-Data / Helm-DataCompare）----
+/** 字段：设备读数 "{设备ID}.{参数名}"，流程变量 "var:{变量名}" */
+export type DataViewDto = { id: string; name: string; fields: string[]; by: string; at: string };
+export type DataExportRequest = { runs: string[]; fields: string[]; from?: string | null; to?: string | null };

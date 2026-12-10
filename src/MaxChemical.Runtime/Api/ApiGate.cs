@@ -308,6 +308,13 @@ public static class ApiGate
                     "report" => R(Permissions.View, WriteKind.None, "导出实验报告"),
                     _ => R(Permissions.HistoryNote, WriteKind.None, "实验记录操作"),
                 };
+            case "data":
+                return p switch
+                {
+                    "data/export" => R(Permissions.View, WriteKind.None, "导出数据"),
+                    _ when delete => R(Permissions.View, WriteKind.None, "删字段组合"),
+                    _ => R(Permissions.View, WriteKind.None, "存字段组合"),
+                };
             case "alarms":
                 if (p == "alarms/rules") return R(Permissions.AlarmRules, WriteKind.Edit, "改报警规则");
                 if (p == "alarms/ack-all") return R(Permissions.AlarmAck, WriteKind.Operate, "确认全部报警");

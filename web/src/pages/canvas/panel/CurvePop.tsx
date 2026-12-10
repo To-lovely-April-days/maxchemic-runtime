@@ -6,6 +6,7 @@ import { useLive, useRuntimeLost, useTagSubscription } from "../../../api/live";
 import type { TagPointDto } from "../../../api/types";
 import { clock, num, tagLook } from "../../../app/format";
 import { errText } from "./common";
+import { goData } from "../../../app/router";
 
 /**
  * 点画布上的一个读数弹出的小曲线（画板 Helm-Curve）：Runtime 记的历史（/tags/history）+ 实时推过来的新值接在后面。
@@ -33,6 +34,7 @@ export function CurvePop({ tag, device, at, onClose }: { tag: string; device: st
   const [error, setError] = useState<string | null>(null);
   const [now, setNow] = useState(() => Date.now());
   const live = useLive((s) => s.tags[tag]);
+  const run = useLive((s) => s.run);
   const lost = useRuntimeLost();
   useTagSubscription([], [tag]);
   const ref = useRef<HTMLDivElement>(null);
@@ -210,7 +212,9 @@ export function CurvePop({ tag, device, at, onClose }: { tag: string; device: st
           <span className="ms" aria-hidden="true" style={css("font-size: 15px;")}>{"add"}</span>
           {tt("对比")}
         </button>
-        <button type="button" className="link" style={css("color: var(--faint); white-space: nowrap")} disabled title={tt("还没做")}>
+        <button type="button" className="link" style={css(run ? "color: var(--text); white-space: nowrap" : "color: var(--faint); white-space: nowrap")} disabled={!run}
+          title={run ? tt(`去数据页看「${run.flowName}」这次运行里记下的这一路`) : tt("还没有运行：数据页看的是流程运行期间记下的读数")}
+          onClick={() => run && goData({ run: run.runId, fields: [tag] })}>
           {tt("在数据页看")}
           <span className="ms" aria-hidden="true" style={css("font-size: 15px;")}>{"arrow_forward"}</span>
         </button>

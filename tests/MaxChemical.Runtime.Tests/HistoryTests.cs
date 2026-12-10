@@ -152,6 +152,118 @@ public class HistoryTests
         Assert.Equal(3, s.Points);
         var series = (await rig.Writer.Store.SeriesAsync(run.RunId, "pump1.T", 800, simulation: false, CancellationToken.None))!;
         Assert.Equal(new[] { 20, 20.5, 20.55 }, series.Points.Select(p => p.V));
+
+        // 只取一段：第 2 笔到第 3 笔之间（含两头）
+        var mid = (await rig.Writer.Store.SeriesAsync(run.RunId, "pump1.T", 800, false, CancellationToken.None, series.Points[1].T, series.Points[2].T))!;
+        Assert.Equal(new[] { 20.5, 20.55 }, mid.Points.Select(p => p.V));
+        Assert.Null(await rig.Writer.Store.SeriesAsync(run.RunId, "pump1.T", 800, false, CancellationToken.None, series.Points[2].T.AddSeconds(1)));
+        // 画图时两头各多带一笔：这一段里没有点，也能画出前后那两笔连的线
+        var between = (await rig.Writer.Store.SeriesAsync(run.RunId, "pump1.T", 800, false, CancellationToken.None,
+            series.Points[0].T.AddMilliseconds(1), series.Points[1].T.AddMilliseconds(-1), edges: true))!;
+        Assert.Equal(new[] { 20, 20.5 }, between.Points.Select(p => p.V));
+        var tail = (await rig.Writer.Store.SeriesAsync(run.RunId, "pump1.T", 800, false, CancellationToken.None, series.Points[1].T, edges: true))!;
+        Assert.Equal(new[] { 20, 20.5, 20.55 }, tail.Points.Select(p => p.V));
+
+        // 导出 CSV：一次运行按时刻一行，每个字段一列
+        var csv = System.Text.Encoding.UTF8.GetString(DataExport.Csv(new[]
+        {
+            new DataExport.Run(d.Experiment, new[]
+            {
+                new DataExport.Field("pump1.T", DataExport.Label(d, "pump1.T"), "℃", series.Points.Select(p => (p.T, p.V.ToString(System.Globalization.CultureInfo.InvariantCulture))).ToList()),
+            }),
+        }));
+        Assert.StartsWith("\uFEFF时间,开始后 (s),泵#1 温度 (℃)", csv);
+        Assert.Equal(4, csv.Split("\r\n", StringSplitOptions.RemoveEmptyEntries).Length);
+    }
+
+    [Fact]
+    public void Csv_for_several_runs_is_one_point_per_line_and_escapes_cells()
+    {
+        var t0 = new DateTimeOffset(2026, 12, 1, 8, 0, 0, TimeSpan.FromHours(8));
+        ExperimentDto Run(string id, string flow) => new(id, flow, null, null, null, "Completed", false, t0, t0.AddMinutes(5), 300, 1, 1, null, null, null, null,
+            new Dictionary<string, string>(), false);
+        var csv = System.Text.Encoding.UTF8.GetString(DataExport.Csv(new[]
+        {
+            new DataExport.Run(Run("a", "升温, 反应"), new[] { new DataExport.Field("d.T", "釜 \"T1\"", "℃", new[] { (t0.AddSeconds(1.5), "20") }) }),
+            new DataExport.Run(Run("b", "=HYPERLINK(1)"), new[] { new DataExport.Field("var:x", "变量 x", null, new[] { (t0.AddSeconds(3), "-1") }) }),
+        }));
+        var lines = csv.TrimStart('\uFEFF').Split("\r\n", StringSplitOptions.RemoveEmptyEntries);
+        Assert.Equal(3, lines.Length);
+        Assert.Equal("运行,流程,开始,字段,单位,时间,开始后 (s),值", lines[0]);
+        Assert.Contains("\"升温, 反应\"", lines[1]);
+        Assert.Contains("\"釜 \"\"T1\"\"\"", lines[1]);
+        Assert.Contains(",1.5,20", lines[1]);
+        Assert.Contains("'=HYPERLINK(1)", lines[2]);   // 不让 Excel 当公式
+        Assert.StartsWith("\uFEFF", csv);
+        Assert.EndsWith(",3,-1", lines[2]);             // 负数照常
+    }
+
+    [Fact]
+    public void Csv_numbers_drop_single_precision_noise()
+    {
+        Assert.Equal("24.9", DataExport.Num((double)24.9f));
+        Assert.Equal("0.1", DataExport.Num(0.1));
+        Assert.Equal("3.0000000001", DataExport.Num(3.0000000001));
+        Assert.Equal("-2", DataExport.Num(-2));
+    }
+
+    [Fact]
+    public void Variable_points_keep_only_numbers_and_booleans()
+    {
+        var t0 = DateTimeOffset.Now;
+        var d = new ExperimentDetailDto(
+            new ExperimentDto("r", "f", null, null, null, "Completed", false, t0, t0, 1, 0, 0, null, null, null, null, new Dictionary<string, string>(), false),
+            Array.Empty<ExperimentDeviceDto>(), Array.Empty<NodeRecordDto>(),
+            new[]
+            {
+                new VariableRecordDto("x", "1.5", "Number", null, t0), new VariableRecordDto("x", "abc", "String", null, t0.AddSeconds(1)),
+                new VariableRecordDto("x", "True", "Boolean", null, t0.AddSeconds(2)), new VariableRecordDto("y", "3", "Number", null, t0.AddSeconds(3)),
+            },
+            Array.Empty<ExperimentAlarmDto>(), Array.Empty<ExperimentNoteDto>(), Array.Empty<SeriesInfoDto>(), false);
+        Assert.Equal(new[] { "1.5", "1" }, DataExport.VariablePoints(d, "x", null, null).Select(p => p.Value));
+        Assert.Equal("变量 x", DataExport.Label(d, "var:x"));
+    }
+
+    [Fact]
+    public void Data_views_are_shared_saved_by_name_and_deletable()
+    {
+        var dir = Path.Combine(Path.GetTempPath(), "mc-history-tests", Guid.NewGuid().ToString("N"));
+        var file = Path.Combine(dir, "views.json");
+        var time = new Microsoft.Extensions.Time.Testing.FakeTimeProvider(DateTimeOffset.Now);
+        var store = new DataViewStore(Microsoft.Extensions.Options.Options.Create(new HistoryOptions { DataViewsFile = file }), time);
+        var a = store.Save(new DataViewRequest(" 反应段温度 ", new[] { "r.T1", "r.T2", "r.T1", "" }), "张伟");
+        Assert.Equal("反应段温度", a.Name);
+        Assert.Equal(new[] { "r.T1", "r.T2" }, a.Fields);
+        var again = store.Save(new DataViewRequest("反应段温度", new[] { "r.T3" }), "李娜");   // 同名就是改这一组
+        Assert.Equal(a.Id, again.Id);
+        Assert.Equal("李娜", again.By);
+
+        // 换一个（Runtime 重启以后）也读得到
+        var reopened = new DataViewStore(Microsoft.Extensions.Options.Options.Create(new HistoryOptions { DataViewsFile = file }), time);
+        Assert.Equal(new[] { "r.T3" }, Assert.Single(reopened.List()).Fields);
+
+        Assert.Throws<MaxChemical.Runtime.Core.Flows.FlowRuntimeException>(() => store.Save(new DataViewRequest("", new[] { "x" }), "张伟"));
+        Assert.Throws<MaxChemical.Runtime.Core.Flows.FlowRuntimeException>(() => store.Save(new DataViewRequest("空的", Array.Empty<string>()), "张伟"));
+        Assert.Throws<MaxChemical.Runtime.Core.Flows.FlowRuntimeException>(() =>
+            store.Save(new DataViewRequest("太多", Enumerable.Range(0, DataViewStore.MaxFields + 1).Select(i => $"d.p{i}").ToList()), "张伟"));
+
+        // 别人存的：操作员改不了、删不了；工艺员（manage）可以
+        var mine = store.Save(new DataViewRequest("压力", new[] { "p.P" }), "张伟", "u1", manage: false);
+        Assert.Equal("u1", mine.ById);
+        Assert.Throws<MaxChemical.Runtime.Core.Flows.FlowRuntimeException>(() => store.Save(new DataViewRequest("压力", new[] { "x.y" }), "李娜", "u2", manage: false));
+        Assert.Throws<MaxChemical.Runtime.Core.Flows.FlowRuntimeException>(() => store.Delete(mine.Id, "u2", manage: false));
+        Assert.Equal("u1", store.Save(new DataViewRequest("压力", new[] { "p.P", "p.Q" }), "张伟", "u1", manage: false).ById);
+        Assert.NotNull(store.Delete(mine.Id, "u3", manage: true));
+        reopened = new DataViewStore(Microsoft.Extensions.Options.Options.Create(new HistoryOptions { DataViewsFile = file }), time);
+
+        Assert.NotNull(reopened.Delete(a.Id));
+        Assert.Null(reopened.Delete(a.Id));
+        Assert.Empty(new DataViewStore(Microsoft.Extensions.Options.Options.Create(new HistoryOptions { DataViewsFile = file }), time).List());
+
+        // 文件坏了：从空的开始，原文件留着
+        File.WriteAllText(file, "{坏的");
+        Assert.Empty(new DataViewStore(Microsoft.Extensions.Options.Options.Create(new HistoryOptions { DataViewsFile = file }), time).List());
+        Assert.Single(Directory.GetFiles(dir, "views.json.bad-*"));
     }
 
     [Fact]

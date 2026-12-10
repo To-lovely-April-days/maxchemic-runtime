@@ -1,9 +1,9 @@
 import { api, session, setSession } from "../api/rest";
 import { useSyncExternalStore } from "react";
 
-/** 页面：#/login、#/projects、#/canvas、#/run、#/flow/<项目 ID>（流程设计器）、#/alarms、#/users（用户和权限）、#/audit（审计记录）、#/history/<运行编号>（历史实验）。#board=名字 是设计稿对照页。 */
-export type Route = "login" | "projects" | "canvas" | "run" | "flow" | "alarms" | "users" | "audit" | "history";
-const ROUTES: Route[] = ["login", "projects", "canvas", "run", "flow", "alarms", "users", "audit", "history"];
+/** 页面：#/login、#/projects、#/canvas、#/run、#/flow/<项目 ID>（流程设计器）、#/alarms、#/users（用户和权限）、#/audit（审计记录）、#/history/<运行编号>（历史实验）、#/data?run=<运行编号>&f=<字段,…>（数据 · 一起看）、#/data?compare=<编号,编号>（数据 · 对比）。#board=名字 是设计稿对照页。 */
+export type Route = "login" | "projects" | "canvas" | "run" | "flow" | "alarms" | "users" | "audit" | "history" | "data";
+const ROUTES: Route[] = ["login", "projects", "canvas", "run", "flow", "alarms", "users", "audit", "history", "data"];
 
 function read(): Route {
   const h = location.hash.replace(/^#\/?/, "").split("?")[0].split("/")[0];
@@ -63,6 +63,21 @@ export function signOut() {
 }
 
 /** 去历史实验：给运行编号就直接打开那一次。 */
+/** 去数据页：一次运行（可以带上先勾的字段），或者几次运行对比（最多 4 次）。 */
+export function goData(opt: { run?: string | null; fields?: string[]; compare?: string[] } = {}) {
+  const q = new URLSearchParams();
+  if (opt.compare?.length) q.set("compare", opt.compare.join(","));
+  else if (opt.run) q.set("run", opt.run);
+  if (opt.fields?.length) q.set("f", opt.fields.join(","));
+  const s = q.toString();
+  location.hash = "#/data" + (s ? "?" + s : "");
+}
+
+/** 路由后面 ?a=b 的参数 */
+export function hashQuery(): URLSearchParams {
+  return new URLSearchParams(location.hash.split("?")[1] ?? "");
+}
+
 export function goHistory(runId?: string | null) {
   location.hash = "#/history" + (runId ? "/" + encodeURIComponent(runId) : "");
 }

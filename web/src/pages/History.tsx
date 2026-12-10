@@ -4,7 +4,7 @@ import type { AuditEntryDto, DeploymentDto, ExperimentDetailDto, ExperimentDto, 
 import { setRun, useLive } from "../api/live";
 import { css } from "../design/css";
 import { t as tt } from "../i18n";
-import { go, useRouteParam } from "../app/router";
+import { go, goData, useRouteParam } from "../app/router";
 import { ErrLine, Foot, Head, Modal, Note, TextArea } from "../app/dialog";
 import { P, roleWhy, useMe } from "../app/permissions";
 import { Lock, locked, useControl, useNow } from "../app/control";
@@ -16,7 +16,7 @@ import { ENDED, paramName } from "./history/model";
 /**
  * 历史实验（画板 Helm-History / Helm-ReportExport，架构 4.7）：每一次运行都留着——步骤、读数、变量、报警、操作，不能改，只能补备注。
  * 左边按天列出，右边看一次的概要 / 步骤 / 曲线 / 变量 / 操作记录 / 报警，导出报告（PDF / Excel）。
- * 画板上 Runtime 还没有的：收率等结果、DOE 第几轮、和另一次对比、在数据页打开、批量导出、数据保留到哪年——不显示或灰着写「还没做」。
+ * 画板上 Runtime 还没有的：收率等结果、DOE 第几轮、批量导出、数据保留到哪年——不显示或灰着写「还没做」。
  */
 
 const PAGE = 100;
@@ -229,7 +229,7 @@ function NoteButton({ onClick }: { onClick: () => void }) {
   );
 }
 
-/** 右上角三个按钮：和另一次对比（还没做）、照这次的参数再跑、导出报告 */
+/** 右上角三个按钮：和另一次对比（去数据页）、照这次的参数再跑、导出报告 */
 function Actions({ d, ended, onReport, onRerun }: { d: ExperimentDetailDto; ended: boolean; onReport: () => void; onRerun: (redeployed: boolean) => void }) {
   const control = useControl();
   const liveRun = useLive((s) => s.run);
@@ -248,7 +248,8 @@ function Actions({ d, ended, onReport, onRerun }: { d: ExperimentDetailDto; ende
   const redeployed = !!dep && base(dep.flowVersion) !== base(e.flowVersion);
   return (
     <>
-      <button type="button" className="link" disabled title={tt("还没做")} style={css("color: var(--text); font-size: 12.5px; opacity: .45")}>
+      <button type="button" className="link" style={css("color: var(--text); font-size: 12.5px")} title={tt("去数据页，和另一次运行的曲线叠在一起看")}
+        onClick={() => goData({ compare: [e.runId] })}>
         <span className="ms" aria-hidden="true" style={css("font-size: 15px;")}>{"compare_arrows"}</span>
         {tt("和另一次对比")}
       </button>
