@@ -396,12 +396,14 @@ export type SaveNotifyChannel = {
   id: string | null; kind: NotifyKind; name: string; enabled: boolean; url: string | null; signSecret: string | null; mention: string | null;
   smtpHost: string | null; smtpPort: number | null; smtpStartTls: boolean; smtpUser: string | null; password: string | null; from: string | null; to: string[] | null;
 };
-export type NotifyRuleDto = { event: string; channelIds: string[]; toPeople?: boolean };
+export type NotifyRuleDto = { event: string; channelIds: string[]; toPeople?: boolean; toDuty?: boolean };
+/** 值班表的一班：days 0 = 周日 … 6 = 周六；start 比 end 晚就是跨半夜；一样是全天。 */
+export type DutyShiftDto = { id: string; name: string; days: number[]; start: string; end: string; userIds: string[] };
 export type NotifyQuietDto = { enabled: boolean; start: string; end: string; weekend: boolean };
 export type NotifyLogDto = { at: string; event: string; channelId: string; channelName: string; title: string; ok: boolean; error: string | null; tries: number };
 export type NotifyPeopleDto = { robotId: string | null; emailId: string | null };
 export type NotifyPersonDto = { id: string; name: string; hasPhone: boolean; hasEmail: boolean };
-export type NotifySettingsDto = { channels: NotifyChannelDto[]; rules: NotifyRuleDto[]; quiet: NotifyQuietDto; people: NotifyPeopleDto; held: number; recent: NotifyLogDto[]; updatedBy: string | null; updatedAt: string | null };
+export type NotifySettingsDto = { channels: NotifyChannelDto[]; rules: NotifyRuleDto[]; quiet: NotifyQuietDto; people: NotifyPeopleDto; duty: DutyShiftDto[]; onDutyNow: string[]; held: number; recent: NotifyLogDto[]; updatedBy: string | null; updatedAt: string | null };
 export type NotifyTestResultDto = { ok: boolean; text: string };
 
 // 小桐 · 帮你写流程（画板 XtFlow）

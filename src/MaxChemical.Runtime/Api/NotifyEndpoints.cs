@@ -43,6 +43,14 @@ public static class NotifyEndpoints
             http.Target($"通知 · {c.Name}");
             return c;
         }));
+        api.MapPost("/duty", (SaveDutyRequest body, HttpContext http, NotificationService s) => Guard(() =>
+        {
+            Need(http);
+            var r = s.SaveDuty(body, Who(http));
+            http.Target("通知 · 值班表");
+            http.Change(r.Duty.Count == 0 ? "清空值班表" : string.Join("；", r.Duty.Select(x => $"{x.Name} {string.Join("", x.Days.Select(d => "日一二三四五六"[d]))} {x.Start}–{x.End} {x.UserIds.Count} 人")));
+            return r;
+        }));
         api.MapPost("/rules", (SaveNotifyRulesRequest body, HttpContext http, NotificationService s) => Guard(() =>
         {
             Need(http);
@@ -50,6 +58,7 @@ public static class NotifyEndpoints
             http.Target("通知 · 发到哪");
             var names = r.Channels.ToDictionary(c => c.Id, c => c.Name);
             http.Change(string.Join("；", r.Rules.Where(x => x.ChannelIds.Count > 0).Select(x => $"{x.Event} → {string.Join("、", x.ChannelIds.Select(i => names.GetValueOrDefault(i, i)))}"))
+                + (r.Rules.Any(x => x.ToDuty) ? $"；发给当班的人：{string.Join("、", r.Rules.Where(x => x.ToDuty).Select(x => x.Event))}" : "")
                 + $"；夜里{(r.Quiet.Enabled ? $" {r.Quiet.Start}–{r.Quiet.End}{(r.Quiet.Weekend ? " + 周末" : "")}" : "不管")}");
             return r;
         }));

@@ -38,6 +38,9 @@ public sealed class NotifyOptions
 public sealed class NotificationService : BackgroundService
 {
     public static readonly string[] Kinds = { "wecom", "dingtalk", "feishu", "webhook", "email" };
+    /// <summary>能发给当班的人的几种事。</summary>
+    public static readonly string[] DutyEvents = { "alarm.critical", "alarm.warning", "interaction", "run.ended" };
+
     public static readonly string[] Events = { "alarm.critical", "alarm.warning", "interaction", "run.ended", "doe.await", "review" };
 
     private readonly AlarmService _alarms;
@@ -106,6 +109,7 @@ public sealed class NotificationService : BackgroundService
         public NotifyQuietDto Quiet { get; set; } = new(false, "22:00", "07:00", false);
         public List<HeldItem> Held { get; set; } = new();
         public NotifyPeopleDto People { get; set; } = new(null, null);
+        public List<DutyShiftDto> Duty { get; set; } = new();
         public string? UpdatedBy { get; set; }
         public DateTimeOffset? UpdatedAt { get; set; }
     }
@@ -148,7 +152,7 @@ public sealed class NotificationService : BackgroundService
         {
             var d = Load();
             return new NotifySettingsDto(d.Channels.Select(ToDto).ToList(), Events.Select(e => d.Rules.FirstOrDefault(r => r.Event == e) ?? new NotifyRuleDto(e, Array.Empty<string>())).ToList(),
-                d.Quiet, d.People, d.Held.Count, _recent.AsEnumerable().Reverse().ToList(), d.UpdatedBy, d.UpdatedAt);
+                d.Quiet, d.People, d.Duty, OnDuty(d.Duty, _time.GetLocalNow()).Select(id => FindUser?.Invoke(id)?.Name ?? $"{id}（停用了）").ToList(), d.Held.Count, _recent.AsEnumerable().Reverse().ToList(), d.UpdatedBy, d.UpdatedAt);
         }
     }
 
@@ -233,7 +237,7 @@ public sealed class NotificationService : BackgroundService
             var people = new NotifyPeopleDto(
                 d.People.RobotId == c.Id && c.Kind is not ("wecom" or "dingtalk") ? null : d.People.RobotId,
                 d.People.EmailId == c.Id && c.Kind != "email" ? null : d.People.EmailId);
-            Save(new Data { People = people, Channels = list, Rules = d.Rules, Quiet = d.Quiet, Held = d.Held, UpdatedBy = by, UpdatedAt = _time.GetLocalNow() });
+            Save(new Data { People = people, Duty = d.Duty, Channels = list, Rules = d.Rules, Quiet = d.Quiet, Held = d.Held, UpdatedBy = by, UpdatedAt = _time.GetLocalNow() });
             return ToDto(c);
         }
     }
@@ -246,6 +250,7 @@ public sealed class NotificationService : BackgroundService
             var c = d.Channels.FirstOrDefault(x => x.Id == id) ?? throw FlowRuntimeException.NotFound("没有这个地方");
             Save(new Data
             {
+                Duty = d.Duty,
                 // 发给人用的那个地方被删了：不再发给人（设置里重新选）
                 People = new NotifyPeopleDto(d.People.RobotId == id ? null : d.People.RobotId, d.People.EmailId == id ? null : d.People.EmailId),
                 Channels = d.Channels.Where(x => x.Id != id).ToList(),
@@ -275,7 +280,7 @@ public sealed class NotificationService : BackgroundService
                 var chs = (rule.ChannelIds ?? Array.Empty<string>()).Distinct().ToList();
                 if (chs.FirstOrDefault(x => !ids.Contains(x)) != null) throw FlowRuntimeException.Conflict("有一个地方已经被删了，刷新一下再存");
                 // 「也发给有关的人」现在只有流程审核有
-                rules.Add(new NotifyRuleDto(rule.Event, chs, rule.Event == "review" && rule.ToPeople));
+                rules.Add(new NotifyRuleDto(rule.Event, chs, rule.Event == "review" && rule.ToPeople, DutyEvents.Contains(rule.Event) && rule.ToDuty));
             }
             var people = r.People ?? d.People;
             if (people.RobotId is { } rid && d.Channels.FirstOrDefault(c => c.Id == rid) is not { Kind: "wecom" or "dingtalk" })
@@ -283,7 +288,7 @@ public sealed class NotificationService : BackgroundService
             if (people.EmailId is { } eid && d.Channels.FirstOrDefault(c => c.Id == eid) is not { Kind: "email" })
                 throw FlowRuntimeException.BadRequest("发给人用的邮件要选一个「邮件」");
             var quiet = new NotifyQuietDto(q.Enabled, s.ToString("hh\\:mm", CultureInfo.InvariantCulture), e.ToString("hh\\:mm", CultureInfo.InvariantCulture), q.Weekend);
-            Save(new Data { People = people, Channels = d.Channels, Rules = rules, Quiet = quiet, Held = d.Held, UpdatedBy = by, UpdatedAt = _time.GetLocalNow() });
+            Save(new Data { People = people, Duty = d.Duty, Channels = d.Channels, Rules = rules, Quiet = quiet, Held = d.Held, UpdatedBy = by, UpdatedAt = _time.GetLocalNow() });
         }
         _work.Writer.TryWrite(_ => { Tick(); return Task.CompletedTask; });   // 关了夜里：攒着的马上发
         return Settings();
@@ -415,7 +420,8 @@ public sealed class NotificationService : BackgroundService
     /// 发给这几个人：设置里选的群机器人 @ 他的手机号、选的邮件发到他的邮箱（两样都有就都发）。夜里不是严重的攒着。
     /// 返回一句话（发给了谁、谁收不到为什么）。
     /// </summary>
-    private string SendToPeople(IReadOnlyList<string> userIds, NotifyMessage msg)
+    /// <param name="ignoreQuiet">当班的人：夜里也马上发（夜班的人就是这时候该收到的）。</param>
+    private string SendToPeople(IReadOnlyList<string> userIds, NotifyMessage msg, bool ignoreQuiet = false)
     {
         var now = _time.GetLocalNow();
         var sends = new List<(string ChannelId, Person P)>();
@@ -446,10 +452,10 @@ public sealed class NotificationService : BackgroundService
                 sends.RemoveAll(x => x.ChannelId == robot!.Id);
                 sends.Insert(0, (robot!.Id, new Person("", string.Join("、", viaRobot.Select(x => x.Name)), string.Join(",", viaRobot.Select(x => x.Phone)), null)));
             }
-            if (sends.Count > 0 && msg.Level != "critical" && IsQuiet(d.Quiet, now))
+            if (sends.Count > 0 && !ignoreQuiet && msg.Level != "critical" && IsQuiet(d.Quiet, now))
             {
                 if (d.Held.Count >= 500) return "没发给人：夜里攒的太多了";
-                Save(new Data { People = d.People, Channels = d.Channels, Rules = d.Rules, Quiet = d.Quiet, Held = d.Held.Append(new HeldItem(msg.Event, msg.Title + (msg.Lines.Count > 0 ? " · " + Cut(msg.Lines[0], 60) : ""), now, Array.Empty<string>(), people.Select(x => x.UserId).ToList())).ToList(), UpdatedBy = d.UpdatedBy, UpdatedAt = d.UpdatedAt });
+                Save(new Data { People = d.People, Duty = d.Duty, Channels = d.Channels, Rules = d.Rules, Quiet = d.Quiet, Held = d.Held.Append(new HeldItem(msg.Event, msg.Title + (msg.Lines.Count > 0 ? " · " + Cut(msg.Lines[0], 60) : ""), now, Array.Empty<string>(), people.Select(x => x.UserId).ToList())).ToList(), UpdatedBy = d.UpdatedBy, UpdatedAt = d.UpdatedAt });
                 return $"夜里，攒着早上一起发给{string.Join("、", reached)}" + (notes.Count > 0 ? "；" + string.Join("；", notes) : "");
             }
         }
@@ -482,7 +488,7 @@ public sealed class NotificationService : BackgroundService
             if (level != "critical" && IsQuiet(d.Quiet, now))
             {
                 if (d.Held.Count >= 500) return "没发：夜里攒的太多了";
-                Save(new Data { People = d.People, Channels = d.Channels, Rules = d.Rules, Quiet = d.Quiet, Held = d.Held.Append(new HeldItem(msg.Event, msg.Title + (n.Lines.Count > 1 ? " · " + Cut(n.Lines[0], 60) : ""), now, targets.Select(t => t.Id).ToList())).ToList(), UpdatedBy = d.UpdatedBy, UpdatedAt = d.UpdatedAt });
+                Save(new Data { People = d.People, Duty = d.Duty, Channels = d.Channels, Rules = d.Rules, Quiet = d.Quiet, Held = d.Held.Append(new HeldItem(msg.Event, msg.Title + (n.Lines.Count > 1 ? " · " + Cut(n.Lines[0], 60) : ""), now, targets.Select(t => t.Id).ToList())).ToList(), UpdatedBy = d.UpdatedBy, UpdatedAt = d.UpdatedAt });
                 return $"夜里，攒着早上一起发到{string.Join("、", targets.Select(t => t.Name))}" + (n.UserIds is { Count: > 0 } u2 ? "；" + SendToPeople(u2, msg) : "");
             }
         }
@@ -506,30 +512,88 @@ public sealed class NotificationService : BackgroundService
         var now = _time.GetLocalNow();
         var msg = new NotifyMessage(ev, title, lines, level, now, _station());
         List<Ch> targets;
+        List<string> duty;
         lock (_gate)
         {
             Data d;
             try { d = Load(); } catch (FlowRuntimeException) { return; }
-            var ids = d.Rules.FirstOrDefault(r => r.Event == ev)?.ChannelIds ?? Array.Empty<string>();
+            var rule = d.Rules.FirstOrDefault(r => r.Event == ev);
+            var ids = rule?.ChannelIds ?? Array.Empty<string>();
             targets = d.Channels.Where(c => c.Enabled && ids.Contains(c.Id)).ToList();
-            if (targets.Count == 0) return;
+            // 当班的人（值班表）：现在这一刻在班上的
+            duty = rule?.ToDuty == true ? OnDuty(d.Duty, now) : new List<string>();
+            if (targets.Count == 0 && duty.Count == 0) return;
             var dedupe = TimeSpan.FromMinutes(Math.Max(0, _options.CurrentValue.DedupeMinutes));
             if (_lastSent.TryGetValue(key, out var last) && now - last < dedupe) return;
             if (_lastSent.Count > 2000)
                 foreach (var k in _lastSent.Where(x => now - x.Value >= dedupe).Select(x => x.Key).ToList()) _lastSent.Remove(k);
             _lastSent[key] = now;
-            if (ev != "alarm.critical" && IsQuiet(d.Quiet, now))
+            if (targets.Count > 0 && ev != "alarm.critical" && IsQuiet(d.Quiet, now))
             {
                 if (d.Held.Count >= 500)
                 {
                     foreach (var t in targets) LogLocked(new NotifyLogDto(now, ev, t.Id, t.Name, title, false, "夜里攒的太多了（500 条），这条没攒", 0));
-                    return;
                 }
-                    Save(new Data { People = d.People, Channels = d.Channels, Rules = d.Rules, Quiet = d.Quiet, Held = d.Held.Append(new HeldItem(ev, title, now, targets.Select(t => t.Id).ToList())).ToList(), UpdatedBy = d.UpdatedBy, UpdatedAt = d.UpdatedAt });
-                return;
+                else
+                    Save(new Data { People = d.People, Duty = d.Duty, Channels = d.Channels, Rules = d.Rules, Quiet = d.Quiet, Held = d.Held.Append(new HeldItem(ev, title, now, targets.Select(t => t.Id).ToList())).ToList(), UpdatedBy = d.UpdatedBy, UpdatedAt = d.UpdatedAt });
+                targets.Clear();
             }
         }
         foreach (var c in targets) Enqueue(c.Id, msg, 1);
+        // 当班的人：群里 @ 他 / 发到他的邮箱（夜里也马上发）；有人没收到的在「最近发过的」里写为什么
+        if (duty.Count > 0)
+        {
+            var r = SendToPeople(duty, msg, ignoreQuiet: true);
+            if (r.StartsWith("没发给人", StringComparison.Ordinal) || r.Contains('；'))
+                lock (_gate) LogLocked(new NotifyLogDto(now, ev, "", "当班的人", title, false, r, 0));
+        }
+    }
+
+    /// <summary>现在当班的人（账号 ID）。跨半夜的班：从勾的那天 Start 到第二天 End。</summary>
+    public static List<string> OnDuty(IReadOnlyList<DutyShiftDto> shifts, DateTimeOffset now)
+    {
+        var dow = (int)now.DayOfWeek;
+        var yesterday = (dow + 6) % 7;
+        var t = now.TimeOfDay;
+        var list = new List<string>();
+        foreach (var s in shifts)
+        {
+            if (ParseTime(s.Start) is not { } a || ParseTime(s.End) is not { } b) continue;
+            var on = a == b ? s.Days.Contains(dow)
+                : a < b ? s.Days.Contains(dow) && t >= a && t < b
+                : (s.Days.Contains(dow) && t >= a) || (s.Days.Contains(yesterday) && t < b);
+            if (on) list.AddRange(s.UserIds);
+        }
+        return list.Distinct().ToList();
+    }
+
+    /// <summary>存值班表：最多 20 班；每班要有名字、至少一天、时间写成 08:00、1–20 个人（停用、没有的账号不行）。</summary>
+    public NotifySettingsDto SaveDuty(SaveDutyRequest r, string by)
+    {
+        var shifts = new List<DutyShiftDto>();
+        foreach (var s in r.Shifts ?? Array.Empty<DutyShiftDto>())
+        {
+            var name = (s.Name ?? "").Trim();
+            if (name.Length == 0 || name.Length > 20) throw FlowRuntimeException.BadRequest("每一班要有名字（最多 20 字），比如「白班」");
+            var days = (s.Days ?? Array.Empty<int>()).Distinct().OrderBy(x => x).ToList();
+            if (days.Any(x => x is < 0 or > 6)) throw FlowRuntimeException.BadRequest($"「{name}」的日子不对（0 = 周日 … 6 = 周六）");
+            if (days.Count == 0) throw FlowRuntimeException.BadRequest($"「{name}」至少勾一天");
+            if (ParseTime(s.Start) is not { } a || ParseTime(s.End) is not { } b) throw FlowRuntimeException.BadRequest($"「{name}」的时间写成 08:00 这样");
+            var users = (s.UserIds ?? Array.Empty<string>()).Where(u => !string.IsNullOrWhiteSpace(u)).Distinct().ToList();
+            if (users.Count == 0 || users.Count > 20) throw FlowRuntimeException.BadRequest($"「{name}」要有 1–20 个人");
+            if (FindUser != null && users.FirstOrDefault(u => FindUser(u) == null) is { } gone) throw FlowRuntimeException.BadRequest($"「{name}」里有一个账号停用了或者没有了，刷新一下再存");
+            var sid = (s.Id ?? "").Trim();
+            if (sid.Length == 0 || sid.Length > 40 || shifts.Any(x => x.Id == sid)) sid = Guid.NewGuid().ToString("N")[..8];
+            shifts.Add(new DutyShiftDto(sid, name, days,
+                a.ToString("hh\\:mm", CultureInfo.InvariantCulture), b.ToString("hh\\:mm", CultureInfo.InvariantCulture), users));
+        }
+        if (shifts.Count > 20) throw FlowRuntimeException.BadRequest("值班表最多 20 班");
+        lock (_gate)
+        {
+            var d = Load();
+            Save(new Data { People = d.People, Duty = shifts, Channels = d.Channels, Rules = d.Rules, Quiet = d.Quiet, Held = d.Held, UpdatedBy = by, UpdatedAt = _time.GetLocalNow() });
+        }
+        return Settings();
     }
 
     private void Enqueue(string channelId, NotifyMessage msg, int tries, Person? person = null)
@@ -645,7 +709,7 @@ public sealed class NotificationService : BackgroundService
             try { d = Load(); } catch (FlowRuntimeException) { return; }
             if (d.Held.Count == 0 || IsQuiet(d.Quiet, now)) return;
             held = d.Held;
-            Save(new Data { People = d.People, Channels = d.Channels, Rules = d.Rules, Quiet = d.Quiet, Held = new(), UpdatedBy = d.UpdatedBy, UpdatedAt = d.UpdatedAt });
+            Save(new Data { People = d.People, Duty = d.Duty, Channels = d.Channels, Rules = d.Rules, Quiet = d.Quiet, Held = new(), UpdatedBy = d.UpdatedBy, UpdatedAt = d.UpdatedAt });
         }
         foreach (var g in held.SelectMany(h => h.ChannelIds.Select(c => (c, h))).GroupBy(x => x.c))
         {

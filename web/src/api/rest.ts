@@ -1,5 +1,5 @@
 import type {
-  NotifyPeopleDto, NotifyPersonDto, FlowDraftDto, ResultFileDto, DoeFileReadDto, FillManyItem, NotifyChannelBriefDto, NotifyChannelDto, NotifyQuietDto, NotifyRuleDto, NotifySettingsDto, NotifyTestResultDto, SaveNotifyChannel,
+  NotifyPeopleDto, NotifyPersonDto, DutyShiftDto, FlowDraftDto, ResultFileDto, DoeFileReadDto, FillManyItem, NotifyChannelBriefDto, NotifyChannelDto, NotifyQuietDto, NotifyRuleDto, NotifySettingsDto, NotifyTestResultDto, SaveNotifyChannel,
   CanvasLayoutDto, DeploymentDto, DeviceDto, DeviceTypeDto, FlowDefinition, FlowRunDto, InteractionRequestDto,
   AlarmDto, AlarmRuleDto, AuditPageDto, AuditQuery, AuditVerifyDto, AuthStatusDto, CreateUserRequest, LoginResponse, MeDto, OneTimePasswordDto,
   PermissionMatrixDto, SetupRequest, SignatureRequest, UpdateUserRequest, UserDto, UserRole, DeviceCommandDto, FlowValidationDto, ManualCommandResultDto, SerialPortDto, CommandParameterDto, ControlMeDto, ControlScope, ControlStateDto, ProjectSummaryDto, RuntimeStatus, StartRunRequest, TagDto, TagHistoryDto,
@@ -247,6 +247,7 @@ export const api = {
   deleteNotifyChannel: (id: string) => call<NotifyChannelDto>("DELETE", `/notify/channels/${encodeURIComponent(id)}`),
   saveNotifyRules: (rules: NotifyRuleDto[], quiet: NotifyQuietDto, people: NotifyPeopleDto) => call<NotifySettingsDto>("POST", "/notify/rules", { rules, quiet, people }),
   notifyPeople: () => call<NotifyPersonDto[]>("GET", "/notify/people"),
+  saveNotifyDuty: (shifts: DutyShiftDto[]) => call<NotifySettingsDto>("POST", "/notify/duty", { shifts }),
   testNotifyChannel: (id: string) => call<NotifyTestResultDto>("POST", `/notify/channels/${encodeURIComponent(id)}/test`),
   assistantStatus: () => call<AssistantStatusDto>("GET", "/assistant/status"),
   assistantSettings: () => call<AssistantSettingsDto>("GET", "/assistant/settings"),

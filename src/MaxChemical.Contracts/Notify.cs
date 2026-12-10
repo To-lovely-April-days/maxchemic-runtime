@@ -53,7 +53,15 @@ public sealed record SaveNotifyChannelRequest(
 /// run.ended 流程做完或出错停了 / doe.await DOE 等填结果 / review 流程审核（提交、退回、发布）。
 /// </summary>
 /// <param name="ToPeople">也发给和这件事有关的人（现在只有流程审核：提交了 → 交给的审核人；退回、发布了 → 起草的人）。</param>
-public sealed record NotifyRuleDto(string Event, IReadOnlyList<string> ChannelIds, bool ToPeople = false);
+/// <param name="ToDuty">也发给现在当班的人（值班表）：严重报警、警告、等人确认、做完了可以勾。</param>
+public sealed record NotifyRuleDto(string Event, IReadOnlyList<string> ChannelIds, bool ToPeople = false, bool ToDuty = false);
+
+/// <summary>
+/// 值班表的一班：哪几天（0 = 周日 … 6 = 周六）、几点到几点（Start 比 End 晚就是跨半夜：从那天 Start 到第二天 End；一样就是全天）、谁。
+/// </summary>
+public sealed record DutyShiftDto(string Id, string Name, IReadOnlyList<int> Days, string Start, string End, IReadOnlyList<string> UserIds);
+
+public sealed record SaveDutyRequest(IReadOnlyList<DutyShiftDto> Shifts);
 
 /// <summary>
 /// 发给人怎么发：Robot 是哪个企业微信 / 钉钉群机器人（在群里 @ 这个人的手机号），Email 是哪个邮件地方（用它的服务器发到这个人的邮箱）。
@@ -72,6 +80,9 @@ public sealed record NotifySettingsDto(
     IReadOnlyList<NotifyRuleDto> Rules,
     NotifyQuietDto Quiet,
     NotifyPeopleDto People,
+    IReadOnlyList<DutyShiftDto> Duty,
+    // 现在当班的人（名字）
+    IReadOnlyList<string> OnDutyNow,
     // 攒着等早上发的有几条
     int Held,
     IReadOnlyList<NotifyLogDto> Recent,

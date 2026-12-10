@@ -256,6 +256,28 @@ public class NotifyTests
             Assert.Equal("13800000001,13800000002", fake.Sent.Single(x => x.Ch.Kind == "wecom").Ch.Mention);   // 群里一条，@ 这几个人（不 @ 群里原来设的人）
             Assert.Equal(new[] { "lina@example.com" }, fake.Sent.Single(x => x.Ch.Kind == "email").Ch.To);
 
+            // 值班表：警告发给现在当班的人（全天班：开始结束一样）
+            Assert.Throws<FlowRuntimeException>(() => s.SaveDuty(new SaveDutyRequest(new[] { new DutyShiftDto("", "白班", Array.Empty<int>(), "08:00", "20:00", new[] { "u-zhang" }) }), "管理员"));   // 没勾哪天
+            Assert.Throws<FlowRuntimeException>(() => s.SaveDuty(new SaveDutyRequest(new[] { new DutyShiftDto("", "白班", new[] { 1 }, "08:00", "20:00", new[] { "u-nobody" }) }), "管理员"));
+            s.SaveDuty(new SaveDutyRequest(new[] { new DutyShiftDto("", "全天", new[] { 0, 1, 2, 3, 4, 5, 6 }, "00:00", "00:00", new[] { "u-zhang" }) }), "管理员");
+            Assert.Equal(new[] { "张伟" }, s.Settings().OnDutyNow);
+            var dutyRules = s.Settings().Rules.Select(x => x.Event == "alarm.warning" ? x with { ToDuty = true } : x).ToList();
+            s.SaveRules(new SaveNotifyRulesRequest(dutyRules, new NotifyQuietDto(false, "22:00", "07:00", false), null), "管理员");
+            var before = fake.Count;
+            s.Raise("alarm.warning", "duty-1", "压力偏高", Array.Empty<string>(), "warning");
+            await Until(() => fake.Count == before + 1);
+            Assert.Equal("13800000002", fake.Sent.Last().Ch.Mention);
+            Assert.True(s.Settings().Rules.Single(x => x.Event == "alarm.warning").ToDuty);
+            // 夜里：当班的人照样马上收到（夜班就是这时候该收到的），不攒
+            s.SaveRules(new SaveNotifyRulesRequest(dutyRules, new NotifyQuietDto(true, "07:00", "09:00", false), null), "管理员");
+            var held0 = s.Settings().Held;
+            s.Raise("alarm.warning", "duty-2", "温度偏高", Array.Empty<string>(), "warning");
+            await Until(() => fake.Count == before + 2);
+            Assert.Equal("13800000002", fake.Sent.Last().Ch.Mention);
+            Assert.Equal(held0, s.Settings().Held);
+            s.SaveRules(new SaveNotifyRulesRequest(rules, new NotifyQuietDto(false, "22:00", "07:00", false), null), "管理员");
+            Assert.False(s.Settings().Rules.Single(x => x.Event == "review").ToDuty);
+
             // 夜里：攒着，早上给他发一条汇总
             s.SaveRules(new SaveNotifyRulesRequest(rules, new NotifyQuietDto(true, "07:00", "09:00", false), null), "管理员");
             Assert.Equal(wx.Id, s.Settings().People.RobotId);                                  // 没传就照旧
@@ -264,8 +286,8 @@ public class NotifyTests
             Assert.Equal(1, s.Settings().Held);
             h.Time.Advance(TimeSpan.FromHours(2));
             s.Tick();
-            await Until(() => fake.Count == 5);                                               // 每个人一条：李娜群里 + 邮件，张伟群里
-            Assert.Contains(fake.Sent.Skip(2), x => x.Msg.Title.Contains("给你的") && x.Ch.Kind == "email");
+            await Until(() => fake.Count == 7);                                               // 每个人一条：李娜群里 + 邮件，张伟群里（前面还有两条发给当班的）
+            Assert.Contains(fake.Sent.Skip(3), x => x.Msg.Title.Contains("给你的") && x.Ch.Kind == "email");
 
             // 发给人用的群改成了飞书：不再用它发给人
             s.SaveChannel(new SaveNotifyChannelRequest(wx.Id, "feishu", "实验群", true, "https://open.feishu.cn/open-apis/bot/v2/hook/x7654321", null, null, null, null, false, null, null, null, null), "管理员");
@@ -282,6 +304,17 @@ public class NotifyTests
             s.Dispose();
         }
     }
+
+    // 周三（2026-12-02）
+    [Theory]
+    [InlineData(new[] { 3 }, "08:00", "20:00", 12, true)]
+    [InlineData(new[] { 3 }, "08:00", "20:00", 21, false)]
+    [InlineData(new[] { 2 }, "20:00", "08:00", 7, true)]       // 周二的夜班到周三早上
+    [InlineData(new[] { 3 }, "20:00", "08:00", 7, false)]      // 周三的夜班还没开始
+    [InlineData(new[] { 3 }, "20:00", "08:00", 22, true)]
+    [InlineData(new[] { 3 }, "00:00", "00:00", 3, true)]       // 全天
+    public void Who_is_on_duty(int[] days, string start, string end, int hour, bool on) =>
+        Assert.Equal(on, NotificationService.OnDuty(new[] { new DutyShiftDto("x", "班", days, start, end, new[] { "u" }) }, new DateTimeOffset(2026, 12, 2, hour, 0, 0, TimeSpan.Zero)).Count == 1);
 
     [Theory]
     [InlineData("22:00", "07:00", 23, true)]
