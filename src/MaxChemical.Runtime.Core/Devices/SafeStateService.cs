@@ -11,7 +11,13 @@ namespace MaxChemical.Runtime.Core.Devices;
 ///
 /// ⚠️ 这只是监控层尽力而为：设备不在线时命令发不出去。真正的安全保障要靠设备自身或 PLC 的断线保护。
 /// </summary>
-public sealed class SafeStateService
+/// <summary>让设备进入安全状态（联锁用它，测试里可以换掉）。</summary>
+public interface ISafeStateRunner
+{
+    Task<IReadOnlyList<SafeStateResultDto>> EnterSafeStateAsync(SafeStateRequestReason reason, IReadOnlyList<string>? deviceIds, CancellationToken ct);
+}
+
+public sealed class SafeStateService : ISafeStateRunner
 {
     private readonly DeviceRegistry _registry;
     private readonly IOptionsMonitor<DeviceHostOptions> _options;

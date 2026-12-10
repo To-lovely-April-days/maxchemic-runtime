@@ -8,6 +8,7 @@ import { Data } from "./pages/Data";
 import { BigScreen } from "./pages/BigScreen";
 import { Settings } from "./pages/Settings";
 import { FlowDiff } from "./pages/FlowDiff";
+import { Interlocks } from "./pages/Interlocks";
 import { refreshSettings, useSettings } from "./app/settings";
 import { LockScreen, useIdleLock, useLocked } from "./app/lock";
 import { useMe, refreshMe } from "./app/permissions";
@@ -65,7 +66,7 @@ export default function App() {
         </div>
       ) : null}
       {route === "projects" ? <Projects /> : route === "canvas" ? <ProcessCanvas /> : route === "flow" ? <FlowDesigner /> : route === "alarms" ? <Alarms />
-        : route === "users" ? <Users /> : route === "audit" ? <Audit /> : route === "history" ? <History /> : route === "data" ? <Data /> : route === "settings" ? <Settings /> : route === "flowdiff" ? <FlowDiff /> : <FlowRun />}
+        : route === "users" ? <Users /> : route === "audit" ? <Audit /> : route === "history" ? <History /> : route === "data" ? <Data /> : route === "settings" ? <Settings /> : route === "flowdiff" ? <FlowDiff /> : route === "interlocks" ? <Interlocks /> : <FlowRun />}
       <AlarmBell route={route} />
       <ControlCard route={route} />
       {lock ? <LockScreen lock={lock} /> : null}

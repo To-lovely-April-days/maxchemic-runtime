@@ -28,6 +28,9 @@ public static class Permissions
     public const string UserManage = "system.users";
     public const string SystemSettings = "system.settings";
     public const string FlowSubmit = "design.submit";
+    public const string InterlockEdit = "safety.interlock.edit";
+    public const string InterlockBypass = "safety.interlock.bypass";
+    public const string InterlockReset = "safety.interlock.reset";
     public const string FlowPublish = "design.publish";
 
     public sealed record Rule(string Key, string Group, string Action, UserRole MinRole, string Where, bool Sign, bool Reason, string Refusal);
@@ -50,6 +53,9 @@ public static class Permissions
         new(AlarmRules, "报警", "改报警规则", UserRole.Admin, "field", true, false, "改报警规则要管理员"),
         new(HistoryNote, "历史", "给做完的实验补备注（运行记录本身不能改）", UserRole.Operator, "any", false, false, "只能看的账号不能补备注"),
         new(EmergencyStop, "安全", "急停", UserRole.Viewer, "any", false, false, ""),
+        new(InterlockEdit, "安全", "加、改、删联锁", UserRole.Admin, "field", true, true, "改联锁要管理员"),
+        new(InterlockBypass, "安全", "旁路联锁（还要另一个人签名批准）、提前结束旁路", UserRole.Engineer, "field", true, true, "旁路联锁要工艺员或管理员"),
+        new(InterlockReset, "安全", "联锁触发后到现场复位", UserRole.Operator, "field", true, false, "只能看的账号不能复位联锁"),
         new(AuditRead, "系统", "看审计记录", UserRole.Engineer, "any", false, false, "审计记录只有工艺员和管理员能看"),
         new(UserManage, "系统", "管理账号和角色（加人、改角色、重设密码、停用）", UserRole.Admin, "any", true, false, "管理账号要管理员"),
         new(SystemSettings, "系统", "改设置（只能在现场）、看数据目录和驱动、现在备份一次、导出诊断信息", UserRole.Admin, "field", false, false, "设置要管理员"),

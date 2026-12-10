@@ -89,6 +89,8 @@ public enum SafeStateRequestReason
     RuntimeShutdown,
     CommunicationLost,
     Recovery,
+    // 联锁触发
+    Interlock,
 }
 
 public sealed record SafeStateResultDto(string DeviceId, bool Succeeded, string Method, string? Error);

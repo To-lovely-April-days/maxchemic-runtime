@@ -1,9 +1,9 @@
 import { api, session, setSession } from "../api/rest";
 import { useSyncExternalStore } from "react";
 
-/** 页面：#/login、#/projects、#/canvas、#/run、#/flow/<项目 ID>（流程设计器）、#/alarms、#/users（用户和权限）、#/audit（审计记录）、#/history/<运行编号>（历史实验）、#/data?run=<运行编号>&f=<字段,…>（数据 · 一起看）、#/data?compare=<编号,编号>（数据 · 对比）、#/screen（投放到大屏，只看）、#/settings/<分页>（设置）、#/flowdiff/<项目 ID>（流程版本对比）。#board=名字 是设计稿对照页。 */
-export type Route = "login" | "projects" | "canvas" | "run" | "flow" | "alarms" | "users" | "audit" | "history" | "data" | "screen" | "settings" | "flowdiff";
-const ROUTES: Route[] = ["login", "projects", "canvas", "run", "flow", "alarms", "users", "audit", "history", "data", "screen", "settings", "flowdiff"];
+/** 页面：#/login、#/projects、#/canvas、#/run、#/flow/<项目 ID>（流程设计器）、#/alarms、#/users（用户和权限）、#/audit（审计记录）、#/history/<运行编号>（历史实验）、#/data?run=<运行编号>&f=<字段,…>（数据 · 一起看）、#/data?compare=<编号,编号>（数据 · 对比）、#/screen（投放到大屏，只看）、#/settings/<分页>（设置）、#/flowdiff/<项目 ID>（流程版本对比）、#/interlocks（联锁）。#board=名字 是设计稿对照页。 */
+export type Route = "login" | "projects" | "canvas" | "run" | "flow" | "alarms" | "users" | "audit" | "history" | "data" | "screen" | "settings" | "flowdiff" | "interlocks";
+const ROUTES: Route[] = ["login", "projects", "canvas", "run", "flow", "alarms", "users", "audit", "history", "data", "screen", "settings", "flowdiff", "interlocks"];
 
 function read(): Route {
   const h = location.hash.replace(/^#\/?/, "").split("?")[0].split("/")[0];

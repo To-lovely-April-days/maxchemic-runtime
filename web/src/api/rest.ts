@@ -5,6 +5,7 @@ import type {
   AuditEntryDto, ExperimentDetailDto, ExperimentFacetsDto, ExperimentNoteDto, ExperimentPageDto, ExperimentQuery, HistoryStatusDto, NodeRecordDto, NodeStatusChangedDto, ReportDto, ReportRequest,
   DataViewDto, DataExportRequest, SystemSettingsDto, SystemSettingsRequest, StorageDto, BackupDto, DriversDto, AboutDto,
   ProjectReviewDto, FlowReviewDto, FlowVersionDto, FlowDiffDto,
+  InterlocksDto, InterlockRuleDto, InterlockBypassDto,
 } from "./types";
 
 /**
@@ -211,6 +212,15 @@ export const api = {
     const r = await send("POST", `/experiments/${encodeURIComponent(runId)}/report`, { ...req, format: "excel" });
     return { blob: await r.blob(), fingerprint: r.headers.get("X-Report-Fingerprint") };
   },
+  /** 联锁：看、加 / 改（管理员签名 + 原因）、删、旁路（两个人签）、结束旁路、现场复位（签名）、试一下 */
+  interlocks: () => call<InterlocksDto>("GET", "/interlocks"),
+  saveInterlock: (rule: InterlockRuleDto, reason: string, signature: SignatureRequest, version?: number) => call<InterlockRuleDto>("POST", "/interlocks", { rule, reason, signature, version }),
+  deleteInterlock: (n: number, reason: string, signature: SignatureRequest) => call<InterlockRuleDto>("DELETE", `/interlocks/${n}`, { reason, signature }),
+  bypassInterlock: (n: number, body: { reason: string; minutes: number; approverEmployeeNo: string; approverPassword: string; signature: SignatureRequest }) =>
+    call<InterlockBypassDto>("POST", `/interlocks/${n}/bypass`, body),
+  unbypassInterlock: (n: number, reason: string, signature: SignatureRequest) => call<InterlocksDto>("POST", `/interlocks/${n}/unbypass`, { reason, signature }),
+  resetInterlock: (n: number, checked: string[], note: string | null, signature: SignatureRequest) => call<InterlocksDto>("POST", `/interlocks/${n}/reset`, { checked, note, signature }),
+  testInterlock: (rule: InterlockRuleDto, value: number | null, disconnected: boolean) => call<{ wouldTrip: boolean; text: string }>("POST", "/interlocks/test", { rule, value, disconnected }),
   /** 流程审核：版本和在审核中的那次、提交（签名）、撤回、退回（签名）、回复、批准发布（签名）、放弃草稿的改动、版本对比 */
   projectReview: (id: string) => call<ProjectReviewDto>("GET", `/projects/${encodeURIComponent(id)}/review`),
   submitReview: (id: string, body: { reasons: Record<string, string>; reviewerId: string | null; signature: SignatureRequest }) =>

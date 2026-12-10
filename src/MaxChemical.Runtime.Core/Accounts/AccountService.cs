@@ -127,6 +127,13 @@ public sealed class AccountService : BackgroundService
         lock (_lock) return _users.OrderBy(u => u.Disabled).ThenByDescending(u => u.Role).ThenBy(u => u.EmployeeNo, StringComparer.OrdinalIgnoreCase).Select(ToDto).ToList();
     }
 
+    /// <summary>按工号找人（工号不分大小写）。</summary>
+    public UserDto? FindByEmployeeNo(string employeeNo)
+    {
+        var no = employeeNo?.Trim() ?? "";
+        lock (_lock) return _users.FirstOrDefault(u => string.Equals(u.EmployeeNo, no, StringComparison.OrdinalIgnoreCase)) is { } u ? ToDto(u) : null;
+    }
+
     public UserDto? GetUser(string id)
     {
         lock (_lock) return _users.FirstOrDefault(u => u.Id == id) is { } u ? ToDto(u) : null;

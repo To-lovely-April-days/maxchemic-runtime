@@ -770,6 +770,12 @@ function Editor({ id }: { id: string }) {
               </span>
               <span className="tbtn-l">{tt("适应窗口")}</span>
             </button>
+            <button type="button" className="tbtn " onClick={() => go("interlocks")} title={tt("这台 Runtime 的联锁：因果表、旁路、复位")}>
+              <span className="tbtn-c">
+                <span className="ms " aria-hidden="true" style={css("font-size: 18px;")}>{"shield"}</span>
+              </span>
+              <span className="tbtn-l">{tt("联锁")}</span>
+            </button>
           </div>{" "}
           <Stage canvas={canvas} fitKey={fitKey} zoom={zoom} setZoom={setZoom} sel={hasSel ? sel : null} onSelect={setSel}
             onDrag={(c) => { draftRef.current = c; setDraft(c); }}

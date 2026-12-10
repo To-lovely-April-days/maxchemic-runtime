@@ -269,3 +269,17 @@ export type ProjectReviewDto = {
 };
 export type DiffStepDto = { nodeId: string; step: number; depth: number; text: string; mark: "added" | "removed" | "changed" | null };
 export type FlowDiffDto = { projectId: string; left: string; right: string; leftSteps: DiffStepDto[]; rightSteps: DiffStepDto[]; changes: FlowChangeDto[] };
+
+// ---- 联锁（画板 Helm-Interlock / InterlockEdit / IlBypass / IlReset）----
+export type SafeStateResultDto = { deviceId: string; succeeded: boolean; method: string; error: string | null };
+export type InterlockCauseDto = { kind: "above" | "below" | "disconnected"; deviceId: string; tag: string | null; limit: number | null };
+export type InterlockRuleDto = {
+  number: number; name: string; cause: InterlockCauseDto; delaySeconds: number; safeDevices: string[]; alarm: boolean; pauseFlow: boolean;
+  reset: "auto" | "field"; enabled: boolean; updatedBy?: string | null; updatedAt?: string | null;
+};
+export type InterlockBypassDto = { at: string; until: string; reason: string; by: string; approvedBy: string };
+export type InterlockStateDto = {
+  number: number; state: "Armed" | "Counting" | "Tripped" | "AwaitReset" | "Disabled"; since: string | null; trippedAt: string | null; clearedAt: string | null;
+  tripValue: number | null; done: string | null; results: SafeStateResultDto[]; bypass: InterlockBypassDto | null; value: number | null; now: string | null; lastReset: string | null;
+};
+export type InterlocksDto = { rules: InterlockRuleDto[]; states: InterlockStateDto[]; version: number; updatedBy: string | null; updatedAt: string | null };

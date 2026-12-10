@@ -26,6 +26,9 @@ export const P = {
   SystemSettings: "system.settings",
   FlowSubmit: "design.submit",
   FlowPublish: "design.publish",
+  InterlockEdit: "safety.interlock.edit",
+  InterlockBypass: "safety.interlock.bypass",
+  InterlockReset: "safety.interlock.reset",
 } as const;
 
 export const ROLES: UserRole[] = ["Viewer", "Operator", "Engineer", "Admin"];

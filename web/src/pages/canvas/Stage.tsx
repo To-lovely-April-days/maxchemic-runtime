@@ -37,7 +37,7 @@ type Drag = {
  * 编辑：点选、拖动设备和管道（拖的过程中画布范围不变，松手算一步撤销）、拖直管末端改长度、从设备库 / 管道卡片拖进来放下。
  * 鼠标位置换算成画布坐标：(屏幕坐标 − 画布左上角) ÷ 缩放 + 画布范围的起点。
  */
-export function Stage({ canvas, fitKey, zoom, setZoom, sel, onSelect, onDrag, onDragEnd, onDropDevice, onDropPipe, onRename, onOpenPanel, liveOn, handle, overlay, readOnly }: {
+export function Stage({ canvas, fitKey, zoom, setZoom, sel, onSelect, onDrag, onDragEnd, onDropDevice, onDropPipe, onRename, onOpenPanel, liveOn, handle, overlay, readOnly, badges, minFit = MIN_FIT }: {
   canvas: Canvas; zoom: number; setZoom: (z: number) => void;
   /** 变了就按内容重新算画布范围（「适应窗口」） */
   fitKey: number;
@@ -54,6 +54,10 @@ export function Stage({ canvas, fitKey, zoom, setZoom, sel, onSelect, onDrag, on
   overlay: ReactNode;
   /** 只看（大屏）：不显示缩放按钮；外面再盖 pointer-events: none，点不了、拖不了 */
   readOnly?: boolean;
+  /** 设备左上角的小标（联锁页：这台设备参与的联锁编号） */
+  badges?: (deviceId: string) => ReactNode;
+  /** 最小缩放（编辑时不缩得太小，宁可滚动；缩略图可以小一些） */
+  minFit?: number;
 }) {
   const ref = useRef<HTMLDivElement>(null);
   const scrollRef = useRef<HTMLDivElement>(null);
@@ -129,7 +133,7 @@ export function Stage({ canvas, fitKey, zoom, setZoom, sel, onSelect, onDrag, on
     return out;
   };
   // 读数的字不跟着缩小：窗口太窄时不再往小里缩（读数会叠在一起），画布改成可以滚动
-  const fitWith = (top: number) => (box.w > 0 ? Math.max(MIN_FIT, Math.min((box.w - 2 * PAD - 2 * SIDE) / bounds.w, (box.h - 2 * PAD - READING_ROOM - top) / bounds.h, 1.6)) : 0);
+  const fitWith = (top: number) => (box.w > 0 ? Math.max(minFit, Math.min((box.w - 2 * PAD - 2 * SIDE) / bounds.w, (box.h - 2 * PAD - READING_ROOM - top) / bounds.h, 1.6)) : 0);
   let fit = fitWith(0);
   let place = placeWith(Math.max(0.1, fit * zoom));
   const topRoom = Object.values(place).includes("above") ? READING_ROOM : 0;
@@ -290,6 +294,10 @@ export function Stage({ canvas, fitKey, zoom, setZoom, sel, onSelect, onDrag, on
                   </g>
                 ) : null}
               </svg>
+              {badges ? devicesView.map((d) => {
+                const b = badges(d.id);
+                return b ? <div key={"b" + d.id} style={{ position: "absolute", left: ox + (d.x - bounds.x0) * s - 10, top: oy + (d.y - bounds.y0) * s - 10, zIndex: 2, display: "flex", gap: 3 }}>{b}</div> : null;
+              }) : null}
               {devicesView.map((d) => (
                 <DeviceNode key={d.id} d={d} x={ox + (d.x - bounds.x0) * s} y={oy + (d.y - bounds.y0) * s} place={place[d.id]} room={room(d)} w={d.width * s} h={d.height * s}
                   live={byId.get(d.id)} mode={modeOf(d.id)} tags={liveOn ? tagsOf(d.id) : []} lost={lost} display={displayOf(canvas, d.id)}

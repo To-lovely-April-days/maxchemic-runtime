@@ -114,7 +114,13 @@ public static class FlowEndpoints
             http.Change(body.Reason?.Trim() is { Length: > 60 } t ? t[..60] + "…" : body.Reason?.Trim());
             return Guard(() => flows.SetPauseReasonAsync(id, body.Reason ?? ""));
         });
-        api.MapPost("/runs/{id}/resume", (string id, HttpContext http, FlowRuntime flows) => { NoteRun(http, flows, id); return Guard(() => flows.ResumeAsync(id)); });
+        // 有要暂停流程的联锁还触发着时不让接着跑
+        api.MapPost("/runs/{id}/resume", (string id, HttpContext http, FlowRuntime flows, MaxChemical.Runtime.Core.Interlocks.InterlockService interlocks) =>
+        {
+            NoteRun(http, flows, id);
+            if (interlocks.BlocksResume() is { } no) return Task.FromResult(Results.Problem(no, statusCode: 409));
+            return Guard(() => flows.ResumeAsync(id));
+        });
         // 停止整个流程：正文 { "reason": "…", "signature": { "password": "…", "meaning": "Execute" } }（ApiGate 核对签名）
         api.MapPost("/runs/{id}/stop", (string id, HttpContext http, FlowRuntime flows) =>
         {

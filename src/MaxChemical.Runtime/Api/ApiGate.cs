@@ -334,6 +334,17 @@ public static class ApiGate
                     "report" => R(Permissions.View, WriteKind.None, "导出实验报告"),
                     _ => R(Permissions.HistoryNote, WriteKind.None, "实验记录操作"),
                 };
+            case "interlocks":
+                if (p == "interlocks/test") return R(Permissions.View, WriteKind.None, "试一下联锁", audit: false);
+                if (parts.Length == 3)
+                    return parts[2] switch
+                    {
+                        "bypass" => R(Permissions.InterlockBypass, WriteKind.Edit, "旁路联锁"),
+                        "unbypass" => R(Permissions.InterlockBypass, WriteKind.Edit, "结束联锁旁路"),
+                        "reset" => R(Permissions.InterlockReset, WriteKind.Edit, "现场复位联锁"),
+                        _ => R(Permissions.InterlockEdit, WriteKind.Edit, "改联锁"),
+                    };
+                return R(Permissions.InterlockEdit, WriteKind.Edit, delete ? "删联锁" : "改联锁");
             case "settings":
                 // 只能在现场工作站改（比如把自动锁屏改成不锁，不能远程改）
                 return R(Permissions.SystemSettings, WriteKind.Edit, "改设置");

@@ -23,6 +23,7 @@ public static class DeviceHostServiceCollectionExtensions
         services.AddSingleton<IDeviceRegistry>(sp => sp.GetRequiredService<DeviceRegistry>());
         services.AddSingleton<DeviceSupervisor>();
         services.AddSingleton<SafeStateService>();
+        services.AddSingleton<ISafeStateRunner>(sp => sp.GetRequiredService<SafeStateService>());
         services.AddHostedService<DeviceHostService>();
 
         // 实时数据中心。桥接服务要排在 DeviceHostService 后面：它启动时设备已经部署好了
@@ -47,6 +48,9 @@ public static class DeviceHostServiceCollectionExtensions
         services.Configure<Alarms.AlarmOptions>(configuration.GetSection(Alarms.AlarmOptions.Section));
         services.AddSingleton<Alarms.AlarmService>();
         services.AddHostedService(sp => sp.GetRequiredService<Alarms.AlarmService>());
+        services.Configure<Interlocks.InterlockOptions>(configuration.GetSection(Interlocks.InterlockOptions.Section));
+        services.AddSingleton<Interlocks.InterlockService>();
+        services.AddHostedService(sp => sp.GetRequiredService<Interlocks.InterlockService>());
 
         services.Configure<Control.ControlOptions>(configuration.GetSection(Control.ControlOptions.Section));
         services.AddSingleton<Control.ControlService>();

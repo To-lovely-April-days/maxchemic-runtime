@@ -8,7 +8,7 @@ import { TERMINAL } from "../api/types";
 /** 顶栏（从设计稿画板的 header 原样拿来）。还没做的页面按钮是灰的，点不了。 */
 type Item = { label: string; icon: string; route?: Route; match?: Route[] };
 const ITEMS: Item[] = [
-  { label: "工艺设计", icon: "account_tree", route: "projects", match: ["projects", "canvas"] },
+  { label: "工艺设计", icon: "account_tree", route: "projects", match: ["projects", "canvas", "interlocks"] },
   { label: "流程设计", icon: "schema", route: "flow", match: ["flow", "run", "flowdiff"] },
   { label: "DOE", icon: "experiment" },
   { label: "3D 实验室", icon: "view_in_ar" },
