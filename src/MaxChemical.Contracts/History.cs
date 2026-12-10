@@ -36,6 +36,12 @@ public sealed record ExperimentDto(
     // 开始时这次用到的设备上开着的报警限值（曲线上画红线；只在详情里有，这一版之前跑的没有）
     IReadOnlyList<TagLimitDto>? Limits = null);
 
+/// <summary>
+/// 一次运行大概要多久（运行页、大屏的「预计做完」）：Seconds 是以前做完的几次用时的中位数（含停的时间），Runs 是按几次算的，
+/// SameVersion 是不是只看了同一版流程。Seconds 空着是没有可参考的（不显示）。
+/// </summary>
+public sealed record RunEstimateDto(double? Seconds, int Runs, bool SameVersion);
+
 /// <summary>一条报警限值：哪个读数、上限（High）还是下限（Low）、多少、严重还是警告。</summary>
 public sealed record TagLimitDto(string Tag, string Direction, double Limit, AlarmPriority Priority);
 

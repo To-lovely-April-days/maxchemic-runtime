@@ -11,6 +11,7 @@ import { Stage, type StageHandle } from "./canvas/Stage";
 import { activeOf, currentIter, indexFlow, isActive, loopTotal, runLook, stepLook, type StepCtx } from "./run/model";
 import { StepStrip } from "./run/StepStrip";
 import { numberSteps } from "./FlowRun";
+import { useFinishEstimate } from "../app/estimate";
 
 /**
  * 投放到大屏（#/screen，画板 Helm-BigScreen）：1920×1080，只显示，不能操作。
@@ -100,6 +101,8 @@ export function BigScreen() {
   // 曲线：第一条读数报警（有方向和限值的）
   const trendTag = attention.act.find((a) => a.tag && a.limit != null && directionOf(a))?.tag ?? null;
 
+  // 「预计做完」（hook 放在提前 return 前面）
+  const finish = useFinishEstimate(ctx.run, now);
   if (!loaded) return <Frame><div style={css("margin: auto; font-size: 20px; color: var(--muted)")}>{tt("正在读取…")}</div></Frame>;
   if (!flow) {
     return (
@@ -161,6 +164,7 @@ export function BigScreen() {
           </div>
           <div style={css("display: flex; gap: 18px; font-size: 14px; color: var(--muted); margin-top: 6px; white-space: nowrap")}>
             <span>{tt(r?.endedAt ? "用了" : "已运行")}{" "}<b className="mono" style={css("color: var(--text)")}>{r ? duration(end - start) : "—"}</b></span>
+            {finish ? <span title={tt(finish.title)} style={finish.late ? css("color: #BA7517") : undefined}>{tt("预计做完")}{" "}<b className="mono" style={css(finish.late ? "" : "color: var(--text)")}>{tt(finish.text)}</b></span> : null}
             {pausedAt && r?.state === "Paused" ? <span style={css("color: #BA7517")}>{tt("已停")}{" "}<b className="mono">{duration(now - pausedAt)}</b></span> : null}
             {r ? <span>{tt(`${p2(new Date(start).getHours())}:${p2(new Date(start).getMinutes())} 开始`)}</span> : null}
           </div>

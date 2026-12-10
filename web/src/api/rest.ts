@@ -1,5 +1,5 @@
 import type {
-  NotifyPeopleDto, NotifyPersonDto, DutyShiftDto, NotifyEscalateDto, NotifyPauseBriefDto, FlowDraftDto, ResultFileDto, DoeFileReadDto, FillManyItem, NotifyChannelBriefDto, NotifyChannelDto, NotifyQuietDto, NotifyRuleDto, NotifySettingsDto, NotifyTestResultDto, SaveNotifyChannel,
+  NotifyPeopleDto, NotifyPersonDto, DutyShiftDto, NotifyEscalateDto, NotifyPauseBriefDto, RunEstimateDto, FlowDraftDto, ResultFileDto, DoeFileReadDto, FillManyItem, NotifyChannelBriefDto, NotifyChannelDto, NotifyQuietDto, NotifyRuleDto, NotifySettingsDto, NotifyTestResultDto, SaveNotifyChannel,
   CanvasLayoutDto, DeploymentDto, DeviceDto, DeviceTypeDto, FlowDefinition, FlowRunDto, InteractionRequestDto,
   AlarmDto, AlarmRuleDto, AuditPageDto, AuditQuery, AuditVerifyDto, AuthStatusDto, CreateUserRequest, LoginResponse, MeDto, OneTimePasswordDto,
   PermissionMatrixDto, SetupRequest, SignatureRequest, UpdateUserRequest, UserDto, UserRole, DeviceCommandDto, FlowValidationDto, ManualCommandResultDto, SerialPortDto, CommandParameterDto, ControlMeDto, ControlScope, ControlStateDto, ProjectSummaryDto, RuntimeStatus, StartRunRequest, TagDto, TagHistoryDto,
@@ -208,6 +208,7 @@ export const api = {
   /** from / to 给了就只取这一段（数据页看最近 10 min 用） */
   experimentSeries: (runId: string, tags: string[], maxPoints = 800, from?: string | null, to?: string | null) =>
     call<TagHistoryDto[]>("GET", `/experiments/${encodeURIComponent(runId)}/series` + query({ tags: tags.join(","), maxPoints, from: from ?? undefined, to: to ?? undefined })),
+  runEstimate: (runId: string) => call<RunEstimateDto>("GET", `/runs/${encodeURIComponent(runId)}/estimate`),
   signExperiment: (runId: string, signature: SignatureRequest) => call<ExperimentDetailDto>("POST", `/experiments/${encodeURIComponent(runId)}/sign`, { signature }),
   saveExperimentResults: (runId: string, results: ExperimentResultInput[]) => call<ExperimentDetailDto>("POST", `/experiments/${encodeURIComponent(runId)}/results`, { results }),
   experimentResultNames: (flow: string | null) => call<ResultNameDto[]>("GET", `/experiments/result-names${flow ? `?flow=${encodeURIComponent(flow)}` : ""}`),

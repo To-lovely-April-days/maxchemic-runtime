@@ -104,6 +104,8 @@ public class HistoryTests
         // 筛选
         Assert.Equal(1, (await rig.Writer.Store.ListAsync(new HistoryStore.Query(State: "Completed"), 0, 10, CancellationToken.None)).Total);
         Assert.Equal(0, (await rig.Writer.Store.ListAsync(new HistoryStore.Query(State: "Error"), 0, 10, CancellationToken.None)).Total);
+        Assert.Equal(0, (await rig.Writer.Store.ListAsync(new HistoryStore.Query(ProjectId: "别的项目"), 0, 10, CancellationToken.None)).Total);
+        Assert.Equal(1, (await rig.Writer.Store.ListAsync(new HistoryStore.Query(ProjectId: page.Items.Single().ProjectId), 0, 10, CancellationToken.None)).Total);
         Assert.Equal(1, (await rig.Writer.Store.ListAsync(new HistoryStore.Query(Q: "张"), 0, 10, CancellationToken.None)).Total);
         Assert.Equal(0, (await rig.Writer.Store.ListAsync(new HistoryStore.Query(From: run.StartedAt.AddMinutes(1)), 0, 10, CancellationToken.None)).Total);
         var facets = await rig.Writer.Store.FacetsAsync(CancellationToken.None);
@@ -397,6 +399,30 @@ public class HistoryTests
         Assert.Contains(summary.CellsUsed(), c => c.GetString() == "暂停" && c.CellRight().GetString().Contains("张伟：取样"));
         Assert.Contains(summary.CellsUsed(), c => c.GetString() == "报警限值" && c.CellRight().GetString().StartsWith("泵#1 流量（mL/min） 上限 80"));
         Assert.DoesNotContain(summary.CellsUsed(), c => c.GetString() == "报警限值" && c.CellRight().GetString().Contains("300"));
+    }
+
+    [Fact]
+    public void Estimate_uses_the_median_of_recent_finished_runs()
+    {
+        var t0 = new DateTimeOffset(2026, 12, 1, 8, 0, 0, TimeSpan.Zero);
+        ExperimentDto E(string id, string? project, string? ver, bool sim, string state, double? secs, int day) => new(id, "升温", project, "p", ver, state, sim, t0.AddDays(day), t0.AddDays(day).AddSeconds(secs ?? 0), secs,
+            5, 5, null, null, null, null, new Dictionary<string, string>(), false);
+        var cur = E("now", "p1", "v2", true, "Running", null, 30);
+        // 没有可参考的：不估
+        Assert.Null(RunEstimate.For(cur, Array.Empty<ExperimentDto>()).Seconds);
+        Assert.Null(RunEstimate.For(cur with { ProjectId = null }, new[] { E("a", "p1", "v2", true, "Completed", 60, 1) }).Seconds);
+        var history = new[]
+        {
+            E("a", "p1", "v1", true, "Completed", 100, 1), E("b", "p1", "v1", true, "Completed", 300, 2), E("c", "p1", "v1", true, "Completed", 200, 3),
+            E("x", "p1", "v1", false, "Completed", 9999, 4),   // 真实设备的不算
+            E("y", "p2", "v1", true, "Completed", 9999, 5),    // 别的项目
+            E("z", "p1", "v1", true, "Stopped", 9999, 6),      // 没做完的
+        };
+        var r = RunEstimate.For(cur, history);
+        Assert.Equal((200.0, 3, false), (r.Seconds!.Value, r.Runs, r.SameVersion));
+        // 同一版做完过 2 次以上：只看这一版（偶数次取中间两个的平均）
+        r = RunEstimate.For(cur, history.Concat(new[] { E("d", "p1", "v2", true, "Completed", 40, 7), E("e", "p1", "v2", true, "Completed", 60, 8) }));
+        Assert.Equal((50.0, 2, true), (r.Seconds!.Value, r.Runs, r.SameVersion));
     }
 
     [Fact]

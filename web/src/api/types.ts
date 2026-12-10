@@ -210,6 +210,8 @@ export type ExperimentDto = {
   /** 开始时的报警限值（只在详情里有；这一版之前跑的没有） */
   limits?: TagLimitDto[] | null;
 };
+/** 预计要多久：以前做完的几次用时的中位数（含停的时间）；seconds 空着是没有可参考的 */
+export type RunEstimateDto = { seconds: number | null; runs: number; sameVersion: boolean };
 export type TagLimitDto = { tag: string; direction: "High" | "Low"; limit: number; priority: AlarmPriority };
 export type ExperimentResultDto = { name: string; value: number; unit: string | null; source: string | null; filledBy: string; filledAt: string };
 export type ExperimentResultInput = { name: string; value: number | null; unit: string | null; source: string | null };

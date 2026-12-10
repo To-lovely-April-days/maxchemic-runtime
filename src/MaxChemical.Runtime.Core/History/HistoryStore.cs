@@ -677,7 +677,7 @@ public sealed class HistoryStore
 
     // ================= 查 =================
 
-    public sealed record Query(DateTimeOffset? From = null, DateTimeOffset? To = null, string? Flow = null, string? State = null, string? Who = null, string? Q = null);
+    public sealed record Query(DateTimeOffset? From = null, DateTimeOffset? To = null, string? Flow = null, string? State = null, string? Who = null, string? Q = null, string? ProjectId = null);
 
     private const string RunColumns =
         "experiment_id, flow_name, project_id, project_name, flow_version, run_state, simulation_mode, start_time, end_time, duration_seconds, " +
@@ -693,6 +693,7 @@ public sealed class HistoryStore
         if (q.To is { } to) { where.Add("start_time < @to"); args.Add(("@to", T(to))); }
         if (!string.IsNullOrWhiteSpace(q.Flow)) { where.Add("flow_name = @flow"); args.Add(("@flow", q.Flow)); }
         if (!string.IsNullOrWhiteSpace(q.Who)) { where.Add("operator_name = @who"); args.Add(("@who", q.Who)); }
+        if (!string.IsNullOrWhiteSpace(q.ProjectId)) { where.Add("project_id = @pid"); args.Add(("@pid", q.ProjectId)); }
         if (!string.IsNullOrWhiteSpace(q.State))
         {
             // 旧程序写的没有 run_state：按 is_successful / error_message / end_time 认（和 ReadRun 显示的一样）

@@ -15,6 +15,7 @@ import { Curves } from "./run/Curves";
 import { SidePanel } from "./run/SidePanel";
 import { StopRunDialog } from "./run/StopDialog";
 import { PauseAsk } from "./run/PauseAsk";
+import { useFinishEstimate } from "../app/estimate";
 import { P } from "../app/permissions";
 
 /** 流程运行（#/run）：画板 Helm-FlowRun / Helm-FlowPause / Helm-FlowError。 */
@@ -46,9 +47,9 @@ export function numberSteps(nodes: FlowNode[]): Record<string, number> {
 
 const STAT_ROW = "display: flex; align-items: center; gap: 6px";
 
-function Stat({ icon, name, value, color }: { icon: string; name: string; value: string; color?: string }) {
+function Stat({ icon, name, value, color, title }: { icon: string; name: string; value: string; color?: string; title?: string }) {
   return (
-    <div style={css(STAT_ROW)}>
+    <div style={css(STAT_ROW)} title={title ? tt(title) : undefined}>
       <span className="ms line" aria-hidden="true" style={css("font-size: 16px; color: var(--muted);")}>{icon}</span>
       <span className="muted">{tt(name)}</span>
       <b className="mono" style={css(`color: ${color ?? "var(--text)"}`)}>{value}</b>
@@ -136,6 +137,8 @@ export function FlowRun() {
   useEffect(() => { if (!remoteHolder) setConfirmTake(false); }, [remoteHolder]);
   useEffect(() => { if (!control.can("Stop")) setConfirmStop(false); });
 
+  // 「预计做完」（hook 放在提前 return 前面）
+  const finish = useFinishEstimate(ctx.run, now);
   if (!loaded) return <main className="page" style={css("flex: 1 1 auto; min-height: 0")}><div className="muted">{tt("正在读取…")}</div></main>;
 
   if (!flow) {
@@ -231,6 +234,7 @@ export function FlowRun() {
         <div style={css("font-size: 12px; line-height: 1.75")}>
           <Stat icon="donut_large" name="进度" value={r && r.totalNodes > 0 ? `${Math.min(100, Math.round((r.completedNodes / r.totalNodes) * 100))}%` : NONE} />
           <Stat icon="timer" name="已运行" value={r ? duration(endMs - startedMs) : NONE} />
+          {finish ? <Stat icon="flag" name="预计做完" value={tt(finish.text)} color={finish.late ? "#BA7517" : undefined} title={finish.title} /> : null}
         </div>
         <div style={css("font-size: 12px; line-height: 1.75; margin-right: 8px")}>
           {paused && pausedAt ? <Stat icon="pause_circle" name="已停" value={duration(now - pausedAt)} color="#BA7517" /> : null}

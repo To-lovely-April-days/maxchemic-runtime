@@ -154,6 +154,18 @@ public static class HistoryEndpoints
         // 运行页刷新后用：每一步的记录 / 每一步最近一次的状态
         api.MapGet("/runs/{id}/nodes", (string id, HistoryWriter writer, HistoryRecorder recorder, CancellationToken ct) =>
             Db(writer, async () => Results.Ok(await recorder.NodesAsync(id, ct))));
+        // 预计要多久：按这个项目以前做完的几次（同样是模拟或真实设备）
+        api.MapGet("/runs/{id}/estimate", (string id, HistoryWriter writer, HistoryRecorder recorder, TimeProvider time, CancellationToken ct) =>
+            Db(writer, async () =>
+            {
+                var run = recorder.Live(id);
+                // 内存里的不知道是哪个项目（比如续跑的）：用库里的
+                if (run?.ProjectId == null) run = await writer.Store.GetAsync(id, ct) ?? run;
+                if (run == null) return Missing(id);
+                if (run.ProjectId == null) return Results.Ok(new RunEstimateDto(null, 0, false));
+                var page = await writer.Store.ListAsync(new HistoryStore.Query(From: time.GetLocalNow().AddDays(-180), State: nameof(FlowRunState.Completed), ProjectId: run.ProjectId), 0, 50, ct);
+                return Results.Ok(RunEstimate.For(run, page.Items));
+            }));
         api.MapGet("/runs/{id}/nodes/latest", (string id, HistoryWriter writer, HistoryRecorder recorder, CancellationToken ct) =>
             Db(writer, async () => Results.Ok(await recorder.LatestAsync(id, ct))));
 
