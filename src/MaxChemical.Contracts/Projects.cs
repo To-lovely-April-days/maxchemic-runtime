@@ -32,3 +32,6 @@ public sealed record ProjectSummaryDto(
     string? ReviewText = null);
 
 public sealed record CreateProjectRequest(string Name);
+
+/// <summary>导入项目文件：Content 是 .mcp 的原文（JSON），Name 选填（不填用存档里的名字），FileName 只记审计。</summary>
+public sealed record ImportProjectRequest(string Content, string? Name = null, string? FileName = null);

@@ -296,9 +296,12 @@ public static class ApiGate
                         _ => R(Permissions.ProjectEdit, WriteKind.Edit, "流程审核"),
                     };
                 if (post && parts.Length == 1) return R(Permissions.ProjectEdit, WriteKind.Edit, "新建项目");
+                if (post && p == "projects/import") return R(Permissions.ProjectEdit, WriteKind.Edit, "导入项目文件");
                 if (put) return R(Permissions.ProjectEdit, WriteKind.Edit, "保存项目");
                 if (delete) return R(Permissions.ProjectEdit, WriteKind.Edit, "删除项目");
                 break;
+            case "project-samples":
+                return R(Permissions.ProjectEdit, WriteKind.Edit, "从示例复制项目");
             case "deployment":
                 return R(Permissions.Deploy, WriteKind.Operate, "部署项目");
             case "runs":

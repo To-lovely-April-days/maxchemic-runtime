@@ -1,5 +1,6 @@
 using System.Text;
 using System.Text.Json;
+using System.Text.Json.Nodes;
 using MaxChemical.Contracts;
 using MaxChemical.Runtime.Core.Devices;
 using MaxChemical.Runtime.Core.Flows;
@@ -15,6 +16,9 @@ public sealed class ProjectOptions
 
     /// <summary>项目存档（.mcp）放在这个文件夹里。相对路径相对于 Runtime 程序目录。删掉的项目移到它下面的 .trash。</summary>
     public string Folder { get; set; } = "Projects";
+
+    /// <summary>示例项目（第一次用时「从示例开始」复制一份）。相对路径相对于 Runtime 程序目录；仓库里的 samples/projects 编译时拷过去。</summary>
+    public string SamplesFolder { get; set; } = "Samples";
 }
 
 /// <summary>
@@ -36,9 +40,65 @@ public sealed class ProjectStore
     public string Folder => DeviceHostService.ResolveProjectFile(string.IsNullOrWhiteSpace(_options.CurrentValue.Folder) ? "Projects" : _options.CurrentValue.Folder);
 
     /// <param name="deployedProjectId">当前部署的存档里的项目 Id（存档内部的 Id，不是文件名），用来标出「已部署」。</param>
-    public IReadOnlyList<ProjectSummaryDto> List(string? deployedProjectId)
+    public IReadOnlyList<ProjectSummaryDto> List(string? deployedProjectId) => ListIn(Folder, deployedProjectId);
+
+    public string SamplesFolder => DeviceHostService.ResolveProjectFile(string.IsNullOrWhiteSpace(_options.CurrentValue.SamplesFolder) ? "Samples" : _options.CurrentValue.SamplesFolder);
+
+    /// <summary>示例项目（按名字排）。</summary>
+    public IReadOnlyList<ProjectSummaryDto> Samples() => ListIn(SamplesFolder, null).Where(p => p.Error == null).OrderBy(p => p.Name, StringComparer.Ordinal).ToList();
+
+    /// <summary>复制一份示例到我的项目，返回新项目 ID。项目 Id 换新的（运行记录、版本不和别人的混）。</summary>
+    public string CopySample(string sampleId)
     {
-        var folder = Folder;
+        if (sampleId != Path.GetFileName(sampleId) || sampleId.StartsWith('.') || sampleId.IndexOfAny(Path.GetInvalidFileNameChars()) >= 0)
+            throw new ArgumentException("示例 ID 不对");
+        var path = Path.Combine(SamplesFolder, sampleId + ".mcp");
+        if (!File.Exists(path)) throw new FileNotFoundException($"没有示例「{sampleId}」");
+        return Import(File.ReadAllText(path, Encoding.UTF8), null, newIdentity: true);
+    }
+
+    /// <summary>
+    /// 导入一个存档（旧程序存的 .mcp 也行）：先按存档解析一遍，读不了的不收；名字给了就用给的。
+    /// 存档里的项目 Id 和已有项目重了（同一个文件导两次）就换新的，免得「已部署」、运行记录对错项目。返回新项目 ID（文件名）。
+    /// </summary>
+    public string Import(string json, string? name, bool newIdentity = false)
+    {
+        var archive = ProjectArchive.Parse(json);
+        if (JsonNode.Parse(json) is not JsonObject doc) throw new FormatException("存档不是一个 JSON 对象");
+        name = string.IsNullOrWhiteSpace(name) ? archive.ProjectName ?? "导入的项目" : name.Trim();
+        if (name.Length > 80) name = name[..80].Trim();
+        lock (_lock)
+        {
+            Directory.CreateDirectory(Folder);
+            var taken = ListIn(Folder, null).Select(p => Read(p.Id) is { } j ? TryArchiveId(j) : null).Where(x => x != null).ToHashSet();
+            if (newIdentity || archive.ProjectId == null || taken.Contains(archive.ProjectId))
+            {
+                doc["Id"] = Guid.NewGuid().ToString();
+                // 流程的 Id 也换新的（运行记录里的 FlowId 不和原来的混）
+                if (doc["FlowDesign"] is JsonObject flow) flow["Id"] = Guid.NewGuid().ToString();
+            }
+            doc["Name"] = name;
+            doc["LastModifiedTime"] = DateTime.Now;
+            var stem = Sanitize(name);
+            var id = stem;
+            for (var i = 2; File.Exists(PathOf(id)) || Directory.Exists(Path.Combine(Folder, ".versions", id)); i++) id = $"{stem}_{i}";
+            var path = PathOf(id) ?? throw new FormatException("名字不能当文件名");
+            var tmp = path + ".tmp";
+            File.WriteAllText(tmp, doc.ToJsonString(new JsonSerializerOptions { WriteIndented = true, Encoder = System.Text.Encodings.Web.JavaScriptEncoder.UnsafeRelaxedJsonEscaping }), Encoding.UTF8);
+            File.Move(tmp, path);
+            _logger.LogInformation("导入项目 {Id}", id);
+            return id;
+        }
+    }
+
+    private static string? TryArchiveId(string json)
+    {
+        try { return ProjectArchive.Parse(json).ProjectId; }
+        catch (Exception ex) when (ex is JsonException or FormatException) { return null; }
+    }
+
+    private IReadOnlyList<ProjectSummaryDto> ListIn(string folder, string? deployedProjectId)
+    {
         if (!Directory.Exists(folder)) return Array.Empty<ProjectSummaryDto>();
         var result = new List<ProjectSummaryDto>();
         foreach (var file in Directory.EnumerateFiles(folder, "*.mcp"))

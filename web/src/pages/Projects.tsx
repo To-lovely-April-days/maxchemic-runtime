@@ -7,6 +7,7 @@ import { useLive } from "../api/live";
 import { when } from "../app/format";
 import { go, goCanvas, goFlow } from "../app/router";
 import { Thumb } from "./projects/Thumb";
+import { FirstRunCard, Samples, useFirstRunHidden } from "./projects/FirstRun";
 import { Lock, useControl } from "../app/control";
 
 /**
@@ -43,6 +44,8 @@ export function Projects() {
   const [menu, setMenu] = useState<MenuState | null>(null);
   const [notice, setNotice] = useState<Notice | null>(null);
   const [busy, setBusy] = useState(false);
+  const [firstRunHidden, hideFirstRun] = useFirstRunHidden();
+  const fileRef = useRef<HTMLInputElement>(null);
   // 控制权：新建、移走是改项目（只有现场能做）；部署是操作（要有控制权）
   const control = useControl();
   const whyEdit = control.whyEdit;
@@ -118,6 +121,24 @@ export function Projects() {
     }
   };
 
+  // 导入项目文件（.mcp，旧程序存的也行）：导进来以后直接打开它的工艺画布
+  const importFile = async (f: File | undefined) => {
+    if (!f || busy) return;
+    setBusy(true);
+    try {
+      if (f.size > 20 * 1024 * 1024) throw new Error("文件太大了（超过 20 MB），不像项目存档");
+      const r = await api.importProject(await f.text(), f.name);
+      goCanvas(r.id);
+    } catch (e) {
+      setNotice({ id: "", text: "没导进来：" + ((e as Error).message || "Runtime 没说原因"), bad: true });
+    } finally {
+      setBusy(false);
+      if (fileRef.current) fileRef.current.value = "";
+    }
+  };
+  // 三步都做完时卡片自己不显示（第一步要看设备在不在线，在卡片里判断）
+  const showFirstRun = !!list && !firstRunHidden;
+
   const openMenu = (p: ProjectSummaryDto, el: HTMLElement) => {
     if (menu?.id === p.id) { setMenu(null); return; }
     const r = el.getBoundingClientRect();
@@ -172,9 +193,10 @@ export function Projects() {
         {notice && notice.id === "" ? (
           <span style={css("font-size: 12px; color: var(--red)")}>{notice.text}</span>
         ) : null}
-        <button type="button" className="btn line" disabled title={TODO}>
-          <span className="ms" aria-hidden="true" style={css("font-size: 18px;")}>{"folder_open"}</span>
-          {tt("打开文件")}
+        <input ref={fileRef} type="file" accept=".mcp,application/json" hidden onChange={(e) => void importFile(e.target.files?.[0])} />
+        <button type="button" className="btn line" disabled={busy || !list || !!whyEdit} title={whyEdit ? tt(whyEdit) : tt("旧程序存的 .mcp 也能导")} onClick={() => fileRef.current?.click()}>
+          <span className="ms" aria-hidden="true" style={css("font-size: 18px;")}>{whyEdit ? "lock" : "upload_file"}</span>
+          {tt("导入项目文件")}
         </button>
         <button type="button" className="btn primary" style={css(whyEdit ? "background: var(--text); opacity: .45; cursor: default" : "background: var(--text)")} onClick={create}
           disabled={busy || !list || !!whyEdit} title={whyEdit ? tt(whyEdit) : undefined}>
@@ -182,6 +204,7 @@ export function Projects() {
           {tt("新建项目")}
         </button>
       </section>
+      {showFirstRun ? <FirstRunCard list={list!} whyEdit={whyEdit} busy={busy} onCreate={create} onHide={hideFirstRun} /> : null}
       <div className="row" style={css("flex: 1 1 auto; min-height: 0; align-items: stretch")}>
         <section className="card" style={css("width: 230px; flex: none; display: flex; flex-direction: column; gap: 2px; min-height: 0")}>
           <button type="button" style={css(SIDE_ON)} aria-current="page">
@@ -251,7 +274,10 @@ export function Projects() {
           ) : !list ? (
             <Empty icon="hourglass_empty" text="正在读项目…" />
           ) : list.length === 0 ? (
-            <Empty icon="folder_open" text="还没有项目：点「新建项目」，从一张空画布开始。" />
+            <div style={css("flex: 1; min-height: 0; overflow: auto")}>
+              <Samples whyEdit={whyEdit} onCopied={(id) => goCanvas(id)} />
+              <div className="muted" style={css("font-size: 12.5px; margin-top: 24px")}>{tt("你自己建的项目会出现在这里：点「新建项目」从一张空画布开始，或者「导入项目文件」。")}</div>
+            </div>
           ) : shown.length === 0 ? (
             <Empty icon="search_off" text={`没有和「${query.trim()}」对得上的项目、流程或设备。`} />
           ) : (

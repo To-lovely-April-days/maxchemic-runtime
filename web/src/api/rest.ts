@@ -293,6 +293,9 @@ export const api = {
   project: (id: string) => call<string>("GET", `/projects/${encodeURIComponent(id)}`),
   saveProject: (id: string, json: string) => call<void>("PUT", `/projects/${encodeURIComponent(id)}`, json, true),
   createProject: (name: string) => call<{ id: string }>("POST", "/projects", { name }),
+  importProject: (content: string, fileName: string | null, name: string | null = null) => call<{ id: string }>("POST", "/projects/import", { content, fileName, name }),
+  projectSamples: () => call<ProjectSummaryDto[]>("GET", "/project-samples"),
+  copySample: (id: string) => call<{ id: string }>("POST", `/project-samples/${encodeURIComponent(id)}/copy`),
   deleteProject: (id: string) => call<void>("DELETE", `/projects/${encodeURIComponent(id)}`),
   /** 部署：发布过的项目部署最新发布的版本；draft=true 试跑草稿（只有 Runtime 在模拟模式时允许） */
   deployProject: (id: string, draft = false) => call<DeploymentDto>("POST", `/projects/${encodeURIComponent(id)}/deploy` + (draft ? "?draft=true" : "")),

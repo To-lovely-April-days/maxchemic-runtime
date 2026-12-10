@@ -54,4 +54,30 @@ public class ProjectStoreTests
         Assert.ThrowsAny<Exception>(() => store.Save("x", "{ not json"));
         Assert.Null(store.Read("x"));
     }
+
+    [Fact]
+    public void Import_and_copy_sample_get_their_own_identity()
+    {
+        var dir = Path.Combine(Path.GetTempPath(), "mc-projects-tests", Guid.NewGuid().ToString("N"));
+        var samples = Path.Combine(dir, "samples-src");
+        Directory.CreateDirectory(samples);
+        var json = Project(new[] { "pump1" }, Dev("a", "pump1", "Start"));
+        File.WriteAllText(Path.Combine(samples, "示例一.mcp"), json);
+        var store = new ProjectStore(new TestOptions<ProjectOptions>(new ProjectOptions { Folder = Path.Combine(dir, "p"), SamplesFolder = samples }), NullLogger<ProjectStore>.Instance);
+
+        Assert.Equal("测试项目", Assert.Single(store.Samples()).Name);
+        var a = store.Import(json, null);
+        var b = store.Import(json, null);                                  // 同一个文件导两次
+        Assert.Equal("测试项目", a);
+        Assert.Equal("测试项目_2", b);
+        Assert.Equal("p1", MaxChemical.Runtime.Core.Flows.ProjectArchive.Parse(store.Read(a)!).ProjectId);   // 第一次保留存档里的 Id
+        Assert.NotEqual("p1", MaxChemical.Runtime.Core.Flows.ProjectArchive.Parse(store.Read(b)!).ProjectId); // 重了换新的
+
+        var c = store.CopySample("示例一");
+        Assert.NotEqual("p1", MaxChemical.Runtime.Core.Flows.ProjectArchive.Parse(store.Read(c)!).ProjectId);
+        Assert.Equal(80, store.Import(json, new string('长', 100)).Length);   // 名字太长截短，不拒收
+        Assert.Throws<FileNotFoundException>(() => store.CopySample("没有"));
+        Assert.Throws<ArgumentException>(() => store.CopySample("../p/测试项目"));
+        Assert.ThrowsAny<Exception>(() => store.Import("{ 不是 json", null));
+    }
 }

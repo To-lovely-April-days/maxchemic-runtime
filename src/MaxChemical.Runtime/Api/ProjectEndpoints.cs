@@ -63,6 +63,39 @@ public static class ProjectEndpoints
             return Results.Created($"/api/v1/projects/{Uri.EscapeDataString(id)}", new { id });
         });
 
+        // 示例项目：第一次用时「从示例开始」（画板 Helm-FirstRun）
+        api.MapGet("/project-samples", (ProjectStore store) => store.Samples());
+
+        api.MapPost("/project-samples/{sample}/copy", (string sample, HttpContext http, ProjectStore store) =>
+        {
+            http.Target(sample);
+            try
+            {
+                var id = store.CopySample(sample);
+                http.Change($"复制成「{id}」");
+                return Results.Created($"/api/v1/projects/{Uri.EscapeDataString(id)}", new { id });
+            }
+            catch (FileNotFoundException ex) { return Problem(404, ex.Message); }
+            catch (Exception ex) when (ex is ArgumentException or JsonException or FormatException) { return Problem(400, "示例读不了：" + ex.Message); }
+        });
+
+        // 导入项目文件：{ "name": "…（选填）", "content": "存档 JSON 原文" }
+        api.MapPost("/projects/import", (HttpContext http, ImportProjectRequest body, ProjectStore store) =>
+        {
+            if (string.IsNullOrWhiteSpace(body.Content)) return Problem(400, "文件是空的");
+            try
+            {
+                var id = store.Import(body.Content, body.Name);
+                http.Target(id);
+                http.Change(body.FileName != null ? $"从 {body.FileName} 导入" : null);
+                return Results.Created($"/api/v1/projects/{Uri.EscapeDataString(id)}", new { id });
+            }
+            catch (Exception ex) when (ex is JsonException or FormatException or ArgumentException or InvalidOperationException)
+            {
+                return Problem(400, "这个文件不是能用的项目存档：" + ex.Message);
+            }
+        });
+
         // 删除 = 移到回收站
         api.MapDelete("/projects/{id}", (string id, ProjectStore store, FlowReviewStore reviews) =>
             Locked(reviews, id) is { } why ? Problem(409, why) : store.Delete(id) ? Results.NoContent() : Problem(404, $"没有项目「{id}」"));

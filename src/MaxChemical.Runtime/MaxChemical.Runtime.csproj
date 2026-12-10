@@ -11,6 +11,8 @@
   <ItemGroup>
     <!-- 设备地址映射等配置文件，跟程序一起拷到输出目录 -->
     <Content Update="config\**\*.json" CopyToOutputDirectory="PreserveNewest" />
+    <!-- 示例项目（第一次用时「从示例开始」）：仓库里的 samples/projects 拷到输出目录的 Samples 下 -->
+    <None Include="..\..\samples\projects\*.mcp" Link="Samples\%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 
   <ItemGroup>
