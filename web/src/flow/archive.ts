@@ -13,7 +13,7 @@
 
 export type Raw = Record<string, unknown>;
 
-export type NodeKind = "device" | "if" | "loop" | "parallel" | "wait" | "setVariable" | "end" | "log" | "notify" | "unknown";
+export type NodeKind = "device" | "if" | "loop" | "parallel" | "wait" | "setVariable" | "end" | "log" | "notify" | "hold" | "unknown";
 
 /** 一组子节点：If 的「是 / 否」、循环体、并行的每一路。 */
 export type Slot = { key: string; label: string; nodes: EditNode[] };
@@ -48,6 +48,7 @@ export function kindOf(raw: Raw): NodeKind {
     case "end": return "end";
     case "log": return "log";
     case "notify": return "notify";
+    case "hold": return "hold";
     default: return "unknown";
   }
 }
@@ -74,6 +75,12 @@ function fromRaw(r: Raw): EditNode {
       .sort((a, b) => a.k - b.k || a.i - b.i)
       .map((x) => x.c);
     node.slots = [{ key: "body", label: "每一遍", nodes: body.map(fromRaw) }];
+  } else if (kind === "hold") {
+    const body = children
+      .map((c, i) => ({ c, i, k: Number(exec(c).HoldChildIndex ?? 0) || 0 }))
+      .sort((a, b) => a.k - b.k || a.i - b.i)
+      .map((x) => x.c);
+    node.slots = [{ key: "body", label: "连着做", nodes: body.map(fromRaw) }];
   } else if (kind === "parallel") {
     const groups = new Map<number, Raw[]>();
     for (const c of children) {
@@ -105,6 +112,7 @@ function toRaw(n: EditNode, extra: Raw = {}, branch: Raw = {}): Raw {
   delete execProps.BranchType;
   delete execProps.BranchIndex;
   delete execProps.LoopChildIndex;
+  delete execProps.HoldChildIndex;
   delete execProps.ParentIfNodeId;
   Object.assign(execProps, branch);
   const children: Raw[] = [];
@@ -114,6 +122,8 @@ function toRaw(n: EditNode, extra: Raw = {}, branch: Raw = {}): Raw {
     els?.nodes.forEach((c) => children.push(toRaw(c, {}, { BranchType: "False", ParentIfNodeId: n.raw.NodeId })));
   } else if (n.kind === "loop") {
     n.slots[0]?.nodes.forEach((c, i) => children.push(toRaw(c, {}, { LoopChildIndex: i })));
+  } else if (n.kind === "hold") {
+    n.slots[0]?.nodes.forEach((c, i) => children.push(toRaw(c, {}, { HoldChildIndex: i })));
   } else if (n.kind === "parallel") {
     n.slots.forEach((s, k) => s.nodes.forEach((c) => children.push(toRaw(c, {}, { BranchIndex: k }))));
   } else {
@@ -148,7 +158,7 @@ const WAIT_DEFAULTS: Raw = {
   Description: "等待指定时间", WaitForStability: false, StabilityDeviceIds: [], StabilityTimeoutSeconds: 600.0, IsResidenceTimeWait: false,
 };
 
-export type LogicTemplate = "wait" | "waitUntil" | "if" | "loop" | "parallel" | "setVariable" | "end" | "log" | "notify";
+export type LogicTemplate = "wait" | "waitUntil" | "if" | "loop" | "parallel" | "setVariable" | "end" | "log" | "notify" | "hold";
 
 export function newLogic(t: LogicTemplate): EditNode {
   const logic = (type: string, name: string, props: Raw, kind: NodeKind, slots: Slot[] = []): EditNode => ({
@@ -184,6 +194,11 @@ export function newLogic(t: LogicTemplate): EditNode {
       return logic("Log", "记一笔", { Items: [], Note: "", Description: "把读数记进运行记录" }, "log");
     case "notify":
       return logic("Notify", "发通知", { Title: "", Text: "", Level: "info", ChannelIds: [], Description: "按设置 · 通知发一条" }, "notify");
+    // 连着用：里面用到的轮流用设备开始前一起借、做完一起还（旧程序打不开）
+    case "hold":
+      return logic("Hold", "连着用", { MaxWaitMinutes: "5", OnTimeout: "pause", Urgent: false, Description: "这几步连着做，借的设备中间不让给别的实验" }, "hold", [
+        { key: "body", label: "连着做", nodes: [] },
+      ]);
   }
 }
 

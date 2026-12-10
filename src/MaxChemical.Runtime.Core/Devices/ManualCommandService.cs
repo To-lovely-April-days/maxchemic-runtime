@@ -42,6 +42,9 @@ public sealed class ManualCommandService
         if (!_registry.TryGetSlot(deviceId, out var slot)) return "没有这台设备";
         if (_flows.RunUsing(deviceId) is { } run && run.State is not (FlowRunState.Completed or FlowRunState.Stopped or FlowRunState.Error))
             return $"流程「{run.FlowName}」正在用这台设备，调试要等流程结束或停止以后再做";
+        // 同时用的、按步骤借的：有在跑的实验会用到它（两步之间也可能马上就要用）
+        if (_flows.Active().FirstOrDefault(r => r.DeviceIds?.Contains(deviceId) == true || r.TurnDeviceIds?.Contains(deviceId) == true) is { } user)
+            return $"流程「{user.FlowName}」会用到这台设备，调试要等流程结束或停止以后再做";
         if (slot.State != DeviceRuntimeState.Connected) return "设备没连上，命令发不出去";
         return null;
     }

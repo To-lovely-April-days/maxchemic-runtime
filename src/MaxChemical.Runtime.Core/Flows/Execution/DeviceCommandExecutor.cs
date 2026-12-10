@@ -41,6 +41,9 @@ internal sealed class DeviceCommandExecutor : INodeExecutor
             catch (Exception e) when (e is not OperationCanceledException) { }   // 那条命令自己出错：不管，接着发这条
         }
 
+        // 轮流用的设备（机械手、天平……）：这一步前借，做完还（在「连着用」里已经借着了就不用）
+        await using var turn = await ex.Control.AcquireTurnsAsync(x.Run, new[] { node.DeviceId }, null, node.DisplayName, x.Ctx).ConfigureAwait(false);
+
         ex.Control.SaveCheckpointNow(x.Run);   // 命令发出前落盘：断电后知道这条命令可能已经发出去了
         var sw = Stopwatch.StartNew();
         // 驱动的 AsyncAction 在第一个 await 之前可能做同步的通讯，放到线程池里，不占执行器的线程
@@ -66,6 +69,7 @@ internal sealed class DeviceCommandExecutor : INodeExecutor
             {
                 ex.Logger.LogWarning("设备 {Device} 的命令 {Command} 超过这一步的「最多做多久」还没回，不再等它（命令仍在驱动里执行；这台设备的下一条命令会先等它）", label, command.Name);
                 x.Run.BusyDevices[node.DeviceId] = work;
+                (turn as ITurnLease)?.Abandon($"超过最多做多久，「{command.Name}」没等它做完就不等了（设备可能还在动）");
                 ex.TrackAbandoned(x.Run, work, $"{label} {command.Name}", waitAtEnd: false);
                 throw;
             }
@@ -77,6 +81,7 @@ internal sealed class DeviceCommandExecutor : INodeExecutor
             {
                 ex.Logger.LogWarning("流程停止：设备 {Device} 的命令 {Command} {Seconds} 秒内没做完，不再等它（命令仍在驱动里执行）",
                     label, command.Name, grace.TotalSeconds);
+                (turn as ITurnLease)?.Abandon($"停止时「{command.Name}」没等它做完（设备可能还在动）");
                 ex.TrackAbandoned(x.Run, work, $"{label} {command.Name}");
             }
             else if (work.IsCompletedSuccessfully)

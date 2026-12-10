@@ -49,6 +49,7 @@ public sealed class FlowRuntime : IRunObserver, IFlowRunControl
     private readonly List<FlowRun> _history = new();
     private readonly IDeviceRegistry _registry;
     private readonly ResourceArbiter _arbiter;
+    private readonly DeviceUsageStore? _usage;
     private Deployment? _deployment;
     // 没结束的运行（含等人决定续跑的）；_latest 是最近开始的那个（/runs/current、旧的界面看它）
     private readonly object _runsLock = new();
@@ -69,7 +70,8 @@ public sealed class FlowRuntime : IRunObserver, IFlowRunControl
         IOptionsMonitor<FlowOptions> options,
         IOptionsMonitor<DeviceHostOptions> deviceOptions,
         ILoggerFactory loggerFactory,
-        ResourceArbiter? arbiter = null)
+        ResourceArbiter? arbiter = null,
+        DeviceUsageStore? usage = null)
     {
         _devices = devices;
         _interactions = interactions;
@@ -80,7 +82,10 @@ public sealed class FlowRuntime : IRunObserver, IFlowRunControl
         _deviceOptions = deviceOptions;
         _logger = loggerFactory.CreateLogger<FlowRuntime>();
         _registry = registry;
-        _arbiter = arbiter ?? new ResourceArbiter();
+        _arbiter = arbiter ?? new ResourceArbiter(time);
+        _usage = usage;
+        if (usage != null) _arbiter.Usage = usage.Get;
+        _arbiter.Changed += (_, _) => OnUnitsChanged();
         _executor = new FlowExecutor(devices, interactions, this, time, options, loggerFactory.CreateLogger("MaxChemical.Runtime.Core.Flows.FlowExecutor"));
     }
 
@@ -243,9 +248,14 @@ public sealed class FlowRuntime : IRunObserver, IFlowRunControl
         {
             runs.TryGetValue(a.RunId, out var run);
             var name = run != null && run.Flow.DeviceDisplayNames.TryGetValue(a.DeviceId, out var n) ? n : null;
-            return new UnitAllocationDto(a.DeviceId, name, a.RunId, a.FlowName, run?.State ?? FlowRunState.Running, a.Since);
+            return new UnitAllocationDto(a.DeviceId, name, a.RunId, a.FlowName, run?.State ?? FlowRunState.Running, a.Since, a.Kind, a.Step);
         }).ToList();
     }
+
+    /// <summary>一台设备现在的样子：用法、谁占着、谁在等、要不要人看（设备属性「几个实验怎么用」）。</summary>
+    public DeviceUseStateDto UseStateOf(string deviceId)
+        => new(deviceId, _usage?.Get(deviceId) ?? new DeviceUsageDto(deviceId), Allocations().Where(a => a.DeviceId == deviceId).ToList(),
+            _arbiter.WaitersFor(deviceId), _arbiter.AttentionOf(deviceId));
 
     /// <summary>正占着这台设备的运行（没有就是 null）。</summary>
     public FlowRunDto? RunUsing(string deviceId) => _arbiter.OwnerOf(deviceId) is { } id ? Find(id)?.ToDto() : null;
@@ -311,7 +321,7 @@ public sealed class FlowRuntime : IRunObserver, IFlowRunControl
 
             // 用到的设备一次全部分给这次运行（ISA-88 单元分配）：有一台被别的运行占着就不开始
             var runId = NewRunId();
-            _arbiter.Allocate(runId, flow.Name, flow.DeviceIds, flow.DeviceDisplayNames, _time.GetLocalNow());
+            var turns = _arbiter.Allocate(runId, flow.Name, flow.DeviceIds, flow.DeviceDisplayNames, _time.GetLocalNow());
             IDisposable? lease = null;
             bool simulation;
             try
@@ -331,6 +341,7 @@ public sealed class FlowRuntime : IRunObserver, IFlowRunControl
                 Lease = lease,
                 DeviceConfigs = flow.DeviceIds.Select(id => _devices.ConfigOf(id)).OfType<DeviceInstanceConfig>().ToList(),
                 Archive = deployment.Archive,
+                TurnDevices = turns,
             };
             foreach (var (name, raw) in _options.CurrentValue.Variables)
                 run.RestoreVariable(name, raw == null ? null : ExpressionEvaluator.ParseConstant(raw));
@@ -359,6 +370,9 @@ public sealed class FlowRuntime : IRunObserver, IFlowRunControl
 
     private void Track(FlowRun run)
     {
+        run.HeldNow = () => _arbiter.HeldBy(run.RunId);
+        run.TurnsNow = () => _arbiter.TurnsHeldBy(run.RunId);
+        run.WaitingNow = () => _arbiter.WaitOf(run.RunId, run.WaitMaxSeconds);
         lock (_runsLock) _active.Add(run);
         _latest = run;
         lock (_historyLock)
@@ -484,7 +498,9 @@ public sealed class FlowRuntime : IRunObserver, IFlowRunControl
         // 设备放回来，别的实验可以用了
         lock (_runsLock) _active.Remove(run);
         lock (_dirty) _dirty.Remove(run.RunId);
-        _arbiter.Release(run.RunId);
+        // 还借着轮流用的设备（没按正常路子还回来）：不知道它停在哪，先「要人看」（在放出去之前标上）
+        foreach (var id in _arbiter.Release(run.RunId, _ => $"「{run.Flow.Name}」结束时还借着它，没做交出去之前的指令；确认现场以后再借出去"))
+            Alert?.Invoke($"turn:attention:{id}", $"{DeviceLabel(run.Flow, id)}要人看", $"「{run.Flow.Name}」结束时还借着它");
     }
 
     /// <summary>运行要结束了：删检查点（之后不再写）。删不掉（文件被占用）只记日志，不能让运行卡在非终态。</summary>
@@ -717,7 +733,11 @@ public sealed class FlowRuntime : IRunObserver, IFlowRunControl
     public IReadOnlyList<FlowRun> CancelForEmergency()
     {
         var runs = ActiveRuns();
-        foreach (var run in runs) BeginStop(run, "急停");
+        foreach (var run in runs)
+        {
+            run.EmergencyStopped = true;   // 已经在停的也算（借着的设备不做交出去之前的指令）
+            BeginStop(run, "急停");
+        }
         return runs;
     }
 
@@ -877,13 +897,19 @@ public sealed class FlowRuntime : IRunObserver, IFlowRunControl
         string? allocError = null;
         try
         {
-            _arbiter.Allocate(cp.RunId, cp.Flow.Name, cp.Flow.DeviceIds, cp.Flow.DeviceDisplayNames, _time.GetLocalNow());
+            run.TurnDevices = _arbiter.Allocate(cp.RunId, cp.Flow.Name, cp.Flow.DeviceIds, cp.Flow.DeviceDisplayNames, _time.GetLocalNow());
         }
         catch (UnitBusyException ex)
         {
             // 两份检查点用了同一台设备（不该有）：这一份只能安全停止，而且不动别人的设备
             allocError = ex.Message;
             _logger.LogError("恢复运行 {RunId}：{Error}", cp.RunId, ex.Message);
+        }
+        // 重启前正借着的轮流用设备：不知道它停在哪（机械手可能举着样品），先「要人看」，确认过才借出去
+        foreach (var id in cp.HeldTurns ?? new List<string>())
+        {
+            _arbiter.MarkAttention(id, $"Runtime 重启前「{cp.Flow.Name}」正借着它；确认现场以后再借出去");
+            Alert?.Invoke($"turn:attention:{id}", $"{DeviceLabel(cp.Flow, id)}要人看", $"Runtime 重启前「{cp.Flow.Name}」正借着它");
         }
         run.Lease = _devices.AcquireRunLease($"流程「{cp.Flow.Name}」（等待恢复）");
         Track(run);
@@ -1101,6 +1127,241 @@ public sealed class FlowRuntime : IRunObserver, IFlowRunControl
     public Func<FlowNotice, string>? Notifier { get; set; }
 
     string IFlowRunControl.Notify(FlowNotice notice) => Notifier?.Invoke(notice) ?? "没发：通知没开";
+
+    // ================= 轮流用的设备（ISA-88 申请 / 释放） =================
+
+    /// <summary>报一条警告（等太久、占太久、要人看）：报警服务接上。key 一样的只报一次。</summary>
+    public Action<string, string, string>? Alert { get; set; }
+
+    /// <summary>那条警告的事过去了。</summary>
+    public Action<string>? ClearAlert { get; set; }
+
+    private static string DeviceLabel(FlowDefinition flow, string id) => flow.DeviceDisplayNames.TryGetValue(id, out var n) ? $"「{n}」" : $"「{id}」";
+
+    private int _unitsVersion = -1;
+
+    // 分配变了：在跑的几个都推一次（占着哪几台、在等的前面还有几个）
+    private void OnUnitsChanged()
+    {
+        var v = _arbiter.Version;
+        if (Interlocked.Exchange(ref _unitsVersion, v) == v) return;
+        foreach (var run in ActiveRuns()) Raise(RunChanged, run.ToDto());
+    }
+
+    async Task<IAsyncDisposable?> IFlowRunControl.AcquireTurnsAsync(FlowRun run, IReadOnlyCollection<string> deviceIds, HoldNode? hold, string step, NodeContext ctx)
+    {
+        // 外面的「连着用」已经替这一段借着的不用再借；别的（包括同一个实验另一路借着的）都要排队
+        var need = deviceIds.Where(id => run.TurnDevices.Contains(id) && ctx.HeldTurns?.Contains(id) != true).Distinct(StringComparer.Ordinal).ToList();
+        if (need.Count == 0) return null;
+        var names = need.Select(id => DeviceLabel(run.Flow, id)).ToList();
+        var maxWait = hold?.MaxWaitSeconds;
+        // 设备设的是「先要先给」的，标了急也不插队
+        var urgent = hold?.Urgent == true && need.All(id => (_usage?.Get(id).Priority ?? "urgent") == "urgent");
+        // 等太久往前提一位：设了最多等多久的，等到一半；没设的 10 min
+        var boost = TimeSpan.FromSeconds(maxWait is { } mw ? Math.Max(1, mw / 2) : 600);
+        var alertKey = $"turn:wait:{run.RunId}:{step}";
+        var waited = false;
+        var timedOut = false;
+        try
+        {
+            while (true)
+            {
+                using var cancel = CancellationTokenSource.CreateLinkedTokenSource(ctx.Soft);
+                var got = _arbiter.AcquireTurnsAsync(run.RunId, run.Flow.Name, need, urgent, boost, step, cancel.Token);
+                if (!got.IsCompleted)
+                {
+                    if (!waited)
+                    {
+                        waited = true;
+                        run.WaitMaxSeconds = maxWait;
+                        _logger.LogInformation("运行 {RunId}「{Step}」在等{Devices}", run.RunId, step, string.Join("、", names));
+                    }
+                    StateChanged(run);
+                    if (maxWait is { } seconds && !timedOut)
+                    {
+                        using var delayCts = CancellationTokenSource.CreateLinkedTokenSource(ctx.Soft);
+                        var delay = Task.Delay(TimeSpan.FromSeconds(seconds), _time, delayCts.Token);
+                        var first = await Task.WhenAny(got, delay).ConfigureAwait(false);
+                        delayCts.Cancel();
+                        ctx.Soft.ThrowIfCancellationRequested();   // 被停止了：不算等太久
+                        if (first != got && !got.IsCompleted)
+                        {
+                            timedOut = true;
+                            var text = $"「{run.Flow.Name}」的「{step}」等{string.Join("、", names)}超过 {Values.Format(seconds / 60)} min";
+                            switch (hold!.OnTimeout)
+                            {
+                                case "error":
+                                    cancel.Cancel();
+                                    try
+                                    {
+                                        await got.ConfigureAwait(false);
+                                        _arbiter.ReleaseTurns(run.RunId, need);   // 正好在这时候给了：还回去（还没用过，不用做交出去之前的指令）
+                                    }
+                                    catch (OperationCanceledException) { }
+                                    throw new TimeoutException($"等{string.Join("、", names)}超过 {Values.Format(seconds / 60)} min 还没轮到（「连着用」设了等不到就按出错处理）");
+                                case "pause":
+                                    Alert?.Invoke(alertKey, $"「{run.Flow.Name}」等设备等太久，暂停了", text + "，按设置暂停这个实验；轮到以后要人点接着跑");
+                                    await PauseForWaitAsync(run, text).ConfigureAwait(false);
+                                    break;
+                                default:
+                                    Alert?.Invoke(alertKey, $"「{run.Flow.Name}」等设备等太久", text + "，接着等");
+                                    break;
+                            }
+                        }
+                    }
+                }
+                await got.ConfigureAwait(false);
+                // 借到的时候实验暂停着：先还回去（还没用过，不用做交出去之前的指令），等接着跑了再排——不占着设备干等人
+                if (!run.PauseGate.IsOpen)
+                {
+                    _arbiter.ReleaseTurns(run.RunId, need);
+                    if (!waited) { waited = true; run.WaitMaxSeconds = maxWait; }
+                    StateChanged(run);
+                    await run.PauseGate.WaitAsync(ctx.Soft).ConfigureAwait(false);
+                    continue;
+                }
+                break;
+            }
+        }
+        finally
+        {
+            if (waited)
+            {
+                run.WaitMaxSeconds = null;
+                ClearAlert?.Invoke(alertKey);
+                StateChanged(run);
+            }
+        }
+        _logger.LogInformation("运行 {RunId}「{Step}」借到了{Devices}", run.RunId, step, string.Join("、", names));
+        return new TurnLease(this, run, need, step);
+    }
+
+    // 等设备等太久、设了暂停：暂停这个实验（设备保持现在的样子），接着等；轮到以后要人点接着跑
+    private async Task PauseForWaitAsync(FlowRun run, string reason)
+    {
+        await run.ControlLock.WaitAsync().ConfigureAwait(false);
+        try
+        {
+            if (run.State != FlowRunState.Running) return;
+            run.PauseInfo = new PauseInfoDto(_time.GetLocalNow(), null, null, reason, KeepDevices: true, Manual: false);
+            if (!run.TrySetState(FlowRunState.Pausing, FlowRunState.Running)) { run.PauseInfo = null; return; }
+            await PauseCoreAsync(run, keepDevices: true).ConfigureAwait(false);
+        }
+        finally
+        {
+            run.ControlLock.Release();
+        }
+    }
+
+    /// <summary>还回去：先做每台设备「交出去之前」的指令（急停时不做，标成「要人看」），做不成也标「要人看」，再还。</summary>
+    private async Task GiveBackAsync(FlowRun run, IReadOnlyList<string> ids, string step, string? abandoned = null)
+    {
+        // 急停、命令没等它做完：不做交出去之前的指令（设备可能还在动），还的时候一起标「要人看」
+        var stopWhy = run.EmergencyStopped ? $"急停时「{run.Flow.Name}」正借着它" : abandoned != null ? $"「{run.Flow.Name}」的「{step}」{abandoned}" : null;
+        if (stopWhy != null)
+        {
+            _arbiter.ReleaseTurns(run.RunId, ids, _ => stopWhy + "；确认现场以后再借出去");
+            foreach (var id in ids) Alert?.Invoke($"turn:attention:{id}", $"{DeviceLabel(run.Flow, id)}要人看", stopWhy);
+            _logger.LogWarning("运行 {RunId}「{Step}」还了{Devices}，标成要人看：{Why}", run.RunId, step, string.Join("、", ids), stopWhy);
+            return;
+        }
+        foreach (var id in ids)
+        {
+            var cmd = _usage?.Get(id).HandOverCommand;
+            if (cmd == null) continue;
+            var label = DeviceLabel(run.Flow, id);
+            try
+            {
+                await RunDeviceCommandAsync(id, cmd, TimeSpan.FromSeconds(Math.Max(30, _options.CurrentValue.StopDevicesTimeoutSeconds * 6))).ConfigureAwait(false);
+                _logger.LogInformation("运行 {RunId} 还{Device}之前做了「{Command}」", run.RunId, label, cmd);
+            }
+            catch (Exception ex)
+            {
+                _logger.LogError(ex, "运行 {RunId} 还{Device}之前的「{Command}」没做成", run.RunId, label, cmd);
+                _arbiter.MarkAttention(id, $"「{run.Flow.Name}」还它之前「{cmd}」没做成（{ex.GetBaseException().Message}）；确认现场以后再借出去");
+                Alert?.Invoke($"turn:attention:{id}", $"{label}要人看", $"「{run.Flow.Name}」还它之前「{cmd}」没做成：{ex.GetBaseException().Message}");
+            }
+        }
+        _logger.LogInformation("运行 {RunId}「{Step}」还了{Devices}", run.RunId, step, string.Join("、", ids.Select(id => DeviceLabel(run.Flow, id))));
+        _arbiter.ReleaseTurns(run.RunId, ids);
+    }
+
+    // 发一条设备指令（用参数的默认值），限时
+    private async Task RunDeviceCommandAsync(string deviceId, string commandName, TimeSpan timeout)
+    {
+        if (!_devices.TryGetDevice(deviceId, out var device)) throw new InvalidOperationException("设备不在设备注册表里");
+        var command = device.Commands?.FirstOrDefault(c => c.Name == commandName) ?? throw new InvalidOperationException($"设备没有「{commandName}」这条指令");
+        var input = CommandParameters.Build(command, new Dictionary<string, string>());
+        var work = command.AsyncAction != null ? Task.Run(() => command.AsyncAction(input)) : Task.Run(() => command.Action!(input));
+        await work.WaitAsync(timeout).ConfigureAwait(false);
+    }
+
+    private sealed class TurnLease : ITurnLease
+    {
+        private string? _abandoned;
+
+        /// <summary>命令没等它做完就不等了（还在驱动里跑）：不做交出去之前的指令，还的时候标成「要人看」。</summary>
+        public void Abandon(string why) => _abandoned = why;
+
+        private readonly FlowRuntime _owner;
+        private readonly FlowRun _run;
+        private readonly IReadOnlyList<string> _ids;
+        private readonly string _step;
+        private int _done;
+
+        public TurnLease(FlowRuntime owner, FlowRun run, IReadOnlyList<string> ids, string step)
+        {
+            _owner = owner;
+            _run = run;
+            _ids = ids;
+            _step = step;
+        }
+
+        public async ValueTask DisposeAsync()
+        {
+            if (Interlocked.Exchange(ref _done, 1) == 1) return;
+            await _owner.GiveBackAsync(_run, _ids, _step, _abandoned).ConfigureAwait(false);
+        }
+    }
+
+    /// <summary>后台：轮流用的设备一次借太久了报警（不抢回来）；等太久的往前提（要靠时间推着走）。由 FlowRuntimeHost 调用。</summary>
+    public async Task RunTurnWatchAsync(CancellationToken ct)
+    {
+        var alerted = new HashSet<string>(StringComparer.Ordinal);
+        while (!ct.IsCancellationRequested)
+        {
+            try
+            {
+                await Task.Delay(TimeSpan.FromSeconds(15), _time, ct).ConfigureAwait(false);
+                _arbiter.Reconsider();
+                var now = _time.GetLocalNow();
+                var holding = new HashSet<string>(StringComparer.Ordinal);
+                foreach (var h in _arbiter.TurnHolds())
+                {
+                    var key = $"turn:hold:{h.DeviceId}:{h.RunId}:{h.Since.UtcTicks}";
+                    holding.Add(key);
+                    var max = _usage?.Get(h.DeviceId).MaxHoldMinutes ?? 10;
+                    if (now - h.Since < TimeSpan.FromMinutes(max) || !alerted.Add(key)) continue;
+                    var flow = Find(h.RunId)?.Flow;
+                    var label = flow != null ? DeviceLabel(flow, h.DeviceId) : $"「{h.DeviceId}」";
+                    Alert?.Invoke(key, $"{label}被借太久了", $"「{h.FlowName}」的「{h.Step}」借了超过 {Values.Format(max)} min 还没还（不抢回来，看看现场）");
+                }
+                foreach (var key in alerted.Where(k => !holding.Contains(k)).ToList())
+                {
+                    alerted.Remove(key);
+                    ClearAlert?.Invoke(key);
+                }
+            }
+            catch (OperationCanceledException) when (ct.IsCancellationRequested)
+            {
+                break;
+            }
+            catch (Exception ex)
+            {
+                _logger.LogError(ex, "看轮流用的设备出错");
+            }
+        }
+    }
 
     void IFlowRunControl.SaveCheckpointNow(FlowRun run)
     {

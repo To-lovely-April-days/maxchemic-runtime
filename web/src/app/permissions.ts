@@ -17,6 +17,7 @@ export const P = {
   ControlAnswer: "control.answer",
   ProjectEdit: "design.edit",
   DeviceOperate: "device.operate",
+  DeviceUsage: "device.usage",
   AlarmAck: "alarm.ack",
   AlarmShelve: "alarm.shelve",
   AlarmRules: "alarm.rules",

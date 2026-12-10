@@ -86,6 +86,11 @@ function layout(flow: FlowDefinition, reached: (id: string) => boolean): Layout 
   const seq = (nodes: FlowNode[], boxed: boolean) => {
     for (const n of nodes) {
       if (n.kind === "parallel") fork(n.nodeId, n.branches);
+      else if (n.kind === "hold") {
+        // 连着用：它自己一个圈，后面接着里面的几步
+        main(n.nodeId);
+        seq(n.body, boxed);
+      }
       else if (n.kind === "if") {
         if (n.then.length && n.else.length) fork(n.nodeId, [n.then, n.else]);
         else {
@@ -261,7 +266,7 @@ export function StepStrip(p: StripProps) {
           const n = ctx.info[it.id].node;
           const look = looks[it.id];
           const { icon, shape } = nodeIcon(n);
-          const container = n.kind === "loop" || n.kind === "parallel" || n.kind === "if";
+          const container = n.kind === "loop" || n.kind === "parallel" || n.kind === "if" || n.kind === "hold";
           if (it.kind === "main")
             return (
               <div key={it.id} style={css(`position: absolute; left: ${it.cx - 60}px; top: 22px; width: 120px; display: flex; flex-direction: column; align-items: center; text-align: center`)}>

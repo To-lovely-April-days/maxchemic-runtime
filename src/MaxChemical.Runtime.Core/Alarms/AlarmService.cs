@@ -209,6 +209,9 @@ public sealed class AlarmService : BackgroundService
     {
         Load();
         _flows.RunChanged += OnRunChanged;
+        // 轮流用的设备：等太久、借太久、要人看（流程运行时报，这里记成系统报警）
+        _flows.Alert = (key, title, rule) => RaiseSystem(key, AlarmPriority.Warning, title, rule, null);
+        _flows.ClearAlert = ReturnSystem;
         try
         {
             while (!stoppingToken.IsCancellationRequested)
@@ -235,6 +238,8 @@ public sealed class AlarmService : BackgroundService
         finally
         {
             _flows.RunChanged -= OnRunChanged;
+            _flows.Alert = null;
+            _flows.ClearAlert = null;
             if (Interlocked.Exchange(ref _dirty, 0) == 1) Save();
         }
     }

@@ -34,6 +34,7 @@ export function indexFlow(flow: FlowDefinition): Record<string, NodeInfo> {
       out[n.nodeId] = { node: n, path, loop, top: t, seq, index: i, parent };
       if (n.kind === "loop") walk(n.body, `${path}/i*`, { node: n, path }, t, n.nodeId);
       else if (n.kind === "parallel") n.branches.forEach((b, k) => walk(b, `${path}/b${k}`, loop, t, n.nodeId));
+      else if (n.kind === "hold") walk(n.body, `${path}/h`, loop, t, n.nodeId);
       else if (n.kind === "if") {
         walk(n.then, `${path}/then`, loop, t, n.nodeId);
         walk(n.else, `${path}/else`, loop, t, n.nodeId);
@@ -144,6 +145,7 @@ export type Shape = "dark" | "line" | "square" | "diamond";
 export function nodeIcon(n: FlowNode): { icon: string; shape: Shape } {
   switch (n.kind) {
     case "parallel": return { icon: "call_split", shape: "dark" };
+    case "hold": return { icon: "link", shape: "dark" };
     case "loop": return { icon: "repeat", shape: "dark" };
     case "if": return { icon: "question_mark", shape: "diamond" };
     case "wait": return { icon: n.mode === "Stability" ? "balance" : n.mode === "Condition" ? "hourglass_top" : "timer", shape: "square" };
@@ -202,6 +204,7 @@ export function defSub(n: FlowNode): string {
     case "wait": return waitText(n);
     case "loop": { const t = loopTotal(n); return t ? `共 ${t} 遍` : n.mode === "Infinite" ? "一直重复" : "按条件重复"; }
     case "parallel": return `${n.branches.length} 路同时`;
+    case "hold": return n.urgent ? "连着用 · 急" : "连着用";
     case "setVariable": return `记到 ${n.variable}`;
     case "log": return n.items.length ? `记 ${n.items.length} 样 → 运行记录` : "记备注";
     case "notify": return `发通知「${n.title}」`;
@@ -226,6 +229,9 @@ export function runLook(run: FlowRunDto | null, interactions: InteractionRequest
   if (!run) return { text: "还没开始", color: C.muted };
   const mine = interactions.filter((i) => i.runId === run.runId);
   if (mine.some((i) => i.kind === "ErrorDecision")) return { text: "出错了 · 等人处理", color: C.red };
+  // 在等轮流用的设备（机械手……）
+  if (run.waiting && run.state === "Running") return { text: run.waiting.heldBy.includes("要人看") ? "在等设备 · 设备要人看" : "在等设备", color: C.amber };
+  if (run.waiting && run.state === "Paused") return { text: "已暂停 · 还在等设备", color: C.amber };
   switch (run.state) {
     case "Starting": return { text: "正在开始", color: C.green };
     case "Running": return { text: "运行中", color: C.green };

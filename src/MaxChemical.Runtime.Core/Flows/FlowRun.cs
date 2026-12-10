@@ -107,6 +107,20 @@ public sealed class FlowRun : IExpressionScope
     /// <summary>开始时用的工艺存档（画布、设备名；几个实验同时跑时，部署可能已经换成了别的项目）。</summary>
     internal ProjectArchive? Archive { get; set; }
 
+    /// <summary>流程里按步骤借的设备（开始时按设备的用法定：轮流用的）。</summary>
+    internal IReadOnlySet<string> TurnDevices { get; set; } = new HashSet<string>();
+
+    /// <summary>现在占着的设备、在等什么、借着哪几台轮流用的（FlowRuntime 接上，问仲裁器）。</summary>
+    internal Func<IReadOnlyList<string>>? HeldNow { get; set; }
+    internal Func<UnitWaitDto?>? WaitingNow { get; set; }
+    internal Func<IReadOnlyList<string>>? TurnsNow { get; set; }
+
+    /// <summary>急停停下的（已经在停的时候按急停也算）：借着的设备不做交出去之前的指令，标「要人看」。</summary>
+    internal bool EmergencyStopped { get; set; }
+
+    /// <summary>在等轮流用的设备时，「连着用」设的最多等多久（秒）。</summary>
+    internal double? WaitMaxSeconds { get; set; }
+
     public bool StopRequested => StopCts.IsCancellationRequested;
     /// <summary>正在收尾（租约已释放、检查点已删）：不再写检查点。</summary>
     internal volatile bool Finalizing;
@@ -366,7 +380,9 @@ public sealed class FlowRun : IExpressionScope
         var pause = state is FlowRunState.Pausing or FlowRunState.Paused or FlowRunState.Resuming ? info : null;
         if (pause != null) pauses.Add(new PauseSpanDto(pause.At, null, pause.By, pause.Reason, pause.Manual));
         return new FlowRunDto(RunId, Flow.FlowId, Flow.Version, Flow.Name, state, Simulation, StartedAt, ended,
-            CompletedNodes, TotalNodes, active, message, error, Recovered, Flow.ParameterOverrides, pause, pauses.Count > 0 ? pauses : null, Flow.DeviceIds, Flow.ProjectId);
+            CompletedNodes, TotalNodes, active, message, error, Recovered, Flow.ParameterOverrides, pause, pauses.Count > 0 ? pauses : null,
+            IsTerminal || HeldNow == null ? Flow.DeviceIds : HeldNow(), Flow.ProjectId,
+            IsTerminal ? null : WaitingNow?.Invoke(), TurnDevices.Count > 0 ? TurnDevices.OrderBy(x => x, StringComparer.Ordinal).ToList() : null);
     }
 
     internal RunCheckpoint ToCheckpoint(DateTimeOffset now) => new(
@@ -384,7 +400,8 @@ public sealed class FlowRun : IExpressionScope
         Outputs: SnapshotOutputs(),
         Frames: Frames.Snapshot(),
         Pauses: PausesForCheckpoint(now),
-        Devices: DeviceConfigs?.ToList());
+        Devices: DeviceConfigs?.ToList(),
+        HeldTurns: TurnsNow?.Invoke() is { Count: > 0 } t ? t.ToList() : null);
 
     // 存检查点时：停过的几段 + 正在停的那段（先当它停到现在）
     private List<PauseSpanDto> PausesForCheckpoint(DateTimeOffset now)
@@ -418,7 +435,9 @@ public sealed record RunCheckpoint(
     // 停过的几段（续跑时接回来，曲线上画）；旧的检查点没有
     List<PauseSpanDto>? Pauses = null,
     // 这次运行用到的设备的部署设置：重启后最后部署的不一定是这个项目，按它把设备补回来；旧的检查点没有
-    List<DeviceInstanceConfig>? Devices = null)
+    List<DeviceInstanceConfig>? Devices = null,
+    // 存的时候正借着的轮流用设备：重启后它们先「要人看」，确认过才借出去
+    List<string>? HeldTurns = null)
 {
     public const int CurrentFormat = 1;
 }

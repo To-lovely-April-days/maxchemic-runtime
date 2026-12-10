@@ -50,7 +50,7 @@ export function PauseAsk({ run, flow, ctx, stepNo, onClose, onDone }: {
 
   // 现在在做哪一步（最里面那层）
   const actives = [...ctx.actives].sort((a, b) => b.path.split("/").length - a.path.split("/").length);
-  const isBox = (id: string) => ["loop", "if", "parallel"].includes(ctx.info[id]?.node.kind ?? "");
+  const isBox = (id: string) => ["loop", "if", "parallel", "hold"].includes(ctx.info[id]?.node.kind ?? "");
   // 最里面那层、而且是真正在做的一步（循环、判断这些「框」不算）
   const leaf = actives.find((a) => !isBox(a.nodeId) && !actives.some((o) => o !== a && o.path.startsWith(a.path + "/"))) ?? null;
   const loop = leaf ? ctx.info[leaf.nodeId]?.loop ?? null : null;

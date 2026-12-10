@@ -37,7 +37,7 @@ export function numberSteps(nodes: FlowNode[]): Record<string, number> {
   const walk = (seq: FlowNode[]) => {
     for (const n of seq) {
       out[n.nodeId] = ++k;
-      if (n.kind === "loop") walk(n.body);
+      if (n.kind === "loop" || n.kind === "hold") walk(n.body);
       else if (n.kind === "parallel") n.branches.forEach(walk);
       else if (n.kind === "if") { walk(n.then); walk(n.else); }
     }
@@ -257,6 +257,11 @@ export function FlowRun() {
           {finish ? <Stat icon="flag" name="预计做完" value={tt(finish.text)} color={finish.late ? "#BA7517" : undefined} title={finish.title} /> : null}
         </div>
         <div style={css("font-size: 12px; line-height: 1.75; margin-right: 8px")}>
+          {r?.waiting ? (
+            <Stat icon="hourglass_top" name="在等" color="#BA7517"
+              value={`${r.waiting.deviceIds.map((id) => flow.deviceDisplayNames[id] ?? id).join("、")} · ${duration(now - new Date(r.waiting.since).getTime())}`}
+              title={`${r.waiting.heldBy.length ? `现在${r.waiting.heldBy.includes("要人看") ? "设备要人看（设备属性里确认）" : `「${r.waiting.heldBy.join("」「")}」在用`}` : "马上轮到"} · 前面还有 ${r.waiting.ahead} 个${r.waiting.maxWaitSeconds ? ` · 最多等 ${Math.round(r.waiting.maxWaitSeconds / 60)} min` : ""}${r.waiting.urgent ? " · 急" : ""}`} />
+          ) : null}
           {paused && pausedAt ? <Stat icon="pause_circle" name="已停" value={duration(now - pausedAt)} color="#BA7517" /> : null}
           <Stat icon="rule" name="要人确认" value={mine.length ? `${mine.length} 件` : tt("不用")} color={mine.length ? (decision ? "#C42626" : "#BA7517") : undefined} />
         </div>
@@ -387,6 +392,21 @@ export function FlowRun() {
         </div>
       ) : null}
       <RunsStrip shown={r ?? run} deployment={deployment} deployedFlow={deployedFlow} onError={setActErr} />
+      {r?.waiting ? (
+        <div style={css("flex: none; margin-top: -6px; display: flex; align-items: center; gap: 8px; padding: 9px 14px; border-radius: 10px; background: var(--amber-wash); font-size: 12.5px; color: var(--text-2)")}>
+          <span className="ms" aria-hidden="true" style={css("font-size: 18px; color: #BA7517")}>{"hourglass_top"}</span>
+          <span style={css("flex: 1")}>
+            <b style={css("color: #BA7517")}>{tt(`「${r.waiting.step ?? "这一步"}」在等${r.waiting.deviceIds.map((id) => flow.deviceDisplayNames[id] ?? id).join("、")}`)}</b>
+            {" · "}
+            {tt(r.waiting.heldBy.includes("要人看") ? "设备要人看：在它的设备属性「几个实验怎么用」里确认以后才借得出去"
+              : r.waiting.heldBy.length ? `现在「${r.waiting.heldBy.join("」「")}」在用` : "马上轮到")}
+            {tt(` · 前面还有 ${r.waiting.ahead} 个 · 已等 ${duration(now - new Date(r.waiting.since).getTime())}`)}
+            {r.waiting.maxWaitSeconds ? tt(` · 最多等 ${Math.round(r.waiting.maxWaitSeconds / 60)} min`) : ""}
+            {r.waiting.urgent ? tt(" · 急") : ""}
+          </span>
+          <span className="muted" style={css("font-size: 11.5px")}>{tt("等的时候别的设备保持现在的样子")}</span>
+        </div>
+      ) : null}
       {run && !sameFlow ? (
         <div style={css("flex: none; margin-top: -6px; padding: 8px 14px; border-radius: 10px; background: var(--amber-wash); color: var(--amber-deep); font-size: 12.5px")}>
           {tt("上一次运行的是另一个流程（")}{run.flowName}{tt("），下面按现在部署的流程显示")}

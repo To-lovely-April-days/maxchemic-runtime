@@ -128,7 +128,7 @@ export function BigScreen() {
   const r = ctx.run;
   const look = runLook(r, interactions);
   // 现在这一步：最里面那层、真正在做的（循环这些「框」不算）
-  const isBox = (id: string) => ["loop", "if", "parallel"].includes(info[id]?.node.kind ?? "");
+  const isBox = (id: string) => ["loop", "if", "parallel", "hold"].includes(info[id]?.node.kind ?? "");
   const actives = [...ctx.actives].sort((a, b) => b.path.split("/").length - a.path.split("/").length);
   const leaf = actives.find((a) => !isBox(a.nodeId) && !actives.some((o) => o !== a && o.path.startsWith(a.path + "/"))) ?? null;
   const loop = leaf ? info[leaf.nodeId]?.loop ?? null : null;

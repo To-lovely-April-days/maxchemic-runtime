@@ -37,6 +37,7 @@ public static class Permissions
     public const string MaterialRefill = "material.refill";
     public const string DoeEdit = "doe.edit";
     public const string DoeFill = "doe.fill";
+    public const string DeviceUsage = "device.usage";
 
     public sealed record Rule(string Key, string Group, string Action, UserRole MinRole, string Where, bool Sign, bool Reason, string Refusal);
 
@@ -56,7 +57,8 @@ public static class Permissions
         new(DoeFill, "DOE", "填 DOE 每一次的结果", UserRole.Operator, "any", false, false, "只能看的账号不能填结果"),
         new(MaterialEdit, "原料", "登记、改、删原料", UserRole.Engineer, "any", false, false, "登记和改原料要工艺员或管理员"),
         new(MaterialRefill, "原料", "补料、改余量", UserRole.Operator, "any", false, false, "只能看的账号不能补料"),
-        new(DeviceOperate, "设备", "调试、手动发命令、连接 / 断开设备", UserRole.Operator, "control", false, false, "只能看的账号不能操作设备"),
+        new(DeviceOperate, "设备", "调试、手动发命令、连接 / 断开设备，确认「要人看」的设备", UserRole.Operator, "control", false, false, "只能看的账号不能操作设备"),
+        new(DeviceUsage, "设备", "改设备在几个实验之间怎么用（独占 / 轮流用 / 同时用、谁先给、交出去之前做什么）", UserRole.Engineer, "field", false, false, "改设备怎么用要工艺员或管理员"),
         new(AlarmAck, "报警", "确认报警", UserRole.Operator, "control", false, false, "只能看的账号不能确认报警"),
         new(AlarmShelve, "报警", "屏蔽报警、取消屏蔽", UserRole.Engineer, "control", false, false, "屏蔽报警要工艺员或管理员"),
         new(AlarmRules, "报警", "改报警规则", UserRole.Admin, "field", true, false, "改报警规则要管理员"),

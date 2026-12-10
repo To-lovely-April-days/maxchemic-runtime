@@ -328,6 +328,8 @@ public static class ApiGate
                     "connect" => R(Permissions.DeviceOperate, WriteKind.Operate, "连接设备"),
                     "disconnect" => R(Permissions.DeviceOperate, WriteKind.Operate, "断开设备"),
                     "safe-state" => R(Permissions.DeviceOperate, WriteKind.Operate, "让设备进入安全状态"),
+                    "usage" when parts.Length >= 4 && parts[3] == "clear-attention" => R(Permissions.DeviceOperate, WriteKind.Operate, "确认「要人看」的设备"),
+                    "usage" => R(Permissions.DeviceUsage, WriteKind.Edit, "改设备怎么用"),
                     _ => R(Permissions.DeviceOperate, WriteKind.Operate, "操作设备"),
                 };
             case "experiments" when p == "experiments/batch-report":

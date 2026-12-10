@@ -17,6 +17,9 @@ namespace MaxChemical.Runtime.Core.Flows.Execution;
 internal sealed record NodeContext(CancellationToken Hard, CancellationToken Soft, bool Background, bool ExemptFromWaitBlocks, bool ResumeInBackground = false,
     CancellationToken Limit = default, CancellationToken RunSoft = default)
 {
+    /// <summary>外面的「连着用」替这一段借着的轮流用设备（里面的步骤不用再借）。</summary>
+    public IReadOnlySet<string>? HeldTurns { get; init; }
+
     /// <summary>去掉外面那几步的时限（后台工作、等人决定）。</summary>
     public NodeContext Unlimited() => RunSoft.CanBeCanceled ? this with { Soft = RunSoft, Limit = default } : this;
 }
@@ -46,6 +49,20 @@ internal interface IFlowRunControl
 
     /// <summary>流程里的「发通知」：交给通知去发，返回一句话（发到了哪、为什么没发）。不抛异常。</summary>
     string Notify(FlowNotice notice);
+
+    /// <summary>
+    /// 借轮流用的设备（ISA-88 申请）：deviceIds 里这次运行按步骤借的、还没借着的，一起借；轮到才返回。
+    /// 返回的东西 Dispose 时先做「交出去之前」的指令再还回去；不用借（都不是轮流用的、已经借着了）返回 null。
+    /// hold：「连着用」的设置（最多等多久、等不到怎么办、急不急）；单条设备命令是 null（一直等，不急）。
+    /// </summary>
+    Task<IAsyncDisposable?> AcquireTurnsAsync(FlowRun run, IReadOnlyCollection<string> deviceIds, HoldNode? hold, string step, NodeContext ctx);
+}
+
+/// <summary>借来的轮流用设备：Dispose 时还回去。</summary>
+internal interface ITurnLease : IAsyncDisposable
+{
+    /// <summary>借来的这台上，命令没等它做完就不等了：还的时候不做交出去之前的指令，标成「要人看」。</summary>
+    void Abandon(string why);
 }
 
 /// <summary>节点出错，按出错策略中止。</summary>
@@ -101,6 +118,7 @@ internal sealed class FlowExecutor
             [typeof(EndNode)] = new EndExecutor(),
             [typeof(LogNode)] = new LogExecutor(),
             [typeof(NotifyNode)] = new NotifyExecutor(),
+            [typeof(HoldNode)] = new HoldExecutor(),
         };
     }
 
@@ -180,7 +198,7 @@ internal sealed class FlowExecutor
         ctx.Soft.ThrowIfCancellationRequested();
 
         var saved = plan?.Get(FrameKind.Node, path);
-        var isLeaf = node is not (IfNode or LoopNode or ParallelNode);
+        var isLeaf = node is not (IfNode or LoopNode or ParallelNode or HoldNode);
         if (ctx.ResumeInBackground && isLeaf) return;   // 只拉起后台分支时，叶子节点不执行
         if (saved?.Phase == RunFrame.Done)
         {

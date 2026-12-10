@@ -407,6 +407,7 @@ public sealed class HistoryRecorder : BackgroundService
         EndNode => "end",
         LogNode => "log",
         NotifyNode => "notify",
+        HoldNode => "hold",
         _ => "unknown",
     };
 
@@ -423,6 +424,7 @@ public sealed class HistoryRecorder : BackgroundService
                     case IfNode i: Walk(i.Then); Walk(i.Else); break;
                     case LoopNode l: Walk(l.Body); break;
                     case ParallelNode p: foreach (var b in p.Branches) Walk(b); break;
+                    case HoldNode h: Walk(h.Body); break;
                 }
             }
         }

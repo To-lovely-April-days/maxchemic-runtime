@@ -1,5 +1,5 @@
 import type {
-  UnitAllocationDto, NotifyPeopleDto, NotifyPersonDto, DutyShiftDto, NotifyEscalateDto, NotifyPauseBriefDto, RunEstimateDto, RetentionPreviewDto, FlowDraftDto, ResultFileDto, DoeFileReadDto, FillManyItem, NotifyChannelBriefDto, NotifyChannelDto, NotifyQuietDto, NotifyRuleDto, NotifySettingsDto, NotifyTestResultDto, SaveNotifyChannel,
+  UnitAllocationDto, DeviceUseStateDto, DeviceUsageDto, NotifyPeopleDto, NotifyPersonDto, DutyShiftDto, NotifyEscalateDto, NotifyPauseBriefDto, RunEstimateDto, RetentionPreviewDto, FlowDraftDto, ResultFileDto, DoeFileReadDto, FillManyItem, NotifyChannelBriefDto, NotifyChannelDto, NotifyQuietDto, NotifyRuleDto, NotifySettingsDto, NotifyTestResultDto, SaveNotifyChannel,
   CanvasLayoutDto, DeploymentDto, DeviceDto, DeviceTypeDto, FlowDefinition, FlowRunDto, InteractionRequestDto,
   AlarmDto, AlarmRuleDto, AuditPageDto, AuditQuery, AuditVerifyDto, AuthStatusDto, CreateUserRequest, LoginResponse, MeDto, OneTimePasswordDto,
   PermissionMatrixDto, SetupRequest, SignatureRequest, UpdateUserRequest, UserDto, UserRole, DeviceCommandDto, FlowValidationDto, ManualCommandResultDto, SerialPortDto, CommandParameterDto, ControlMeDto, ControlScope, ControlStateDto, ProjectSummaryDto, RuntimeStatus, StartRunRequest, TagDto, TagHistoryDto,
@@ -381,6 +381,10 @@ export const api = {
   runFlow: (runId: string) => maybe(call<FlowDefinition>("GET", `/runs/${encodeURIComponent(runId)}/flow`)),
   /** 每台分出去的设备归哪次运行 */
   allocations: () => call<UnitAllocationDto[]>("GET", "/allocations"),
+  /** 设备在几个实验之间怎么用、谁占着、谁在等、要不要人看 */
+  deviceUsage: (id: string) => call<DeviceUseStateDto>("GET", `/devices/${encodeURIComponent(id)}/usage`),
+  setDeviceUsage: (id: string, u: Omit<DeviceUsageDto, "deviceId">) => call<DeviceUseStateDto>("POST", `/devices/${encodeURIComponent(id)}/usage`, { ...u, deviceId: id }),
+  clearAttention: (id: string) => call<DeviceUseStateDto>("POST", `/devices/${encodeURIComponent(id)}/usage/clear-attention`),
   runVariables: (runId: string) => call<Record<string, unknown>>("GET", `/runs/${encodeURIComponent(runId)}/variables`),
   startRun: (req: StartRunRequest = {}) => call<FlowRunDto>("POST", "/runs", req),
   /** 暂停：keepDevices 设备保持现在的样子（否则让设备暂停正在做的）；reason 选填，记审计 */

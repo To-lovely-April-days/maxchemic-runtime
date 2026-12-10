@@ -17,6 +17,7 @@ const LOGIC: Item[] = [
   { key: "loop", label: "重复 N 次", sym: { shape: "logic", icon: "repeat" }, what: { logic: "loop" } },
   { key: "par", label: "两路同时", sym: { shape: "logic", icon: "call_split" }, what: { logic: "parallel" } },
   { key: "until", label: "等到条件成立", sym: { shape: "logic", icon: "hourglass_top" }, what: { logic: "waitUntil" } },
+  { key: "hold", label: "连着用", sym: { shape: "logic", icon: "link" }, what: { logic: "hold" }, title: "里面几步用到的轮流用设备（机械手、天平……）开始前一起借、做完一起还，中间不让给别的实验（旧程序打不开带这一步的流程）" },
 ];
 const GENERAL: Item[] = [
   { key: "wait", label: "等待", sym: { shape: "general", icon: "timer" }, what: { logic: "wait" } },

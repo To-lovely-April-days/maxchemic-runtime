@@ -73,7 +73,7 @@ function layout(nodes: EditNode[], openSlots: Set<string>): Layout {
       const id = nodeId(n);
       const open = openSlots.has(id);
       const slotList = (s: EditNode["slots"][number], r: number, subMap: Record<string, number>, lbl?: string): { row: number; exits: At[] } => {
-        if (s.nodes.length) return lay(s.nodes, r, subMap, [at], lbl, loopDepth + (n.kind === "loop" ? 1 : 0));
+        if (s.nodes.length) return lay(s.nodes, r, subMap, [at], lbl, loopDepth + (n.kind === "loop" || n.kind === "hold" ? 1 : 0));
         if (!open) return { row: r, exits: [] };
         const ph = place({ kind: "slot", parent: n, slot: s.key, label: s.label, row: r, lane: PC, sub: subMap[PC] ?? 0 });
         edges.push({ from: at, to: ph, label: lbl });
@@ -88,6 +88,13 @@ function layout(nodes: EditNode[], openSlots: Set<string>): Layout {
         out.push(...(no?.nodes.length ? b.exits : [at]));
         exits = out.filter((x, i) => out.findIndex((y) => y.lane === x.lane && y.sub === x.sub && y.row === x.row) === i);
         row = b.row;
+      } else if (n.kind === "hold") {
+        // 连着用：里面几步框起来（没有回去的箭头）
+        const body = n.slots[0];
+        const r = body ? slotList(body, row, sub) : { row, exits: [] };
+        if (r.row > row) loops.push({ node: n, loopRow: at.row, first: row, last: r.row - 1, cells: cellsBetween(row, r.row - 1), depth: loopDepth });
+        exits = body?.nodes.length ? r.exits : [at];
+        row = r.row;
       } else if (n.kind === "loop") {
         const body = n.slots[0];
         const r = body ? slotList(body, row, sub) : { row, exits: [] };
@@ -207,8 +214,8 @@ export function Lanes({
           const back = `M${r - 28} ${Y(b.last) + 20} L${r - 14} ${Y(b.last) + 20} L${r - 14} ${Y(b.loopRow) + 20} L${Math.min(loopRight + 4, r - 20)} ${Y(b.loopRow) + 20}`;
           return (
             <Fragment key={"l" + i}>
-              <rect x={x} y={y} width={r - x} height={h} rx="14" fill="none" stroke="#16181D" strokeWidth="1.2" strokeDasharray="5 4" />
-              <path d={back} fill="none" stroke="#16181D" strokeWidth="1.2" strokeDasharray="4 4" markerEnd="url(#fd-ahk)" />
+              <rect x={x} y={y} width={r - x} height={h} rx="14" fill={b.node.kind === "hold" ? "rgba(22,24,29,.025)" : "none"} stroke="#16181D" strokeWidth="1.2" strokeDasharray="5 4" />
+              {b.node.kind === "hold" ? null : <path d={back} fill="none" stroke="#16181D" strokeWidth="1.2" strokeDasharray="4 4" markerEnd="url(#fd-ahk)" />}
             </Fragment>
           );
         })}
@@ -322,6 +329,7 @@ export function Lanes({
 
 function loopLabel(n: EditNode): string {
   const p = props(n);
+  if (n.kind === "hold") return p.Urgent === true ? "连着用 · 急" : "连着用";
   const t = str(p.LoopType, "FixedCount");
   if (t === "Infinite") return "一直重复";
   if (t === "Conditional") return "按条件重复";

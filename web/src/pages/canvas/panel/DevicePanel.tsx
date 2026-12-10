@@ -11,15 +11,16 @@ import { ShowTab } from "./ShowTab";
 import { DebugTab } from "./DebugTab";
 import { ConnTab, type SaveParams } from "./ConnTab";
 import { ScreenTab } from "./ScreenTab";
+import { UsageTab } from "./UsageTab";
 
 /**
  * 设备面板（画板 Helm-DevShow / Helm-DevDebug / Helm-DevConn / Helm-DevScreen）：盖在工艺画布上的对话框。
  * 从选中设备的小卡片「设备面板」、或双击设备画打开。四页：画布上显示 / 调试 / 连接设置 / 设备屏幕。
  * 切页时各页填了一半的东西留着（几页都挂着，只是藏起来）。Esc 关。
  */
-export type PanelTab = "show" | "debug" | "conn" | "screen";
+export type PanelTab = "show" | "debug" | "conn" | "screen" | "usage";
 const TABS: { key: PanelTab; name: string }[] = [
-  { key: "show", name: "画布上显示" }, { key: "debug", name: "调试" }, { key: "conn", name: "连接设置" }, { key: "screen", name: "设备屏幕" },
+  { key: "show", name: "画布上显示" }, { key: "debug", name: "调试" }, { key: "conn", name: "连接设置" }, { key: "screen", name: "设备屏幕" }, { key: "usage", name: "几个实验怎么用" },
 ];
 
 export type PanelProps = {
@@ -155,6 +156,9 @@ export function DevicePanel(props: PanelProps) {
         </Pane>
         <Pane on={tab === "screen"}>
           <ScreenTab d={d} deployed={deployed} live={live} active={tab === "screen"} onClose={onClose} onDebug={() => onTab("debug")} />
+        </Pane>
+        <Pane on={tab === "usage"}>
+          <UsageTab d={d} active={tab === "usage"} onClose={onClose} />
         </Pane>
       </div>
     </div>

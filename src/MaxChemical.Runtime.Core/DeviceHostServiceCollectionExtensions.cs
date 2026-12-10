@@ -44,6 +44,8 @@ public static class DeviceHostServiceCollectionExtensions
         services.AddSingleton<InteractionManager>();
         services.AddSingleton<CheckpointStore>();
         services.AddSingleton<ResourceArbiter>();
+        services.AddSingleton<DeviceUsageStore>(sp => new DeviceUsageStore(sp.GetRequiredService<TimeProvider>(),
+            sp.GetRequiredService<Microsoft.Extensions.Logging.ILogger<DeviceUsageStore>>()));
         services.AddSingleton<FlowRuntime>();
         services.AddSingleton<FlowValidator>();
         services.AddSingleton<ManualCommandService>();

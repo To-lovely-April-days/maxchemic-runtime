@@ -281,8 +281,12 @@ public sealed class InterlockService : BackgroundService
         if (run.Pause?.Reason is { } why && why.StartsWith($"{r.Number} 号联锁触发", StringComparison.Ordinal)) return true;
         var devices = new HashSet<string>(r.SafeDevices, StringComparer.Ordinal);
         if (!string.IsNullOrEmpty(r.Cause?.DeviceId)) devices.Add(r.Cause.DeviceId);
-        return run.DeviceIds?.Any(devices.Contains) == true;
+        return UsesAny(run, devices);
     }
+
+    // 实验用到的设备：现在占着的，加上流程里按步骤借的（两步之间、在等的时候也算用着机械手）
+    private static bool UsesAny(FlowRunDto run, HashSet<string> devices)
+        => run.DeviceIds?.Any(devices.Contains) == true || run.TurnDeviceIds?.Any(devices.Contains) == true;
 
     /// <summary>
     /// 联锁触发时要暂停哪几个实验：用到联锁里的设备（原因那台、要进安全状态的）的那几个；
@@ -292,7 +296,7 @@ public sealed class InterlockService : BackgroundService
     {
         var devices = new HashSet<string>(r.SafeDevices, StringComparer.Ordinal);
         if (!string.IsNullOrEmpty(r.Cause?.DeviceId)) devices.Add(r.Cause.DeviceId);
-        var hit = active.Where(x => x.DeviceIds?.Any(devices.Contains) == true).ToList();
+        var hit = active.Where(x => UsesAny(x, devices)).ToList();
         return hit.Count > 0 ? hit : active;
     }
 

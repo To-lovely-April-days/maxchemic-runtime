@@ -3,7 +3,7 @@ import { api } from "../../api/rest";
 import { css } from "../../design/css";
 import { t as tt } from "../../i18n";
 import { deviceIcon, deviceImage } from "../../app/deviceImages";
-import type { CommandParameterDto, NotifyChannelBriefDto, NotifyPersonDto } from "../../api/types";
+import type { CommandParameterDto, DeviceUsageDto, NotifyChannelBriefDto, NotifyPersonDto } from "../../api/types";
 import { combineOf, moreConds, policyOf, props, setParam, setPolicy, setProps, setTimeLimit, str, timeLimitOf, walk, waitMode, type EditNode, type MoreCond, type Policy, type Raw } from "../../flow/archive";
 import {
   cleanVar, commandOf, deviceName, deviceOf, isExpr, mentions, nodeId, OPS, overrides, suggestions, symbolOf, TIME_UNITS, title, whoDoes, type Ctx,
@@ -727,6 +727,64 @@ function LoopPanel({ ctx, node, change, slotTarget, onSlot }: { ctx: Ctx; node: 
   );
 }
 
+/** 连着用（画板 Helm-SchedFlow）：里面几步、借哪些设备、最多等多久、等不到怎么办、急不急 */
+function HoldPanel({ ctx, node, change, slotTarget, onSlot }: { ctx: Ctx; node: EditNode; change: Change; slotTarget: SlotTarget; onSlot: (t: SlotTarget) => void }) {
+  const p = props(node);
+  const set = (q: Raw, key?: string) => change((n) => setProps(n, q), key);
+  const ids: string[] = [];
+  walk(node.slots[0]?.nodes ?? [], (n) => {
+    const id = str(n.raw.BoundDeviceId);
+    if (n.kind === "device" && id && !ids.includes(id)) ids.push(id);
+  });
+  // 哪些是轮流用的（按设备的用法；Runtime 里还没有这台设备的问不到）
+  const [usage, setUsage] = useState<Record<string, DeviceUsageDto | null>>({});
+  const key = ids.join("|");
+  useEffect(() => {
+    let off = false;
+    void Promise.all(ids.map((id) => api.deviceUsage(id).then((u) => [id, u.usage] as const).catch(() => [id, null] as const)))
+      .then((list) => { if (!off) setUsage(Object.fromEntries(list)); });
+    return () => { off = true; };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [key]);
+  const mode = (id: string) => usage[id]?.mode;
+  const to = str(p.OnTimeout, "pause");
+  const mw = str(p.MaxWaitMinutes, "5");
+  return (
+    <>
+      <Label>{tt("连着做的几步")}</Label>
+      <Slots node={node} slotTarget={slotTarget} onSlot={onSlot} />
+      <Label hint={tt("· 按里面的步骤自动算")}>{tt("借哪些设备")}</Label>
+      {ids.length === 0 ? <Hint>{tt("里面还没有用到设备的步骤")}</Hint> : (
+        <div style={css("display: flex; flex-direction: column; gap: 4px")}>
+          {ids.map((id) => (
+            <div key={id} style={css("display: flex; align-items: baseline; gap: 8px; font-size: 12.5px")}>
+              <span style={css("font-weight: 500")}>{ctx.deviceById.get(id)?.name ?? id}</span>
+              <span style={css("flex: 1")}></span>
+              <span style={css(`font-size: 12px; color: ${mode(id) === "turns" ? "var(--teal)" : "var(--muted)"}`)}>
+                {tt(mode(id) === "turns" ? "轮流用 · 一起借、一起还" : mode(id) === "shared" ? "同时用 · 开始时就登记了，不用借" : mode(id) === "exclusive" ? "独占 · 开始时就占着了，不用借" : "还不知道（部署以后按设备的用法）")}
+              </span>
+            </div>
+          ))}
+        </div>
+      )}
+      <Hint>{tt("设备是独占、轮流用还是同时用，在工艺画布上点设备 · 「几个实验怎么用」里设。")}</Hint>
+      <Label hint={tt("· 0 = 一直等")}>{tt("最多等多久")}</Label>
+      <NumBox value={mw} unit="min" onChange={(v) => set({ MaxWaitMinutes: v }, "hw")} />
+      <Label>{tt("等不到的时候")}</Label>
+      <Seg value={to} onChange={(v) => set({ OnTimeout: v })} options={[{ value: "alarm", label: "报警，接着等" }, { value: "pause", label: "暂停这个实验" }, { value: "error", label: "按出错处理" }]} />
+      <Hint>
+        {to === "pause" ? tt("暂停这个实验、通知人，接着等；轮到以后要人点接着跑")
+          : to === "error" ? tt("不等了，走这一步的出错策略（重试、跳过、停下等人、中止）")
+            : tt("报一条警告，接着等")}
+      </Hint>
+      <Label>{tt("急不急")}</Label>
+      <Seg value={p.Urgent === true ? "1" : "0"} onChange={(v) => set({ Urgent: v === "1" })} options={[{ value: "0", label: "普通" }, { value: "1", label: "急 · 排到前面" }]} />
+      <Hint>{tt("取样时间卡死的选急。设备设成「先要先给」的，标了急也不插队。")}</Hint>
+      <Hint>{tt("「连着用」里不能再套「连着用」；里面放长时间的等待，会一直占着借来的设备。")}</Hint>
+    </>
+  );
+}
+
 function ParallelPanel({ ctx, node, change, slotTarget, onSlot }: { ctx: Ctx; node: EditNode; change: Change; slotTarget: SlotTarget; onSlot: (t: SlotTarget) => void }) {
   const p = props(node);
   const set = (q: Raw, key?: string) => change((n) => setProps(n, q), key);
@@ -931,6 +989,7 @@ export function Panel(pr: Props) {
     case "if": body = <IfPanel ctx={ctx} node={node} change={change} slotTarget={pr.slotTarget} onSlot={pr.onSlot} />; break;
     case "loop": body = <LoopPanel ctx={ctx} node={node} change={change} slotTarget={pr.slotTarget} onSlot={pr.onSlot} />; break;
     case "parallel": body = <ParallelPanel ctx={ctx} node={node} change={change} slotTarget={pr.slotTarget} onSlot={pr.onSlot} />; break;
+    case "hold": body = <HoldPanel ctx={ctx} node={node} change={change} slotTarget={pr.slotTarget} onSlot={pr.onSlot} />; break;
     case "setVariable": body = <VarPanel ctx={ctx} node={node} change={change} onSelect={pr.onSelect} />; break;
     case "end": body = <Hint>{tt("流程走到这里就结束，后面的步骤不再做。")}</Hint>; break;
     case "log": body = <LogPanel ctx={ctx} node={node} change={change} />; break;

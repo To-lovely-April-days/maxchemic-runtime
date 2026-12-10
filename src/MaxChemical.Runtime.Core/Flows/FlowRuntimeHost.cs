@@ -34,7 +34,8 @@ public sealed class FlowRuntimeHost : BackgroundService
         await base.StartAsync(cancellationToken).ConfigureAwait(false);
     }
 
-    protected override Task ExecuteAsync(CancellationToken stoppingToken) => _runtime.RunCheckpointWriterAsync(stoppingToken);
+    protected override Task ExecuteAsync(CancellationToken stoppingToken)
+        => Task.WhenAll(_runtime.RunCheckpointWriterAsync(stoppingToken), _runtime.RunTurnWatchAsync(stoppingToken));
 
     public override async Task StopAsync(CancellationToken cancellationToken)
     {

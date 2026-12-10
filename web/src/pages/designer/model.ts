@@ -52,7 +52,7 @@ export function title(n: EditNode): string {
 }
 
 export const KIND_NAME: Record<EditNode["kind"], string> = {
-  device: "设备命令", if: "如果", loop: "重复", parallel: "两路同时", wait: "等待", setVariable: "设变量", end: "结束", log: "记一笔", notify: "发通知", unknown: "不认识的步骤",
+  device: "设备命令", if: "如果", loop: "重复", parallel: "两路同时", wait: "等待", setVariable: "设变量", end: "结束", log: "记一笔", notify: "发通知", hold: "连着用", unknown: "不认识的步骤",
 };
 
 // ---- 图标 ----
@@ -87,6 +87,7 @@ export function symbolOf(n: EditNode): Sym {
     case "if": return { shape: "diamond", icon: "question_mark" };
     case "loop": return { shape: "logic", icon: "repeat" };
     case "parallel": return { shape: "logic", icon: "call_split" };
+    case "hold": return { shape: "logic", icon: "link" };
     case "wait": return waitMode(n) === "Condition" ? { shape: "logic", icon: "hourglass_top" } : { shape: "general", icon: "timer" };
     case "setVariable": return { shape: "general", icon: "data_object" };
     case "end": return { shape: "general", icon: "flag" };
@@ -284,6 +285,8 @@ export function summary(ctx: Ctx, n: EditNode): Part[] {
     }
     case "parallel":
       return [{ text: parallelText(n), muted: false }];
+    case "hold":
+      return [{ text: holdText(ctx, n), muted: !n.slots[0]?.nodes.length }];
     case "setVariable": {
       const name = cleanVar(str(p.VariableName));
       return [{ text: name ? `${name} = ${str(p.VariableValue) || "—"}` : "还没写变量名", muted: false }];
@@ -328,6 +331,23 @@ export function loopText(ctx: Ctx, n: EditNode): string {
       return `${isExpr(c) ? operand(c) : c} 次 · ${gap}${bg}`;
     }
   }
+}
+
+/** 连着用：借哪几台（里面用到的设备，哪些是轮流用的按设备的用法定）、最多等多久、等不到怎么办、急不急 */
+export function holdText(ctx: Ctx, n: EditNode): string {
+  const ids = new Set<string>();
+  const walkIn = (list: EditNode[]) => list.forEach((c) => {
+    if (c.kind === "device" && str(c.raw.BoundDeviceId)) ids.add(str(c.raw.BoundDeviceId));
+    c.slots.forEach((s) => walkIn(s.nodes));
+  });
+  walkIn(n.slots[0]?.nodes ?? []);
+  if (!n.slots[0]?.nodes.length) return "里面还没有步骤";
+  const p = props(n);
+  const who = ids.size ? [...ids].map((id) => ctx.deviceById.get(id)?.name ?? id).join("、") + " 一起借、一起还" : "里面没用设备";
+  const mw = Number(str(p.MaxWaitMinutes)) || 0;
+  const to = str(p.OnTimeout, "pause");
+  const wait = mw > 0 ? ` · 最多等 ${mw} min，${to === "error" ? "等不到按出错处理" : to === "alarm" ? "等不到报警接着等" : "等不到暂停这个实验"}` : " · 一直等";
+  return who + wait + (p.Urgent === true ? " · 急" : "");
 }
 
 export function parallelText(n: EditNode): string {
@@ -386,6 +406,7 @@ function doneWhenBase(ctx: Ctx, n: EditNode): string {
     case "end": return "流程到这里结束";
     case "log": return "立刻";
     case "notify": return "交出去就算（不等发完）";
+    case "hold": return "里面几步做完、借的设备还回去";
     default: return "";
   }
 }

@@ -41,6 +41,7 @@ public sealed record VariableDefinition(string Name, string Type, string Defined
 [JsonDerivedType(typeof(EndNode), "end")]
 [JsonDerivedType(typeof(LogNode), "log")]
 [JsonDerivedType(typeof(NotifyNode), "notify")]
+[JsonDerivedType(typeof(HoldNode), "hold")]
 public abstract record FlowNode(string NodeId, string DisplayName, ErrorPolicy? OnError)
 {
     /// <summary>这一步最多做多久（秒，暂停的时间也算）；到了还没做完就当这一步出错，按出错策略处理。null = 不限。新设计器加的。</summary>
@@ -167,6 +168,16 @@ public sealed record NotifyNode(string NodeId, string DisplayName, ErrorPolicy? 
     IReadOnlyList<string>? UserIds = null)
     : FlowNode(NodeId, DisplayName, OnError);
 
+/// <summary>
+/// 「连着用」：里面这几步用到的轮流用设备（机械手、天平……）开始前一起借、做完一起还，中间不让给别的实验（ISA-88 的资源申请 / 释放）。
+/// DeviceIds：里面用到的全部设备（编译时算好；哪些是轮流用的跑的时候按设备的用法定）。
+/// MaxWaitSeconds：最多等多久（null 一直等）；到了按 OnTimeout："alarm" 报警接着等 / "pause" 暂停这个实验、报警，接着等 / "error" 按出错处理。
+/// Urgent：急的排到前面。
+/// </summary>
+public sealed record HoldNode(string NodeId, string DisplayName, ErrorPolicy? OnError, IReadOnlyList<FlowNode> Body, IReadOnlyList<string> DeviceIds,
+    double? MaxWaitSeconds, string OnTimeout, bool Urgent)
+    : FlowNode(NodeId, DisplayName, OnError);
+
 public enum ConditionOperator
 {
     Equal, NotEqual,
@@ -282,10 +293,32 @@ public sealed record FlowRunDto(
     // 这次运行用到的设备（开始时整个分给它，做完才放：ISA-88 的单元分配）
     IReadOnlyList<string>? DeviceIds = null,
     // 哪个项目（存档里的项目 Id，和 ProjectSummaryDto.ArchiveId 对得上）
-    string? ProjectId = null);
+    string? ProjectId = null,
+    // 在等轮流用的设备（机械手……）：等哪几台、从什么时候、前面还有几个、现在谁在用
+    UnitWaitDto? Waiting = null,
+    // 流程里按步骤借的设备（轮流用）
+    IReadOnlyList<string>? TurnDeviceIds = null);
+
+/// <summary>在等轮流用的设备。HeldBy：现在正占着这些设备的实验（名字）；Ahead：排在前面还有几个。</summary>
+public sealed record UnitWaitDto(IReadOnlyList<string> DeviceIds, DateTimeOffset Since, int Ahead, IReadOnlyList<string> HeldBy, bool Urgent, string? Step, double? MaxWaitSeconds);
 
 /// <summary>一台设备分给了哪次运行（ISA-88 的单元分配，unit allocation）。Since：从什么时候开始占着。</summary>
-public sealed record UnitAllocationDto(string DeviceId, string? DeviceName, string RunId, string FlowName, FlowRunState State, DateTimeOffset Since);
+public sealed record UnitAllocationDto(string DeviceId, string? DeviceName, string RunId, string FlowName, FlowRunState State, DateTimeOffset Since,
+    // exclusive 整个实验占着 / turns 按步骤借着 / shared 和别的实验一起用
+    string Kind = "exclusive", string? Step = null);
+
+/// <summary>
+/// 一台设备在几个实验之间怎么用（ISA-88）：exclusive 独占（单元分配）/ turns 轮流用（按步骤申请、释放）/ shared 同时用（有名额）。
+/// Priority：几个实验同时要时 fifo 先要先给 / urgent 急的先给。MaxHoldMinutes：轮流用一次最多占多久（超过报警，不抢回来）。
+/// HandOverCommand：轮流用的交给下一个之前先做的这台设备的指令（比如机械手「回原点」）。
+/// </summary>
+public sealed record DeviceUsageDto(string DeviceId, string Mode = "exclusive", int Capacity = 2, string Priority = "urgent", double MaxHoldMinutes = 10,
+    string? HandOverCommand = null, string? UpdatedBy = null, DateTimeOffset? UpdatedAt = null);
+
+/// <summary>一台设备现在的样子：用法、谁占着、谁在等、要不要人看。</summary>
+public sealed record DeviceUseStateDto(string DeviceId, DeviceUsageDto Usage, IReadOnlyList<UnitAllocationDto> Holders, IReadOnlyList<DeviceWaiterDto> Waiting, string? Attention);
+
+public sealed record DeviceWaiterDto(string RunId, string FlowName, DateTimeOffset Since, bool Urgent, string? Step);
 
 /// <summary>停过的一段：从几点到几点、谁停的、为什么；Manual=false 是出错以后自动停下等人处理的。To 空着是还在停。</summary>
 public sealed record PauseSpanDto(DateTimeOffset From, DateTimeOffset? To, string? By, string? Reason, bool Manual);

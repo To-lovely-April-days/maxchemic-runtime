@@ -79,8 +79,9 @@ public sealed class Harness : IAsyncDisposable
         Interactions = new InteractionManager(Time, NullLogger<InteractionManager>.Instance);
         Store = new CheckpointStore(flowOptions, NullLogger<CheckpointStore>.Instance);
         Tags = new TagStore(new TestOptions<TagOptions>(new TagOptions()));
+        Usage = new MaxChemical.Runtime.Core.Devices.DeviceUsageStore(Time, NullLogger<MaxChemical.Runtime.Core.Devices.DeviceUsageStore>.Instance, Path.Combine(Dir, "device-usage.json"));
         Runtime = new FlowRuntime(Devices, new NoopRegistry(), Interactions, Store, Tags, Time, flowOptions,
-            new TestOptions<MaxChemical.Runtime.Core.Devices.DeviceHostOptions>(new()), NullLoggerFactory.Instance);
+            new TestOptions<MaxChemical.Runtime.Core.Devices.DeviceHostOptions>(new()), NullLoggerFactory.Instance, usage: Usage);
         Runtime.NodeStatusChanged += (_, e) => NodeEvents.Enqueue(e);
         _writer = Runtime.RunCheckpointWriterAsync(_cts.Token);
     }
@@ -94,6 +95,7 @@ public sealed class Harness : IAsyncDisposable
     public FakeTimeProvider Time { get; }
     public InteractionManager Interactions { get; }
     public CheckpointStore Store { get; }
+    public MaxChemical.Runtime.Core.Devices.DeviceUsageStore Usage { get; }
     public TagStore Tags { get; }
     public FlowRuntime Runtime { get; }
     public ConcurrentQueue<NodeStatusChangedDto> NodeEvents { get; } = new();

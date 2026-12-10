@@ -162,7 +162,7 @@ function countdown(ms: number): string {
 export function findNode(nodes: FlowNode[], id: string): FlowNode | null {
   for (const n of nodes) {
     if (n.nodeId === id) return n;
-    const kids = n.kind === "loop" ? [n.body] : n.kind === "parallel" ? n.branches : n.kind === "if" ? [n.then, n.else] : [];
+    const kids = n.kind === "loop" || n.kind === "hold" ? [n.body] : n.kind === "parallel" ? n.branches : n.kind === "if" ? [n.then, n.else] : [];
     for (const k of kids) {
       const f = findNode(k, id);
       if (f) return f;
@@ -248,7 +248,7 @@ export function SidePanel({ flow, ctx, now, pausedAt, stepNo, onStop, onPause, c
     // 暂停是在两步之间停：点暂停时正在做的那一步还会做完（循环、判断、同时做这些「框」不算一步）
     const finishing = workingSteps.length > 0 && run.state !== "Pausing";
     const manual = run.pause?.manual !== false;
-    const lastDone = Object.values(nodes).filter((e) => e.status === "Succeeded" && info[e.nodeId] && !(info[e.nodeId].node.kind === "loop" || info[e.nodeId].node.kind === "if" || info[e.nodeId].node.kind === "parallel"))
+    const lastDone = Object.values(nodes).filter((e) => e.status === "Succeeded" && info[e.nodeId] && !(info[e.nodeId].node.kind === "loop" || info[e.nodeId].node.kind === "if" || info[e.nodeId].node.kind === "parallel" || info[e.nodeId].node.kind === "hold"))
       .sort((a, b) => b.at.localeCompare(a.at))[0];
     const lastNode = lastDone ? info[lastDone.nodeId]?.node ?? null : null;
     const lastLoop = lastDone ? info[lastDone.nodeId]?.loop ?? null : null;
@@ -467,7 +467,7 @@ function countSteps(nodes: FlowNode[]): number {
   let n = 0;
   for (const x of nodes) {
     n++;
-    if (x.kind === "loop") n += countSteps(x.body);
+    if (x.kind === "loop" || x.kind === "hold") n += countSteps(x.body);
     else if (x.kind === "parallel") x.branches.forEach((b) => (n += countSteps(b)));
     else if (x.kind === "if") n += countSteps(x.then) + countSteps(x.else);
   }

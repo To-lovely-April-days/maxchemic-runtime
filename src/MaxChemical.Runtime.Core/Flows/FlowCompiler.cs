@@ -90,6 +90,7 @@ public sealed class FlowCompiler
                 IfNode i => CountNodes(i.Then) + CountNodes(i.Else),
                 LoopNode l => CountNodes(l.Body),
                 ParallelNode p => p.Branches.Sum(CountNodes),
+                HoldNode h => CountNodes(h.Body),
                 _ => 0,
             };
         }
@@ -171,6 +172,7 @@ public sealed class FlowCompiler
             case "end": return new EndNode(id, name, policy);
             case "log": return CompileLog(props, ctx, id, name, policy);
             case "notify": return CompileNotify(props, ctx, id, name, policy);
+            case "hold": return CompileHold(a, props, ctx, id, name, policy, path);
             default:
                 ctx.Error(id, name, $"不认识的节点类型「{a.LogicCommandType}」");
                 return null;
@@ -422,6 +424,76 @@ public sealed class FlowCompiler
         if (wait == ParallelWaitStrategy.NoWait && branches.Count > 0)
             ctx.Warning(id, name, "并行策略是「不等待」：分支在后台执行，主流程立即继续");
         return new ParallelNode(id, name, policy, branches, max, wait, timeout);
+    }
+
+    /// <summary>
+    /// 「连着用」：里面的步骤按顺序做；里面用到的轮流用设备开始前一起借、做完一起还（ISA-88 的资源申请 / 释放）。
+    /// 不能套（一层层占着不放会卡死）；里面有长时间的等待会提醒「这段会一直占着」。
+    /// </summary>
+    private HoldNode CompileHold(ArchiveNode a, Dictionary<string, object?> props, Ctx ctx, string id, string name, ErrorPolicy? policy, string path)
+    {
+        var children = a.Children
+            .Select((c, i) => (c, i, k: int.TryParse(Values.Str(c.ExecutionProperties, "HoldChildIndex", "0"), NumberStyles.Integer, CultureInfo.InvariantCulture, out var k) ? k : 0))
+            .OrderBy(x => x.k).ThenBy(x => x.i).Select(x => x.c).ToList();
+        ctx.HoldDepth++;
+        var body = CompileList(children, ctx, $"{path}/h");
+        ctx.HoldDepth--;
+        if (ctx.HoldDepth > 0) ctx.Error(id, name, "「连着用」里不能再套「连着用」（一层层占着不放，几个实验会互相等死）");
+
+        var devices = new SortedSet<string>(StringComparer.Ordinal);
+        void Walk(IEnumerable<FlowNode> list)
+        {
+            foreach (var n in list)
+            {
+                switch (n)
+                {
+                    case DeviceCommandNode d: devices.Add(d.DeviceId); break;
+                    case IfNode i: Walk(i.Then); Walk(i.Else); break;
+                    case LoopNode l:
+                        if (l.RunInBackground) ctx.Error(id, name, $"「连着用」里的「{l.DisplayName}」在后台跑：「连着用」做完还了设备它还在跑，会在别的实验借着的时候动设备");
+                        Walk(l.Body);
+                        break;
+                    case ParallelNode p:
+                        if (p.Wait != ParallelWaitStrategy.WaitAll) ctx.Error(id, name, $"「连着用」里的「{p.DisplayName}」不等各路都做完：剩下的几路会在还了设备以后接着跑");
+                        foreach (var b in p.Branches) Walk(b);
+                        break;
+                    case HoldNode h: Walk(h.Body); break;
+                    case WaitNode { Mode: WaitMode.Fixed } w when LongWait(w):
+                        ctx.Warning(id, name, $"里面的「{w.DisplayName}」要等很久：这段会一直占着借来的设备，别的实验都得等");
+                        break;
+                    case WaitNode { Mode: WaitMode.Condition }:
+                        ctx.Warning(id, name, "里面有等条件的步骤：等的时候一直占着借来的设备，别的实验都得等");
+                        break;
+                }
+            }
+        }
+        Walk(body);
+        if (body.Count == 0) ctx.Warning(id, name, "「连着用」里还没有步骤");
+        else if (devices.Count == 0) ctx.Warning(id, name, "「连着用」里没有用到设备，借不了什么");
+
+        double? maxWait = null;
+        var mw = Values.Str(props, "MaxWaitMinutes", "");
+        if (!string.IsNullOrWhiteSpace(mw))
+        {
+            if (!double.TryParse(mw, NumberStyles.Float, CultureInfo.InvariantCulture, out var m) || m < 0) ctx.Warning(id, name, "「最多等多久」不是数，一直等");
+            else if (m > 0) maxWait = Math.Min(m, 24 * 60) * 60;
+        }
+        var onTimeout = (Values.Str(props, "OnTimeout", "pause") ?? "pause").Trim().ToLowerInvariant();
+        if (onTimeout is not ("alarm" or "pause" or "error"))
+        {
+            ctx.Warning(id, name, $"等不到的时候「{onTimeout}」不认识，按暂停这个实验");
+            onTimeout = "pause";
+        }
+        var urgent = props.TryGetValue("Urgent", out var u) && Values.ToBool(u, false);
+        return new HoldNode(id, name, policy, body, devices.ToList(), maxWait, onTimeout, urgent);
+    }
+
+    // 固定时长等待超过 10 min 算长（时长是变量的算不出来，不提醒）
+    private static bool LongWait(WaitNode w)
+    {
+        if (!double.TryParse(w.Duration, NumberStyles.Float, CultureInfo.InvariantCulture, out var d)) return false;
+        var seconds = w.Unit switch { WaitTimeUnit.Milliseconds => d / 1000, WaitTimeUnit.Minutes => d * 60, WaitTimeUnit.Hours => d * 3600, _ => d };
+        return seconds > 600;
     }
 
     private WaitNode CompileWait(Dictionary<string, object?> props, Ctx ctx, string id, string name, ErrorPolicy? policy)
@@ -677,6 +749,8 @@ public sealed class FlowCompiler
         public List<FlowDiagnosticDto> Diagnostics { get; } = new();
         public HashSet<string> NodeIds { get; } = new(StringComparer.Ordinal);
         public SortedSet<string> UsedDevices { get; } = new(StringComparer.Ordinal);
+        // 正在编译几层「连着用」里面
+        public int HoldDepth { get; set; }
         public Dictionary<string, VariableDefinition> Variables { get; } = new(StringComparer.Ordinal);
         public bool HasErrors => Diagnostics.Any(d => d.Severity == FlowDiagnosticSeverity.Error);
 

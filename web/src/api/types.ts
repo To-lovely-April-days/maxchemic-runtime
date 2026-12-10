@@ -74,7 +74,9 @@ export type SetVariableNode = NodeBase & { kind: "setVariable"; variable: string
 export type EndNode = NodeBase & { kind: "end" };
 export type LogNode = NodeBase & { kind: "log"; items: string[]; note: string | null };
 export type NotifyNode = NodeBase & { kind: "notify"; title: string; text: string | null; level: string; channelIds: string[] };
-export type FlowNode = DeviceCommandNode | IfNode | LoopNode | ParallelNode | WaitNode | SetVariableNode | EndNode | LogNode | NotifyNode;
+/** 连着用：里面用到的轮流用设备开始前一起借、做完一起还（onTimeout：alarm 报警接着等 / pause 暂停这个实验 / error 按出错处理） */
+export type HoldNode = NodeBase & { kind: "hold"; body: FlowNode[]; deviceIds: string[]; maxWaitSeconds: number | null; onTimeout: "alarm" | "pause" | "error"; urgent: boolean };
+export type FlowNode = DeviceCommandNode | IfNode | LoopNode | ParallelNode | WaitNode | SetVariableNode | EndNode | LogNode | NotifyNode | HoldNode;
 
 export type FlowDefinition = {
   flowId: string; version: string; name: string; projectId: string | null; projectName: string | null; compiledAt: string;
@@ -104,9 +106,22 @@ export type FlowRunDto = {
   deviceIds?: string[] | null;
   /** 哪个项目（存档里的项目 Id，对 ProjectSummaryDto.archiveId） */
   projectId?: string | null;
+  /** 在等轮流用的设备（机械手……） */
+  waiting?: UnitWaitDto | null;
+  /** 流程里按步骤借的设备（轮流用） */
+  turnDeviceIds?: string[] | null;
 };
+/** 在等轮流用的设备：heldBy 现在谁占着（「要人看」是设备等人确认），ahead 前面还有几个 */
+export type UnitWaitDto = { deviceIds: string[]; since: string; ahead: number; heldBy: string[]; urgent: boolean; step: string | null; maxWaitSeconds: number | null };
+/** 设备在几个实验之间怎么用：exclusive 独占 / turns 轮流用 / shared 同时用 */
+export type DeviceUsageDto = {
+  deviceId: string; mode: "exclusive" | "turns" | "shared"; capacity: number; priority: "fifo" | "urgent"; maxHoldMinutes: number;
+  handOverCommand: string | null; updatedBy?: string | null; updatedAt?: string | null;
+};
+export type DeviceWaiterDto = { runId: string; flowName: string; since: string; urgent: boolean; step: string | null };
+export type DeviceUseStateDto = { deviceId: string; usage: DeviceUsageDto; holders: UnitAllocationDto[]; waiting: DeviceWaiterDto[]; attention: string | null };
 /** 一台设备分给了哪次运行（ISA-88 单元分配） */
-export type UnitAllocationDto = { deviceId: string; deviceName: string | null; runId: string; flowName: string; state: FlowRunState; since: string };
+export type UnitAllocationDto = { deviceId: string; deviceName: string | null; runId: string; flowName: string; state: FlowRunState; since: string; kind?: "exclusive" | "turns" | "shared"; step?: string | null };
 /** 停过的一段：manual=false 是出错以后自动停下等人处理的 */
 export type PauseSpanDto = { from: string; to: string | null; by: string | null; reason: string | null; manual: boolean };
 /** manual=false 是出错后自动停下等人处理的 */

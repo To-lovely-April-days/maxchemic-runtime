@@ -66,6 +66,38 @@ public static class DeviceEndpoints
         api.MapGet("/devices", (IDeviceRegistry registry, TagStore tags) =>
             registry.GetAll().Select(d => WithTags(d, tags)).ToList());
 
+        // 几个实验之间怎么用：用法、谁占着、谁在等、要不要人看（ISA-88 资源仲裁）
+        api.MapGet("/devices/usage", (IDeviceRegistry registry, FlowRuntime flows) =>
+            registry.GetAll().Select(d => flows.UseStateOf(d.Id)).ToList());
+        api.MapGet("/devices/{id}/usage", (string id, FlowRuntime flows) => flows.UseStateOf(id));
+        // 改用法：正在跑的实验照旧，下一个实验开始时按新的（要工艺员、现场）
+        api.MapPost("/devices/{id}/usage", (string id, DeviceUsageDto body, HttpContext http, IDeviceRegistry registry, DeviceUsageStore store, FlowRuntime flows) =>
+        {
+            Noted(http, registry, id);
+            try
+            {
+                var cmds = registry.TryGet(id, out var dev) ? dev.Commands?.Select(c => c.Name).ToList() : null;
+                var before = store.Get(id);
+                var saved = store.Set(body with { DeviceId = id }, http.AuthSession()?.DisplayName, cmds);
+                http.Change(UsageText(before) + " → " + UsageText(saved));
+                return Results.Ok(flows.UseStateOf(id));
+            }
+            catch (FlowRuntimeException ex)
+            {
+                return Results.Problem(ex.Message, statusCode: ex.Status);
+            }
+        });
+        // 「要人看」：到现场看过了，可以再借出去
+        api.MapPost("/devices/{id}/usage/clear-attention", (string id, HttpContext http, IDeviceRegistry registry, FlowRuntime flows) =>
+        {
+            Noted(http, registry, id);
+            var why = flows.Arbiter.AttentionOf(id);
+            if (!flows.Arbiter.ClearAttention(id)) return Results.Problem("这台设备不用人看", statusCode: StatusCodes.Status409Conflict);
+            flows.ClearAlert?.Invoke($"turn:attention:{id}");
+            http.Change("看过了：" + why);
+            return Results.Ok(flows.UseStateOf(id));
+        });
+
         api.MapGet("/devices/{id}", (string id, IDeviceRegistry registry, TagStore tags) =>
             registry.Get(id) is { } d ? Results.Ok(WithTags(d, tags)) : NotFound(id));
 
@@ -158,6 +190,13 @@ public static class DeviceEndpoints
 
     private static string[]? SplitList(string? csv)
         => string.IsNullOrWhiteSpace(csv) ? null : csv.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+
+    private static string UsageText(DeviceUsageDto u) => u.Mode switch
+    {
+        "turns" => $"轮流用（{(u.Priority == "fifo" ? "先要先给" : "急的先给")}，一次最多占 {u.MaxHoldMinutes:0.#} min{(u.HandOverCommand != null ? $"，交出去之前「{u.HandOverCommand}」" : "")}）",
+        "shared" => $"同时用（最多 {u.Capacity} 个）",
+        _ => "独占",
+    };
 
     private static IResult NotFound(string id) => Results.Problem($"没有设备「{id}」", statusCode: StatusCodes.Status404NotFound);
 }
