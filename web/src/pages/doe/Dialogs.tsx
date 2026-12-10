@@ -7,6 +7,7 @@ import { useMe } from "../../app/permissions";
 import { SignRow, useSign } from "../../app/sign";
 import { css } from "../../design/css";
 import { t as tt } from "../../i18n";
+import { ResultFileDrop } from "./ResultFile";
 import { fmt, rangeText } from "./ui";
 
 /** DOE 的弹出框：改这个 DOE（改范围 / 加或去掉变量 / 改次数和目标 / 停掉，画板 Helm-DoeEdit / EditVar / EditGoal）、填结果（Helm-DoeFill）、自己加一组、停止。 */
@@ -447,10 +448,13 @@ export function FillDialog({ d, t, best, onClose, onDone, onCurve }: {
     <Modal label={`填第 ${t.no} 次的结果`} width={600} onClose={onClose}>
       <Head icon="edit_note" title={`填第 ${t.no} 次的结果`} sub={tt(`${when}${when ? " · " : ""}${d.variables.map((v) => `${v.label} ${fmt(t.params[v.key], v.decimals)}${v.unit ? " " + v.unit : ""}`).join(" · ")}`)} onClose={onClose} />
       <Body>
-        <div style={css("display: flex; align-items: center; gap: 10px; padding: 12px 14px; border-radius: 12px; box-shadow: inset 0 0 0 1px dashed var(--edge); font-size: 12.5px; color: var(--muted)")}>
-          <span className="ms line" aria-hidden="true" style={css("font-size: 20px")}>{"upload_file"}</span>
-          <span style={css("flex: 1")}>{tt("把 HPLC 导出的 CSV 拖进来自动填：还没做，先在下面手填")}</span>
-        </div>
+        <ResultFileDrop d={d} no={t.no} onFill={(vals) => {
+          for (const [k, v] of Object.entries(vals)) {
+            const text = v == null ? "" : String(v);
+            if (k === d.objective.name) setResult(text);
+            else if (d.metrics.some((m) => m.name === k)) setMetrics((x) => ({ ...x, [k]: text }));
+          }
+        }} />
         <Label text={d.objective.name} note={`目标 · ${d.objective.direction === "min" ? "越小越好" : "越大越好"}`} />
         <div style={css("display: flex; align-items: center; gap: 10px")}>
           <NumBox value={result} onChange={setResult} label={d.objective.name} width={130} unit={unit} bad={result.trim() !== "" && !Number.isFinite(r)} />

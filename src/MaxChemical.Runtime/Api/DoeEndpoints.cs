@@ -93,6 +93,21 @@ public static class DoeEndpoints
             return d;
         }));
 
+        api.MapPost("/{id}/trials/{no:int}/read-file", (string id, int no, ReadResultFileRequest body, HttpContext http, DoeService s) => Guard(() =>
+        {
+            Need(http, Permissions.DoeFill);
+            var d = s.Get(id);
+            if (d.Trials.All(t => t.No != no)) throw FlowRuntimeException.NotFound($"没有第 {no} 次");
+            byte[] bytes;
+            try { bytes = Convert.FromBase64String(body.Base64 ?? ""); }
+            catch (FormatException) { throw FlowRuntimeException.BadRequest("文件没传对"); }
+            if (bytes.Length == 0) throw FlowRuntimeException.BadRequest("文件是空的");
+            if (bytes.Length > ResultFileReader.MaxBytes) throw FlowRuntimeException.BadRequest("文件太大了（最大 2 MB）：导出结果表就行，不要原始数据");
+            if (bytes.Take(4096).Count(b => b == 0) > 64 && !(bytes.Length >= 2 && ((bytes[0] == 0xFF && bytes[1] == 0xFE) || (bytes[0] == 0xFE && bytes[1] == 0xFF))))
+                throw FlowRuntimeException.BadRequest("这不是文字文件（像是仪器的原始数据）：在工作站软件里导出成 CSV 再拖进来");
+            return ResultFileReader.Read(body.FileName ?? "", bytes, new[] { d.Objective.Name }.Concat(d.Metrics.Select(m => m.Name)).ToList(), no);
+        }));
+
         return app;
     }
 

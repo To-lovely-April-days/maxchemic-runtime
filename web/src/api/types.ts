@@ -408,3 +408,12 @@ export type FlowDraftDto = {
   title: string; say: string; steps: DraftStepDto[]; stepCount: number; assumptions: string[]; checks: string[]; warnings: string[];
   problems: number; raw: string; modelName: string; sees: string; seconds: number;
 };
+
+// 填 DOE 结果时拖进来的分析仪文件（画板 DoeFill）
+export type ResultFileDto = {
+  fileName: string; encoding: string; sample: string | null;
+  found: { target: string; value: number; from: string }[];
+  samples: { name: string; values: Record<string, number> }[]; matchedSample: number | null;
+  peaks: { name: string; rt: number | null; areaPct: number | null; area: number | null }[];
+  warn: string | null; why: string | null;
+};

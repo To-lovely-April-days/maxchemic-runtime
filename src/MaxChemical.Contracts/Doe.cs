@@ -217,3 +217,33 @@ public sealed record WriteBackRequest(string Source, int? TrialNo, string? Revie
 public sealed record WriteBackPreviewDto(string? BaseVersion, int NextVersion, IReadOnlyList<WriteBackChangeDto> Changes, string? Blocked, int? BaseVersionNo = null, string? Note = null);
 
 public sealed record WriteBackChangeDto(string Key, string Label, string? Step, string? Unit, double? Now, double New, int Decimals);
+
+// ---- 把分析仪导出的 CSV 拖进来（画板 DoeFill）----
+
+/// <summary>填结果时拖进来的文件：文件名和内容（base64，最大 2 MB）。</summary>
+public sealed record ReadResultFileRequest(string FileName, string Base64);
+
+/// <summary>认出来的一个数：填到哪一项（目标或另外记的数的名字）、多少、从文件哪里来的（「第 12 行「Yield」」）。</summary>
+public sealed record ResultFoundDto(string Target, double Value, string From);
+
+/// <summary>表里一个样品（一行）认出来的数。</summary>
+public sealed record ResultSampleDto(string Name, IReadOnlyDictionary<string, double> Values);
+
+/// <summary>峰表里的一个峰：名字、保留时间、面积 %、面积（文件里有什么给什么，不另外算）。</summary>
+public sealed record ResultPeakDto(string Name, double? Rt, double? AreaPct, double? Area);
+
+/// <param name="Found">能直接填的（只认一个样品时才有）。</param>
+/// <param name="Samples">表里有好几个样品时每个样品的数；MatchedSample 是按样品名认出来的那一个（认不出是 null）。</param>
+/// <param name="Peaks">峰表：人点一下填进某一项（Runtime 不猜哪个峰是产物）。</param>
+/// <param name="Warn">要人看一眼的（样品名看着不像这一次……）。</param>
+/// <param name="Why">一个数也没认出来时说为什么。</param>
+public sealed record ResultFileDto(
+    string FileName,
+    string Encoding,
+    string? Sample,
+    IReadOnlyList<ResultFoundDto> Found,
+    IReadOnlyList<ResultSampleDto> Samples,
+    int? MatchedSample,
+    IReadOnlyList<ResultPeakDto> Peaks,
+    string? Warn,
+    string? Why);

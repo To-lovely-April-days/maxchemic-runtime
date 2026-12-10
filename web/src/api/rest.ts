@@ -1,5 +1,5 @@
 import type {
-  FlowDraftDto, NotifyChannelDto, NotifyQuietDto, NotifyRuleDto, NotifySettingsDto, NotifyTestResultDto, SaveNotifyChannel,
+  FlowDraftDto, ResultFileDto, NotifyChannelDto, NotifyQuietDto, NotifyRuleDto, NotifySettingsDto, NotifyTestResultDto, SaveNotifyChannel,
   CanvasLayoutDto, DeploymentDto, DeviceDto, DeviceTypeDto, FlowDefinition, FlowRunDto, InteractionRequestDto,
   AlarmDto, AlarmRuleDto, AuditPageDto, AuditQuery, AuditVerifyDto, AuthStatusDto, CreateUserRequest, LoginResponse, MeDto, OneTimePasswordDto,
   PermissionMatrixDto, SetupRequest, SignatureRequest, UpdateUserRequest, UserDto, UserRole, DeviceCommandDto, FlowValidationDto, ManualCommandResultDto, SerialPortDto, CommandParameterDto, ControlMeDto, ControlScope, ControlStateDto, ProjectSummaryDto, RuntimeStatus, StartRunRequest, TagDto, TagHistoryDto,
@@ -270,6 +270,8 @@ export const api = {
     call<WriteBackPreviewDto>("GET", `/doe/${encodeURIComponent(id)}/write-back?source=${source}${trial != null ? `&trial=${trial}` : ""}`),
   doeWriteBack: (id: string, body: { source: "trial" | "model"; trialNo: number | null; reviewerId: string | null; attachSummary: boolean; expectedVersion: number | null; params: Record<string, number> }, signature: SignatureRequest) =>
     call<FlowReviewDto>("POST", `/doe/${encodeURIComponent(id)}/write-back`, { ...body, signature }),
+  doeReadResultFile: (id: string, no: number, fileName: string, base64: string) =>
+    call<ResultFileDto>("POST", `/doe/${encodeURIComponent(id)}/trials/${no}/read-file`, { fileName, base64 }),
   doeFill: (id: string, no: number, body: { result: number | null; metrics: Record<string, number | null>; note: string | null; counted: boolean; submit: boolean }) =>
     call<DoeDto>("POST", `/doe/${encodeURIComponent(id)}/trials/${no}/fill`, body),
   // 排队
