@@ -149,7 +149,7 @@ export function Summary({ d, ops, now, onTab, noteButton, resultsButton, signBox
                 <span className="ms" aria-hidden="true" style={css("font-size: 14px;")}>{"arrow_forward"}</span>
               </button>
             </div>
-            {err ? <Empty>{tt("读数取不到：") + err}</Empty> : <Chart series={data[first.tag] ? [data[first.tag]] : []} nodes={d.nodes} from={from} to={to} mono pauses={e.pauses} />}
+            {err ? <Empty>{tt("读数取不到：") + err}</Empty> : <Chart series={data[first.tag] ? [data[first.tag]] : []} nodes={d.nodes} from={from} to={to} mono pauses={e.pauses} limits={e.limits} />}
           </>
         ) : (
           <Empty>{tt("这次运行没有记下设备读数（运行期间每 2–5 s 记一笔数值读数；模拟反应器这类没有数值读数的设备没有曲线）")}</Empty>
@@ -320,7 +320,7 @@ export function Curves({ d, now }: { d: ExperimentDetailDto; now: number }) {
               return <span key={t} style={css("display: inline-flex; align-items: center; gap: 5px; color: var(--text-2)")}><span style={{ ...css("width: 12px; height: 2px"), background: color(t) }}></span>{`${s.deviceName ?? s.deviceId} ${s.name}`}</span>;
             })}
           </div>
-          <Chart series={tags.map((t) => data[t]).filter((x): x is TagHistoryDto => !!x)} nodes={d.nodes} from={from} to={to} height={i === 0 ? 220 : 180} bands={i === 0} pauses={d.experiment.pauses}
+          <Chart series={tags.map((t) => data[t]).filter((x): x is TagHistoryDto => !!x)} nodes={d.nodes} from={from} to={to} height={i === 0 ? 220 : 180} bands={i === 0} pauses={d.experiment.pauses} limits={d.experiment.limits}
             colors={tags.map(color)} />
         </div>
       ))}

@@ -25,7 +25,7 @@ public static class HistoryEndpoints
             Db(writer, async () =>
             {
                 var page = await writer.Store.ListAsync(new HistoryStore.Query(from, to, flow, state, who, q), offset ?? 0, limit ?? 50, ct);
-                return Results.Ok(page with { Items = page.Items.Select(e => recorder.Fix(recorder.Live(e.RunId) ?? e) with { Results = e.Results, Pauses = null }).ToList() });
+                return Results.Ok(page with { Items = page.Items.Select(e => recorder.Fix(recorder.Live(e.RunId) ?? e) with { Results = e.Results, Pauses = null, Limits = null }).ToList() });
             }));
 
         api.MapGet("/experiments/facets", (HistoryWriter writer, CancellationToken ct) =>
@@ -188,7 +188,7 @@ public static class HistoryEndpoints
                     var live = recorder.Live(id);
                     // 刚结束、还没写进库的：用内存里的（结果是直接写库的，读不到就是没填）
                     if (db == null && live == null) return Problem(404, $"没有运行记录「{id}」");
-                    var e = recorder.Fix(live is { } l ? l with { Results = db?.Results, Pauses = null } : db!);
+                    var e = recorder.Fix(live is { } l ? l with { Results = db?.Results, Pauses = null, Limits = null } : db!);
                     if (e.State is not (nameof(FlowRunState.Completed) or nameof(FlowRunState.Stopped) or nameof(FlowRunState.Error) or "Interrupted" or "Unknown"))
                         return Problem(409, $"「{e.FlowName} · {e.RunId}」还没结束，结束以后才能导出");
                     runs.Add(e);
@@ -254,7 +254,7 @@ public static class HistoryEndpoints
         Variables = o.Steps ? d.Variables : Array.Empty<VariableRecordDto>(),
         Alarms = o.Alarms ? d.Alarms : Array.Empty<ExperimentAlarmDto>(),
         Signatures = o.Signatures ? d.Signatures : null,
-        Experiment = o.Parameters ? d.Experiment : d.Experiment with { ParameterOverrides = new Dictionary<string, string>() },
+        Experiment = (o.Parameters ? d.Experiment : d.Experiment with { ParameterOverrides = new Dictionary<string, string>() }) with { Limits = o.Curves ? d.Experiment.Limits : null },
     };
 
     private static async Task<ExperimentDetailDto?> Detail(string id, HistoryWriter writer, HistoryRecorder recorder, CancellationToken ct)
@@ -287,7 +287,7 @@ public static class HistoryEndpoints
         if (!running)
             try { signs = await writer.Store.SignaturesOfAsync(id, ct); }
         catch (Exception ex) when (ex is System.Data.Common.DbException or InvalidOperationException or TimeoutException or IOException) { }
-        return d with { Experiment = recorder.Fix(live ?? d.Experiment) with { Results = d.Experiment.Results }, Nodes = nodes, Pending = writer.HasPending, Signatures = signs };
+        return d with { Experiment = recorder.Fix(live ?? d.Experiment) with { Results = d.Experiment.Results, Limits = live?.Limits ?? d.Experiment.Limits }, Nodes = nodes, Pending = writer.HasPending, Signatures = signs };
     }
 
     private static IReadOnlyList<AuditEntryDto> Operations(AuditLog audit, ExperimentDto e)

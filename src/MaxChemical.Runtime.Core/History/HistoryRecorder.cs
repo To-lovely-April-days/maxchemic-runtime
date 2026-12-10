@@ -57,6 +57,8 @@ public sealed class HistoryRecorder : BackgroundService
         public FlowDefinition? Flow;
         public Dictionary<string, FlowNode>? Index;
         public bool DevicesWritten;
+        // 开始时的报警限值（这次用到的设备上开着的规则）
+        public List<TagLimitDto>? Limits;
         public string? StartedBy;
         public string? Terminal;
         public int Seq;
@@ -159,6 +161,13 @@ public sealed class HistoryRecorder : BackgroundService
             {
                 t.Flow = flow;
                 t.Index = Index(flow.Nodes);
+            }
+            if (t.Limits == null)
+            {
+                // 记下开始时开着的报警限值（读数是工作站上所有设备都记，限值也都记）：以后改了规则，这次的曲线上还是当时的线。
+                // 重启后续跑的不重记，库里的留着
+                t.Limits = run.Recovered ? new List<TagLimitDto>() : _alarms.Rules().Where(r => r.Enabled)
+                    .Select(r => new TagLimitDto(r.Tag, r.Direction, r.Limit, r.Priority)).Take(200).ToList();
             }
             // 在锁里入队（入队不等写库）：同一次运行的状态按先后进队列
             _writer.Enqueue(new RunItem(ToExperiment(run, t)));
@@ -417,7 +426,7 @@ public sealed class HistoryRecorder : BackgroundService
     private ExperimentDto ToExperiment(FlowRunDto r, RunTrack t) => new(
         r.RunId, r.FlowName, t.Flow?.ProjectId, t.Flow?.ProjectName, r.FlowVersion, r.State.ToString(), r.Simulation, r.StartedAt, r.EndedAt,
         r.EndedAt is { } end ? Math.Round((end - r.StartedAt).TotalSeconds, 3) : null,
-        r.TotalNodes, r.CompletedNodes, r.Message, r.Error, t.StartedBy, t.Terminal, r.ParameterOverrides, r.Recovered, Pauses: r.Pauses);
+        r.TotalNodes, r.CompletedNodes, r.Message, r.Error, t.StartedBy, t.Terminal, r.ParameterOverrides, r.Recovered, Pauses: r.Pauses, Limits: t.Limits is { Count: > 0 } lim ? lim : null);
 
     private static bool IsTerminal(FlowRunState s) => s is FlowRunState.Completed or FlowRunState.Stopped or FlowRunState.Error;
 

@@ -32,7 +32,12 @@ public sealed record ExperimentDto(
     // 收率、纯度这类结果（人填的，或 DOE 填结果时带过来的）；没有就是空的
     IReadOnlyList<ExperimentResultDto>? Results = null,
     // 停过的几段（只在一次运行的详情里有，列表里不带）
-    IReadOnlyList<PauseSpanDto>? Pauses = null);
+    IReadOnlyList<PauseSpanDto>? Pauses = null,
+    // 开始时这次用到的设备上开着的报警限值（曲线上画红线；只在详情里有，这一版之前跑的没有）
+    IReadOnlyList<TagLimitDto>? Limits = null);
+
+/// <summary>一条报警限值：哪个读数、上限（High）还是下限（Low）、多少、严重还是警告。</summary>
+public sealed record TagLimitDto(string Tag, string Direction, double Limit, AlarmPriority Priority);
 
 /// <summary>一项结果：名字（收率）、数、单位、从哪来的（「手填」「从文件 a.csv 第 8 行」「DOE「x」第 3 次」）、谁什么时候填的。</summary>
 public sealed record ExperimentResultDto(string Name, double Value, string? Unit, string? Source, string FilledBy, DateTimeOffset FilledAt);

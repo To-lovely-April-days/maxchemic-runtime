@@ -207,7 +207,10 @@ export type ExperimentDto = {
   results?: ExperimentResultDto[] | null;
   /** 停过的几段（只在一次运行的详情里有） */
   pauses?: PauseSpanDto[] | null;
+  /** 开始时的报警限值（只在详情里有；这一版之前跑的没有） */
+  limits?: TagLimitDto[] | null;
 };
+export type TagLimitDto = { tag: string; direction: "High" | "Low"; limit: number; priority: AlarmPriority };
 export type ExperimentResultDto = { name: string; value: number; unit: string | null; source: string | null; filledBy: string; filledAt: string };
 export type ExperimentResultInput = { name: string; value: number | null; unit: string | null; source: string | null };
 export type ResultNameDto = { name: string; unit: string | null; times: number };

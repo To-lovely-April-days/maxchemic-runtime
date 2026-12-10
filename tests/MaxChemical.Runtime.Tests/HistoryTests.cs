@@ -347,11 +347,21 @@ public class HistoryTests
     {
         await using var rig = new Rig();
         var h = rig.H;
+        // 开始时的报警限值：开着的都记（关着的不记）
+        rig.Alarms.SaveRules(new[]
+        {
+            new AlarmRuleDto("", "pump1.flow", "High", 80, 0, 0, AlarmPriority.Critical, null, true),
+            new AlarmRuleDto("", "pump1.flow", "Low", 1, 0, 0, AlarmPriority.Warning, null, false),
+            new AlarmRuleDto("", "other.T1", "High", 300, 0, 0, AlarmPriority.Warning, null, true),
+        });
         await h.DeployAsync(Project(new[] { "pump1" }, Dev("a", "pump1", "Start"), Dev("read", "pump1", "Read")));
         await h.StartAsync();
         var run = await h.WaitEndAsync();
         await rig.FlushAsync();
+        rig.Alarms.SaveRules(Array.Empty<AlarmRuleDto>());                                           // 后来改了规则：这次记下的不变
         var d = (await rig.Writer.Store.DetailAsync(run.RunId, CancellationToken.None))!;
+        Assert.Equal(new[] { ("pump1.flow", "High", 80.0), ("other.T1", "High", 300.0) }, d.Experiment.Limits!.Select(l => (l.Tag, l.Direction, l.Limit)));
+        Assert.Null((await rig.Writer.Store.ListAsync(new HistoryStore.Query(), 0, 10, CancellationToken.None)).Items.Single().Limits);
         // 停过的几段存进库、详情里读得回来
         var t0 = h.Time.GetLocalNow();
         rig.Writer.Enqueue(new RunItem(d.Experiment with { Pauses = new[] { new PauseSpanDto(t0, t0.AddMinutes(3), "张伟", "取样", true) } }));
@@ -361,6 +371,8 @@ public class HistoryTests
         Assert.Null((await rig.Writer.Store.ListAsync(new HistoryStore.Query(), 0, 10, CancellationToken.None)).Items.Single().Pauses);   // 列表里不带
 
         var options = new ReportRequest("excel", RawData: true, Watermark: "仅供内部使用");
+        // 报告里只列这次记了读数的那几路上的限值（other.T1 没记，不列）
+        d = d with { Series = d.Series.Append(new SeriesInfoDto("pump1.flow", "pump1", "泵#1", "流量", "mL/min", 10, t0, t0)).ToList() };
         d = d with { Signatures = new[] { new ExperimentSignatureDto(SignatureMeaning.Review, "u-li", "李娜", h.Time.GetLocalNow()), new ExperimentSignatureDto(SignatureMeaning.Execute, "u-zhang", "张伟", h.Time.GetLocalNow()) } };
         var report = new ReportDto("r1", h.Time.GetLocalNow(), "张伟", "", options, d, Array.Empty<TagHistoryDto>(), Array.Empty<AuditEntryDto>());
         // 签名也算在校验码里
@@ -383,6 +395,8 @@ public class HistoryTests
         Assert.Contains(summary.CellsUsed(), c => c.GetString() == "执行" && c.CellRight().GetString().StartsWith("张伟 · "));
         Assert.Contains(summary.CellsUsed(), c => c.GetString() == "审核" && c.CellRight().GetString().StartsWith("李娜 · "));
         Assert.Contains(summary.CellsUsed(), c => c.GetString() == "暂停" && c.CellRight().GetString().Contains("张伟：取样"));
+        Assert.Contains(summary.CellsUsed(), c => c.GetString() == "报警限值" && c.CellRight().GetString().StartsWith("泵#1 流量（mL/min） 上限 80"));
+        Assert.DoesNotContain(summary.CellsUsed(), c => c.GetString() == "报警限值" && c.CellRight().GetString().Contains("300"));
     }
 
     [Fact]

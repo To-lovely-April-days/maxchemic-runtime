@@ -175,7 +175,7 @@ function Preview({ d, ops, o, watermark, tag }: { d: ExperimentDetailDto; ops: A
         <>
           <div style={css("font-size: 8px; font-weight: 600; margin-top: 10px")}>{`${cs.deviceName ?? cs.deviceId} ${cs.name} · ${tt("全程")}`}</div>
           <div style={css("transform: scale(.5); transform-origin: 0 0; height: 45px")}>
-            <Chart series={first ? [first] : []} nodes={[]} from={from} to={to} height={90} width={520} bands={false} mono pauses={e.pauses} />
+            <Chart series={first ? [first] : []} nodes={[]} from={from} to={to} height={90} width={520} bands={false} mono pauses={e.pauses} limits={e.limits} />
           </div>
         </>
       ) : null}
@@ -307,7 +307,7 @@ export function PrintReport({ r }: { r: ReportDto }) {
             return (
               <div key={c.tag} style={css("break-inside: avoid; margin-bottom: 6px")}>
                 <div style={css("font-size: 11px")}><b>{s ? `${s.deviceName ?? s.deviceId} ${s.name}` : c.tag}</b> <span style={css("color: #6B7280")}>{c.unit}</span></div>
-                <Chart series={[c]} nodes={d.nodes} from={from} to={to} height={120} width={690} mono pauses={e.pauses} />
+                <Chart series={[c]} nodes={d.nodes} from={from} to={to} height={120} width={690} mono pauses={e.pauses} limits={e.limits} />
               </div>
             );
           })}

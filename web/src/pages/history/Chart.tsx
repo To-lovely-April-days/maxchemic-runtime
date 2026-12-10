@@ -1,5 +1,5 @@
 import { useLayoutEffect, useRef, useState } from "react";
-import type { NodeRecordDto, TagHistoryDto, PauseSpanDto } from "../../api/types";
+import type { NodeRecordDto, TagHistoryDto, PauseSpanDto, TagLimitDto } from "../../api/types";
 import { clock, num } from "../../app/format";
 import { t as tt } from "../../i18n";
 import { topLevel } from "./model";
@@ -11,10 +11,12 @@ export const COLORS = ["#3B33A6", "#1AA3C8", "#E07A1F", "#C8262B", "#087A45", "#
  * 历史实验的曲线（画板 Helm-History「概要」里那条）：上面一条是顶层每一步的时间段，下面是读数，横轴是这次运行的开始到结束。
  * 宽度跟着容器走。同一张图里的读数要同一个单位（不同单位分开画，见 Curves）。
  */
-export function Chart({ series, nodes, from, to, height = 110, bands = true, colors, mono, width, pauses }: {
+export function Chart({ series, nodes, from, to, height = 110, bands = true, colors, mono, width, pauses, limits }: {
   series: TagHistoryDto[]; nodes: NodeRecordDto[]; from: number; to: number; height?: number; bands?: boolean; colors?: string[]; mono?: boolean;
   /** 停过的几段：画一块淡琥珀色的底，上面写「暂停」 */
   pauses?: PauseSpanDto[] | null;
+  /** 开始时的报警限值：只画这几路读数上的，红色虚线 */
+  limits?: TagLimitDto[] | null;
   /** 给了就固定宽（打印用：打印前页面是藏着的，量不到宽度） */
   width?: number;
 }) {
@@ -38,6 +40,10 @@ export function Chart({ series, nodes, from, to, height = 110, bands = true, col
   let lo = vals.length ? Math.min(...vals) : 0;
   let hi = vals.length ? Math.max(...vals) : 1;
   if (hi - lo < 1e-9) { lo -= 1; hi += 1; }
+  // 限值离读数不远（一个读数跨度以内）就把它也放进图里；太远的在边上写一句
+  const lims = (limits ?? []).filter((l) => series.some((s) => s.tag === l.tag) && Number.isFinite(l.limit));
+  const lo0 = lo, hi0 = hi, reach = hi - lo;
+  for (const l of lims) if (l.limit >= lo0 - reach && l.limit <= hi0 + reach) { lo = Math.min(lo, l.limit); hi = Math.max(hi, l.limit); }
   const pad = (hi - lo) * 0.08;
   lo -= pad; hi += pad;
   const y = (v: number) => B - ((v - lo) / (hi - lo)) * (B - top - 4);
@@ -72,6 +78,30 @@ export function Chart({ series, nodes, from, to, height = 110, bands = true, col
           </g>
         ))}
         <line x1={L} y1={B} x2={R} y2={B} stroke="#E2E4E9" />
+        {(() => {
+          // 图外的按上下各自往里排，不叠在一起；几路一起画时写是哪一路
+          let up = 0, down = 0;
+          return lims.map((l, i) => {
+            const who = series.length > 1 ? `${l.tag.slice(l.tag.indexOf(".") + 1)} ` : "";
+            const name = `${who}${l.direction === "Low" ? "下限" : "上限"} ${num(l.limit)}`;
+            const inside = l.limit >= lo && l.limit <= hi;
+            const tip = tt(`报警${name}（${l.priority === "Critical" ? "严重" : l.priority === "Warning" ? "警告" : "提示"} · 开始时的设置）`);
+            if (!inside) {
+              const above = l.limit > hi;
+              const yy = above ? top + 9 + 11 * up++ : B - 4 - 11 * down++;
+              return <text key={"l" + i} x={R} y={yy} textAnchor="end" fontSize="9.5" fill="#C42626"><title>{tip}</title>{tt(`${name} ${above ? "↑" : "↓"} 在图外`)}</text>;
+            }
+            const ly = y(l.limit);
+            // 字写在线上面；太靠顶就写在线下面（不压着底下的时间）
+            const ty = ly - 3 < top + 9 ? ly + 11 : ly - 3;
+            return (
+              <g key={"l" + i}>
+                <line x1={L} y1={ly} x2={R} y2={ly} stroke="#C42626" strokeDasharray="4 3" strokeWidth="1"><title>{tip}</title></line>
+                <text x={R - 2} y={ty} textAnchor="end" fontSize="9.5" fill="#C42626">{tt(name)}</text>
+              </g>
+            );
+          });
+        })()}
         <text x={L} y={top + 8} fontSize="10" fill="#9AA1AC" fontFamily="JetBrains Mono, monospace">{num(hi - pad)}</text>
         <text x={L} y={B - 3} fontSize="10" fill="#9AA1AC" fontFamily="JetBrains Mono, monospace">{num(lo + pad)}</text>
         {series.map((s, i) => {

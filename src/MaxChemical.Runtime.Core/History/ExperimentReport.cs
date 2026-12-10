@@ -128,6 +128,14 @@ public static class ExperimentReport
             summary.Add(new object?[] { "", "" });
             foreach (var n in d.Notes) summary.Add(new object?[] { "备注", $"{Time(n.At)} {n.Author}：{n.Text}" });
         }
+        // 只列这次记了读数的那几路上的
+        if (e.Limits?.Where(l => d.Series.Any(s => s.Tag == l.Tag)).ToList() is { Count: > 0 } limits)
+        {
+            summary.Add(new object?[] { "", "" });
+            var names = d.Series.ToDictionary(s => s.Tag, s => $"{s.DeviceName ?? s.DeviceId} {s.Name}{(s.Unit != null ? $"（{s.Unit}）" : "")}");
+            foreach (var l in limits)
+                summary.Add(new object?[] { "报警限值", $"{names.GetValueOrDefault(l.Tag, l.Tag)} {(l.Direction == "Low" ? "下限" : "上限")} {l.Limit.ToString("0.###", System.Globalization.CultureInfo.InvariantCulture)}（{(l.Priority == AlarmPriority.Critical ? "严重" : l.Priority == AlarmPriority.Warning ? "警告" : "提示")} · 开始时的设置）" });
+        }
         if (e.Pauses is { Count: > 0 } pauses)
         {
             summary.Add(new object?[] { "", "" });
