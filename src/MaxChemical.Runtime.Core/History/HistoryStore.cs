@@ -429,6 +429,7 @@ public sealed class HistoryStore
         ("experiment_records", "devices", "TEXT NULL", "TEXT NULL"),
         ("experiment_records", "pauses", "TEXT NULL", "TEXT NULL"),
         ("experiment_records", "limits", "TEXT NULL", "TEXT NULL"),
+        ("experiment_records", "readings_cleared_at", "DATETIME(3) NULL", "TEXT NULL"),
         ("experiment_node_records", "node_status", "VARCHAR(20) NULL", "TEXT NULL"),
         ("experiment_node_records", "node_path", "VARCHAR(500) NULL", "TEXT NULL"),
         ("experiment_node_records", "attempt", "INT NULL", "INTEGER NULL"),
@@ -546,6 +547,73 @@ public sealed class HistoryStore
             ("@dev", Cut(a.DeviceName, 200)), ("@tag", Cut(a.Tag, 200)), ("@v", Finite(a.Value)), ("@lim", Finite(a.Limit)), ("@u", Cut(a.Unit, 20)),
             ("@raised", T(a.RaisedAt)), ("@ret", T(a.ReturnedAt)), ("@ack", T(a.AckedAt)), ("@by", Cut(a.AckedBy, 100)), ("@ctx", a.Context));
         await ins.ExecuteNonQueryAsync(ct).ConfigureAwait(false);
+    }
+
+    // 按保留设置能删原始读数的运行：结束在 @b 以前、还没删过、没签名
+    private const string OldRuns = "SELECT r.experiment_id FROM experiment_records r WHERE r.end_time IS NOT NULL AND r.end_time < @b AND r.readings_cleared_at IS NULL " +
+                                   "AND NOT EXISTS (SELECT 1 FROM experiment_signatures s WHERE s.experiment_id = r.experiment_id) " +
+                                   "AND EXISTS (SELECT 1 FROM experiment_device_data d0 WHERE d0.experiment_id = r.experiment_id)";
+
+    /// <summary>按这个时间删的话会删几次运行、多少笔读数（给设置页先看一眼）。</summary>
+    public async Task<(int Runs, long Points)> OldReadingsAsync(DateTimeOffset before, CancellationToken ct)
+    {
+        await using var c = await OpenAsync(ct).ConfigureAwait(false);
+        await using var cmd = Command(c, null,
+            $"SELECT COUNT(DISTINCT d.experiment_id), COUNT(*) FROM experiment_device_data d WHERE d.experiment_id IN ({OldRuns})", ("@b", T(before)));
+        await using var r = await cmd.ExecuteReaderAsync(ct).ConfigureAwait(false);
+        if (!await r.ReadAsync(ct).ConfigureAwait(false)) return (0, 0);
+        return (Convert.ToInt32(r.GetValue(0), CultureInfo.InvariantCulture), Convert.ToInt64(r.GetValue(1), CultureInfo.InvariantCulture));
+    }
+
+    /// <summary>
+    /// 删掉 before 以前结束的运行的原始读数（一次运行一个事务；步骤、结果、报警、签名都不动；签了名的不删），记下是什么时候删的。
+    /// 返回删了几次运行（有读数的）。
+    /// </summary>
+    /// <param name="cleared">每删完一批（最多 100 次运行）调一次，给它这一批的运行编号（记审计用；中途出错前删了的也记得到）。</param>
+    public async Task<int> ClearOldReadingsAsync(DateTimeOffset before, DateTimeOffset at, CancellationToken ct, Action<IReadOnlyList<string>>? cleared = null)
+    {
+        var runs = 0;
+        // 签了名的不删：每一小块删之前都在同一条语句里再看一遍（删着的时候有人签了名，就停在那）
+        const string unsigned = "NOT EXISTS (SELECT 1 FROM experiment_signatures s WHERE s.experiment_id=@id)";
+        var chunk = Kind == Dialect.MySql
+            ? $"DELETE FROM experiment_device_data WHERE experiment_id=@id AND {unsigned} LIMIT 5000"
+            : $"DELETE FROM experiment_device_data WHERE id IN (SELECT id FROM experiment_device_data WHERE experiment_id=@id LIMIT 5000) AND {unsigned}";
+        while (true)
+        {
+            var ids = new List<string>();
+            await using (var c = await OpenAsync(ct).ConfigureAwait(false))
+            await using (var cmd = Command(c, null, OldRuns + " ORDER BY r.end_time LIMIT 100", ("@b", T(before))))
+            await using (var r = await cmd.ExecuteReaderAsync(ct).ConfigureAwait(false))
+                while (await r.ReadAsync(ct).ConfigureAwait(false)) ids.Add(r.GetString(0));
+            if (ids.Count == 0) return runs;
+            var done = new List<string>();
+            try
+            {
+                foreach (var id in ids)
+                {
+                    // 一块一块删（每块 5000 笔、自己提交），中间让一让：正在跑的实验照常写库
+                    while (true)
+                    {
+                        int n;
+                        await using (var c = await OpenAsync(ct).ConfigureAwait(false))
+                        await using (var del = Command(c, null, chunk, ("@id", id)))
+                            n = await del.ExecuteNonQueryAsync(ct).ConfigureAwait(false);
+                        if (n == 0) break;
+                        await Task.Delay(20, ct).ConfigureAwait(false);
+                    }
+                    await using (var c = await OpenAsync(ct).ConfigureAwait(false))
+                    await using (var up = Command(c, null, $"UPDATE experiment_records SET readings_cleared_at=@t WHERE experiment_id=@id AND {unsigned} " +
+                                     "AND NOT EXISTS (SELECT 1 FROM experiment_device_data d WHERE d.experiment_id=@id)", ("@t", T(at)), ("@id", id)))
+                        if (await up.ExecuteNonQueryAsync(ct).ConfigureAwait(false) > 0) { runs++; done.Add(id); }
+                }
+            }
+            finally
+            {
+                if (done.Count > 0) cleared?.Invoke(done);
+            }
+            // 这一批一个都没删成（都被签了名）：别的批也不会变，停
+            if (done.Count == 0) return runs;
+        }
     }
 
     /// <summary>报告已经签了名，结果不能再改。</summary>
@@ -808,6 +876,10 @@ public sealed class HistoryStore
         await using (var cmd = Command(c, null, "SELECT pauses FROM experiment_records WHERE experiment_id=@id", ("@id", runId)))
             if (await cmd.ExecuteScalarAsync(ct).ConfigureAwait(false) is string pj && pj.Length > 0)
                 try { run = run with { Pauses = JsonSerializer.Deserialize<List<PauseSpanDto>>(pj, Json) }; } catch (JsonException) { }
+        // 原始读数按保留设置删掉的时间
+        await using (var cmd = Command(c, null, "SELECT readings_cleared_at FROM experiment_records WHERE experiment_id=@id", ("@id", runId)))
+        await using (var r = await cmd.ExecuteReaderAsync(ct).ConfigureAwait(false))
+            if (await r.ReadAsync(ct).ConfigureAwait(false) && ReadTime(r, 0) is { } cleared) run = run with { ReadingsClearedAt = cleared };
         // 开始时的报警限值（曲线上的红线）
         await using (var cmd = Command(c, null, "SELECT limits FROM experiment_records WHERE experiment_id=@id", ("@id", runId)))
             if (await cmd.ExecuteScalarAsync(ct).ConfigureAwait(false) is string lj && lj.Length > 0)

@@ -33,8 +33,10 @@ public sealed class SystemMaintenance
     private readonly SemaphoreSlim _backupGate = new(1, 1);
 
     public SystemMaintenance(HistoryWriter history, ProjectStore projects, IOptionsMonitor<SettingsOptions> options, IOptionsMonitor<TagOptions> tags,
-        IOptionsMonitor<AlarmOptions> alarms, IOptionsMonitor<AuthOptions> auth, IOptionsMonitor<AuditOptions> audit, TimeProvider time, ILogger<SystemMaintenance> logger)
+        IOptionsMonitor<AlarmOptions> alarms, IOptionsMonitor<AuthOptions> auth, IOptionsMonitor<AuditOptions> audit, TimeProvider time, ILogger<SystemMaintenance> logger,
+        SystemSettingsStore? settings = null)
     {
+        _settings = settings;
         _auth = auth;
         _audit = audit;
         _history = history;
@@ -49,7 +51,10 @@ public sealed class SystemMaintenance
     /// <summary>Runtime 自己的文件都在这个目录下（State、Logs、Projects、Backups）。</summary>
     public string DataFolder => string.IsNullOrWhiteSpace(_options.CurrentValue.DataFolder) ? AppContext.BaseDirectory : _options.CurrentValue.DataFolder!;
     private string StateFolder => Path.Combine(DataFolder, "State");
-    private string LogFolder => Path.Combine(DataFolder, "Logs");
+    public string LogFolder => Path.Combine(DataFolder, "Logs");
+    private readonly SystemSettingsStore? _settings;
+    /// <summary>备份留几份：设置里改过的，没有就是 appsettings 的。</summary>
+    private int KeepBackups => _settings?.Current.KeepBackups ?? Math.Max(1, _options.CurrentValue.KeepBackups);
     public string BackupFolder => Resolve(_options.CurrentValue.BackupFolder);
 
     private string Resolve(string p) => Path.IsPathRooted(p) ? p : Path.Combine(DataFolder, p);
@@ -122,11 +127,14 @@ public sealed class SystemMaintenance
         var retention = new List<RetentionDto>
         {
             new("设备实时读数", $"只在内存里，每路留最近 {_tags.CurrentValue.HistoryCapacity} 个点，Runtime 重启就清掉；流程运行期间的读数另外记进运行记录"),
-            new("每次运行的步骤、读数和记录", "一直存，不会自动删" + (history.LocalPath == null ? "（存在 MySQL 里，按数据库的规则）" : "")),
+            new("每次运行的步骤、结果和记录", "一直存，不会自动删" + (history.LocalPath == null ? "（存在 MySQL 里，按数据库的规则）" : "")),
+            new("每次运行的原始读数", _settings?.Current.ReadingsKeepDays is > 0 and var rd
+                ? $"运行结束 {rd} 天以后删掉（步骤、结果、报警、签名留着；签了名的不删）" + (history.LocalPath != null ? "；本机库文件不会马上变小，空出来的地方给以后的读数用" : "")
+                : "一直存（可以改）"),
             new("报警", $"报警中心留最近 {Math.Max(10, _alarms.CurrentValue.KeepHistory)} 条；运行期间的报警跟着运行记录一直存"),
             new("审计记录", "一直存，界面上不能删、不能改；每条带上一条的指纹，中间被改过能查出来（最后几条被整个删掉查不出来）"),
-            new("Runtime 日志", "留最近 30 天"),
-            new("备份", $"留最近 {_options.CurrentValue.KeepBackups} 份"),
+            new("Runtime 日志", $"留最近 {_settings?.Current.LogKeepDays ?? 30} 天"),
+            new("备份", $"留最近 {KeepBackups} 份"),
         };
 
         return new StorageDto(DataFolder, drive, total, free, parts, retention, _history.Status(), Backups(), Rel(BackupFolder));
@@ -224,9 +232,11 @@ public sealed class SystemMaintenance
         }
     }
 
-    private void Prune()
+    /// <summary>多出来的旧备份删掉（备份时、改了留几份时）。</summary>
+    public void Prune()
     {
-        var keep = Math.Max(1, _options.CurrentValue.KeepBackups);
+        if (!Directory.Exists(BackupFolder)) return;
+        var keep = Math.Max(1, KeepBackups);
         foreach (var old in new DirectoryInfo(BackupFolder).EnumerateFiles("helm-backup-*.zip").OrderByDescending(f => f.LastWriteTimeUtc).Skip(keep))
         {
             try { old.Delete(); }

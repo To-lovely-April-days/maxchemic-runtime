@@ -152,7 +152,9 @@ export function Summary({ d, ops, now, onTab, noteButton, resultsButton, signBox
             {err ? <Empty>{tt("读数取不到：") + err}</Empty> : <Chart series={data[first.tag] ? [data[first.tag]] : []} nodes={d.nodes} from={from} to={to} mono pauses={e.pauses} limits={e.limits} />}
           </>
         ) : (
-          <Empty>{tt("这次运行没有记下设备读数（运行期间每 2–5 s 记一笔数值读数；模拟反应器这类没有数值读数的设备没有曲线）")}</Empty>
+          <Empty>{tt(e.readingsClearedAt
+            ? `原始读数按「存多久」的设置在 ${stamp(e.readingsClearedAt).slice(0, 10)} 删了（步骤、结果、报警、签名都还在）`
+            : "这次运行没有记下设备读数（运行期间每 2–5 s 记一笔数值读数；模拟反应器这类没有数值读数的设备没有曲线）")}</Empty>
         )}
       </div>
       <div style={css("display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 28px; margin-top: 14px")}>
@@ -283,7 +285,7 @@ export function Curves({ d, now }: { d: ExperimentDetailDto; now: number }) {
     }
     return [...m.entries()];
   }, [picked, d.series]);
-  if (!d.series.length) return <Empty>{tt("这次运行没有记下设备读数")}</Empty>;
+  if (!d.series.length) return <Empty>{tt(d.experiment.readingsClearedAt ? `原始读数按「存多久」的设置在 ${stamp(d.experiment.readingsClearedAt).slice(0, 10)} 删了` : "这次运行没有记下设备读数")}</Empty>;
   const color = (tag: string) => COLORS[d.series.findIndex((s) => s.tag === tag) % COLORS.length];
 
   return (

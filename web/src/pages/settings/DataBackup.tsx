@@ -1,11 +1,11 @@
 import { useEffect, useState } from "react";
 import { api } from "../../api/rest";
-import type { BackupDto, StorageDto } from "../../api/types";
+import type { BackupDto, RetentionPreviewDto, StorageDto, SystemSettingsDto } from "../../api/types";
 import { whenAt } from "../../app/format";
 import { can, P, roleWhy, useMe } from "../../app/permissions";
 import { css } from "../../design/css";
 import { t as tt } from "../../i18n";
-import { bytes, NotYet, Section , AdminOnly } from "./ui";
+import { bytes, NotYet, Section , AdminOnly, Row } from "./ui";
 
 /**
  * 设置 · 数据和备份（画板 Helm-SetData）。
@@ -88,7 +88,7 @@ export function DataBackup() {
         </div>
       </Section>
 
-      <Section title="存多久" note={tt("照现在的规则写；改保留多久还没做")}>
+      <Section title="存多久" note={tt("照现在的规则写；原始读数、日志、备份在下面改")}>
         {s.retention.map((r) => (
           <div key={r.name} style={css("display: flex; gap: 20px; padding: 8px 0; border-bottom: 1px solid var(--line-soft); font-size: 13px")}>
             <span style={css("width: 240px; flex: none; color: var(--text-2)")}>{tt(r.name)}</span>
@@ -96,6 +96,8 @@ export function DataBackup() {
           </div>
         ))}
       </Section>
+
+      <KeepEdit locked={!editable ? why : me && !me.isField ? "设置只能在现场工作站改" : null} onSaved={() => void load()} />
 
       <Section title="自动备份" note={tt("还没做：现在只能手动备份")}>
         <div style={css("display: grid; grid-template-columns: repeat(2, minmax(0,1fr)); gap: 12px; opacity: .5")}>
@@ -145,5 +147,78 @@ export function DataBackup() {
         </button>
       </div>
     </>
+  );
+}
+
+const READINGS = [0, 90, 180, 365, 730, 1825];
+const LOGS = [7, 14, 30, 90, 180, 365];
+const daysText = (d: number) => (d === 0 ? "一直存" : d % 365 === 0 ? `${d / 365} 年（${d} 天）` : `${d} 天`);
+const selCss = "height: 34px; border-radius: 8px; border: 1px solid var(--edge); background: #fff; padding: 0 8px; font-size: 13px; min-width: 200px";
+
+/**
+ * 改存多久：原始读数（运行结束多少天以后删；步骤、结果、报警、签名留着；签了名的不删）、日志留几天、备份留几份。
+ * 改短原始读数之前先算一下现在会删多少，存的时候再问一遍。审计记录不在这里，永远不删。
+ */
+function KeepEdit({ locked, onSaved }: { locked: string | null; onSaved: () => void }) {
+  const [cur, setCur] = useState<SystemSettingsDto | null>(null);
+  const [readings, setReadings] = useState(0);
+  const [logs, setLogs] = useState(30);
+  const [backups, setBackups] = useState("30");
+  const [preview, setPreview] = useState<RetentionPreviewDto | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState<string | null>(null);
+  const take = (x: SystemSettingsDto) => { setCur(x); setReadings(x.readingsKeepDays); setLogs(x.logKeepDays); setBackups(String(x.keepBackups)); };
+  useEffect(() => { api.settings().then(take, (e: Error) => setErr(e.message)); }, []);
+  useEffect(() => {
+    setPreview(null);
+    if (!readings) return;
+    let alive = true;
+    api.retentionPreview(readings).then((p) => { if (alive) setPreview(p); }, () => {});
+    return () => { alive = false; };
+  }, [readings]);
+  if (!cur) return err ? <div style={css("font-size: 12.5px; color: var(--red); margin-top: 12px")}>{tt(err)}</div> : null;
+  const nb = Number(backups);
+  const badB = !/^\d+$/.test(backups) || nb < 3 || nb > 1000;
+  const dirty = readings !== cur.readingsKeepDays || logs !== cur.logKeepDays || nb !== cur.keepBackups;
+  const save = async () => {
+    setBusy(true);
+    setErr(null);
+    try {
+      // 原始读数改了：存之前再算一遍现在会删多少（算不出来就不存），有要删的再问一遍
+      if (readings > 0 && readings !== cur.readingsKeepDays) {
+        const p = await api.retentionPreview(readings);
+        setPreview(p);
+        if (p.runs > 0 && !confirm(tt(`存了以后马上删掉 ${p.runs} 次运行的原始读数（${p.points} 笔，${readings} 天以前结束的）。步骤、结果、报警、签名留着，签了名的不删。删了找不回来（除非有备份）。接着存？`))) return;
+      }
+      take(await api.saveSettings({ readingsKeepDays: readings, logKeepDays: logs, keepBackups: nb })); onSaved(); }
+    catch (e) { setErr((e as Error).message); } finally { setBusy(false); }
+  };
+  return (
+    <Section title="改存多久" note={tt("只有管理员、在现场工作站改；改了记审计。审计记录永远不删、不能改")}>
+      <Row name="每次运行的原始读数" sub={tt("运行结束多少天以后删掉；步骤、结果、报警、签名留着，签了名的不删")}>
+        <select value={readings} disabled={!!locked} aria-label={tt("原始读数存多久")} onChange={(e) => setReadings(Number(e.target.value))} style={css(selCss)}>
+          {READINGS.map((d) => <option key={d} value={d}>{tt(daysText(d))}</option>)}
+        </select>
+        {readings > 0 && preview ? (
+          <div style={{ ...css("font-size: 12px; margin-top: 4px"), color: preview.runs > 0 ? "#BA7517" : "var(--muted)" }}>
+            {tt(preview.runs > 0 ? `按这个，现在会删 ${preview.runs} 次运行的 ${preview.points} 笔读数` : "按这个，现在没有要删的")}
+          </div>
+        ) : null}
+      </Row>
+      <Row name="Runtime 日志" sub={tt("出了问题查原因用；「导出诊断信息」带最近 7 天的")}>
+        <select value={logs} disabled={!!locked} aria-label={tt("日志留几天")} onChange={(e) => setLogs(Number(e.target.value))} style={css(selCss)}>
+          {LOGS.map((d) => <option key={d} value={d}>{tt(`${d} 天`)}</option>)}
+        </select>
+      </Row>
+      <Row name="备份留几份" sub={tt("「现在备份一次」多了就删最早的；3–1000")}>
+        <input value={backups} disabled={!!locked} aria-label={tt("备份留几份")} inputMode="numeric" onChange={(e) => setBackups(e.target.value)} className="mono"
+          style={{ ...css("height: 34px; width: 90px; border-radius: 8px; border: 1px solid var(--edge); padding: 0 8px; background: #fff"), borderColor: badB ? "var(--red)" : undefined }} />
+      </Row>
+      {err ? <div role="alert" style={css("font-size: 12.5px; color: var(--red); margin-top: 8px")}>{tt(err)}</div> : null}
+      <div style={css("display: flex; gap: 10px; justify-content: flex-end; margin-top: 10px")}>
+        {dirty ? <button type="button" className="btn line" disabled={busy} onClick={() => take(cur)}>{tt("不改了")}</button> : null}
+        <button type="button" className="btn primary" style={css("background: var(--text)")} disabled={!!locked || busy || !dirty || badB} title={locked ? tt(locked) : undefined} onClick={() => void save()}>{tt("保存")}</button>
+      </div>
+    </Section>
   );
 }

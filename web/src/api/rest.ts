@@ -1,5 +1,5 @@
 import type {
-  NotifyPeopleDto, NotifyPersonDto, DutyShiftDto, NotifyEscalateDto, NotifyPauseBriefDto, RunEstimateDto, FlowDraftDto, ResultFileDto, DoeFileReadDto, FillManyItem, NotifyChannelBriefDto, NotifyChannelDto, NotifyQuietDto, NotifyRuleDto, NotifySettingsDto, NotifyTestResultDto, SaveNotifyChannel,
+  NotifyPeopleDto, NotifyPersonDto, DutyShiftDto, NotifyEscalateDto, NotifyPauseBriefDto, RunEstimateDto, RetentionPreviewDto, FlowDraftDto, ResultFileDto, DoeFileReadDto, FillManyItem, NotifyChannelBriefDto, NotifyChannelDto, NotifyQuietDto, NotifyRuleDto, NotifySettingsDto, NotifyTestResultDto, SaveNotifyChannel,
   CanvasLayoutDto, DeploymentDto, DeviceDto, DeviceTypeDto, FlowDefinition, FlowRunDto, InteractionRequestDto,
   AlarmDto, AlarmRuleDto, AuditPageDto, AuditQuery, AuditVerifyDto, AuthStatusDto, CreateUserRequest, LoginResponse, MeDto, OneTimePasswordDto,
   PermissionMatrixDto, SetupRequest, SignatureRequest, UpdateUserRequest, UserDto, UserRole, DeviceCommandDto, FlowValidationDto, ManualCommandResultDto, SerialPortDto, CommandParameterDto, ControlMeDto, ControlScope, ControlStateDto, ProjectSummaryDto, RuntimeStatus, StartRunRequest, TagDto, TagHistoryDto,
@@ -317,6 +317,7 @@ export const api = {
   settings: () => call<SystemSettingsDto>("GET", "/settings"),
   saveSettings: (req: SystemSettingsRequest) => call<SystemSettingsDto>("PUT", "/settings", req),
   storage: () => call<StorageDto>("GET", "/system/storage"),
+  retentionPreview: (days: number) => call<RetentionPreviewDto>("GET", `/system/retention-preview?days=${days}`),
   backupNow: () => call<BackupDto>("POST", "/system/backup"),
   drivers: () => call<DriversDto>("GET", "/system/drivers"),
   about: () => call<AboutDto>("GET", "/system/about"),

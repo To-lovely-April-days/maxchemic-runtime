@@ -19,7 +19,8 @@ Log.Logger = new LoggerConfiguration()
     .WriteTo.Console(outputTemplate: "[{Timestamp:HH:mm:ss} {Level:u3}] {SourceContext}: {Message:lj}{NewLine}{Exception}")
     .WriteTo.File(Path.Combine(AppContext.BaseDirectory, "Logs", "runtime-.log"),
         rollingInterval: RollingInterval.Day,
-        retainedFileCountLimit: 30,
+        // 留多久按设置（数据和备份 · 日志留几天，RetentionService 删）；这里只是兜底的上限
+        retainedFileCountLimit: 366,
         outputTemplate: "[{Timestamp:yyyy-MM-dd HH:mm:ss.fff zzz} {Level:u3}] {SourceContext}: {Message:lj}{NewLine}{Exception}")
     .CreateLogger();
 LogManager.UseExistingLogger();

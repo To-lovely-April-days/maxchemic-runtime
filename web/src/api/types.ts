@@ -209,6 +209,8 @@ export type ExperimentDto = {
   pauses?: PauseSpanDto[] | null;
   /** 开始时的报警限值（只在详情里有；这一版之前跑的没有） */
   limits?: TagLimitDto[] | null;
+  /** 原始读数按保留设置删掉的时间（只在详情里有） */
+  readingsClearedAt?: string | null;
 };
 /** 预计要多久：以前做完的几次用时的中位数（含停的时间）；seconds 空着是没有可参考的 */
 export type RunEstimateDto = { seconds: number | null; runs: number; sameVersion: boolean };
@@ -257,8 +259,14 @@ export type DataViewDto = { id: string; name: string; fields: string[]; by: stri
 export type DataExportRequest = { runs: string[]; fields: string[]; from?: string | null; to?: string | null };
 
 // ---- 设置页（画板 Helm-SetGeneral / SetNotify / SetData / SetDrivers / SetAbout）----
-export type SystemSettingsDto = { stationName: string; autoLockMinutes: number; timeFormat: "24h" | "12h"; updatedAt: string | null; updatedBy: string | null };
-export type SystemSettingsRequest = { stationName?: string; autoLockMinutes?: number; timeFormat?: "24h" | "12h" };
+export type SystemSettingsDto = {
+  stationName: string; autoLockMinutes: number; timeFormat: "24h" | "12h"; updatedAt: string | null; updatedBy: string | null;
+  /** 运行结束多少天以后删原始读数（0 = 一直存）、日志留几天、备份留几份 */
+  readingsKeepDays: number; logKeepDays: number; keepBackups: number;
+};
+export type SystemSettingsRequest = { stationName?: string; autoLockMinutes?: number; timeFormat?: "24h" | "12h"; readingsKeepDays?: number; logKeepDays?: number; keepBackups?: number };
+/** 按这个天数现在会删几次运行、多少笔读数（签了名的不算） */
+export type RetentionPreviewDto = { days: number; runs: number; points: number };
 export type StoragePartDto = { name: string; where: string; bytes: number | null; note: string | null };
 export type RetentionDto = { name: string; rule: string };
 export type BackupDto = { file: string; bytes: number; at: string; contents: string[]; note: string | null };

@@ -65,6 +65,7 @@ public static class DeviceHostServiceCollectionExtensions
         services.Configure<Settings.SettingsOptions>(configuration.GetSection(Settings.SettingsOptions.Section));
         services.AddSingleton<Settings.SystemSettingsStore>();
         services.AddSingleton<Settings.SystemMaintenance>();
+        services.AddHostedService<Settings.RetentionService>();
         services.AddSingleton<History.HistoryRecorder>();
         services.AddHostedService(sp => sp.GetRequiredService<History.HistoryRecorder>());
         services.AddHostedService<FlowRuntimeHost>();

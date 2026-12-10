@@ -1,6 +1,7 @@
 using MaxChemical.Contracts;
 using MaxChemical.Runtime.Core.Devices;
 using MaxChemical.Runtime.Core.Flows;
+using MaxChemical.Runtime.Core.History;
 using MaxChemical.Runtime.Core.Settings;
 
 namespace MaxChemical.Runtime.Api;
@@ -32,6 +33,20 @@ public static class SettingsEndpoints
         });
 
         api.MapGet("/system/storage", (SystemMaintenance m) => m.Storage());
+        // 改「原始读数存多久」之前：按这个天数现在会删多少（签了名的不算）
+        api.MapGet("/system/retention-preview", async (int days, HistoryWriter writer, TimeProvider time, CancellationToken ct) =>
+        {
+            if (days <= 0) return Results.Ok(new RetentionPreviewDto(days, 0, 0));
+            try
+            {
+                var (runs, points) = await writer.Store.OldReadingsAsync(time.GetLocalNow().AddDays(-days), ct);
+                return Results.Ok(new RetentionPreviewDto(days, runs, points));
+            }
+            catch (Exception ex) when (ex is System.Data.Common.DbException or InvalidOperationException or TimeoutException)
+            {
+                return Results.Problem($"运行记录库连不上，算不了：{ex.Message}", statusCode: 503);
+            }
+        });
 
         api.MapPost("/system/backup", async (HttpContext http, SystemMaintenance m, CancellationToken ct) =>
         {

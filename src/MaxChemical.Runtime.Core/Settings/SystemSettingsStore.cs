@@ -31,9 +31,13 @@ public sealed class SettingsOptions
 public sealed class SystemSettingsStore
 {
     public static readonly int[] LockChoices = { 0, 5, 10, 30 };
+    /// <summary>原始读数存多久（天）：0 = 一直存。</summary>
+    public static readonly int[] ReadingsChoices = { 0, 90, 180, 365, 730, 1825 };
+    public static readonly int[] LogChoices = { 7, 14, 30, 90, 180, 365 };
 
     private readonly string _path;
     private readonly string _defaultStation;
+    private readonly int _defaultBackups;
     private readonly TimeProvider _time;
     private readonly object _gate = new();
     private SystemSettingsDto? _current;
@@ -48,6 +52,7 @@ public sealed class SystemSettingsStore
         var file = options.Value.File;
         _path = Path.IsPathRooted(file) ? file : Path.Combine(AppContext.BaseDirectory, file);
         _defaultStation = defaultStation;
+        _defaultBackups = Math.Clamp(options.Value.KeepBackups, 3, 1000);
         _time = time;
     }
 
@@ -86,6 +91,21 @@ public sealed class SystemSettingsStore
                 if (req.TimeFormat is not ("24h" or "12h")) throw FlowRuntimeException.BadRequest("时间只能是 24 小时或 12 小时");
                 if (req.TimeFormat != cur.TimeFormat) { changes.Add($"时间 {cur.TimeFormat} → {req.TimeFormat}"); next = next with { TimeFormat = req.TimeFormat }; }
             }
+            if (req.ReadingsKeepDays is { } rd)
+            {
+                if (!ReadingsChoices.Contains(rd)) throw FlowRuntimeException.BadRequest("原始读数只能选一直存，或者 90 / 180 / 365 / 730 / 1825 天");
+                if (rd != cur.ReadingsKeepDays) { changes.Add($"原始读数 {DaysText(cur.ReadingsKeepDays)} → {DaysText(rd)}"); next = next with { ReadingsKeepDays = rd }; }
+            }
+            if (req.LogKeepDays is { } ld)
+            {
+                if (!LogChoices.Contains(ld)) throw FlowRuntimeException.BadRequest("日志只能留 7 / 14 / 30 / 90 / 180 / 365 天");
+                if (ld != cur.LogKeepDays) { changes.Add($"日志 {cur.LogKeepDays} → {ld} 天"); next = next with { LogKeepDays = ld }; }
+            }
+            if (req.KeepBackups is { } kb)
+            {
+                if (kb is < 3 or > 1000) throw FlowRuntimeException.BadRequest("备份留 3–1000 份");
+                if (kb != cur.KeepBackups) { changes.Add($"备份 {cur.KeepBackups} → {kb} 份"); next = next with { KeepBackups = kb }; }
+            }
             if (changes.Count == 0) return (cur, "");
             next = next with { UpdatedAt = _time.GetLocalNow(), UpdatedBy = by };
             Write(next);
@@ -96,10 +116,11 @@ public sealed class SystemSettingsStore
     }
 
     private static string LockText(int m) => m == 0 ? "不锁" : $"{m} min";
+    private static string DaysText(int d) => d == 0 ? "一直存" : $"{d} 天";
 
     private SystemSettingsDto Load()
     {
-        var fallback = new SystemSettingsDto(_defaultStation, 10, "24h", null, null);
+        var fallback = new SystemSettingsDto(_defaultStation, 10, "24h", null, null, 0, 30, _defaultBackups);
         try
         {
             if (!System.IO.File.Exists(_path)) return fallback;
@@ -110,6 +131,10 @@ public sealed class SystemSettingsStore
                 StationName = string.IsNullOrWhiteSpace(s.StationName) ? _defaultStation : s.StationName,
                 AutoLockMinutes = LockChoices.Contains(s.AutoLockMinutes) ? s.AutoLockMinutes : 10,
                 TimeFormat = s.TimeFormat is "12h" ? "12h" : "24h",
+                ReadingsKeepDays = ReadingsChoices.Contains(s.ReadingsKeepDays) ? s.ReadingsKeepDays : 0,
+                LogKeepDays = LogChoices.Contains(s.LogKeepDays) ? s.LogKeepDays : 30,
+                // 旧文件里没有这一项（0）：用 appsettings 里的
+                KeepBackups = s.KeepBackups is >= 3 and <= 1000 ? s.KeepBackups : _defaultBackups,
             };
         }
         catch (Exception ex) when (ex is JsonException or IOException or UnauthorizedAccessException)

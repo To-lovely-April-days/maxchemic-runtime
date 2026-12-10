@@ -402,6 +402,44 @@ public class HistoryTests
     }
 
     [Fact]
+    public async Task Old_readings_are_cleared_but_signed_runs_and_records_stay()
+    {
+        await using var rig = new Rig();
+        var h = rig.H;
+        await h.DeployAsync(Project(new[] { "pump1" }, Dev("a", "pump1", "Start")));
+        var ids = new List<string>();
+        for (var i = 0; i < 2; i++)
+        {
+            var started = await h.StartAsync();
+            await h.WaitEndAsync();
+            ids.Add(started.RunId);
+            for (var k = 0; k < 5; k++)
+                rig.Writer.Enqueue(new SampleItem(started.RunId, "pump1", "泵#1", "flow", "流量", "mL/min", k, h.Time.GetLocalNow().AddSeconds(k)));
+        }
+        await rig.FlushAsync();
+        var st = rig.Writer.Store;
+        Assert.True(await st.SignAsync(ids[1], SignatureMeaning.Execute, "u-zhang", "张伟", h.Time.GetLocalNow(), CancellationToken.None));   // 签了名的不删
+
+        // 还没到时间：不删
+        Assert.Equal((0, 0L), await st.OldReadingsAsync(h.Time.GetLocalNow().AddDays(-30), CancellationToken.None));
+        // 30 天以后：只删没签名的那次（5 笔）
+        h.Time.Advance(TimeSpan.FromDays(31));
+        var before = h.Time.GetLocalNow().AddDays(-30);
+        Assert.Equal((1, 5L), await st.OldReadingsAsync(before, CancellationToken.None));
+        var batches = new List<IReadOnlyList<string>>();
+        Assert.Equal(1, await st.ClearOldReadingsAsync(before, h.Time.GetLocalNow(), CancellationToken.None, batches.Add));
+        Assert.Equal(new[] { ids[0] }, Assert.Single(batches));                                     // 记审计用：删了哪几次
+        Assert.Equal(0, await st.ClearOldReadingsAsync(before, h.Time.GetLocalNow(), CancellationToken.None));
+        var d0 = (await st.DetailAsync(ids[0], CancellationToken.None))!;
+        Assert.Empty(d0.Series);
+        Assert.NotNull(d0.Experiment.ReadingsClearedAt);
+        Assert.NotEmpty(d0.Nodes);                                                                 // 步骤还在
+        var d1 = (await st.DetailAsync(ids[1], CancellationToken.None))!;
+        Assert.NotEmpty(d1.Series);
+        Assert.Null(d1.Experiment.ReadingsClearedAt);
+    }
+
+    [Fact]
     public void Estimate_uses_the_median_of_recent_finished_runs()
     {
         var t0 = new DateTimeOffset(2026, 12, 1, 8, 0, 0, TimeSpan.Zero);

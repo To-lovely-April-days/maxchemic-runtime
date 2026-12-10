@@ -48,8 +48,18 @@ public class SettingsTests
         Assert.Throws<FlowRuntimeException>(() => store.Update(new SystemSettingsRequest(TimeFormat: "13h"), "王工"));
         Assert.Throws<FlowRuntimeException>(() => store.Update(new SystemSettingsRequest(StationName: "  "), "王工"));
 
+        // 存多久：只能选给的几种
+        Assert.Equal((0, 30, 30), (store.Current.ReadingsKeepDays, store.Current.LogKeepDays, store.Current.KeepBackups));
+        Assert.Throws<FlowRuntimeException>(() => store.Update(new SystemSettingsRequest(ReadingsKeepDays: 10), "王工"));
+        Assert.Throws<FlowRuntimeException>(() => store.Update(new SystemSettingsRequest(LogKeepDays: 1000), "王工"));
+        Assert.Throws<FlowRuntimeException>(() => store.Update(new SystemSettingsRequest(KeepBackups: 1), "王工"));
+        var (kept, keepChange) = store.Update(new SystemSettingsRequest(ReadingsKeepDays: 365, LogKeepDays: 90, KeepBackups: 10), "王工");
+        Assert.Equal((365, 90, 10), (kept.ReadingsKeepDays, kept.LogKeepDays, kept.KeepBackups));
+        Assert.Contains("原始读数 一直存 → 365 天", keepChange);
+
         // 重启以后还在
         var again = new SystemSettingsStore(opts, Cfg("1 号实验室"), time);
+        Assert.Equal(365, again.Current.ReadingsKeepDays);
         Assert.Equal("2 号实验室", again.StationName);
         Assert.Equal(0, again.Current.AutoLockMinutes);
 

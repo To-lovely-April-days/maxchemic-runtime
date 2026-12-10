@@ -34,7 +34,9 @@ public sealed record ExperimentDto(
     // 停过的几段（只在一次运行的详情里有，列表里不带）
     IReadOnlyList<PauseSpanDto>? Pauses = null,
     // 开始时这次用到的设备上开着的报警限值（曲线上画红线；只在详情里有，这一版之前跑的没有）
-    IReadOnlyList<TagLimitDto>? Limits = null);
+    IReadOnlyList<TagLimitDto>? Limits = null,
+    // 原始读数按保留设置删掉的时间（步骤、结果、报警还在；只在详情里有）
+    DateTimeOffset? ReadingsClearedAt = null);
 
 /// <summary>
 /// 一次运行大概要多久（运行页、大屏的「预计做完」）：Seconds 是以前做完的几次用时的中位数（含停的时间），Runs 是按几次算的，
