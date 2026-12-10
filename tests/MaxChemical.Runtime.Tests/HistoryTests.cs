@@ -399,6 +399,20 @@ public class HistoryTests
         Assert.Contains(summary.CellsUsed(), c => c.GetString() == "暂停" && c.CellRight().GetString().Contains("张伟：取样"));
         Assert.Contains(summary.CellsUsed(), c => c.GetString() == "报警限值" && c.CellRight().GetString().StartsWith("泵#1 流量（mL/min） 上限 80"));
         Assert.DoesNotContain(summary.CellsUsed(), c => c.GetString() == "报警限值" && c.CellRight().GetString().Contains("300"));
+
+        // 英文版：报告自己的字是英文，人写的（流程名、备注）照原样
+        var enBytes = ExperimentReport.Excel(report with { Options = options with { Language = "en" }, Fingerprint = fp }, Array.Empty<TagHistoryDto>());
+        using var enWb = new XLWorkbook(new MemoryStream(enBytes));
+        Assert.Contains(enWb.Worksheets, ws => ws.Name == "Summary");
+        Assert.Contains(enWb.Worksheets, ws => ws.Name == "Steps");
+        Assert.Contains(enWb.Worksheets, ws => ws.Name == "Raw data");
+        var enSum = enWb.Worksheet("Summary");
+        Assert.Contains(enSum.CellsUsed(), c => c.GetString() == "Fingerprint" && c.CellRight().GetString() == fp);
+        Assert.Contains(enSum.CellsUsed(), c => c.GetString() == "Outcome" && c.CellRight().GetString() == "Completed");
+        Assert.Contains(enSum.CellsUsed(), c => c.GetString() == "Executed" && c.CellRight().GetString().StartsWith("张伟 · "));
+        Assert.Contains(enSum.CellsUsed(), c => c.GetString() == "Alarm limit" && c.CellRight().GetString().Contains("high 80 (Critical"));
+        Assert.Contains(enSum.CellsUsed(), c => c.GetString() == "Flow" && c.CellRight().GetString() == d.Experiment.FlowName);
+        Assert.DoesNotContain(enSum.Column(1).CellsUsed(), c => System.Text.RegularExpressions.Regex.IsMatch(c.GetString(), "[一-龥]") && c.GetString() != "仅供内部使用");
     }
 
     [Fact]

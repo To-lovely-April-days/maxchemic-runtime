@@ -14,7 +14,7 @@ import { ENDED, nodeLook, paramName, runDuration, saveBlob, spanOf, spanText, st
  * 导出实验报告（画板 Helm-ReportExport）。
  * Excel：Runtime 生成 .xlsx（概要、参数、步骤、变量、曲线、报警、操作、原始数据各一页），这里只负责存下来。
  * PDF：Runtime 给报告内容和校验码，这里排成 A4 的样子，用浏览器的打印存成 PDF（打印框里选「存储为 PDF」）。
- * 两种都带校验码、都记进审计。签了名的带执行、审核签名。没做的（英文、给客户的模板）灰着；导出多次在列表上勾选后「批量导出」。
+ * 两种都带校验码、都记进审计。签了名的带执行、审核签名。可以选英文版（报告自己的字换成英文，人写的照原样）。没做的（给客户的模板）灰着；导出多次在列表上勾选后「批量导出」。
  */
 
 type Opts = { parameters: boolean; curves: boolean; steps: boolean; operations: boolean; alarms: boolean; audit: boolean; rawData: boolean; signatures: boolean };
@@ -24,6 +24,7 @@ export function ReportDialog({ d, ops, onClose }: { d: ExperimentDetailDto; ops:
   const [format, setFormat] = useState<"pdf" | "excel">("pdf");
   const [o, setO] = useState<Opts>({ parameters: true, curves: d.series.length > 0, steps: true, operations: true, alarms: true, audit: false, rawData: false, signatures: (d.signatures?.length ?? 0) > 0 });
   const [watermark, setWatermark] = useState("");
+  const [lang, setLang] = useState<"zh" | "en">("zh");
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
   const [printing, setPrinting] = useState<ReportDto | null>(null);
@@ -38,14 +39,14 @@ export function ReportDialog({ d, ops, onClose }: { d: ExperimentDetailDto; ops:
     setBusy(true);
     setErr(null);
     const req: Omit<ReportRequest, "format"> = {
-      ...o, rawData: format === "excel" && o.rawData, summary: true, watermark: watermark.trim() || null, tags: curveSeries.map((s) => s.tag),
+      ...o, rawData: format === "excel" && o.rawData, summary: true, watermark: watermark.trim() || null, tags: curveSeries.map((s) => s.tag), language: lang,
     };
     try {
       if (format === "excel") {
         const { blob, fingerprint } = await api.reportExcel(e.runId, req);
         const day = new Date(e.startedAt);
         const p = (n: number) => String(n).padStart(2, "0");
-        saveBlob(blob, `实验报告-${e.flowName}-${day.getFullYear()}${p(day.getMonth() + 1)}${p(day.getDate())}-${p(day.getHours())}${p(day.getMinutes())}.xlsx`);
+        saveBlob(blob, `${lang === "en" ? "Experiment-report" : "实验报告"}-${e.flowName}-${day.getFullYear()}${p(day.getMonth() + 1)}${p(day.getDate())}-${p(day.getHours())}${p(day.getMinutes())}.xlsx`);
         setDone(`已经导出 Excel · 校验码 ${fingerprint ?? NONE}`);
       } else {
         setPrinting(await api.reportPdf(e.runId, req));
@@ -96,7 +97,8 @@ export function ReportDialog({ d, ops, onClose }: { d: ExperimentDetailDto; ops:
             <div style={css("display: grid; grid-template-columns: 1fr 1fr; gap: 14px")}>
               <div>
                 <Label text="语言" />
-                <Seg value="zh" onPick={() => {}} options={[{ id: "zh", label: "中文" }, { id: "en", label: "English", disabled: true, title: "还没做" }]} />
+                <Seg value={lang} onPick={setLang} options={[{ id: "zh", label: "中文" }, { id: "en", label: "English" }]} />
+                {lang === "en" ? <div style={css("font-size: 11px; color: var(--muted); margin-top: 4px")}>{tt("报告自己的字换成英文；流程名、步骤名、备注、审计里做了什么照原样。右边的预览还是中文；批量导出只有中文")}</div> : null}
               </div>
               <div>
                 <Label text="模板" />
@@ -189,13 +191,19 @@ function Preview({ d, ops, o, watermark, tag }: { d: ExperimentDetailDto; ops: A
 }
 
 /** 报告底下的签名：一个人一格，上面一条线（执行在前） */
-function SignLines({ signs, size }: { signs: NonNullable<ExperimentDetailDto["signatures"]>; size: number }) {
+const STATE_EN: Record<string, string> = {
+  Completed: "Completed", Error: "Stopped on error", Stopped: "Stopped", Interrupted: "Interrupted", Unknown: "No end record",
+  Recovering: "Waiting for recovery decision", Paused: "Paused", Pausing: "Paused", Running: "Running", Starting: "Running",
+};
+const NODE_EN: Record<string, string> = { Succeeded: "Done", Failed: "Failed", Skipped: "Skipped", Retrying: "Failed, retrying", Cancelled: "Interrupted", Running: "Running" };
+
+function SignLines({ signs, size, en }: { signs: NonNullable<ExperimentDetailDto["signatures"]>; size: number; en?: boolean }) {
   const list = [...signs].sort((a, b) => (a.meaning === "Execute" ? 0 : 1) - (b.meaning === "Execute" ? 0 : 1));
   return (
     <div style={{ ...css("display: flex; gap: 10px; margin-top: 12px; break-inside: avoid"), fontSize: size }}>
       {list.map((s) => (
         <div key={s.meaning} style={css("flex: 1; padding-top: 4px; border-top: .5px solid #16181D")}>
-          <b>{s.name}</b>{" "}{tt(s.meaning === "Review" ? "· 审核" : "· 执行")}
+          <b>{s.name}</b>{" "}{en ? (s.meaning === "Review" ? "· Reviewed" : "· Executed") : tt(s.meaning === "Review" ? "· 审核" : "· 执行")}
           <div style={css("color: #9AA1AC")}>{stamp(s.at).slice(5, 16)}</div>
         </div>
       ))}
@@ -259,7 +267,14 @@ export function PrintReport({ r }: { r: ReportDto }) {
   const e = d.experiment;
   const o = r.options;
   const [from, to] = spanOf(d);
-  const S = (t: string) => <div style={css("font-size: 13px; font-weight: 600; margin: 16px 0 4px; break-after: avoid")}>{tt(t)}</div>;
+  // 英文版：报告自己的字换成英文；人写的（流程名、步骤名、备注、审计里做了什么）照原样
+  const en = o.language === "en";
+  const L = (zh: string, english: string) => (en ? english : tt(zh));
+  const S = (t: string) => <div style={css("font-size: 13px; font-weight: 600; margin: 16px 0 4px; break-after: avoid")}>{t}</div>;
+  const enSpan = () => {
+    const f = (iso: string) => { const x = new Date(iso); const p = (n: number) => String(n).padStart(2, "0"); return `${x.getFullYear()}-${p(x.getMonth() + 1)}-${p(x.getDate())} ${p(x.getHours())}:${p(x.getMinutes())}`; };
+    return e.endedAt ? `${f(e.startedAt)} – ${f(e.endedAt).slice(11)}` : `started ${f(e.startedAt)}`;
+  };
   const kv = (k: ReactNode, v: ReactNode, key?: string) => (
     <div key={key} style={css("display: flex; gap: 10px; font-size: 11px; padding: 3px 0; border-bottom: .5px solid #E2E4E9")}>
       <span style={css("color: #6B7280; white-space: nowrap")}>{k}</span><span style={css("flex: 1")}></span><span style={css("text-align: right; overflow-wrap: anywhere")}>{v}</span>
@@ -274,40 +289,40 @@ export function PrintReport({ r }: { r: ReportDto }) {
         <img src="/design/logo-htlab.svg" alt="" style={css("height: 18px")} />
         <span style={css("font-size: 9px; letter-spacing: .15em; font-weight: 600")}>{"AEVUM LABYREX"}</span>
         <span style={css("flex: 1")}></span>
-        <span style={css("font-size: 9px; color: #6B7280")}>{tt("实验报告")}{" · "}<span className="mono">{r.fingerprint}</span></span>
+        <span style={css("font-size: 9px; color: #6B7280")}>{L("实验报告", "Experiment report")}{" · "}<span className="mono">{r.fingerprint}</span></span>
       </div>
       <div style={css("font-size: 18px; font-weight: 600; margin-top: 12px")}>{`${e.flowName} · ${e.runId}`}</div>
-      <div style={css("font-size: 11px; color: #6B7280")}>{tt([spanText(e), runDuration(e), e.startedBy, e.terminal, e.simulation ? "模拟设备" : "真实设备"].filter(Boolean).join(" · "))}</div>
+      <div style={css("font-size: 11px; color: #6B7280")}>{[en ? enSpan() : spanText(e), runDuration(e), e.startedBy, e.terminal, e.simulation ? L("模拟设备", "Simulated devices") : L("真实设备", "Real devices")].filter(Boolean).join(" · ")}</div>
 
       <div style={css("display: flex; gap: 24px; margin-top: 12px")}>
         <div style={css("flex: 1")}>
-          {S("结果")}
-          {kv(tt("结果"), tt(stateLook(e.state).text))}
-          {(e.results ?? []).map((x) => kv(x.name, `${Math.round(x.value * 1000) / 1000}${x.unit ? " " + x.unit : ""}（${x.source ?? "手填"} · ${x.filledBy}）`, "r:" + x.name))}
-          {kv(tt("做了几步"), `${e.completedNodes} / ${e.totalNodes}`)}
-          {kv(tt("说明"), e.message ?? NONE)}
-          {e.error ? kv(tt("出错"), e.error) : null}
-          {kv(tt("项目"), e.projectName ?? NONE)}
-          {kv(tt("用到的设备"), d.devices.map((x) => x.deviceName ?? x.deviceId).join("、") || NONE)}
+          {S(L("结果", "Outcome"))}
+          {kv(L("结果", "Outcome"), en ? STATE_EN[e.state] ?? e.state : tt(stateLook(e.state).text))}
+          {(e.results ?? []).map((x) => kv(x.name, `${Math.round(x.value * 1000) / 1000}${x.unit ? " " + x.unit : ""}${en ? ` (${x.source ?? "entered by hand"} · ${x.filledBy})` : `（${x.source ?? "手填"} · ${x.filledBy}）`}`, "r:" + x.name))}
+          {kv(L("做了几步", "Steps done"), `${e.completedNodes} / ${e.totalNodes}`)}
+          {kv(L("说明", "Message"), e.message ?? NONE)}
+          {e.error ? kv(L("出错", "Error"), e.error) : null}
+          {kv(L("项目", "Project"), e.projectName ?? NONE)}
+          {kv(L("用到的设备", "Devices"), d.devices.map((x) => x.deviceName ?? x.deviceId).join(en ? ", " : "、") || NONE)}
         </div>
         {o.parameters ? (
           <div style={css("flex: 1")}>
-            {S("参数")}
-            {Object.entries(e.parameterOverrides).length ? Object.entries(e.parameterOverrides).map(([k, v]) => kv(paramName(k), v, k)) : kv(tt("这次没有改参数"), tt("按流程里写的"))}
-            {kv(tt("流程版本"), e.flowVersion ?? NONE)}
+            {S(L("参数", "Parameters"))}
+            {Object.entries(e.parameterOverrides).length ? Object.entries(e.parameterOverrides).map(([k, v]) => kv(paramName(k), v, k)) : kv(L("这次没有改参数", "No parameter overrides"), L("按流程里写的", "As written in the flow"))}
+            {kv(L("流程版本", "Flow version"), e.flowVersion ?? NONE)}
           </div>
         ) : null}
       </div>
 
       {o.curves && r.curves.length ? (
         <>
-          {S("曲线 · 全程")}
+          {S(L("曲线 · 全程", "Curves · whole run"))}
           {r.curves.map((c) => {
             const s = d.series.find((x) => x.tag === c.tag);
             return (
               <div key={c.tag} style={css("break-inside: avoid; margin-bottom: 6px")}>
                 <div style={css("font-size: 11px")}><b>{s ? `${s.deviceName ?? s.deviceId} ${s.name}` : c.tag}</b> <span style={css("color: #6B7280")}>{c.unit}</span></div>
-                <Chart series={[c]} nodes={d.nodes} from={from} to={to} height={120} width={690} mono pauses={e.pauses} limits={e.limits} />
+                <Chart series={[c]} nodes={d.nodes} from={from} to={to} height={120} width={690} mono pauses={e.pauses} limits={e.limits} en={en} />
               </div>
             );
           })}
@@ -316,17 +331,17 @@ export function PrintReport({ r }: { r: ReportDto }) {
 
       {o.steps && d.nodes.length ? (
         <>
-          {S(`步骤 · ${d.nodes.length} 条`)}
+          {S(en ? `Steps · ${d.nodes.length}` : tt(`步骤 · ${d.nodes.length} 条`))}
           <table style={css("width: 100%; border-collapse: collapse; font-size: 10px")}>
-            <thead><tr><th style={css(th)}>{tt("开始")}</th><th style={css(th)}>{tt("这一步")}</th><th style={css(th)}>{tt("做了什么")}</th><th style={css(th)}>{tt("用时")}</th><th style={css(th)}>{tt("结果")}</th></tr></thead>
+            <thead><tr><th style={css(th)}>{L("开始", "Started")}</th><th style={css(th)}>{L("这一步", "Step")}</th><th style={css(th)}>{L("做了什么", "What")}</th><th style={css(th)}>{L("用时", "Duration")}</th><th style={css(th)}>{L("结果", "Outcome")}</th></tr></thead>
             <tbody>
               {d.nodes.map((n) => (
                 <tr key={n.seq} style={css("break-inside: avoid")}>
                   <td style={css(td)} className="mono">{clock(n.startedAt, true)}</td>
                   <td style={css(td)}>{n.displayName}{n.error ? <div style={css("color: #C42626")}>{n.error}</div> : null}</td>
-                  <td style={css(td)}>{whatText(n) || NONE}</td>
+                  <td style={css(td)}>{whatText(n, en) || NONE}</td>
                   <td style={css(td)} className="mono">{n.durationMs == null ? NONE : `${(n.durationMs / 1000).toFixed(1)} s`}</td>
-                  <td style={css(td)}>{tt(nodeLook(n.status).text)}</td>
+                  <td style={css(td)}>{en ? NODE_EN[n.status] ?? n.status : tt(nodeLook(n.status).text)}</td>
                 </tr>
               ))}
             </tbody>
@@ -336,29 +351,29 @@ export function PrintReport({ r }: { r: ReportDto }) {
 
       {o.steps && d.variables.length ? (
         <>
-          {S("变量")}
+          {S(L("变量", "Variables"))}
           {d.variables.map((v, i) => kv(`${clock(v.at, true)} ${v.name}`, v.value ?? NONE, String(i)))}
         </>
       ) : null}
 
       {o.alarms ? (
         <>
-          {S(`报警 · ${d.alarms.length} 条`)}
-          {d.alarms.length ? d.alarms.map((a) => kv(`${clock(a.raisedAt, true)} ${a.title}`, [a.deviceName, a.value != null ? `${num(a.value)} ${a.unit ?? ""}` : null, a.ackedBy ? `${a.ackedBy} 确认` : "没确认"].filter(Boolean).join(" · "), a.alarmId))
-            : <div style={css("font-size: 11px; color: #6B7280")}>{tt("这次运行没有报警")}</div>}
+          {S(en ? `Alarms · ${d.alarms.length}` : tt(`报警 · ${d.alarms.length} 条`))}
+          {d.alarms.length ? d.alarms.map((a) => kv(`${clock(a.raisedAt, true)} ${a.title}`, [a.deviceName, a.value != null ? `${num(a.value)} ${a.unit ?? ""}` : null, a.ackedBy ? (en ? `acknowledged by ${a.ackedBy}` : `${a.ackedBy} 确认`) : L("没确认", "not acknowledged")].filter(Boolean).join(" · "), a.alarmId))
+            : <div style={css("font-size: 11px; color: #6B7280")}>{L("这次运行没有报警", "No alarms in this run")}</div>}
         </>
       ) : null}
 
       {(o.operations || o.audit) ? (
         <>
-          {S(o.audit ? `操作和审计 · ${r.operations.length} 条` : `操作记录 · ${r.operations.length} 条`)}
+          {S(en ? `${o.audit ? "Operations and audit" : "Operations"} · ${r.operations.length}` : tt(o.audit ? `操作和审计 · ${r.operations.length} 条` : `操作记录 · ${r.operations.length} 条`))}
           <table style={css("width: 100%; border-collapse: collapse; font-size: 10px")}>
             <tbody>
               {r.operations.map((a) => (
                 <tr key={a.seq} style={css("break-inside: avoid")}>
                   <td style={css(td)} className="mono">{stamp(a.at).slice(5)}</td>
                   <td style={css(td)}>{a.user.name}</td>
-                  <td style={css(td)}>{[a.action, a.change, a.reason ? `原因：${a.reason}` : null, a.signature ? "签了名" : null, a.ok ? null : a.result].filter(Boolean).join(" · ")}</td>
+                  <td style={css(td)}>{[a.action, a.change, a.reason ? (en ? `reason: ${a.reason}` : `原因：${a.reason}`) : null, a.signature ? L("签了名", "signed") : null, a.ok ? null : a.result].filter(Boolean).join(" · ")}</td>
                   {o.audit ? <td style={css(td)} className="mono">{a.hash.slice(0, 12)}</td> : null}
                 </tr>
               ))}
@@ -369,14 +384,16 @@ export function PrintReport({ r }: { r: ReportDto }) {
 
       {d.notes.length ? (
         <>
-          {S("备注")}
+          {S(L("备注", "Notes"))}
           {d.notes.map((n) => kv(`${stamp(n.at).slice(5, 16)} ${n.author}`, n.text, String(n.id)))}
         </>
       ) : null}
 
-      {d.signatures?.length ? <SignLines signs={d.signatures} size={10} /> : null}
+      {d.signatures?.length ? <SignLines signs={d.signatures} size={10} en={en} /> : null}
       <div style={css("margin-top: 18px; padding-top: 8px; border-top: .5px solid #9AA1AC; font-size: 9px; color: #6B7280; break-inside: avoid")}>
-        {tt(`校验码 ${r.fingerprint} · ${r.generatedBy} ${stamp(r.generatedAt)} 导出 · 报告里的数字直接取自运行记录；导出这件事连同校验码记在审计里，可以核对。`)}
+        {en
+          ? `Fingerprint ${r.fingerprint} · exported by ${r.generatedBy} at ${stamp(r.generatedAt)} · All numbers come straight from the run record; the export and its fingerprint are recorded in the audit trail. Names and notes written by people are kept as written.`
+          : tt(`校验码 ${r.fingerprint} · ${r.generatedBy} ${stamp(r.generatedAt)} 导出 · 报告里的数字直接取自运行记录；导出这件事连同校验码记在审计里，可以核对。`)}
       </div>
     </div>
   );

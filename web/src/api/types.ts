@@ -247,6 +247,8 @@ export type ExperimentQuery = { from?: string; to?: string; flow?: string; state
 export type ReportRequest = {
   format: "excel" | "pdf"; summary?: boolean; parameters?: boolean; curves?: boolean; steps?: boolean; operations?: boolean; alarms?: boolean;
   audit?: boolean; rawData?: boolean; watermark?: string | null; tags?: string[] | null; signatures?: boolean;
+  /** "zh"（默认）或 "en"：英文版只换报告自己的字，人写的照原样 */
+  language?: "zh" | "en";
 };
 export type ReportDto = {
   reportId: string; generatedAt: string; generatedBy: string; fingerprint: string; options: ReportRequest; detail: ExperimentDetailDto;

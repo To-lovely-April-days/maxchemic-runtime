@@ -11,12 +11,14 @@ export const COLORS = ["#3B33A6", "#1AA3C8", "#E07A1F", "#C8262B", "#087A45", "#
  * 历史实验的曲线（画板 Helm-History「概要」里那条）：上面一条是顶层每一步的时间段，下面是读数，横轴是这次运行的开始到结束。
  * 宽度跟着容器走。同一张图里的读数要同一个单位（不同单位分开画，见 Curves）。
  */
-export function Chart({ series, nodes, from, to, height = 110, bands = true, colors, mono, width, pauses, limits }: {
+export function Chart({ series, nodes, from, to, height = 110, bands = true, colors, mono, width, pauses, limits, en }: {
   series: TagHistoryDto[]; nodes: NodeRecordDto[]; from: number; to: number; height?: number; bands?: boolean; colors?: string[]; mono?: boolean;
   /** 停过的几段：画一块淡琥珀色的底，上面写「暂停」 */
   pauses?: PauseSpanDto[] | null;
   /** 开始时的报警限值：只画这几路读数上的，红色虚线 */
   limits?: TagLimitDto[] | null;
+  /** 英文报告里用：图上自己的几个字换成英文 */
+  en?: boolean;
   /** 给了就固定宽（打印用：打印前页面是藏着的，量不到宽度） */
   width?: number;
 }) {
@@ -72,9 +74,11 @@ export function Chart({ series, nodes, from, to, height = 110, bands = true, col
         {stops.map(({ p, a, b }, i) => (
           <g key={"p" + i}>
             <rect x={a} y={top} width={Math.max(1.5, b - a)} height={B - top} fill="#FAEEDA" opacity={0.75}>
-              <title>{tt(`暂停 ${clock(p.from, true)} – ${p.to ? clock(p.to, true) : "没接着跑"}${p.manual ? ` · ${p.by ?? ""}` : " · 出错自动停下"}${p.reason ? ` · ${p.reason}` : ""}`)}</title>
+              <title>{en
+                ? `Paused ${clock(p.from, true)} – ${p.to ? clock(p.to, true) : "not resumed"}${p.manual ? ` · ${p.by ?? ""}` : " · auto-paused on error"}${p.reason ? ` · ${p.reason}` : ""}`
+                : tt(`暂停 ${clock(p.from, true)} – ${p.to ? clock(p.to, true) : "没接着跑"}${p.manual ? ` · ${p.by ?? ""}` : " · 出错自动停下"}${p.reason ? ` · ${p.reason}` : ""}`)}</title>
             </rect>
-            {b - a > 28 ? <text x={(a + b) / 2} y={top + 11} textAnchor="middle" fontSize="10" fill="#BA7517" fontWeight="600">{tt("暂停")}</text> : null}
+            {b - a > 28 ? <text x={(a + b) / 2} y={top + 11} textAnchor="middle" fontSize="10" fill="#BA7517" fontWeight="600">{en ? "Paused" : tt("暂停")}</text> : null}
           </g>
         ))}
         <line x1={L} y1={B} x2={R} y2={B} stroke="#E2E4E9" />
@@ -83,13 +87,15 @@ export function Chart({ series, nodes, from, to, height = 110, bands = true, col
           let up = 0, down = 0;
           return lims.map((l, i) => {
             const who = series.length > 1 ? `${l.tag.slice(l.tag.indexOf(".") + 1)} ` : "";
-            const name = `${who}${l.direction === "Low" ? "下限" : "上限"} ${num(l.limit)}`;
+            const name = `${who}${l.direction === "Low" ? (en ? "Low" : "下限") : (en ? "High" : "上限")} ${num(l.limit)}`;
             const inside = l.limit >= lo && l.limit <= hi;
-            const tip = tt(`报警${name}（${l.priority === "Critical" ? "严重" : l.priority === "Warning" ? "警告" : "提示"} · 开始时的设置）`);
+            const tip = en
+              ? `Alarm ${name} (${l.priority} · as set at start)`
+              : tt(`报警${name}（${l.priority === "Critical" ? "严重" : l.priority === "Warning" ? "警告" : "提示"} · 开始时的设置）`);
             if (!inside) {
               const above = l.limit > hi;
               const yy = above ? top + 9 + 11 * up++ : B - 4 - 11 * down++;
-              return <text key={"l" + i} x={R} y={yy} textAnchor="end" fontSize="9.5" fill="#C42626"><title>{tip}</title>{tt(`${name} ${above ? "↑" : "↓"} 在图外`)}</text>;
+              return <text key={"l" + i} x={R} y={yy} textAnchor="end" fontSize="9.5" fill="#C42626"><title>{tip}</title>{en ? `${name} ${above ? "↑" : "↓"} off chart` : tt(`${name} ${above ? "↑" : "↓"} 在图外`)}</text>;
             }
             const ly = y(l.limit);
             // 字写在线上面；太靠顶就写在线下面（不压着底下的时间）
@@ -108,7 +114,7 @@ export function Chart({ series, nodes, from, to, height = 110, bands = true, col
           const pts = s.points.filter((p) => p.v != null).map((p) => `${x(new Date(p.t).getTime()).toFixed(1)},${y(p.v!).toFixed(1)}`).join(" ");
           return <polyline key={s.tag} points={pts} fill="none" stroke={mono && series.length === 1 ? "#16181D" : (colors ?? COLORS)[i % COLORS.length]} strokeWidth="1.8" />;
         })}
-        {vals.length === 0 ? <text x={(L + R) / 2} y={(top + B) / 2} textAnchor="middle" fontSize="12" fill="#9AA1AC">{tt("这次运行没有记下这路读数")}</text> : null}
+        {vals.length === 0 ? <text x={(L + R) / 2} y={(top + B) / 2} textAnchor="middle" fontSize="12" fill="#9AA1AC">{en ? "No readings recorded for this run" : tt("这次运行没有记下这路读数")}</text> : null}
         <text x={L} y={H - 2} textAnchor="start" fontSize="10" fill="#9AA1AC" fontFamily="JetBrains Mono, monospace">{clock(new Date(from).toISOString())}</text>
         <text x={(L + R) / 2} y={H - 2} textAnchor="middle" fontSize="10" fill="#9AA1AC" fontFamily="JetBrains Mono, monospace">{clock(new Date(mid).toISOString())}</text>
         <text x={R} y={H - 2} textAnchor="end" fontSize="10" fill="#9AA1AC" fontFamily="JetBrains Mono, monospace">{clock(new Date(to).toISOString())}</text>

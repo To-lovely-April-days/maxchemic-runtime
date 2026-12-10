@@ -224,6 +224,9 @@ public static class HistoryEndpoints
             {
                 var format = (body.Format ?? "").ToLowerInvariant();
                 if (format is not ("excel" or "pdf")) return Problem(400, "格式只能是 excel 或 pdf");
+                var lang = string.IsNullOrWhiteSpace(body.Language) ? "zh" : body.Language.Trim().ToLowerInvariant();
+                if (lang is not ("zh" or "en")) return Problem(400, "语言只能是 zh 或 en");
+                body = body with { Language = lang };
                 var d = await Detail(id, writer, recorder, ct);
                 if (d == null) return Missing(id);
                 var e = d.Experiment;
@@ -243,7 +246,7 @@ public static class HistoryEndpoints
                 report = report with { Fingerprint = ExperimentReport.Fingerprint(report) };
 
                 http.Target($"{e.FlowName} · {e.RunId}");
-                http.Change($"{(format == "excel" ? "Excel" : "PDF")} · 校验码 {report.Fingerprint}");
+                http.Change($"{(format == "excel" ? "Excel" : "PDF")} · {(lang == "en" ? "英文" : "中文")} · 校验码 {report.Fingerprint}");
                 if (format == "pdf") return Results.Ok(report);
 
                 var raw = new List<TagHistoryDto>();

@@ -187,7 +187,9 @@ public sealed record ReportRequest(
     // 放进报告的曲线（不给就按记下的读数前 3 路）
     IReadOnlyList<string>? Tags = null,
     // 报告上带不带签名（执行、审核）
-    bool Signatures = true);
+    bool Signatures = true,
+    // "zh"（默认）或 "en"：英文版把报告自己的字换成英文；人写的（流程名、步骤名、备注、审计里做了什么）照原样
+    string Language = "zh");
 
 /// <summary>
 /// 报告的内容（PDF 用）：数字都取自运行记录。Fingerprint 是对内容算的 SHA-256 前 12 位，

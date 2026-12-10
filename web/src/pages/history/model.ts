@@ -93,9 +93,11 @@ export function topLevel(nodes: NodeRecordDto[]): NodeRecordDto[] {
 }
 
 /** 设备命令「泵#1 · Start」，其他步骤按类型说 */
-export function whatText(n: NodeRecordDto): string {
+export function whatText(n: NodeRecordDto, en = false): string {
   if (n.nodeType === "deviceCommand") return [n.deviceName ?? n.deviceId, n.commandName].filter(Boolean).join(" · ");
-  return ({ if: "判断", loop: "循环", parallel: "同时做", wait: "等待", setVariable: "设变量", end: "结束", log: "记一笔", notify: "发通知" } as Record<string, string>)[n.nodeType] ?? "";
+  return (en
+    ? { if: "Condition", loop: "Loop", parallel: "Parallel", wait: "Wait", setVariable: "Set variable", end: "End", log: "Log", notify: "Notify" }
+    : { if: "判断", loop: "循环", parallel: "同时做", wait: "等待", setVariable: "设变量", end: "结束", log: "记一笔", notify: "发通知" } as Record<string, string>)[n.nodeType] ?? "";
 }
 
 /** 参数覆盖的键 "节点ID.参数名" → 「参数名」（节点 ID 是 GUID，不给人看） */

@@ -26,7 +26,17 @@ public static class ExperimentReport
         return $"{hex[..4]}-{hex[4..8]}-{hex[8..12]}";
     }
 
-    public static string StateText(string state) => state switch
+    public static string StateText(string state, bool en = false) => en ? state switch
+    {
+        nameof(FlowRunState.Completed) => "Completed",
+        nameof(FlowRunState.Stopped) => "Stopped",
+        nameof(FlowRunState.Error) => "Stopped on error",
+        nameof(FlowRunState.Paused) or nameof(FlowRunState.Pausing) => "Paused",
+        nameof(FlowRunState.Recovering) => "Waiting for recovery decision",
+        "Interrupted" => "Interrupted (Runtime exited while running)",
+        "Unknown" => "No end record",
+        _ => "Running",
+    } : state switch
     {
         nameof(FlowRunState.Completed) => "做完了",
         nameof(FlowRunState.Stopped) => "被停止",
@@ -38,7 +48,16 @@ public static class ExperimentReport
         _ => "在跑",
     };
 
-    public static string StatusText(NodeRunStatus s) => s switch
+    public static string StatusText(NodeRunStatus s, bool en = false) => en ? s switch
+    {
+        NodeRunStatus.Running => "Running",
+        NodeRunStatus.Succeeded => "Done",
+        NodeRunStatus.Failed => "Failed",
+        NodeRunStatus.Skipped => "Skipped",
+        NodeRunStatus.Retrying => "Failed, retrying",
+        NodeRunStatus.Cancelled => "Interrupted",
+        _ => s.ToString(),
+    } : s switch
     {
         NodeRunStatus.Running => "在做",
         NodeRunStatus.Succeeded => "做完了",
@@ -65,14 +84,18 @@ public static class ExperimentReport
         var d = report.Detail;
         var e = d.Experiment;
         var o = report.Options;
+        // 英文版：报告自己的字换成英文；人写的（流程名、步骤名、备注、审计里做了什么）照原样
+        var en = string.Equals(o.Language, "en", StringComparison.OrdinalIgnoreCase);
+        string L(string zh, string english) => en ? english : zh;
+        string Pri(AlarmPriority p) => p switch { AlarmPriority.Critical => L("严重", "Critical"), AlarmPriority.Warning => L("警告", "Warning"), _ => L("提示", "Info") };
         using var wb = new XLWorkbook();
-        wb.Properties.Title = $"实验报告 · {e.FlowName} · {e.RunId}";
+        wb.Properties.Title = $"{L("实验报告", "Experiment report")} · {e.FlowName} · {e.RunId}";
         wb.Properties.Author = report.GeneratedBy;
 
         void Header(IXLWorksheet ws)
         {
             ws.PageSetup.Header.Center.AddText(string.IsNullOrWhiteSpace(o.Watermark) ? $"{e.FlowName} · {e.RunId}" : o.Watermark!);
-            ws.PageSetup.Footer.Right.AddText("校验码 " + report.Fingerprint);
+            ws.PageSetup.Footer.Right.AddText(L("校验码 ", "Fingerprint ") + report.Fingerprint);
         }
 
         IXLWorksheet Table(string name, string[] head, IEnumerable<object?[]> rows)
@@ -95,79 +118,81 @@ public static class ExperimentReport
         // 概要（总是有：校验码、导出人都在这里）
         var summary = new List<object?[]>
         {
-            new object?[] { "流程", e.FlowName },
-            new object?[] { "运行编号", e.RunId },
-            new object?[] { "项目", e.ProjectName ?? "—" },
-            new object?[] { "流程版本", e.FlowVersion ?? "—" },
-            new object?[] { "结果", StateText(e.State) },
-            new object?[] { "说明", e.Message ?? "—" },
-            new object?[] { "出错", e.Error ?? "—" },
-            new object?[] { "开始", Time(e.StartedAt) },
-            new object?[] { "结束", Time(e.EndedAt) },
-            new object?[] { "用时", Duration(e.DurationSeconds) },
-            new object?[] { "做了几步", $"{e.CompletedNodes} / {e.TotalNodes}" },
-            new object?[] { "谁开始的", e.StartedBy ?? "—" },
-            new object?[] { "在哪", e.Terminal ?? "—" },
-            new object?[] { "模式", e.Simulation ? "模拟设备" : "真实设备" },
-            new object?[] { "用到的设备", string.Join("、", d.Devices.Select(x => x.DeviceName ?? x.DeviceId)) },
+            new object?[] { L("流程", "Flow"), e.FlowName },
+            new object?[] { L("运行编号", "Run ID"), e.RunId },
+            new object?[] { L("项目", "Project"), e.ProjectName ?? "—" },
+            new object?[] { L("流程版本", "Flow version"), e.FlowVersion ?? "—" },
+            new object?[] { L("结果", "Outcome"), StateText(e.State, en) },
+            new object?[] { L("说明", "Message"), e.Message ?? "—" },
+            new object?[] { L("出错", "Error"), e.Error ?? "—" },
+            new object?[] { L("开始", "Started"), Time(e.StartedAt) },
+            new object?[] { L("结束", "Ended"), Time(e.EndedAt) },
+            new object?[] { L("用时", "Duration"), Duration(e.DurationSeconds) },
+            new object?[] { L("做了几步", "Steps done"), $"{e.CompletedNodes} / {e.TotalNodes}" },
+            new object?[] { L("谁开始的", "Started by"), e.StartedBy ?? "—" },
+            new object?[] { L("在哪", "Terminal"), e.Terminal ?? "—" },
+            new object?[] { L("模式", "Mode"), e.Simulation ? L("模拟设备", "Simulated devices") : L("真实设备", "Real devices") },
+            new object?[] { L("用到的设备", "Devices"), string.Join(L("、", ", "), d.Devices.Select(x => x.DeviceName ?? x.DeviceId)) },
             new object?[] { "", "" },
-            new object?[] { "导出人", report.GeneratedBy },
-            new object?[] { "导出时间", Time(report.GeneratedAt) },
-            new object?[] { "校验码", report.Fingerprint },
-            new object?[] { "说明", "报告里的数字直接取自运行记录。校验码对报告内容算出（原始数据页不算在内），导出这件事连同校验码记在审计里，可以到审计里核对。" },
+            new object?[] { L("导出人", "Exported by"), report.GeneratedBy },
+            new object?[] { L("导出时间", "Exported at"), Time(report.GeneratedAt) },
+            new object?[] { L("校验码", "Fingerprint"), report.Fingerprint },
+            new object?[] { L("说明", "Note"), L("报告里的数字直接取自运行记录。校验码对报告内容算出（原始数据页不算在内），导出这件事连同校验码记在审计里，可以到审计里核对。", "All numbers come straight from the run record. The fingerprint is computed over the report content (excluding the raw data sheet); the export and its fingerprint are recorded in the audit trail for verification. Names and notes written by people (flow, steps, notes, audit actions) are kept as written.") },
         };
         if (!string.IsNullOrWhiteSpace(o.Watermark)) summary.Insert(0, new object?[] { o.Watermark, "" });
         if (e.Results is { Count: > 0 } results)
         {
             summary.Add(new object?[] { "", "" });
             foreach (var r in results)
-                summary.Add(new object?[] { "结果 · " + r.Name, $"{r.Value.ToString("0.###", System.Globalization.CultureInfo.InvariantCulture)}{(r.Unit != null ? " " + r.Unit : "")}（{r.Source ?? "手填"} · {r.FilledBy} {Time(r.FilledAt)} 填）" });
+                summary.Add(new object?[] { L("结果 · ", "Result · ") + r.Name, $"{r.Value.ToString("0.###", System.Globalization.CultureInfo.InvariantCulture)}{(r.Unit != null ? " " + r.Unit : "")}" + (en ? $" ({r.Source ?? "entered by hand"} · {r.FilledBy} {Time(r.FilledAt)})" : $"（{r.Source ?? "手填"} · {r.FilledBy} {Time(r.FilledAt)} 填）") });
         }
         if (d.Notes.Count > 0)
         {
             summary.Add(new object?[] { "", "" });
-            foreach (var n in d.Notes) summary.Add(new object?[] { "备注", $"{Time(n.At)} {n.Author}：{n.Text}" });
+            foreach (var n in d.Notes) summary.Add(new object?[] { L("备注", "Note"), $"{Time(n.At)} {n.Author}{L("：", ": ")}{n.Text}" });
         }
         // 只列这次记了读数的那几路上的
         if (e.Limits?.Where(l => d.Series.Any(s => s.Tag == l.Tag)).ToList() is { Count: > 0 } limits)
         {
             summary.Add(new object?[] { "", "" });
-            var names = d.Series.ToDictionary(s => s.Tag, s => $"{s.DeviceName ?? s.DeviceId} {s.Name}{(s.Unit != null ? $"（{s.Unit}）" : "")}");
+            var names = d.Series.ToDictionary(s => s.Tag, s => $"{s.DeviceName ?? s.DeviceId} {s.Name}{(s.Unit != null ? L($"（{s.Unit}）", $" ({s.Unit})") : "")}");
             foreach (var l in limits)
-                summary.Add(new object?[] { "报警限值", $"{names.GetValueOrDefault(l.Tag, l.Tag)} {(l.Direction == "Low" ? "下限" : "上限")} {l.Limit.ToString("0.###", System.Globalization.CultureInfo.InvariantCulture)}（{(l.Priority == AlarmPriority.Critical ? "严重" : l.Priority == AlarmPriority.Warning ? "警告" : "提示")} · 开始时的设置）" });
+                summary.Add(new object?[] { L("报警限值", "Alarm limit"), $"{names.GetValueOrDefault(l.Tag, l.Tag)} {(l.Direction == "Low" ? L("下限", "low") : L("上限", "high"))} {l.Limit.ToString("0.###", System.Globalization.CultureInfo.InvariantCulture)}" + L($"（{Pri(l.Priority)} · 开始时的设置）", $" ({Pri(l.Priority)} · as set at start)") });
         }
         if (e.Pauses is { Count: > 0 } pauses)
         {
             summary.Add(new object?[] { "", "" });
             foreach (var p in pauses)
-                summary.Add(new object?[] { "暂停", $"{Time(p.From)} – {(p.To is { } to ? Time(to) : "没接着跑")}" +
-                    $"（{(p.Manual ? p.By ?? "有人" : "出错自动停下")}{(string.IsNullOrWhiteSpace(p.Reason) ? "" : "：" + p.Reason)}）" });
+                summary.Add(new object?[] { L("暂停", "Paused"), $"{Time(p.From)} – {(p.To is { } to ? Time(to) : L("没接着跑", "not resumed"))}" +
+                    L($"（{(p.Manual ? p.By ?? "有人" : "出错自动停下")}{(string.IsNullOrWhiteSpace(p.Reason) ? "" : "：" + p.Reason)}）",
+                      $" ({(p.Manual ? p.By ?? "someone" : "auto-paused on error")}{(string.IsNullOrWhiteSpace(p.Reason) ? "" : ": " + p.Reason)})") });
         }
         if (d.Signatures is { Count: > 0 } signs)
         {
             summary.Add(new object?[] { "", "" });
             foreach (var s in signs.OrderBy(x => x.Meaning))
-                summary.Add(new object?[] { s.Meaning == SignatureMeaning.Review ? "审核" : "执行", $"{s.Name} · {Time(s.At)} 签名" });
+                summary.Add(new object?[] { s.Meaning == SignatureMeaning.Review ? L("审核", "Reviewed") : L("执行", "Executed"), $"{s.Name} · {Time(s.At)} {L("签名", "signed")}" });
         }
-        Table("概要", new[] { "这次运行", "" }, summary);
+        Table(L("概要", "Summary"), new[] { L("这次运行", "This run"), "" }, summary);
 
         if (o.Parameters)
-            Table("参数", new[] { "参数", "值" }, e.ParameterOverrides.Count == 0
-                ? new[] { new object?[] { "这次没有覆盖参数", "按流程里写的" } }
+            Table(L("参数", "Parameters"), new[] { L("参数", "Parameter"), L("值", "Value") }, e.ParameterOverrides.Count == 0
+                ? new[] { new object?[] { L("这次没有覆盖参数", "No parameter overrides"), L("按流程里写的", "As written in the flow") } }
                 : e.ParameterOverrides.OrderBy(p => p.Key, StringComparer.Ordinal).Select(p => new object?[] { p.Key, p.Value }));
 
         if (o.Steps)
-            Table("步骤", new[] { "序号", "开始", "结束", "用时 (s)", "步骤", "类型", "设备", "命令", "结果", "第几次", "出错", "设置的参数", "输出" },
+            Table(L("步骤", "Steps"), en ? new[] { "#", "Started", "Ended", "Duration (s)", "Step", "Type", "Device", "Command", "Outcome", "Attempt", "Error", "Inputs", "Outputs" }
+                    : new[] { "序号", "开始", "结束", "用时 (s)", "步骤", "类型", "设备", "命令", "结果", "第几次", "出错", "设置的参数", "输出" },
                 d.Nodes.Select(n => new object?[]
                 {
                     n.Seq, Time(n.StartedAt), Time(n.EndedAt), n.DurationMs is { } ms ? Math.Round(ms / 1000, 3) : null, n.DisplayName, n.NodeType,
-                    n.DeviceName ?? n.DeviceId, n.CommandName, StatusText(n.Status), n.Attempt, n.Error,
-                    n.Inputs is { Count: > 0 } i ? string.Join("；", i.Select(p => $"{p.Key}={p.Value}")) : null,
-                    n.Outputs is { Count: > 0 } op ? string.Join("；", op.Select(p => $"{p.Key}={p.Value}")) : null,
+                    n.DeviceName ?? n.DeviceId, n.CommandName, StatusText(n.Status, en), n.Attempt, n.Error,
+                    n.Inputs is { Count: > 0 } i ? string.Join(L("；", "; "), i.Select(p => $"{p.Key}={p.Value}")) : null,
+                    n.Outputs is { Count: > 0 } op ? string.Join(L("；", "; "), op.Select(p => $"{p.Key}={p.Value}")) : null,
                 }));
 
         if (o.Steps && d.Variables.Count > 0)
-            Table("变量", new[] { "时间", "变量", "值", "类型", "哪一步" },
+            Table(L("变量", "Variables"), en ? new[] { "Time", "Variable", "Value", "Type", "Step" } : new[] { "时间", "变量", "值", "类型", "哪一步" },
                 d.Variables.Select(v => new object?[] { Time(v.At), v.Name, v.Value, v.Type, v.NodeId }));
 
         if (o.Curves && report.Curves.Count > 0)
@@ -175,37 +200,38 @@ public static class ExperimentReport
             // 选的几路读数并排：同一时刻采的放一行（运行期间每路按 2–5 s 一笔，抽稀到最多 600 点）
             var times = report.Curves.SelectMany(c => c.Points.Select(p => p.T)).Distinct().OrderBy(t => t).ToList();
             var maps = report.Curves.Select(c => c.Points.GroupBy(p => p.T).ToDictionary(g => g.Key, g => g.First().V)).ToList();
-            var head = new[] { "时间" }.Concat(report.Curves.Select(c => SeriesLabel(d, c.Tag) + (string.IsNullOrEmpty(c.Unit) ? "" : $" ({c.Unit})"))).ToArray();
-            Table("曲线", head, times.Select(t => new object?[] { Time(t) }.Concat(maps.Select(m => m.TryGetValue(t, out var v) ? (object?)v : null)).ToArray()));
+            var head = new[] { L("时间", "Time") }.Concat(report.Curves.Select(c => SeriesLabel(d, c.Tag) + (string.IsNullOrEmpty(c.Unit) ? "" : $" ({c.Unit})"))).ToArray();
+            Table(L("曲线", "Curves"), head, times.Select(t => new object?[] { Time(t) }.Concat(maps.Select(m => m.TryGetValue(t, out var v) ? (object?)v : null)).ToArray()));
         }
 
         if (o.Alarms)
-            Table("报警", new[] { "报出来", "恢复", "确认", "谁确认的", "级别", "报警", "设备", "值", "限值", "单位", "当时" },
+            Table(L("报警", "Alarms"), en ? new[] { "Raised", "Returned", "Acknowledged", "Acknowledged by", "Priority", "Alarm", "Device", "Value", "Limit", "Unit", "Context" }
+                    : new[] { "报出来", "恢复", "确认", "谁确认的", "级别", "报警", "设备", "值", "限值", "单位", "当时" },
                 d.Alarms.Count == 0
-                    ? new[] { new object?[] { "这次没有报警" } }
+                    ? new[] { new object?[] { L("这次没有报警", "No alarms in this run") } }
                     : d.Alarms.Select(a => new object?[]
                     {
-                        Time(a.RaisedAt), Time(a.ReturnedAt), Time(a.AckedAt), a.AckedBy, a.Priority switch { AlarmPriority.Critical => "严重", AlarmPriority.Warning => "警告", _ => "提示" },
+                        Time(a.RaisedAt), Time(a.ReturnedAt), Time(a.AckedAt), a.AckedBy, Pri(a.Priority),
                         a.Title, a.DeviceName, a.Value, a.Limit, a.Unit, a.Context,
                     }));
 
         if (o.Operations || o.Audit)
-            Table(o.Audit ? "操作和审计" : "操作记录", o.Audit
-                    ? new[] { "时间", "谁", "在哪", "做了什么", "对什么", "原因", "改了什么", "签名", "结果", "指纹" }
-                    : new[] { "时间", "谁", "在哪", "做了什么", "对什么", "原因", "改了什么", "签名", "结果" },
+            Table(o.Audit ? L("操作和审计", "Operations and audit") : L("操作记录", "Operations"),
+                (en ? new[] { "Time", "Who", "Where", "Action", "Target", "Reason", "Change", "Signature", "Result", "Hash" }
+                    : new[] { "时间", "谁", "在哪", "做了什么", "对什么", "原因", "改了什么", "签名", "结果", "指纹" }).Take(o.Audit ? 10 : 9).ToArray(),
                 report.Operations.Select(a =>
                 {
                     var row = new List<object?>
                     {
                         Time(a.At), a.User.Name, a.Terminal, a.Action, a.Target, a.Reason, a.Change,
-                        a.Signature is { } s ? $"{s.Signer} · {AuditLog.MeaningText(s.Meaning)}" : null, a.Result,
+                        a.Signature is { } s ? $"{s.Signer} · {(en ? s.Meaning switch { SignatureMeaning.Review => "Reviewed", SignatureMeaning.Approve => "Approved", _ => "Executed" } : AuditLog.MeaningText(s.Meaning))}" : null, a.Result,
                     };
                     if (o.Audit) row.Add(a.Hash);
                     return row.ToArray();
                 }));
 
         if (o.RawData)
-            Table("原始数据", new[] { "时间", "设备", "读数", "值", "单位" },
+            Table(L("原始数据", "Raw data"), en ? new[] { "Time", "Device", "Reading", "Value", "Unit" } : new[] { "时间", "设备", "读数", "值", "单位" },
                 rawData.SelectMany(c => c.Points.Select(p => new object?[]
                 {
                     Time(p.T), DeviceOf(d, c.Tag), SeriesLabel(d, c.Tag), p.V, c.Unit,
