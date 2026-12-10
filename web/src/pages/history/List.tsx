@@ -218,8 +218,19 @@ export function RunList({ items, selected, onSelect, now }: { items: ExperimentD
           </div>
         </div>
         <div style={css("text-align: right; padding-top: 10px")}>
-          <div className="mono" style={css("font-size: 12px; color: var(--muted)")} title={tt("做了几步")}>{e.totalNodes ? `${e.completedNodes}/${e.totalNodes}` : ""}</div>
-          <div style={css("font-size: 10.5px; color: var(--faint)")}>{e.totalNodes ? tt("步") : ""}</div>
+          {e.results?.length ? (
+            <>
+              <div className="mono" style={css("font-size: 12px; color: var(--text)")} title={e.results.map((r) => `${r.name} ${r.value}${r.unit ? " " + r.unit : ""}`).join(" · ")}>
+                {`${Math.round(e.results[0].value * 100) / 100}${e.results[0].unit ? " " + e.results[0].unit : ""}`}
+              </div>
+              <div style={css("font-size: 10.5px; color: var(--faint)")}>{e.results[0].name}{e.results.length > 1 ? ` +${e.results.length - 1}` : ""}</div>
+            </>
+          ) : (
+            <>
+              <div className="mono" style={css("font-size: 12px; color: var(--muted)")} title={tt("做了几步")}>{e.totalNodes ? `${e.completedNodes}/${e.totalNodes}` : ""}</div>
+              <div style={css("font-size: 10.5px; color: var(--faint)")}>{e.totalNodes ? tt("步") : ""}</div>
+            </>
+          )}
         </div>
       </button>,
     );

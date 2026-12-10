@@ -248,6 +248,19 @@ public sealed class HistoryStore
             INDEX idx_experiment_id (experiment_id)
         ) DEFAULT CHARSET=utf8mb4
         """,
+        """
+        CREATE TABLE IF NOT EXISTS experiment_results (
+            id BIGINT AUTO_INCREMENT PRIMARY KEY,
+            experiment_id VARCHAR(50) NOT NULL,
+            name VARCHAR(100) NOT NULL,
+            value DOUBLE NOT NULL,
+            unit VARCHAR(20) NULL,
+            source VARCHAR(300) NULL,
+            filled_by VARCHAR(100) NOT NULL,
+            filled_at DATETIME(3) NOT NULL,
+            UNIQUE KEY uq_experiment_result (experiment_id, name)
+        ) DEFAULT CHARSET=utf8mb4
+        """,
     };
 
     private static readonly string[] SqliteTables =
@@ -353,6 +366,19 @@ public sealed class HistoryStore
             note TEXT NOT NULL,
             author TEXT NOT NULL,
             created_at TEXT NOT NULL
+        )
+        """,
+        """
+        CREATE TABLE IF NOT EXISTS experiment_results (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            experiment_id TEXT NOT NULL,
+            name TEXT NOT NULL COLLATE NOCASE,
+            value REAL NOT NULL,
+            unit TEXT NULL,
+            source TEXT NULL,
+            filled_by TEXT NOT NULL,
+            filled_at TEXT NOT NULL,
+            UNIQUE (experiment_id, name)
         )
         """,
     };
@@ -507,6 +533,90 @@ public sealed class HistoryStore
         return new ExperimentNoteDto(id, runId, text, author, at);
     }
 
+    /// <summary>
+    /// 填结果（一个事务）。replaceAll：整组换掉（历史实验里填）；false：只换这几项、别的留着（DOE 填结果时带过来）。
+    /// </summary>
+    public async Task SetResultsAsync(string runId, IReadOnlyList<ExperimentResultInput> results, string by, DateTimeOffset at, bool replaceAll, CancellationToken ct)
+    {
+        // 名字不分大小写（MySQL 的 _ci 本来就不分；SQLite 列上是 NOCASE）；同一个名字只认第一个
+        var rows = results.Where(r => !string.IsNullOrWhiteSpace(r.Name)).Select(r => r with { Name = Cut(r.Name.Trim(), 100)! })
+            .GroupBy(r => r.Name, StringComparer.OrdinalIgnoreCase).Select(g => g.First()).ToList();
+        await using var c = await OpenAsync(ct).ConfigureAwait(false);
+        await using var tx = await c.BeginTransactionAsync(ct).ConfigureAwait(false);
+        var old = (await ResultsAsync(c, new[] { runId }, ct, tx).ConfigureAwait(false)).GetValueOrDefault(runId) ?? new List<ExperimentResultDto>();
+        if (replaceAll)
+            foreach (var o in old.Where(o => rows.All(r => !string.Equals(r.Name, o.Name, StringComparison.OrdinalIgnoreCase))))
+            {
+                await using var del = Command(c, tx, "DELETE FROM experiment_results WHERE experiment_id=@id AND name=@n", ("@id", runId), ("@n", o.Name));
+                await del.ExecuteNonQueryAsync(ct).ConfigureAwait(false);
+            }
+        foreach (var r in rows)
+        {
+            var was = old.FirstOrDefault(o => string.Equals(o.Name, r.Name, StringComparison.OrdinalIgnoreCase));
+            if (r.Value is not { } v)
+            {
+                // 没有数：去掉这一项
+                if (was == null) continue;
+                await using var del = Command(c, tx, "DELETE FROM experiment_results WHERE experiment_id=@id AND name=@n", ("@id", runId), ("@n", was.Name));
+                await del.ExecuteNonQueryAsync(ct).ConfigureAwait(false);
+                continue;
+            }
+            var unit = Cut(r.Unit, 20);
+            var source = Cut(r.Source, 300);
+            // 没改的那一项：谁、什么时候填的照旧
+            if (was != null && was.Value.Equals(v) && was.Unit == unit && was.Source == source && was.Name == r.Name) continue;
+            // 先改，没有再加（不先删：MySQL 上删一行没有的会锁一段，两边同时存容易死锁）
+            int n;
+            await using (var up = Command(c, tx, "UPDATE experiment_results SET name=@n, value=@v, unit=@u, source=@s, filled_by=@b, filled_at=@t WHERE experiment_id=@id AND name=@old",
+                             ("@id", runId), ("@old", was?.Name ?? r.Name), ("@n", r.Name), ("@v", v), ("@u", unit), ("@s", source), ("@b", Cut(by, 100)), ("@t", T(at))))
+                n = await up.ExecuteNonQueryAsync(ct).ConfigureAwait(false);
+            if (n > 0) continue;
+            await using var ins = Command(c, tx, "INSERT INTO experiment_results (experiment_id, name, value, unit, source, filled_by, filled_at) VALUES (@id, @n, @v, @u, @s, @b, @t)",
+                ("@id", runId), ("@n", r.Name), ("@v", v), ("@u", unit), ("@s", source), ("@b", Cut(by, 100)), ("@t", T(at)));
+            await ins.ExecuteNonQueryAsync(ct).ConfigureAwait(false);
+        }
+        await tx.CommitAsync(ct).ConfigureAwait(false);
+    }
+
+    /// <summary>一次运行的结果（运行记录还没写进库时也能读：结果是直接写的）。</summary>
+    public async Task<IReadOnlyList<ExperimentResultDto>> ResultsOfAsync(string runId, CancellationToken ct)
+    {
+        await using var c = await OpenAsync(ct).ConfigureAwait(false);
+        return (await ResultsAsync(c, new[] { runId }, ct).ConfigureAwait(false)).GetValueOrDefault(runId) ?? new List<ExperimentResultDto>();
+    }
+
+    /// <summary>这个流程以前填过的结果名（最多 20 个，常用的在前）。</summary>
+    public async Task<IReadOnlyList<ResultNameDto>> ResultNamesAsync(string? flowName, CancellationToken ct)
+    {
+        await using var c = await OpenAsync(ct).ConfigureAwait(false);
+        var list = new List<ResultNameDto>();
+        var sql = "SELECT r.name, MAX(r.unit), COUNT(*) FROM experiment_results r" +
+                  (string.IsNullOrWhiteSpace(flowName) ? "" : " JOIN experiment_records e ON e.experiment_id = r.experiment_id WHERE e.flow_name = @f") +
+                  " GROUP BY r.name ORDER BY COUNT(*) DESC, r.name LIMIT 20";
+        await using var cmd = Command(c, null, sql, ("@f", flowName));
+        await using var rd = await cmd.ExecuteReaderAsync(ct).ConfigureAwait(false);
+        while (await rd.ReadAsync(ct).ConfigureAwait(false))
+            list.Add(new ResultNameDto(rd.GetString(0), Str(rd, 1), Convert.ToInt32(rd.GetValue(2), CultureInfo.InvariantCulture)));
+        return list;
+    }
+
+    private static async Task<Dictionary<string, List<ExperimentResultDto>>> ResultsAsync(DbConnection c, IReadOnlyCollection<string> runIds, CancellationToken ct, DbTransaction? tx = null)
+    {
+        var map = new Dictionary<string, List<ExperimentResultDto>>(StringComparer.Ordinal);
+        if (runIds.Count == 0) return map;
+        var names = runIds.Select((_, i) => "@r" + i).ToList();
+        await using var cmd = Command(c, tx, $"SELECT experiment_id, name, value, unit, source, filled_by, filled_at FROM experiment_results WHERE experiment_id IN ({string.Join(",", names)}) ORDER BY id",
+            runIds.Select((id, i) => ("@r" + i, (object?)id)).ToArray());
+        await using var r = await cmd.ExecuteReaderAsync(ct).ConfigureAwait(false);
+        while (await r.ReadAsync(ct).ConfigureAwait(false))
+        {
+            var id = r.GetString(0);
+            if (!map.TryGetValue(id, out var list)) map[id] = list = new();
+            list.Add(new ExperimentResultDto(r.GetString(1), Convert.ToDouble(r.GetValue(2), CultureInfo.InvariantCulture), Str(r, 3), Str(r, 4), r.GetString(5), ReadTime(r, 6)!.Value));
+        }
+        return map;
+    }
+
     // ================= 查 =================
 
     public sealed record Query(DateTimeOffset? From = null, DateTimeOffset? To = null, string? Flow = null, string? State = null, string? Who = null, string? Q = null);
@@ -557,6 +667,8 @@ public sealed class HistoryStore
         await using (var cmd = Command(c, null, $"SELECT {RunColumns} FROM experiment_records{w} ORDER BY start_time DESC, id DESC LIMIT @limit OFFSET @offset", args.ToArray()))
         await using (var r = await cmd.ExecuteReaderAsync(ct).ConfigureAwait(false))
             while (await r.ReadAsync(ct).ConfigureAwait(false)) items.Add(ReadRun(r));
+        var results = await ResultsAsync(c, items.Select(i => i.RunId).ToList(), ct).ConfigureAwait(false);
+        items = items.Select(i => results.TryGetValue(i.RunId, out var rs) ? i with { Results = rs } : i).ToList();
         return new ExperimentPageDto(total, offset, limit, items);
     }
 
@@ -595,9 +707,15 @@ public sealed class HistoryStore
 
     private static async Task<ExperimentDto?> GetRunAsync(DbConnection c, string runId, CancellationToken ct)
     {
-        await using var cmd = Command(c, null, $"SELECT {RunColumns} FROM experiment_records WHERE experiment_id=@id", ("@id", runId));
-        await using var r = await cmd.ExecuteReaderAsync(ct).ConfigureAwait(false);
-        return await r.ReadAsync(ct).ConfigureAwait(false) ? ReadRun(r) : null;
+        ExperimentDto run;
+        await using (var cmd = Command(c, null, $"SELECT {RunColumns} FROM experiment_records WHERE experiment_id=@id", ("@id", runId)))
+        await using (var r = await cmd.ExecuteReaderAsync(ct).ConfigureAwait(false))
+        {
+            if (!await r.ReadAsync(ct).ConfigureAwait(false)) return null;
+            run = ReadRun(r);
+        }
+        var results = await ResultsAsync(c, new[] { runId }, ct).ConfigureAwait(false);
+        return results.TryGetValue(runId, out var rs) ? run with { Results = rs } : run;
     }
 
     /// <summary>一次运行的全部记录（不含读数本身，读数按需用 SeriesAsync 取）。没有这次运行返回 null。</summary>

@@ -59,6 +59,19 @@ public class ResultFileReaderTests
     }
 
     [Fact]
+    public void History_has_no_trial_number()
+    {
+        var tsv = "样品名\t收率\nA-1\t70\nA-2\t75\n";
+        var r = ResultFileReader.Read("x.txt", Encoding.UTF8.GetBytes(tsv), new[] { "收率" }, null);
+        Assert.Empty(r.Found);
+        Assert.Equal(2, r.Samples.Count);
+        Assert.Contains("点一下选", r.Warn);
+        r = ResultFileReader.Read("x.csv", Encoding.UTF8.GetBytes("Sample Name,DOE-07\nYield,80\n"), new[] { "收率" }, null);
+        Assert.Null(r.Warn);                                    // 历史实验里不比第几次
+        Assert.Equal(80, r.Found.Single().Value);
+    }
+
+    [Fact]
     public void Review_cases()
     {
         // 峰表里的「含量」不当结果填；没有样品名列的表不按行号对

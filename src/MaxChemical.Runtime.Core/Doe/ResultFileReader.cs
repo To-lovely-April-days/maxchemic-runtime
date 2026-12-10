@@ -35,7 +35,8 @@ public static class ResultFileReader
     private static readonly string[] AreaKeys = { "area", "面积", "峰面积" };
     private static readonly HashSet<string> TotalRows = new() { "total", "totals", "sum", "合计", "总计", "总和" };
 
-    public static ResultFileDto Read(string fileName, byte[] bytes, IReadOnlyList<string> targets, int trialNo)
+    /// <param name="trialNo">DOE 的第几次（按样品名对上）；历史实验里是 null：好几个样品时都让人点。</param>
+    public static ResultFileDto Read(string fileName, byte[] bytes, IReadOnlyList<string> targets, int? trialNo)
     {
         var (text, enc) = Decode(bytes);
         var (rows, sep) = Split(text);
@@ -113,7 +114,8 @@ public static class ResultFileReader
                 else if (list.Count > 1 && sampleCol >= 0)
                 {
                     samples.AddRange(list.Take(100).Select(x => new ResultSampleDto(x.Name.Length > 0 ? Cut(x.Name, 60) : $"第 {x.Line + 1} 行（没写样品名）", x.Values)));
-                    var hits = list.Take(100).Select((x, k) => (x, k)).Where(x => x.x.Name.Length > 0 && TrialNumber(x.x.Name) == trialNo).ToList();
+                    var hits = trialNo == null ? new List<((int Line, string Name, Dictionary<string, double> Values) x, int k)>()
+                        : list.Take(100).Select((x, k) => (x, k)).Where(x => x.x.Name.Length > 0 && TrialNumber(x.x.Name) == trialNo).ToList();
                     if (hits.Count == 1)
                     {
                         matched = hits[0].k;
@@ -122,7 +124,7 @@ public static class ResultFileReader
                     }
                 }
                 else if (list.Count > 1)
-                    warn = $"表里有 {list.Count} 行结果，但没有样品名那一列，认不出哪一行是第 {trialNo} 次：照着手填";
+                    warn = $"表里有 {list.Count} 行结果，但没有样品名那一列，认不出哪一行是{(trialNo is { } tn ? $"第 {tn} 次" : "这一次")}：照着手填";
             }
             if (isPeakTable && peaks.Count == 0)
             {
@@ -143,8 +145,8 @@ public static class ResultFileReader
         // 表里认出来的样品名比前面「样品名, xx」那一行可信
         sample = tableSample ?? sample;
         if (samples.Count > 1 && matched == null)
-            warn = $"表里有 {samples.Count} 个样品，从样品名认不出哪个是第 {trialNo} 次：点一下选一个";
-        else if (warn == null && sample != null && samples.Count <= 1 && TrialNumber(sample) is { } n && n != trialNo)
+            warn = trialNo is { } tno ? $"表里有 {samples.Count} 个样品，从样品名认不出哪个是第 {tno} 次：点一下选一个" : $"表里有 {samples.Count} 个样品：点一下选这一次是哪个";
+        else if (warn == null && trialNo != null && sample != null && samples.Count <= 1 && TrialNumber(sample) is { } n && n != trialNo)
             warn = $"文件里的样品是「{Cut(sample, 40)}」，看着像第 {n} 次，不是第 {trialNo} 次：确认一下是不是拖错了文件";
         string? why = null;
         if (found.Count == 0 && samples.Count == 0)

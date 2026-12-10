@@ -1,5 +1,6 @@
 using System.Globalization;
 using MaxChemical.Contracts;
+using MaxChemical.Runtime.Core.Doe;
 using MaxChemical.Runtime.Core.Audit;
 using MaxChemical.Runtime.Core.Flows;
 using MaxChemical.Runtime.Core.History;
@@ -24,7 +25,7 @@ public static class HistoryEndpoints
             Db(writer, async () =>
             {
                 var page = await writer.Store.ListAsync(new HistoryStore.Query(from, to, flow, state, who, q), offset ?? 0, limit ?? 50, ct);
-                return Results.Ok(page with { Items = page.Items.Select(e => recorder.Fix(recorder.Live(e.RunId) ?? e)).ToList() });
+                return Results.Ok(page with { Items = page.Items.Select(e => recorder.Fix(recorder.Live(e.RunId) ?? e) with { Results = e.Results }).ToList() });
             }));
 
         api.MapGet("/experiments/facets", (HistoryWriter writer, CancellationToken ct) =>
@@ -32,6 +33,67 @@ public static class HistoryEndpoints
 
         api.MapGet("/experiments/{id}", (string id, HistoryWriter writer, HistoryRecorder recorder, AuditLog audit, CancellationToken ct) =>
             Db(writer, async () => await Detail(id, writer, recorder, ct) is { } d ? Results.Ok(d) : Missing(id)));
+
+        // 结果（收率、纯度……）：运行结束以后填，可以改；整组换掉
+        api.MapPost("/experiments/{id}/results", (string id, SaveExperimentResultsRequest body, HttpContext http, HistoryWriter writer, HistoryRecorder recorder, TimeProvider time, CancellationToken ct) =>
+            Db(writer, async () =>
+            {
+                var list = body.Results ?? Array.Empty<ExperimentResultInput>();
+                if (list.Count > 20) return Problem(400, "一次最多 20 项结果");
+                var clean = new List<ExperimentResultInput>();
+                foreach (var r in list)
+                {
+                    var name = r.Name?.Trim() ?? "";
+                    if (name.Length == 0) return Problem(400, "有一项没写名字");
+                    if (name.Length > 40) return Problem(400, $"「{name[..20]}…」名字太长了（最多 40 字）");
+                    if (clean.Any(x => string.Equals(x.Name, name, StringComparison.OrdinalIgnoreCase))) return Problem(400, $"「{name}」写了两遍");
+                    if (r.Value is { } v && !double.IsFinite(v)) return Problem(400, $"「{name}」要是数");
+                    var unit = string.IsNullOrWhiteSpace(r.Unit) ? null : r.Unit.Trim();
+                    if (unit is { Length: > 20 }) return Problem(400, $"「{name}」的单位太长了");
+                    var source = string.IsNullOrWhiteSpace(r.Source) ? null : r.Source.Trim();
+                    clean.Add(new ExperimentResultInput(name, r.Value, unit, source is { Length: > 300 } ? source[..300] : source));
+                }
+                var e = recorder.Live(id) ?? await writer.Store.GetAsync(id, ct);
+                if (e == null) return Missing(id);
+                e = recorder.Fix(e);
+                if (e.State is not (nameof(FlowRunState.Completed) or nameof(FlowRunState.Stopped) or nameof(FlowRunState.Error) or "Interrupted" or "Unknown"))
+                    return Problem(409, "这次运行还没结束，结束以后再填结果");
+                var who = http.AuthSession()?.DisplayName ?? "?";
+                var before = await writer.Store.ResultsOfAsync(id, ct);
+                await writer.Store.SetResultsAsync(id, clean, who, time.GetLocalNow(), replaceAll: true, ct);
+                http.Target($"{e.FlowName} · {e.RunId}");
+                // 审计里写改之前是多少（结果能改，原来的数要留得住）
+                static string V(double? v, string? u) => v is { } x ? x.ToString("0.###", CultureInfo.InvariantCulture) + (u != null ? " " + u : "") : "—";
+                var changes = new List<string>();
+                foreach (var r in clean.Where(r => r.Value != null))
+                {
+                    var was = before.FirstOrDefault(b => string.Equals(b.Name, r.Name, StringComparison.OrdinalIgnoreCase));
+                    if (was == null) changes.Add($"{r.Name} {V(r.Value, r.Unit)}");
+                    else if (!was.Value.Equals(r.Value) || was.Unit != r.Unit) changes.Add($"{r.Name} {V(was.Value, was.Unit)} → {V(r.Value, r.Unit)}");
+                }
+                foreach (var b in before.Where(b => clean.All(r => r.Value == null || !string.Equals(r.Name, b.Name, StringComparison.OrdinalIgnoreCase))))
+                    changes.Add($"去掉 {b.Name}（原来 {V(b.Value, b.Unit)}）");
+                http.Change(changes.Count == 0 ? "没改" : string.Join("，", changes));
+                return await Detail(id, writer, recorder, ct) is { } d ? Results.Ok(d) : Missing(id);
+            }));
+
+        api.MapGet("/experiments/result-names", (string? flow, HistoryWriter writer, CancellationToken ct) =>
+            Db(writer, async () => Results.Ok(await writer.Store.ResultNamesAsync(flow, ct))));
+
+        // 填结果时拖进来的分析仪文件：只读，按要认的几项找
+        api.MapPost("/experiments/{id}/read-file", (string id, ReadResultFileRequest body, HttpContext http) =>
+        {
+            byte[] bytes;
+            try { bytes = Convert.FromBase64String(body.Base64 ?? ""); }
+            catch (FormatException) { return Problem(400, "文件没传对"); }
+            if (bytes.Length == 0) return Problem(400, "文件是空的");
+            if (bytes.Length > ResultFileReader.MaxBytes) return Problem(400, "文件太大了（最大 2 MB）：导出结果表就行，不要原始数据");
+            if (bytes.Take(4096).Count(b => b == 0) > 64 && !(bytes.Length >= 2 && ((bytes[0] == 0xFF && bytes[1] == 0xFE) || (bytes[0] == 0xFE && bytes[1] == 0xFF))))
+                return Problem(400, "这不是文字文件（像是仪器的原始数据）：在工作站软件里导出成 CSV 再拖进来");
+            var targets = (body.Targets ?? Array.Empty<string>()).Where(t => t != null).Select(t => t.Trim()).Where(t => t.Length is > 0 and <= 40).Distinct().Take(20).ToList();
+            if (targets.Count == 0) return Problem(400, "先写要填哪几项（比如收率、纯度），再拖文件");
+            return Results.Ok(ResultFileReader.Read(body.FileName ?? "", bytes, targets, null));
+        });
 
         // 这次运行相关的操作（审计里对象写着这个运行编号的，含系统自己做的）
         api.MapGet("/experiments/{id}/operations", (string id, HistoryWriter writer, HistoryRecorder recorder, AuditLog audit, CancellationToken ct) =>
@@ -143,9 +205,16 @@ public static class HistoryEndpoints
         if (d == null && live == null) return null;
         // 内存里的更新（库里可能还在队列里）：运行概要和步骤用内存的
         var nodes = live != null ? await recorder.NodesAsync(id, ct) : d!.Nodes;
-        d ??= new ExperimentDetailDto(live!, Array.Empty<ExperimentDeviceDto>(), nodes, Array.Empty<VariableRecordDto>(),
-            Array.Empty<ExperimentAlarmDto>(), Array.Empty<ExperimentNoteDto>(), Array.Empty<SeriesInfoDto>(), true);
-        return d with { Experiment = recorder.Fix(live ?? d.Experiment), Nodes = nodes, Pending = writer.HasPending };
+        if (d == null)
+        {
+            // 运行记录还没写进库（刚结束、还在队列里）：结果是直接写的，单独读
+            IReadOnlyList<ExperimentResultDto>? results = null;
+            try { var rs = await writer.Store.ResultsOfAsync(id, ct); results = rs.Count > 0 ? rs : null; }
+            catch (Exception ex) when (ex is System.Data.Common.DbException or InvalidOperationException or TimeoutException or IOException) { }
+            d = new ExperimentDetailDto(live! with { Results = results }, Array.Empty<ExperimentDeviceDto>(), nodes, Array.Empty<VariableRecordDto>(),
+                Array.Empty<ExperimentAlarmDto>(), Array.Empty<ExperimentNoteDto>(), Array.Empty<SeriesInfoDto>(), true);
+        }
+        return d with { Experiment = recorder.Fix(live ?? d.Experiment) with { Results = d.Experiment.Results }, Nodes = nodes, Pending = writer.HasPending };
     }
 
     private static IReadOnlyList<AuditEntryDto> Operations(AuditLog audit, ExperimentDto e)

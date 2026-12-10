@@ -28,7 +28,20 @@ public sealed record ExperimentDto(
     // 运行时用的参数覆盖（DOE 注入的）
     IReadOnlyDictionary<string, string> ParameterOverrides,
     // 是从检查点恢复的
-    bool Recovered);
+    bool Recovered,
+    // 收率、纯度这类结果（人填的，或 DOE 填结果时带过来的）；没有就是空的
+    IReadOnlyList<ExperimentResultDto>? Results = null);
+
+/// <summary>一项结果：名字（收率）、数、单位、从哪来的（「手填」「从文件 a.csv 第 8 行」「DOE「x」第 3 次」）、谁什么时候填的。</summary>
+public sealed record ExperimentResultDto(string Name, double Value, string? Unit, string? Source, string FilledBy, DateTimeOffset FilledAt);
+
+public sealed record ExperimentResultInput(string Name, double? Value, string? Unit, string? Source);
+
+/// <summary>填这一次的结果：整组换掉（没写的项去掉）。</summary>
+public sealed record SaveExperimentResultsRequest(IReadOnlyList<ExperimentResultInput> Results);
+
+/// <summary>这个流程以前填过的结果名（填的时候点一下就加上）。</summary>
+public sealed record ResultNameDto(string Name, string? Unit, int Times);
 
 public sealed record ExperimentPageDto(int Total, int Offset, int Limit, IReadOnlyList<ExperimentDto> Items);
 

@@ -199,7 +199,11 @@ export type ExperimentDto = {
   runId: string; flowName: string; projectId: string | null; projectName: string | null; flowVersion: string | null; state: ExperimentState;
   simulation: boolean; startedAt: string; endedAt: string | null; durationSeconds: number | null; totalNodes: number; completedNodes: number;
   message: string | null; error: string | null; startedBy: string | null; terminal: string | null; parameterOverrides: Record<string, string>; recovered: boolean;
+  results?: ExperimentResultDto[] | null;
 };
+export type ExperimentResultDto = { name: string; value: number; unit: string | null; source: string | null; filledBy: string; filledAt: string };
+export type ExperimentResultInput = { name: string; value: number | null; unit: string | null; source: string | null };
+export type ResultNameDto = { name: string; unit: string | null; times: number };
 export type ExperimentPageDto = { total: number; offset: number; limit: number; items: ExperimentDto[] };
 export type ExperimentFacetsDto = { flows: string[]; people: string[]; first: string | null; total: number };
 export type NodeRecordDto = {

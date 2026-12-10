@@ -109,6 +109,32 @@ public class HistoryTests
         var facets = await rig.Writer.Store.FacetsAsync(CancellationToken.None);
         Assert.Equal(new[] { "张伟" }, facets.People);
 
+        // 结果：整组换掉；只换几项的（DOE 带过来的）不动别的；列表、详情都带着；没有数的项去掉
+        var st = rig.Writer.Store;
+        await st.SetResultsAsync(run.RunId, new[] { new ExperimentResultInput("收率", 82.3, "%", "手填"), new ExperimentResultInput("纯度", 98.1, "%", "从文件 a.csv 第 8 行") }, "王磊", h.Time.GetLocalNow(), replaceAll: true, CancellationToken.None);
+        await st.SetResultsAsync(run.RunId, new[] { new ExperimentResultInput("收率", 80.0, "%", "DOE「x」第 1 次"), new ExperimentResultInput("选择性", null, "%", "DOE「x」第 1 次") }, "李娜", h.Time.GetLocalNow(), replaceAll: false, CancellationToken.None);
+        var rs = (await st.GetAsync(run.RunId, CancellationToken.None))!.Results!;
+        Assert.Equal(80.0, rs.Single(x => x.Name == "收率").Value);
+        Assert.Equal("李娜", rs.Single(x => x.Name == "收率").FilledBy);
+        Assert.Equal(98.1, rs.Single(x => x.Name == "纯度").Value);
+        Assert.DoesNotContain(rs, x => x.Name == "选择性");
+        Assert.Equal(2, (await st.ListAsync(new HistoryStore.Query(), 0, 10, CancellationToken.None)).Items.Single().Results!.Count);
+        Assert.Equal(2, (await st.DetailAsync(run.RunId, CancellationToken.None))!.Experiment.Results!.Count);
+        // 整组再存一遍、只改了纯度：收率还是李娜填的；名字大小写不同算同一项
+        await st.SetResultsAsync(run.RunId, new[] { new ExperimentResultInput("收率", 80.0, "%", "DOE「x」第 1 次"), new ExperimentResultInput("纯度", 97.0, "%", "手填") }, "王磊", h.Time.GetLocalNow(), replaceAll: true, CancellationToken.None);
+        rs = (await st.GetAsync(run.RunId, CancellationToken.None))!.Results!;
+        Assert.Equal("李娜", rs.Single(x => x.Name == "收率").FilledBy);
+        Assert.Equal("王磊", rs.Single(x => x.Name == "纯度").FilledBy);
+        await st.SetResultsAsync(run.RunId, new[] { new ExperimentResultInput("Yield", 1, null, null) }, "王磊", h.Time.GetLocalNow(), replaceAll: false, CancellationToken.None);
+        await st.SetResultsAsync(run.RunId, new[] { new ExperimentResultInput("yield", 2, null, null) }, "王磊", h.Time.GetLocalNow(), replaceAll: false, CancellationToken.None);
+        rs = (await st.GetAsync(run.RunId, CancellationToken.None))!.Results!;
+        Assert.Equal(2, rs.Single(x => x.Name.Equals("yield", StringComparison.OrdinalIgnoreCase)).Value);
+        await st.SetResultsAsync(run.RunId, new[] { new ExperimentResultInput("yield", null, null, null) }, "王磊", h.Time.GetLocalNow(), replaceAll: false, CancellationToken.None);
+        var names = await st.ResultNamesAsync(run.FlowName, CancellationToken.None);
+        Assert.Equal(new[] { "收率", "纯度" }.OrderBy(x => x), names.Select(n => n.Name).OrderBy(x => x));
+        await st.SetResultsAsync(run.RunId, Array.Empty<ExperimentResultInput>(), "王磊", h.Time.GetLocalNow(), replaceAll: true, CancellationToken.None);
+        Assert.Null((await st.GetAsync(run.RunId, CancellationToken.None))!.Results);
+
         // 运行页刷新：新的记录器（内存里没有）从库里读出每一步最后的状态
         var latest = await rig.NewRecorder().LatestAsync(run.RunId, CancellationToken.None);
         Assert.Equal(NodeRunStatus.Succeeded, latest["tick"].Status);

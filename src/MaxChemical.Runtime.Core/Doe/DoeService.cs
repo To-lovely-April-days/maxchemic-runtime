@@ -37,6 +37,7 @@ public sealed class DoeService : BackgroundService
     private readonly FlowReviewStore _reviews;
     private readonly DevicePluginCatalog? _catalog;
     private readonly HistoryWriter _history;
+    private readonly SemaphoreSlim _historyGate = new(1, 1);
     private readonly HistoryRecorder _recorder;
     private readonly RunQueueService _queue;
     private readonly AlarmService _alarms;
@@ -433,6 +434,7 @@ public sealed class DoeService : BackgroundService
     public DoeDto Fill(string id, int no, FillDoeTrialRequest r, string by)
     {
         DoeDto d;
+        (string RunId, List<ExperimentResultInput> Rows)? toHistory = null;
         lock (_gate)
         {
             EnsureLoaded();
@@ -459,6 +461,33 @@ public sealed class DoeService : BackgroundService
             // 填完了：之前排着的模型建议按新结果重算
             if (r.Submit) d = d with { Trials = d.Trials.Where(x => !(x.Status == "Planned" && x.Source == "model")).ToList() };
             Commit(d);
+            // 提交了：结果也记到这一次运行的记录上（历史实验里看得到）；只换 DOE 这几项，人在历史实验里另外填的留着
+            if (r.Submit && nt.RunId is { } runId)
+            {
+                var src = $"DOE「{d.Name}」第 {no} 次";
+                // 只带有数的（空着的不能把人在历史实验里填的删掉）；名字太长的历史实验里放不下，不带
+                var rows = new List<ExperimentResultInput> { new(d.Objective.Name, nt.Result, d.Objective.Unit, src) };
+                rows.AddRange(d.Metrics.Where(m => metrics.GetValueOrDefault(m.Name) != null).Select(m => new ExperimentResultInput(m.Name, metrics[m.Name], m.Unit, src)));
+                rows = rows.Where(x => x.Value != null && x.Name.Trim().Length is > 0 and <= 40).GroupBy(x => x.Name.Trim(), StringComparer.OrdinalIgnoreCase).Select(g => g.First()).ToList();
+                if (rows.Count > 0) toHistory = (runId, rows);
+            }
+        }
+        if (toHistory is { } th)
+        {
+            var at = _time.GetLocalNow();
+            _ = Task.Run(async () =>
+            {
+                // 一个一个写（两次很快的提交按先后落库）；库连不上、碰上锁再试两次
+                await _historyGate.WaitAsync().ConfigureAwait(false);
+                try
+                {
+                    for (var i = 0; ; i++)
+                        try { await _history.Store.SetResultsAsync(th.RunId, th.Rows, by, at, replaceAll: false, CancellationToken.None).ConfigureAwait(false); return; }
+                        catch (Exception ex) when (i < 2) { _logger.LogInformation(ex, "DOE 的结果记到运行记录 {RunId} 上没成，等一会儿再试", th.RunId); await Task.Delay(TimeSpan.FromSeconds(i == 0 ? 3 : 20)).ConfigureAwait(false); }
+                        catch (Exception ex) { _logger.LogWarning(ex, "DOE 的结果没记到运行记录 {RunId} 上（DOE 里已经存了，可以在历史实验里手填）", th.RunId); return; }
+                }
+                finally { _historyGate.Release(); }
+            });
         }
         Changed?.Invoke(this, EventArgs.Empty);
         _ = Task.Run(() => TickAsync(CancellationToken.None));

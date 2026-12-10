@@ -1,11 +1,12 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { api } from "../api/rest";
-import type { AuditEntryDto, DeploymentDto, ExperimentDetailDto, ExperimentDto, ExperimentFacetsDto, HistoryStatusDto } from "../api/types";
+import type { AuditEntryDto, DeploymentDto, ExperimentDetailDto, ExperimentDto, ExperimentFacetsDto, HistoryStatusDto, ResultNameDto } from "../api/types";
 import { setRun, useLive } from "../api/live";
 import { css } from "../design/css";
 import { t as tt } from "../i18n";
 import { go, goData, useRouteParam } from "../app/router";
-import { ErrLine, Foot, Head, Modal, Note, TextArea } from "../app/dialog";
+import { ErrLine, Foot, Head, Modal, Note, TextArea, TextBox } from "../app/dialog";
+import { FileDrop } from "./doe/ResultFile";
 import { P, roleWhy, useMe } from "../app/permissions";
 import { Lock, locked, useControl, useNow } from "../app/control";
 import { Filters, RunList, rangeBounds, rangeText, type Range } from "./history/List";
@@ -14,9 +15,9 @@ import { ReportDialog } from "./history/Report";
 import { ENDED, paramName } from "./history/model";
 
 /**
- * 历史实验（画板 Helm-History / Helm-ReportExport，架构 4.7）：每一次运行都留着——步骤、读数、变量、报警、操作，不能改，只能补备注。
+ * 历史实验（画板 Helm-History / Helm-ReportExport，架构 4.7）：每一次运行都留着——步骤、读数、变量、报警、操作，不能改，只能补备注、填结果。
  * 左边按天列出，右边看一次的概要 / 步骤 / 曲线 / 变量 / 操作记录 / 报警，导出报告（PDF / Excel）。
- * 画板上 Runtime 还没有的：收率等结果、DOE 第几轮、批量导出、数据保留到哪年——不显示或灰着写「还没做」。
+ * 画板上 Runtime 还没有的：DOE 第几轮、批量导出、数据保留到哪年——不显示或灰着写「还没做」。
  */
 
 const PAGE = 100;
@@ -51,7 +52,7 @@ export function History() {
   const [detailErr, setDetailErr] = useState<string | null>(null);
   const [ops, setOps] = useState<AuditEntryDto[] | null>(null);
   const [tab, setTab] = useState<Tab>("summary");
-  const [dialog, setDialog] = useState<"report" | "note" | "rerun" | null>(null);
+  const [dialog, setDialog] = useState<"report" | "note" | "rerun" | "results" | null>(null);
   const [redeployed, setRedeployed] = useState(false);
 
   useEffect(() => { const h = setTimeout(() => setQDebounced(q.trim()), 300); return () => clearTimeout(h); }, [q]);
@@ -185,7 +186,7 @@ export function History() {
             ) : null}
           </div>
           <div style={css("font-size: 11.5px; color: var(--faint); padding-top: 10px; border-top: 1px solid var(--line-soft)")}>
-            {tt(`${rangeText(range)} ${total} 次 · 每一次的步骤、读数、变量、报警和操作都留着，不能改，只能补备注。`)}
+            {tt(`${rangeText(range)} ${total} 次 · 每一次的步骤、读数、变量、报警和操作都留着，不能改，只能补备注、填结果。`)}
           </div>
         </section>
         <section className="card" style={css("flex: 1; min-width: 0; display: flex; flex-direction: column; min-height: 0; overflow: auto")}>
@@ -199,7 +200,7 @@ export function History() {
             <>
               <Header d={detail} actions={<Actions d={detail} ended={ended} onReport={() => setDialog("report")} onRerun={(r) => { setRedeployed(r); setDialog("rerun"); }} />} />
               <Tabs tab={tab} onTab={setTab} d={detail} ops={ops} />
-              {tab === "summary" ? <Summary d={detail} ops={ops} now={now} onTab={setTab} store={store} noteButton={<NoteButton onClick={() => setDialog("note")} />} />
+              {tab === "summary" ? <Summary d={detail} ops={ops} now={now} onTab={setTab} store={store} noteButton={<NoteButton onClick={() => setDialog("note")} />} resultsButton={<ResultsButton d={detail} onClick={() => setDialog("results")} />} />
                 : tab === "steps" ? <Steps d={detail} />
                 : tab === "curves" ? <Curves d={detail} now={now} />
                 : tab === "vars" ? <Vars d={detail} />
@@ -210,6 +211,7 @@ export function History() {
         </section>
       </div>
       {dialog === "report" && detail ? <ReportDialog d={detail} ops={ops} onClose={() => { setDialog(null); if (selected) void loadDetail(selected, true); }} /> : null}
+      {dialog === "results" && detail ? <ResultsDialog d={detail} onClose={() => setDialog(null)} onSaved={(x) => { setDialog(null); setDetail(x); void loadList(); }} /> : null}
       {dialog === "note" && detail ? <NoteDialog d={detail} onClose={() => setDialog(null)} onSaved={() => { setDialog(null); void loadDetail(detail.experiment.runId, true); }} /> : null}
       {dialog === "rerun" && detail ? <RerunDialog d={detail} redeployed={redeployed} onClose={() => setDialog(null)} /> : null}
     </main>
@@ -340,3 +342,104 @@ function RerunDialog({ d, redeployed, onClose }: { d: ExperimentDetailDto; redep
   );
 }
 
+
+function ResultsButton({ d, onClick }: { d: ExperimentDetailDto; onClick: () => void }) {
+  const me = useMe();
+  const ended = ENDED.includes(d.experiment.state);
+  const why = roleWhy(P.HistoryNote, me) ?? (ended ? null : "这次运行还没结束，结束以后再填结果");
+  const has = (d.experiment.results?.length ?? 0) > 0;
+  return (
+    <button type="button" className="link" disabled={!!why} onClick={onClick} {...locked(why)}
+      style={{ ...css("color: var(--text); font-size: 12.5px"), ...(why ? css("opacity: .6") : {}) }}>
+      <span className="ms" aria-hidden="true" style={css("font-size: 15px;")}>{has ? "edit" : "add"}</span>
+      {tt(has ? "改结果" : "填结果")}
+      <Lock on={!!why} />
+    </button>
+  );
+}
+
+const COMMON_RESULTS: ResultNameDto[] = [
+  { name: "收率", unit: "%", times: 0 }, { name: "选择性", unit: "%", times: 0 }, { name: "纯度", unit: "%", times: 0 }, { name: "转化率", unit: "%", times: 0 },
+];
+
+type ResRow = { name: string; value: string; unit: string; source: string | null };
+
+/** 填这一次的结果（收率、纯度……）：手填，或者把 HPLC 导出的 CSV 拖进来；整组存，可以再改。 */
+function ResultsDialog({ d, onClose, onSaved }: { d: ExperimentDetailDto; onClose: () => void; onSaved: (d: ExperimentDetailDto) => void }) {
+  const e = d.experiment;
+  const [rows, setRows] = useState<ResRow[]>(() => (e.results ?? []).map((r) => ({ name: r.name, value: String(r.value), unit: r.unit ?? "", source: r.source })));
+  const [names, setNames] = useState<ResultNameDto[]>([]);
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState<string | null>(null);
+  useEffect(() => { api.experimentResultNames(e.flowName).then(setNames, () => {}); }, [e.flowName]);
+  const offer = [...names, ...COMMON_RESULTS].filter((n, i, all) => all.findIndex((x) => x.name === n.name) === i && !rows.some((r) => r.name.trim() === n.name)).slice(0, 8);
+  const set = (i: number, q: Partial<ResRow>) => setRows((rs) => rs.map((r, k) => (k === i ? { ...r, ...q } : r)));
+  // 只认普通的小数（「82,3」当 82.3；0x1A 这种不算）
+  const num = (s: string) => {
+    const t = s.trim().replace(/^([-+]?\d+),(\d+)$/, "$1.$2");
+    return /^[-+]?(\d+\.?\d*|\.\d+)(e[-+]?\d+)?$/i.test(t) ? Number(t) : NaN;
+  };
+  const bad = rows.some((r) => !r.name.trim() || (r.value.trim() !== "" && !Number.isFinite(num(r.value))))
+    || new Set(rows.map((r) => r.name.trim().toLowerCase())).size !== rows.length;
+  const save = async () => {
+    setBusy(true);
+    setErr(null);
+    try {
+      onSaved(await api.saveExperimentResults(e.runId, rows.filter((r) => r.value.trim() !== "").map((r) => ({
+        name: r.name.trim(), value: num(r.value), unit: r.unit.trim() || null, source: r.source,
+      }))));
+    } catch (x) {
+      setErr(x instanceof Error ? x.message : String(x));
+      setBusy(false);
+    }
+  };
+  const targets = rows.filter((r) => r.name.trim()).map((r) => ({ name: r.name.trim(), unit: r.unit.trim() || null }));
+  return (
+    <Modal label="填结果" width={620} onClose={onClose}>
+      <Head icon="science" title="这一次的结果" sub={tt(`${e.flowName} · ${e.runId}`)} onClose={onClose} />
+      <div style={css("padding: 14px 24px 0")}>
+        <FileDrop targets={targets} disabledWhy={targets.length ? null : "先在下面加上要填哪几项（比如收率、纯度）"}
+          read={(name, b64) => api.readExperimentFile(e.runId, name, b64, targets.map((t) => t.name))}
+          onFill={(vals, from) => setRows((rs) => rs.map((r) => (r.name.trim() in vals ? { ...r, value: vals[r.name.trim()] == null ? "" : String(vals[r.name.trim()]), source: vals[r.name.trim()] == null ? null : from[r.name.trim()] ?? r.source } : r)))} />
+        <div style={css("margin-top: 12px")}>
+          {rows.map((r, i) => {
+            const v = num(r.value);
+            const pctBad = r.unit.trim() === "%" && Number.isFinite(v) && (v > 100 || v < 0);
+            return (
+              <div key={i} style={css("display: grid; grid-template-columns: 1fr 120px 70px 28px; gap: 8px; align-items: center; padding: 4px 0")}>
+                <TextBox value={r.name} onChange={(x) => set(i, { name: x })} label="名字" placeholder="比如：收率" height={34} bad={!r.name.trim()} />
+                <TextBox value={r.value} onChange={(x) => set(i, { value: x, source: null })} label={`${r.name || "结果"}的数`} mono height={34} bad={(r.value.trim() !== "" && !Number.isFinite(v)) || pctBad} />
+                <TextBox value={r.unit} onChange={(x) => set(i, { unit: x })} label="单位" placeholder="%" height={34} />
+                <button type="button" className="link" aria-label={tt("去掉这一项")} style={css("color: var(--muted)")} onClick={() => setRows((rs) => rs.filter((_, k) => k !== i))}>
+                  <span className="ms" aria-hidden="true" style={css("font-size: 18px")}>{"close"}</span>
+                </button>
+                {r.source || pctBad ? (
+                  <div style={{ ...css("grid-column: 1 / -1; font-size: 11.5px; margin-top: -2px"), color: pctBad ? "var(--red)" : "var(--muted)" }}>
+                    {pctBad ? tt("% 的数不能超过 100、不能小于 0，是不是多打了一位？") : tt(r.source!)}
+                  </div>
+                ) : null}
+              </div>
+            );
+          })}
+          {!rows.length ? <div className="muted" style={css("font-size: 12.5px; padding: 6px 0")}>{tt("还没有结果。点下面的名字加一项，或者自己写。")}</div> : null}
+          <div style={css("display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px")}>
+            {offer.map((n) => (
+              <button key={n.name} type="button" onClick={() => setRows((rs) => [...rs, { name: n.name, value: "", unit: n.unit ?? "", source: null }])}
+                style={css("height: 28px; padding: 0 10px; border-radius: 99px; font-size: 12px; box-shadow: inset 0 0 0 1px var(--edge)")}>
+                {`+ ${n.name}${n.unit ? ` (${n.unit})` : ""}`}
+              </button>
+            ))}
+            <button type="button" disabled={rows.length >= 20} onClick={() => setRows((rs) => [...rs, { name: "", value: "", unit: "", source: null }])}
+              style={css("height: 28px; padding: 0 10px; border-radius: 99px; font-size: 12px; box-shadow: inset 0 0 0 1px var(--edge)")}>{tt("+ 别的")}</button>
+          </div>
+        </div>
+        <ErrLine text={err} />
+      </div>
+      <Note>{tt("结果存在这一次的运行记录上，可以再改（改了记进审计）；导出报告里会带上。数空着的那一项不存。")}</Note>
+      <Foot>
+        <button type="button" className="btn line" onClick={onClose}>{tt("不改了")}</button>
+        <button type="button" className="btn primary" style={css("background: var(--text)")} disabled={busy || bad} onClick={() => void save()}>{tt("存好")}</button>
+      </Foot>
+    </Modal>
+  );
+}

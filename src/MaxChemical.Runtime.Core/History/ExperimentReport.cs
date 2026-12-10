@@ -117,6 +117,12 @@ public static class ExperimentReport
             new object?[] { "说明", "报告里的数字直接取自运行记录。校验码对报告内容算出（原始数据页不算在内），导出这件事连同校验码记在审计里，可以到审计里核对。" },
         };
         if (!string.IsNullOrWhiteSpace(o.Watermark)) summary.Insert(0, new object?[] { o.Watermark, "" });
+        if (e.Results is { Count: > 0 } results)
+        {
+            summary.Add(new object?[] { "", "" });
+            foreach (var r in results)
+                summary.Add(new object?[] { "结果 · " + r.Name, $"{r.Value.ToString("0.###", System.Globalization.CultureInfo.InvariantCulture)}{(r.Unit != null ? " " + r.Unit : "")}（{r.Source ?? "手填"} · {r.FilledBy} {Time(r.FilledAt)} 填）" });
+        }
         if (d.Notes.Count > 0)
         {
             summary.Add(new object?[] { "", "" });

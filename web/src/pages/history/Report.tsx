@@ -267,6 +267,7 @@ export function PrintReport({ r }: { r: ReportDto }) {
         <div style={css("flex: 1")}>
           {S("结果")}
           {kv(tt("结果"), tt(stateLook(e.state).text))}
+          {(e.results ?? []).map((x) => kv(x.name, `${Math.round(x.value * 1000) / 1000}${x.unit ? " " + x.unit : ""}（${x.source ?? "手填"} · ${x.filledBy}）`, "r:" + x.name))}
           {kv(tt("做了几步"), `${e.completedNodes} / ${e.totalNodes}`)}
           {kv(tt("说明"), e.message ?? NONE)}
           {e.error ? kv(tt("出错"), e.error) : null}

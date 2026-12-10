@@ -1,6 +1,8 @@
 import { useEffect, useRef, useState } from "react";
 import { api } from "../../api/rest";
 import type { DoeDto, ResultFileDto } from "../../api/types";
+
+export type DropTarget = { name: string; unit: string | null };
 import { css } from "../../design/css";
 import { t as tt } from "../../i18n";
 
@@ -19,31 +21,43 @@ function toBase64(buf: ArrayBuffer): string {
   return btoa(s);
 }
 
-export function ResultFileDrop({ d, no, onFill }: {
-  d: DoeDto;
-  no: number;
-  // 把某一项（目标或另外记的数的名字）填成这个数；null = 清掉（上一个文件 / 样品自动填的）
-  onFill: (values: Record<string, number | null>) => void;
+/** DOE 填结果用：认 DOE 的目标和另外记的数。 */
+export function ResultFileDrop({ d, no, onFill }: { d: DoeDto; no: number; onFill: (values: Record<string, number | null>, sources: Record<string, string>) => void }) {
+  return (
+    <FileDrop targets={[{ name: d.objective.name, unit: d.objective.unit ?? null }, ...d.metrics.map((m) => ({ name: m.name, unit: m.unit ?? null }))]}
+      read={(name, b64) => api.doeReadResultFile(d.id, no, name, b64)} onFill={onFill} />
+  );
+}
+
+/** 拖分析仪文件进来：targets 是要认的几项；read 把文件交给 Runtime 读。 */
+export function FileDrop({ targets: items, read: readFile, onFill, disabledWhy }: {
+  targets: DropTarget[];
+  read: (fileName: string, base64: string) => Promise<ResultFileDto>;
+  // 把某一项填成这个数；null = 清掉（上一个文件 / 样品自动填的）；sources：这个数从文件哪里来的
+  onFill: (values: Record<string, number | null>, sources: Record<string, string>) => void;
+  disabledWhy?: string | null;
 }) {
   const [over, setOver] = useState(false);
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
   const [read, setRead] = useState<ResultFileDto | null>(null);
   const [picked, setPicked] = useState<number | null>(null);
-  const targets = [d.objective.name, ...d.metrics.map((m) => m.name)];
-  const unitOf = (t: string) => ((t === d.objective.name ? d.objective.unit : d.metrics.find((m) => m.name === t)?.unit) ?? "").trim();
-  const [peakTo, setPeakTo] = useState<string>(() => targets.find((t) => /纯度|purity/i.test(t)) ?? targets[0]);
+  const targets = items.map((t) => t.name);
+  const unitOf = (t: string) => (items.find((x) => x.name === t)?.unit ?? "").trim();
+  const [peakPick, setPeakTo] = useState<string | null>(null);
+  // 要认的几项会变（历史实验里一边加一边拖）：选过的那项没了就回到默认（有「纯度」用纯度）
+  const peakTo = peakPick && targets.includes(peakPick) ? peakPick : targets.find((t) => /纯度|purity/i.test(t)) ?? targets[0] ?? "";
   const [peakFilled, setPeakFilled] = useState<string | null>(null);
   const input = useRef<HTMLInputElement>(null);
   // 上一次自动填进去的几项：换文件、换样品时先清掉，免得两个文件的数混在一起
   const auto = useRef<Set<string>>(new Set());
   const seq = useRef(0);
-  const fill = (vals: Record<string, number>, replace: boolean) => {
+  const fill = (vals: Record<string, number>, replace: boolean, from: Record<string, string> = {}) => {
     const out: Record<string, number | null> = {};
     if (replace) auto.current.forEach((k) => { if (!(k in vals)) out[k] = null; });
     Object.assign(out, vals);
     auto.current = replace ? new Set(Object.keys(vals)) : new Set([...auto.current, ...Object.keys(vals)]);
-    onFill(out);
+    onFill(out, from);
   };
   // 拖歪了（落在框外面）浏览器会直接打开这个文件、把软件关掉：这个框在的时候整页都不让它打开
   useEffect(() => {
@@ -54,7 +68,7 @@ export function ResultFileDrop({ d, no, onFill }: {
   }, []);
 
   const take = async (f: File | undefined) => {
-    if (!f || busy) return;
+    if (!f || busy || disabledWhy) return;
     const my = ++seq.current;
     setErr(null);
     setRead(null);
@@ -63,11 +77,11 @@ export function ResultFileDrop({ d, no, onFill }: {
     if (f.size > MAX) { setErr("文件太大了（最大 2 MB）：导出结果表就行"); return; }
     setBusy(true);
     try {
-      const r = await api.doeReadResultFile(d.id, no, f.name, toBase64(await f.arrayBuffer()));
+      const r = await readFile(f.name, toBase64(await f.arrayBuffer()));
       if (my !== seq.current) return;
       setRead(r);
       setPicked(r.matchedSample);
-      fill(Object.fromEntries(r.found.map((x) => [x.target, x.value])), true);
+      fill(Object.fromEntries(r.found.map((x) => [x.target, x.value])), true, Object.fromEntries(r.found.map((x) => [x.target, `从文件 ${r.fileName} ${x.from}`])));
     } catch (e) {
       if (my === seq.current) setErr((e as Error).message);
     } finally {
@@ -77,7 +91,7 @@ export function ResultFileDrop({ d, no, onFill }: {
   const pick = (k: number) => {
     if (!read) return;
     setPicked(k);
-    fill(read.samples[k].values, true);
+    fill(read.samples[k].values, true, Object.fromEntries(Object.keys(read.samples[k].values).map((t) => [t, `从文件 ${read.fileName} 样品「${read.samples[k].name}」`])));
   };
 
   return (
@@ -93,7 +107,7 @@ export function ResultFileDrop({ d, no, onFill }: {
           <span style={css("display: block; color: var(--text-2)")}>{tt(busy ? "在读…" : "把 HPLC 导出的 CSV 拖到这里，能认出来的数会自动填上")}</span>
           <span className="muted" style={css("display: block; font-size: 11.5px")}>{tt("也可以直接在下面手填")}</span>
         </span>
-        <button type="button" className="btn line" style={css("height: 32px")} disabled={busy} onClick={() => input.current?.click()}>{tt("选文件")}</button>
+        <button type="button" className="btn line" style={css("height: 32px")} disabled={busy || !!disabledWhy} title={disabledWhy ? tt(disabledWhy) : undefined} onClick={() => input.current?.click()}>{tt("选文件")}</button>
         <input ref={input} type="file" accept=".csv,.txt,.tsv,text/csv,text/plain" hidden onChange={(e) => { void take(e.target.files?.[0]); e.target.value = ""; }} />
       </div>
       {err ? <div role="alert" style={css("font-size: 12px; color: var(--red); margin-top: 6px")}>{tt(err)}</div> : null}
@@ -141,7 +155,7 @@ export function ResultFileDrop({ d, no, onFill }: {
                   const can = p.areaPct != null;
                   return (
                     <button key={k} type="button" disabled={!can} title={can ? undefined : tt("这个峰没有面积 %")}
-                      onClick={() => { fill({ [peakTo]: p.areaPct! }, false); setPeakFilled(`「${p.name}」${p.areaPct} → ${peakTo}`); }}
+                      onClick={() => { fill({ [peakTo]: p.areaPct! }, false, { [peakTo]: `从文件 ${read.fileName} 峰「${p.name}」面积 %` }); setPeakFilled(`「${p.name}」${p.areaPct} → ${peakTo}`); }}
                       style={css(`display: grid; grid-template-columns: 1fr 70px 80px; gap: 8px; width: 100%; text-align: left; padding: 5px 10px; font-size: 12px; border-bottom: 1px solid var(--line-soft); ${can ? "" : "opacity: .5"}`)}>
                       <span style={css("white-space: nowrap; overflow: hidden; text-overflow: ellipsis")}>{p.name}</span>
                       <span className="mono muted">{p.rt != null ? `${p.rt} min` : "—"}</span>

@@ -221,7 +221,8 @@ public sealed record WriteBackChangeDto(string Key, string Label, string? Step, 
 // ---- 把分析仪导出的 CSV 拖进来（画板 DoeFill）----
 
 /// <summary>填结果时拖进来的文件：文件名和内容（base64，最大 2 MB）。</summary>
-public sealed record ReadResultFileRequest(string FileName, string Base64);
+/// <param name="Targets">历史实验里填结果时：要认哪几项（DOE 里用 DOE 自己的目标和另外记的数，不用传）。</param>
+public sealed record ReadResultFileRequest(string FileName, string Base64, IReadOnlyList<string>? Targets = null);
 
 /// <summary>认出来的一个数：填到哪一项（目标或另外记的数的名字）、多少、从文件哪里来的（「第 12 行「Yield」」）。</summary>
 public sealed record ResultFoundDto(string Target, double Value, string From);

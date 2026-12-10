@@ -121,8 +121,8 @@ export function useSeries(runId: string, tags: string[], version: string | numbe
 
 // ================= 概要 =================
 
-export function Summary({ d, ops, now, onTab, noteButton, store }: {
-  d: ExperimentDetailDto; ops: AuditEntryDto[] | null; now: number; onTab: (t: Tab) => void; noteButton: ReactNode; store: string | null;
+export function Summary({ d, ops, now, onTab, noteButton, resultsButton, store }: {
+  d: ExperimentDetailDto; ops: AuditEntryDto[] | null; now: number; onTab: (t: Tab) => void; noteButton: ReactNode; resultsButton?: ReactNode; store: string | null;
 }) {
   const e = d.experiment;
   // 概要里画一路：记的笔数最多的那路（读数有变化才会多记，最能看出过程）
@@ -165,10 +165,13 @@ export function Summary({ d, ops, now, onTab, noteButton, store }: {
         </div>
         <div style={css("min-width: 0")}>
           <H3>{tt("结果")}</H3>
+          {(e.results ?? []).map((r) => (
+            <Row key={r.name} k={<span title={tt(`${r.source ?? "手填"} · ${r.filledBy}`)}>{r.name}</span>} mono>{`${num(r.value)}${r.unit ? " " + r.unit : ""}`}</Row>
+          ))}
           <Row k={tt("做了几步")}>{`${e.completedNodes} / ${e.totalNodes}`}</Row>
           <Row k={tt("说明")}>{e.message ?? NONE}</Row>
           {e.error ? <Row k={tt("出错")}><span style={css("color: #C42626")}>{e.error}</span></Row> : null}
-          <Faint>{tt("收率、纯度这类结果还没有地方填（还没做）")}</Faint>
+          <div style={css("margin-top: 4px")}>{resultsButton}</div>
         </div>
         <div style={css("min-width: 0")}>
           <H3>{tt("用到的设备")}</H3>
