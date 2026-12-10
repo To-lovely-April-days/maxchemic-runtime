@@ -377,3 +377,20 @@ export type AssistantSettingsDto = { models: AssistantModelDto[]; activeId: stri
 export type AssistantStatusDto = { ready: boolean; modelName: string | null; provider: AssistantProvider | null; sendData: boolean; why: string | null };
 export type AssistantReplyDto = { text: string; modelName: string; sees: string; sources: string[]; seconds: number; stop: string | null };
 export type AssistantTestResultDto = { ok: boolean; text: string; seconds: number };
+
+// 通知（画板 Helm-SetNotify）
+export type NotifyKind = "wecom" | "dingtalk" | "feishu" | "webhook" | "email";
+export type NotifyChannelDto = {
+  id: string; kind: NotifyKind; name: string; enabled: boolean; hasSecret: boolean; hint: string | null; mention: string | null; hasSign: boolean;
+  smtpHost: string | null; smtpPort: number | null; smtpStartTls: boolean; smtpUser: string | null; from: string | null; to: string[];
+  updatedBy: string | null; updatedAt: string | null;
+};
+export type SaveNotifyChannel = {
+  id: string | null; kind: NotifyKind; name: string; enabled: boolean; url: string | null; signSecret: string | null; mention: string | null;
+  smtpHost: string | null; smtpPort: number | null; smtpStartTls: boolean; smtpUser: string | null; password: string | null; from: string | null; to: string[] | null;
+};
+export type NotifyRuleDto = { event: string; channelIds: string[] };
+export type NotifyQuietDto = { enabled: boolean; start: string; end: string; weekend: boolean };
+export type NotifyLogDto = { at: string; event: string; channelId: string; channelName: string; title: string; ok: boolean; error: string | null; tries: number };
+export type NotifySettingsDto = { channels: NotifyChannelDto[]; rules: NotifyRuleDto[]; quiet: NotifyQuietDto; held: number; recent: NotifyLogDto[]; updatedBy: string | null; updatedAt: string | null };
+export type NotifyTestResultDto = { ok: boolean; text: string };

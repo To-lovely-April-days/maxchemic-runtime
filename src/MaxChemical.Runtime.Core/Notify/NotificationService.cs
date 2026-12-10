@@ -1,0 +1,676 @@
+using System.Globalization;
+using System.Net.Mail;
+using System.Text.Json;
+using System.Threading.Channels;
+using MaxChemical.Contracts;
+using MaxChemical.Runtime.Core.Alarms;
+using MaxChemical.Runtime.Core.Assistant;
+using MaxChemical.Runtime.Core.Doe;
+using MaxChemical.Runtime.Core.Flows;
+using MaxChemical.Runtime.Core.Projects;
+using Microsoft.Extensions.Hosting;
+using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Options;
+
+namespace MaxChemical.Runtime.Core.Notify;
+
+public sealed class NotifyOptions
+{
+    public const string Section = "Notify";
+    public string File { get; set; } = "State/notify.json";
+    /// <summary>同一件事（同一个报警、同一次运行……）多少分钟内只发一次。</summary>
+    public int DedupeMinutes { get; set; } = 10;
+    /// <summary>一个地方一分钟最多发几条（多了就不发，记一条「太多了」）。机器人自己也限流（企业微信 20 条 / 分钟）。</summary>
+    public int MaxPerMinute { get; set; } = 20;
+    /// <summary>没发出去时隔多久再试（秒）；地址、密钥不对的不再试。</summary>
+    public int[] RetrySeconds { get; set; } = { 10, 60, 300 };
+    /// <summary>多久看一次夜里是不是过去了（秒）。</summary>
+    public int TickSeconds { get; set; } = 30;
+}
+
+/// <summary>
+/// 通知（画板 Helm-SetNotify）：出事的时候发到企业微信 / 钉钉 / 飞书群、webhook、邮件。
+/// 哪种事发到哪几个地方由管理员在设置里勾；夜里（Quiet）只发严重报警，别的攒着，夜里一过发一条汇总。
+/// 同一件事 10 分钟内只发一次；没发出去的按 RetrySeconds 再试；最近 100 次发送留着给设置页看。
+/// 地址（里面带着机器人的密钥）、加签密钥、SMTP 密码都加密存在 State/notify.json，接口不往外给。
+/// 电话、短信要接第三方服务商，还没做。
+/// </summary>
+public sealed class NotificationService : BackgroundService
+{
+    public static readonly string[] Kinds = { "wecom", "dingtalk", "feishu", "webhook", "email" };
+    public static readonly string[] Events = { "alarm.critical", "alarm.warning", "interaction", "run.ended", "doe.await", "review" };
+
+    private readonly AlarmService _alarms;
+    private readonly InteractionManager _interactions;
+    private readonly FlowRuntime _flows;
+    private readonly DoeService? _doe;
+    private readonly FlowReviewStore _reviews;
+    private readonly ProjectStore _projects;
+    private readonly Func<string> _station;
+    private readonly INotifySender _sender;
+    private readonly ISecretProtector _secrets;
+    private readonly TimeProvider _time;
+    private readonly IOptionsMonitor<NotifyOptions> _options;
+    private readonly ILogger<NotificationService> _logger;
+
+    private readonly object _gate = new();
+    private Data? _data;
+    private readonly List<NotifyLogDto> _recent = new();
+    private readonly Dictionary<string, DateTimeOffset> _lastSent = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, Queue<DateTimeOffset>> _perChannel = new(StringComparer.Ordinal);
+    // 已经发过的报警、运行、DOE 的哪一次（不重复发；启动时把已经在的记上，重启不会把旧事再发一遍）
+    private readonly HashSet<string> _seen = new(StringComparer.Ordinal);
+    private readonly Channel<Func<CancellationToken, Task>> _work = System.Threading.Channels.Channel.CreateUnbounded<Func<CancellationToken, Task>>(new UnboundedChannelOptions { SingleReader = true });
+    private CancellationToken _stopping;
+    private readonly DateTimeOffset _bornAt;
+    // 每个报警上次看到的状态：变成「没确认」才发（恢复了又报出来也算一次）
+    private readonly Dictionary<string, AlarmState> _alarmState = new(StringComparer.Ordinal);
+    // 一个地方同时只发一条（慢的地方不耽误别的地方）
+    private readonly Dictionary<string, SemaphoreSlim> _lanes = new(StringComparer.Ordinal);
+
+    public NotificationService(AlarmService alarms, InteractionManager interactions, FlowRuntime flows, DoeService? doe, FlowReviewStore reviews, ProjectStore projects,
+        Func<string> station, INotifySender sender, ISecretProtector secrets, TimeProvider time, IOptionsMonitor<NotifyOptions> options, ILogger<NotificationService> logger)
+    {
+        _alarms = alarms;
+        _interactions = interactions;
+        _flows = flows;
+        _doe = doe;
+        _reviews = reviews;
+        _projects = projects;
+        _station = station;
+        _sender = sender;
+        _secrets = secrets;
+        _time = time;
+        _options = options;
+        _logger = logger;
+
+        _bornAt = time.GetLocalNow();
+        if (doe != null)
+            foreach (var s in doe.List())
+                foreach (var t in doe.Get(s.Id).Trials.Where(t => t.Status == "AwaitResult"))
+                    _seen.Add($"doe:{s.Id}:{t.No}");
+        alarms.Changed += OnAlarm;
+        interactions.Requested += OnInteraction;
+        flows.RunChanged += OnRun;
+        if (doe != null) doe.Changed += OnDoe;
+        reviews.Happened += OnReview;
+    }
+
+    // ───────────── 设置 ─────────────
+
+    private sealed class Data
+    {
+        public List<Ch> Channels { get; set; } = new();
+        public List<NotifyRuleDto> Rules { get; set; } = new();
+        public NotifyQuietDto Quiet { get; set; } = new(false, "22:00", "07:00", false);
+        public List<HeldItem> Held { get; set; } = new();
+        public string? UpdatedBy { get; set; }
+        public DateTimeOffset? UpdatedAt { get; set; }
+    }
+
+    private sealed class Ch
+    {
+        public string Id { get; set; } = "";
+        public string Kind { get; set; } = "";
+        public string Name { get; set; } = "";
+        public bool Enabled { get; set; }
+        public string? Url { get; set; }          // 加密
+        public string? UrlHint { get; set; }
+        public string? SignSecret { get; set; }   // 加密
+        public string? Mention { get; set; }
+        public string? SmtpHost { get; set; }
+        public int? SmtpPort { get; set; }
+        public bool SmtpStartTls { get; set; }
+        public string? SmtpUser { get; set; }
+        public string? Password { get; set; }     // 加密
+        public string? From { get; set; }
+        public List<string> To { get; set; } = new();
+        public string? UpdatedBy { get; set; }
+        public DateTimeOffset? UpdatedAt { get; set; }
+    }
+
+    /// <summary>夜里攒着的一条：发到哪几个地方。</summary>
+    public sealed record HeldItem(string Event, string Title, DateTimeOffset At, IReadOnlyList<string> ChannelIds);
+
+    private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web) { WriteIndented = true };
+
+    public NotifySettingsDto Settings()
+    {
+        lock (_gate)
+        {
+            var d = Load();
+            return new NotifySettingsDto(d.Channels.Select(ToDto).ToList(), Events.Select(e => d.Rules.FirstOrDefault(r => r.Event == e) ?? new NotifyRuleDto(e, Array.Empty<string>())).ToList(),
+                d.Quiet, d.Held.Count, _recent.AsEnumerable().Reverse().ToList(), d.UpdatedBy, d.UpdatedAt);
+        }
+    }
+
+    private static NotifyChannelDto ToDto(Ch c) => new(c.Id, c.Kind, c.Name, c.Enabled,
+        c.Kind == "email" ? c.Password != null : c.Url != null, c.Kind == "email" ? null : c.UrlHint, c.Mention,
+        c.SignSecret != null, c.SmtpHost, c.SmtpPort, c.SmtpStartTls, c.SmtpUser, c.From, c.To, c.UpdatedBy, c.UpdatedAt);
+
+    public NotifyChannelDto SaveChannel(SaveNotifyChannelRequest r, string by)
+    {
+        if (!Kinds.Contains(r.Kind)) throw FlowRuntimeException.BadRequest("发法只能是企业微信、钉钉、飞书、webhook、邮件");
+        var name = (r.Name ?? "").Trim();
+        if (name.Length == 0 || name.Length > 40) throw FlowRuntimeException.BadRequest("名字要填（最多 40 字）");
+        var mention = string.IsNullOrWhiteSpace(r.Mention) ? null : r.Mention.Trim();
+        if (mention is { Length: > 200 }) throw FlowRuntimeException.BadRequest("@ 的人太多了（最多 200 字）");
+        string? url = null;
+        if (!string.IsNullOrEmpty(r.Url)) url = CheckUrl(r.Url);
+        var sign = string.IsNullOrEmpty(r.SignSecret) ? r.SignSecret : r.SignSecret.Trim();
+        if (sign is { Length: > 200 }) throw FlowRuntimeException.BadRequest("加签密钥太长了");
+        string? host = null, from = null, user = null;
+        int? port = null;
+        var to = new List<string>();
+        if (r.Kind == "email")
+        {
+            host = (r.SmtpHost ?? "").Trim();
+            if (host.Length == 0 || host.Length > 200 || host.Contains(' ') || host.Contains('/')) throw FlowRuntimeException.BadRequest("填邮件服务器（比如 smtp.example.com）");
+            port = r.SmtpPort ?? 587;
+            if (port is < 1 or > 65535) throw FlowRuntimeException.BadRequest("端口是 1–65535");
+            if (port == 465) throw FlowRuntimeException.BadRequest("465 端口（一连上就加密）还没做：用 587 并打开 STARTTLS");
+            from = (r.From ?? "").Trim();
+            if (!IsMail(from)) throw FlowRuntimeException.BadRequest("发件人不像邮箱地址");
+            to = (r.To ?? Array.Empty<string>()).Select(x => x.Trim()).Where(x => x.Length > 0).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+            if (to.Count == 0) throw FlowRuntimeException.BadRequest("至少填一个收件人");
+            if (to.Count > 20) throw FlowRuntimeException.BadRequest("收件人最多 20 个");
+            if (to.FirstOrDefault(x => !IsMail(x)) is { } bad) throw FlowRuntimeException.BadRequest($"「{Cut(bad, 40)}」不像邮箱地址");
+            user = string.IsNullOrWhiteSpace(r.SmtpUser) ? null : r.SmtpUser.Trim();
+            if (!r.SmtpStartTls && user != null && !IsLocalHost(host)) throw FlowRuntimeException.BadRequest("要登录的公网邮件服务器得打开 STARTTLS（密码不能明文走公网）");
+        }
+
+        lock (_gate)
+        {
+            var d = Load();
+            var old = r.Id == null ? null : d.Channels.FirstOrDefault(c => c.Id == r.Id) ?? throw FlowRuntimeException.NotFound("没有这个地方（可能被别人删了）");
+            if (old == null && d.Channels.Count >= 20) throw FlowRuntimeException.BadRequest("最多 20 个地方");
+            if (d.Channels.Any(c => c.Id != r.Id && string.Equals(c.Name, name, StringComparison.OrdinalIgnoreCase))) throw FlowRuntimeException.Conflict($"已经有叫「{name}」的了");
+            // 换了发法：原来的地址、密钥不带过去
+            var same = old != null && old.Kind == r.Kind;
+            var c = new Ch
+            {
+                Id = old?.Id ?? Guid.NewGuid().ToString("N")[..10],
+                Kind = r.Kind,
+                Name = name,
+                Enabled = r.Enabled,
+                Mention = r.Kind is "wecom" or "dingtalk" or "feishu" ? mention : null,
+                SmtpHost = host, SmtpPort = port, SmtpStartTls = r.Kind == "email" && r.SmtpStartTls, SmtpUser = user, From = from, To = to,
+                UpdatedBy = by, UpdatedAt = _time.GetLocalNow(),
+            };
+            if (r.Kind == "email")
+            {
+                // 换了服务器、端口、登录名又没填新密码：原来的密码不带过去（免得发给别的服务器）
+                var sameServer = same && string.Equals(old!.SmtpHost, host, StringComparison.OrdinalIgnoreCase) && old.SmtpPort == port && old.SmtpUser == user;
+                c.Password = r.Password == null ? (sameServer ? old!.Password : null) : r.Password.Length == 0 ? null : _secrets.Protect(r.Password);
+                if (user == null) c.Password = null;
+            }
+            else
+            {
+                if (r.Url == null) { c.Url = same ? old!.Url : null; c.UrlHint = same ? old!.UrlHint : null; }
+                else if (url != null) { c.Url = _secrets.Protect(url); c.UrlHint = Hint(url); }
+                if (c.Url == null) throw FlowRuntimeException.BadRequest(r.Kind == "webhook" ? "填 webhook 地址" : "填机器人的 webhook 地址（群设置 → 群机器人 → 复制地址）");
+                if (r.Kind is "dingtalk" or "feishu")
+                    // 换了地址又没填新的加签密钥：原来的不带过去
+                    c.SignSecret = sign == null ? (same && r.Url == null ? old!.SignSecret : null) : sign.Length == 0 ? null : _secrets.Protect(sign);
+            }
+            var list = d.Channels.Select(x => x.Id == c.Id ? c : x).ToList();
+            if (old == null) list.Add(c);
+            Save(new Data { Channels = list, Rules = d.Rules, Quiet = d.Quiet, Held = d.Held, UpdatedBy = by, UpdatedAt = _time.GetLocalNow() });
+            return ToDto(c);
+        }
+    }
+
+    public NotifyChannelDto DeleteChannel(string id, string by)
+    {
+        lock (_gate)
+        {
+            var d = Load();
+            var c = d.Channels.FirstOrDefault(x => x.Id == id) ?? throw FlowRuntimeException.NotFound("没有这个地方");
+            Save(new Data
+            {
+                Channels = d.Channels.Where(x => x.Id != id).ToList(),
+                Rules = d.Rules.Select(r => r with { ChannelIds = r.ChannelIds.Where(x => x != id).ToList() }).ToList(),
+                Quiet = d.Quiet,
+                Held = d.Held.Select(h => h with { ChannelIds = h.ChannelIds.Where(x => x != id).ToList() }).Where(h => h.ChannelIds.Count > 0).ToList(),
+                UpdatedBy = by, UpdatedAt = _time.GetLocalNow(),
+            });
+            return ToDto(c);
+        }
+    }
+
+    public NotifySettingsDto SaveRules(SaveNotifyRulesRequest r, string by)
+    {
+        var q = r.Quiet ?? throw FlowRuntimeException.BadRequest("缺夜里的设置");
+        if (ParseTime(q.Start) is not { } s || ParseTime(q.End) is not { } e) throw FlowRuntimeException.BadRequest("夜里的时间写成 22:00 这样");
+        if (s == e && q.Enabled) throw FlowRuntimeException.BadRequest("夜里的开始和结束不能是同一个时间");
+        lock (_gate)
+        {
+            var d = Load();
+            var ids = d.Channels.Select(c => c.Id).ToHashSet(StringComparer.Ordinal);
+            var rules = new List<NotifyRuleDto>();
+            foreach (var rule in r.Rules ?? Array.Empty<NotifyRuleDto>())
+            {
+                if (!Events.Contains(rule.Event)) throw FlowRuntimeException.BadRequest($"不认识的事「{Cut(rule.Event ?? "", 30)}」");
+                if (rules.Any(x => x.Event == rule.Event)) throw FlowRuntimeException.BadRequest("同一种事写了两遍");
+                var chs = (rule.ChannelIds ?? Array.Empty<string>()).Distinct().ToList();
+                if (chs.FirstOrDefault(x => !ids.Contains(x)) != null) throw FlowRuntimeException.Conflict("有一个地方已经被删了，刷新一下再存");
+                rules.Add(new NotifyRuleDto(rule.Event, chs));
+            }
+            var quiet = new NotifyQuietDto(q.Enabled, s.ToString("hh\\:mm", CultureInfo.InvariantCulture), e.ToString("hh\\:mm", CultureInfo.InvariantCulture), q.Weekend);
+            Save(new Data { Channels = d.Channels, Rules = rules, Quiet = quiet, Held = d.Held, UpdatedBy = by, UpdatedAt = _time.GetLocalNow() });
+        }
+        _work.Writer.TryWrite(_ => { Tick(); return Task.CompletedTask; });   // 关了夜里：攒着的马上发
+        return Settings();
+    }
+
+    /// <summary>「给自己发一条试试」：不排队、不管夜里，直接发，结果当场告诉人。</summary>
+    public async Task<NotifyTestResultDto> TestAsync(string id, string by, CancellationToken ct)
+    {
+        ChannelSend send;
+        string name;
+        lock (_gate)
+        {
+            var c = Load().Channels.FirstOrDefault(x => x.Id == id) ?? throw FlowRuntimeException.NotFound("没有这个地方");
+            name = c.Name;
+            try { send = Unpack(c); }
+            catch (Exception ex) when (ex is InvalidOperationException or FormatException or System.Security.Cryptography.CryptographicException)
+            {
+                throw FlowRuntimeException.Conflict("地址或密钥解不开（换过电脑？）：点「改」重新填一遍");
+            }
+        }
+        var msg = new NotifyMessage("test", "试一下通知", new[] { $"{by} 在设置里点了「试发一条」，收到就说明这里通了。" }, "info", _time.GetLocalNow(), _station());
+        try
+        {
+            using var cts = CancellationTokenSource.CreateLinkedTokenSource(ct);
+            cts.CancelAfter(TimeSpan.FromSeconds(40));
+            await _sender.SendAsync(send, msg, cts.Token).ConfigureAwait(false);
+            Log(new NotifyLogDto(_time.GetLocalNow(), "test", id, name, msg.Title, true, null, 1));
+            return new NotifyTestResultDto(true, $"发出去了，去「{name}」看一眼");
+        }
+        catch (Exception ex) when (ex is NotifySendException or OperationCanceledException or InvalidOperationException or FormatException)
+        {
+            var why = ex is OperationCanceledException ? "40 s 没回，连不上" : ex.Message;
+            Log(new NotifyLogDto(_time.GetLocalNow(), "test", id, name, msg.Title, false, why, 1));
+            return new NotifyTestResultDto(false, why);
+        }
+    }
+
+    // ───────────── 出事了 ─────────────
+
+    private void OnAlarm(object? sender, AlarmDto a)
+    {
+        bool fresh;
+        lock (_alarmState)
+        {
+            var known = _alarmState.TryGetValue(a.Id, out var before);
+            if (_alarmState.Count > 5000) _alarmState.Clear();
+            _alarmState[a.Id] = a.State;
+            // 第一次看到、又是 Runtime 启动前就报出来的（从盘上读回来的）：不重发
+            fresh = a.State == AlarmState.ActiveUnacked && (known ? before != AlarmState.ActiveUnacked : a.RaisedAt >= _bornAt.AddMinutes(-1));
+        }
+        if (!fresh || a.Shelved || a.Priority == AlarmPriority.Info) return;
+        var lines = new List<string>();
+        if (a.DeviceName != null) lines.Add("设备：" + a.DeviceName);
+        if (a.Value is { } v) lines.Add($"读数：{v.ToString("0.###", CultureInfo.InvariantCulture)}{(a.Unit != null ? " " + a.Unit : "")}" + (a.Limit is { } l ? $"（限值 {l.ToString("0.###", CultureInfo.InvariantCulture)}）" : ""));
+        if (!string.IsNullOrWhiteSpace(a.Rule)) lines.Add(Cut(a.Rule, 200));
+        if (!string.IsNullOrWhiteSpace(a.Context)) lines.Add(Cut(a.Context, 200));
+        var critical = a.Priority == AlarmPriority.Critical;
+        RaiseLater(critical ? "alarm.critical" : "alarm.warning", "alarm:" + a.Key, (critical ? "严重报警：" : "报警：") + a.Title, lines, critical ? "critical" : "warning");
+    }
+
+    private void OnInteraction(object? sender, InteractionRequestDto r)
+    {
+        if (!Mark("interaction:" + r.InteractionId)) return;   // 更新（比如倒计时改了）也会再发 Requested
+        var lines = new List<string>();
+        if (!string.IsNullOrWhiteSpace(r.Message)) lines.Add(Cut(r.Message, 300));
+        if (r.Deadline is { } dl) lines.Add($"{dl.ToLocalTime():HH:mm} 前没人管就按默认的走");
+        RaiseLater("interaction", "interaction:" + r.InteractionId, "等人确认：" + r.Title, lines, "warning");
+    }
+
+    private void OnRun(object? sender, FlowRunDto r)
+    {
+        if (r.State is not (FlowRunState.Completed or FlowRunState.Stopped or FlowRunState.Error)) return;
+        if (!Mark("run:" + r.RunId)) return;
+        var lines = new List<string>();
+        if (r.EndedAt is { } end)
+        {
+            var span = end - r.StartedAt;
+            lines.Add($"用了 {(span.TotalHours >= 1 ? $"{(int)span.TotalHours} h {span.Minutes} min" : $"{Math.Max(0, (int)span.TotalMinutes)} min")}");
+        }
+        if (!string.IsNullOrWhiteSpace(r.Error)) lines.Add(Cut(r.Error, 300));
+        else if (!string.IsNullOrWhiteSpace(r.Message)) lines.Add(Cut(r.Message, 300));
+        var title = r.State switch
+        {
+            FlowRunState.Completed => "做完了：",
+            FlowRunState.Stopped => "被停下了：",
+            _ => "出错停了：",
+        } + r.FlowName + (r.Simulation ? "（模拟）" : "");
+        RaiseLater("run.ended", "run:" + r.RunId, title, lines, r.State == FlowRunState.Error ? "warning" : "info");
+    }
+
+    private void OnDoe(object? sender, EventArgs e) =>
+        // DOE 的锁外面才发 Changed，但这里还是放到后台去看（不在别人的线程上做事）
+        _work.Writer.TryWrite(_ => { ScanDoe(); return Task.CompletedTask; });
+
+    private void ScanDoe()
+    {
+        if (_doe == null) return;
+        foreach (var s in _doe.List().Where(s => s.AwaitCount > 0))
+        {
+            DoeDto d;
+            try { d = _doe.Get(s.Id); } catch (FlowRuntimeException) { continue; }
+            foreach (var t in d.Trials.Where(t => t.Status == "AwaitResult"))
+                if (Mark($"doe:{d.Id}:{t.No}"))
+                    Raise("doe.await", $"doe:{d.Id}:{t.No}", $"等填结果：{d.Name} 第 {t.No} 次",
+                        new[] { "跑完了，" + (t.Problem ?? "结果要人填") + "。填了 DOE 才接着做下一次。" }, "info");
+        }
+    }
+
+    private void OnReview(string projectId, string text)
+    {
+        // 在审核的锁里：只排队
+        _work.Writer.TryWrite(_ =>
+        {
+            var name = _projects.List(null).FirstOrDefault(p => p.Id == projectId)?.Name ?? projectId;
+            Raise("review", $"review:{projectId}:{text}", $"流程审核：{name}", new[] { text }, "info");
+            return Task.CompletedTask;
+        });
+    }
+
+    // 别人的事件是在别人的线程（有的在锁里）发来的：只记一下，查设置、存盘、发都放到后台
+    private void RaiseLater(string ev, string key, string title, IReadOnlyList<string> lines, string level) =>
+        _work.Writer.TryWrite(_ => { Raise(ev, key, title, lines, level); return Task.CompletedTask; });
+
+    private bool Mark(string key)
+    {
+        lock (_seen)
+        {
+            if (_seen.Count > 5000) _seen.Clear();
+            return _seen.Add(key);
+        }
+    }
+
+    /// <summary>一件事：查发到哪、10 分钟内发过没有、是不是夜里；该发的放进队里。</summary>
+    public void Raise(string ev, string key, string title, IReadOnlyList<string> lines, string level)
+    {
+        var now = _time.GetLocalNow();
+        var msg = new NotifyMessage(ev, title, lines, level, now, _station());
+        List<Ch> targets;
+        lock (_gate)
+        {
+            Data d;
+            try { d = Load(); } catch (FlowRuntimeException) { return; }
+            var ids = d.Rules.FirstOrDefault(r => r.Event == ev)?.ChannelIds ?? Array.Empty<string>();
+            targets = d.Channels.Where(c => c.Enabled && ids.Contains(c.Id)).ToList();
+            if (targets.Count == 0) return;
+            var dedupe = TimeSpan.FromMinutes(Math.Max(0, _options.CurrentValue.DedupeMinutes));
+            if (_lastSent.TryGetValue(key, out var last) && now - last < dedupe) return;
+            if (_lastSent.Count > 2000)
+                foreach (var k in _lastSent.Where(x => now - x.Value >= dedupe).Select(x => x.Key).ToList()) _lastSent.Remove(k);
+            _lastSent[key] = now;
+            if (ev != "alarm.critical" && IsQuiet(d.Quiet, now))
+            {
+                if (d.Held.Count >= 500)
+                {
+                    foreach (var t in targets) LogLocked(new NotifyLogDto(now, ev, t.Id, t.Name, title, false, "夜里攒的太多了（500 条），这条没攒", 0));
+                    return;
+                }
+                    Save(new Data { Channels = d.Channels, Rules = d.Rules, Quiet = d.Quiet, Held = d.Held.Append(new HeldItem(ev, title, now, targets.Select(t => t.Id).ToList())).ToList(), UpdatedBy = d.UpdatedBy, UpdatedAt = d.UpdatedAt });
+                return;
+            }
+        }
+        foreach (var c in targets) Enqueue(c.Id, msg, 1);
+    }
+
+    private void Enqueue(string channelId, NotifyMessage msg, int tries)
+    {
+        SemaphoreSlim lane;
+        lock (_lanes)
+            if (!_lanes.TryGetValue(channelId, out lane!)) _lanes[channelId] = lane = new SemaphoreSlim(1, 1);
+        var ct = _stopping;
+        _ = Task.Run(async () =>
+        {
+            try
+            {
+                await lane.WaitAsync(ct).ConfigureAwait(false);
+                try { await SendOneAsync(channelId, msg, tries, ct).ConfigureAwait(false); }
+                finally { lane.Release(); }
+            }
+            catch (OperationCanceledException) when (ct.IsCancellationRequested) { }
+            catch (Exception ex) { _logger.LogError(ex, "发通知出错"); }
+        });
+    }
+
+    private async Task SendOneAsync(string channelId, NotifyMessage msg, int tries, CancellationToken ct)
+    {
+        ChannelSend send;
+        string name;
+        var now = _time.GetLocalNow();
+        lock (_gate)
+        {
+            var c = Load().Channels.FirstOrDefault(x => x.Id == channelId);
+            if (c == null) return;   // 排着的时候被删了
+            if (!c.Enabled)
+            {
+                if (msg.Event == "digest") LogLocked(new NotifyLogDto(now, msg.Event, channelId, c.Name, msg.Title, false, "这个地方关着，夜里的汇总没发", 0));
+                return;
+            }
+            name = c.Name;
+            if (tries == 1)
+            {
+                if (!_perChannel.TryGetValue(channelId, out var q)) _perChannel[channelId] = q = new Queue<DateTimeOffset>();
+                while (q.Count > 0 && now - q.Peek() >= TimeSpan.FromMinutes(1)) q.Dequeue();
+                var cost = c.Kind == "wecom" && !string.IsNullOrWhiteSpace(c.Mention) ? 2 : 1;   // 要 @ 人的企业微信一条发两次
+                if (q.Count + cost > Math.Max(1, _options.CurrentValue.MaxPerMinute))
+                {
+                    LogLocked(new NotifyLogDto(now, msg.Event, channelId, name, msg.Title, false, "一分钟里发得太多了，这条没发", 0));
+                    return;
+                }
+                for (var i = 0; i < cost; i++) q.Enqueue(now);
+            }
+            try { send = Unpack(c); }
+            catch (Exception ex) when (ex is InvalidOperationException or FormatException or System.Security.Cryptography.CryptographicException)
+            {
+                LogLocked(new NotifyLogDto(now, msg.Event, channelId, name, msg.Title, false, "地址或密钥解不开（换过电脑？）：重新填一遍", tries));
+                return;
+            }
+        }
+        try
+        {
+            using var cts = CancellationTokenSource.CreateLinkedTokenSource(ct);
+            cts.CancelAfter(TimeSpan.FromSeconds(40));
+            await _sender.SendAsync(send, msg, cts.Token).ConfigureAwait(false);
+            Log(new NotifyLogDto(_time.GetLocalNow(), msg.Event, channelId, name, msg.Title, true, null, tries));
+        }
+        catch (Exception ex) when (!ct.IsCancellationRequested)
+        {
+            var retry = ex is OperationCanceledException || ex is NotifySendException { Retry: true };
+            var delays = _options.CurrentValue.RetrySeconds ?? Array.Empty<int>();
+            var why = ex is OperationCanceledException ? "40 s 没回" : ex.Message;
+            if (retry && tries <= delays.Length)
+            {
+                var wait = TimeSpan.FromSeconds(Math.Max(0, delays[tries - 1]));
+                _logger.LogInformation("通知没发出去（{Channel}，第 {Tries} 次）：{Why}；{Wait} 后再试", name, tries, why, wait);
+                _ = RetryLaterAsync(channelId, msg, tries + 1, wait);
+                return;
+            }
+            _logger.LogWarning("通知没发出去（{Channel}）：{Why}", name, why);
+            Log(new NotifyLogDto(_time.GetLocalNow(), msg.Event, channelId, name, msg.Title, false, why, tries));
+        }
+    }
+
+    private async Task RetryLaterAsync(string channelId, NotifyMessage msg, int tries, TimeSpan wait)
+    {
+        try
+        {
+            if (wait > TimeSpan.Zero) await Task.Delay(wait, _time, _stopping).ConfigureAwait(false);
+            Enqueue(channelId, msg, tries);
+        }
+        catch (OperationCanceledException) { }
+    }
+
+    private ChannelSend Unpack(Ch c) => new(c.Kind, c.Name,
+        c.Url == null ? null : _secrets.Unprotect(c.Url), c.SignSecret == null ? null : _secrets.Unprotect(c.SignSecret), c.Mention,
+        c.SmtpHost, c.SmtpPort, c.SmtpStartTls, c.SmtpUser, c.Password == null ? null : _secrets.Unprotect(c.Password), c.From, c.To);
+
+    /// <summary>夜里过去了：攒着的按地方各发一条汇总。后台每 TickSeconds 看一次；测试里直接调。</summary>
+    public void Tick()
+    {
+        var now = _time.GetLocalNow();
+        List<HeldItem> held;
+        lock (_gate)
+        {
+            Data d;
+            try { d = Load(); } catch (FlowRuntimeException) { return; }
+            if (d.Held.Count == 0 || IsQuiet(d.Quiet, now)) return;
+            held = d.Held;
+            Save(new Data { Channels = d.Channels, Rules = d.Rules, Quiet = d.Quiet, Held = new(), UpdatedBy = d.UpdatedBy, UpdatedAt = d.UpdatedAt });
+        }
+        foreach (var g in held.SelectMany(h => h.ChannelIds.Select(c => (c, h))).GroupBy(x => x.c))
+        {
+            var items = g.Select(x => x.h).OrderBy(h => h.At).ToList();
+            var lines = items.Take(30).Select(h => $"{h.At:MM-dd HH:mm} {h.Title}").ToList();
+            if (items.Count > 30) lines.Add($"还有 {items.Count - 30} 条，到软件里看");
+            Enqueue(g.Key, new NotifyMessage("digest", $"夜里攒下的 {items.Count} 条", lines, "info", now, _station()), 1);
+        }
+    }
+
+    public static bool IsQuiet(NotifyQuietDto q, DateTimeOffset now)
+    {
+        if (!q.Enabled) return false;
+        if (q.Weekend && now.DayOfWeek is DayOfWeek.Saturday or DayOfWeek.Sunday) return true;
+        if (ParseTime(q.Start) is not { } s || ParseTime(q.End) is not { } e || s == e) return false;
+        var t = now.TimeOfDay;
+        return s < e ? t >= s && t < e : t >= s || t < e;
+    }
+
+    private static TimeSpan? ParseTime(string? s) =>
+        TimeSpan.TryParseExact(s?.Trim() ?? "", new[] { "h\\:mm", "hh\\:mm" }, CultureInfo.InvariantCulture, out var t) && t < TimeSpan.FromDays(1) ? t : null;
+
+    protected override async Task ExecuteAsync(CancellationToken stoppingToken)
+    {
+        _stopping = stoppingToken;
+        _ = TickLoopAsync(stoppingToken);
+        await foreach (var job in _work.Reader.ReadAllAsync(stoppingToken).ConfigureAwait(false))
+        {
+            try { await job(stoppingToken).ConfigureAwait(false); }
+            catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested) { return; }
+            catch (Exception ex) { _logger.LogError(ex, "发通知出错"); }
+        }
+    }
+
+    private async Task TickLoopAsync(CancellationToken ct)
+    {
+        try
+        {
+            while (!ct.IsCancellationRequested)
+            {
+                _work.Writer.TryWrite(_ => { Tick(); return Task.CompletedTask; });
+                await Task.Delay(TimeSpan.FromSeconds(Math.Max(5, _options.CurrentValue.TickSeconds)), _time, ct).ConfigureAwait(false);
+            }
+        }
+        catch (OperationCanceledException) { }
+    }
+
+    public override void Dispose()
+    {
+        _alarms.Changed -= OnAlarm;
+        _interactions.Requested -= OnInteraction;
+        _flows.RunChanged -= OnRun;
+        if (_doe != null) _doe.Changed -= OnDoe;
+        _reviews.Happened -= OnReview;
+        base.Dispose();
+    }
+
+    // ───────────── 小工具 ─────────────
+
+    private void Log(NotifyLogDto e)
+    {
+        lock (_gate) LogLocked(e);
+    }
+
+    private void LogLocked(NotifyLogDto e)
+    {
+        _recent.Add(e);
+        if (_recent.Count > 100) _recent.RemoveRange(0, _recent.Count - 100);
+    }
+
+    /// <summary>「qyapi.weixin.qq.com …a1b2」：认得出是哪一个，又看不到密钥。</summary>
+    private static string Hint(string url)
+    {
+        var u = new Uri(url);
+        var tail = (u.PathAndQuery.TrimEnd('/'));
+        return tail.Length >= 12 ? $"{u.Host} …{tail[^4..]}" : u.Host;
+    }
+
+    /// <summary>地址：http(s)，不能带用户名密码；http 只给本机和局域网（机器人地址里有密钥，不能明文走公网）。机器人的 key 在问号后面，所以问号可以有。</summary>
+    private static string CheckUrl(string raw)
+    {
+        var url = raw.Trim();
+        if (url.Length > 1000) throw FlowRuntimeException.BadRequest("地址太长了");
+        if (!Uri.TryCreate(url, UriKind.Absolute, out var u) || u.Scheme is not ("http" or "https"))
+            throw FlowRuntimeException.BadRequest("地址要是 http:// 或 https:// 开头的网址");
+        if (!string.IsNullOrEmpty(u.UserInfo)) throw FlowRuntimeException.BadRequest("地址里不要带用户名密码");
+        if (System.Net.IPAddress.TryParse(u.Host.Trim('[', ']'), out var ip) && (ip.IsIPv6LinkLocal || ip.GetAddressBytes() is [169, 254, ..] || ip.Equals(System.Net.IPAddress.Any) || ip.Equals(System.Net.IPAddress.IPv6Any)))
+            throw FlowRuntimeException.BadRequest("这个地址不能用（本机链路地址）");
+        if (u.Scheme == "http" && !IsLocalHost(u.Host)) throw FlowRuntimeException.BadRequest("公网地址要用 https://（http 只给本机、局域网用）");
+        return url;
+    }
+
+    private static bool IsLocalHost(string host)
+    {
+        if (host is "localhost" || host.EndsWith(".local", StringComparison.OrdinalIgnoreCase)) return true;
+        if (!System.Net.IPAddress.TryParse(host.Trim('[', ']'), out var ip)) return false;
+        if (System.Net.IPAddress.IsLoopback(ip)) return true;
+        var b = ip.GetAddressBytes();
+        return b.Length == 4 && (b[0] == 10 || (b[0] == 172 && b[1] >= 16 && b[1] <= 31) || (b[0] == 192 && b[1] == 168));
+    }
+
+    private static bool IsMail(string s)
+    {
+        if (s.Length is 0 or > 200 || s.Contains(' ') || !s.Contains('@')) return false;
+        try { return new MailAddress(s).Address == s; } catch (FormatException) { return false; }
+    }
+
+    private static string Cut(string s, int n) => s.Length <= n ? s : s[..n] + "…";
+
+    private string PathOf()
+    {
+        var f = _options.CurrentValue.File;
+        return Path.IsPathRooted(f) ? f : Path.Combine(AppContext.BaseDirectory, f);
+    }
+
+    private Data Load()
+    {
+        if (_data != null) return _data;
+        var path = PathOf();
+        if (!File.Exists(path)) return _data = new Data();
+        try
+        {
+            return _data = JsonSerializer.Deserialize<Data>(File.ReadAllText(path), Json) ?? new Data();
+        }
+        catch (Exception ex) when (ex is JsonException or IOException or UnauthorizedAccessException)
+        {
+            _logger.LogError(ex, "通知设置读不了");
+            throw FlowRuntimeException.Conflict("通知设置文件读不了：" + ex.Message);
+        }
+    }
+
+    private void Save(Data d)
+    {
+        var path = PathOf();
+        try
+        {
+            Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+            var tmp = path + ".tmp";
+            File.WriteAllText(tmp, JsonSerializer.Serialize(d, Json));
+            File.Move(tmp, path, overwrite: true);
+            _data = d;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            _data = null;
+            throw FlowRuntimeException.Conflict("通知设置存不进去：" + ex.Message);
+        }
+    }
+}

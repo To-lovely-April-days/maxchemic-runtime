@@ -353,6 +353,10 @@ public static class ApiGate
                 if (p == "assistant/chat") return R(Permissions.View, WriteKind.None, "问小桐");
                 if (p.StartsWith("assistant/models/", StringComparison.Ordinal) && p.EndsWith("/test", StringComparison.Ordinal)) return R(Permissions.SystemSettings, WriteKind.Edit, "试一下小桐的模型");
                 return R(Permissions.SystemSettings, WriteKind.Edit, delete ? "删小桐的模型" : "改小桐的设置");
+            case "notify":
+                // 通知：地址、密钥、发到哪只有管理员、只能在现场改
+                if (p.StartsWith("notify/channels/", StringComparison.Ordinal) && p.EndsWith("/test", StringComparison.Ordinal)) return R(Permissions.SystemSettings, WriteKind.Edit, "试发一条通知");
+                return R(Permissions.SystemSettings, WriteKind.Edit, delete ? "删通知的地方" : "改通知设置");
             case "doe":
                 if (parts.Length == 5 && parts[2] == "trials" && parts[4] == "fill") return R(Permissions.DoeFill, WriteKind.None, "填 DOE 结果");
                 if (parts.Length == 3 && parts[2] == "write-back") return R(Permissions.FlowSubmit, WriteKind.Edit, "DOE 写回流程并提交审核");

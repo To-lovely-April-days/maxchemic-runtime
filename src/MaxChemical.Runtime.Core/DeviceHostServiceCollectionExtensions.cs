@@ -5,6 +5,8 @@ using MaxChemical.Runtime.Core.Tags;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
+using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Options;
 
 namespace MaxChemical.Runtime.Core;
 
@@ -86,6 +88,16 @@ public static class DeviceHostServiceCollectionExtensions
         services.Configure<Assistant.AssistantOptions>(configuration.GetSection(Assistant.AssistantOptions.Section));
         services.AddSingleton(_ => Assistant.ChatProviders.Default(new HttpClient { Timeout = Timeout.InfiniteTimeSpan }));
         services.AddSingleton<Assistant.AssistantService>();
+        // 通知（画板 Helm-SetNotify）：企业微信 / 钉钉 / 飞书群机器人、webhook、邮件
+        services.Configure<Notify.NotifyOptions>(configuration.GetSection(Notify.NotifyOptions.Section));
+        services.AddSingleton<Notify.INotifySender>(sp => new Notify.NotifySender(new HttpClient { Timeout = TimeSpan.FromSeconds(30) }, sp.GetRequiredService<TimeProvider>()));
+        services.AddSingleton(sp => new Notify.NotificationService(
+            sp.GetRequiredService<Alarms.AlarmService>(), sp.GetRequiredService<InteractionManager>(), sp.GetRequiredService<FlowRuntime>(),
+            sp.GetRequiredService<Doe.DoeService>(), sp.GetRequiredService<Projects.FlowReviewStore>(), sp.GetRequiredService<Projects.ProjectStore>(),
+            () => sp.GetRequiredService<Settings.SystemSettingsStore>().StationName,
+            sp.GetRequiredService<Notify.INotifySender>(), sp.GetRequiredService<Assistant.ISecretProtector>(), sp.GetRequiredService<TimeProvider>(),
+            sp.GetRequiredService<IOptionsMonitor<Notify.NotifyOptions>>(), sp.GetRequiredService<ILogger<Notify.NotificationService>>()));
+        services.AddHostedService(sp => sp.GetRequiredService<Notify.NotificationService>());
 
         // 账号、登录、签名和审计记录（架构 4.10）
         services.Configure<Audit.AuditOptions>(configuration.GetSection(Audit.AuditOptions.Section));

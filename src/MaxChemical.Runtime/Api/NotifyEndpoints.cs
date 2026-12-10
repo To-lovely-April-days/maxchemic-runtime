@@ -1,0 +1,72 @@
+using MaxChemical.Contracts;
+using MaxChemical.Runtime.Core.Accounts;
+using MaxChemical.Runtime.Core.Flows;
+using MaxChemical.Runtime.Core.Notify;
+
+namespace MaxChemical.Runtime.Api;
+
+/// <summary>通知（画板 Helm-SetNotify）：发到哪些地方、哪种事发到哪、夜里、最近发过的。都要管理员（ApiGate），地址和密钥不回传。</summary>
+public static class NotifyEndpoints
+{
+    public static IEndpointRouteBuilder MapNotifyEndpoints(this IEndpointRouteBuilder app)
+    {
+        var api = app.MapGroup("/api/v1/notify");
+
+        api.MapGet("/settings", (HttpContext http, NotificationService s) => Guard(() => { Need(http); return s.Settings(); }));
+
+        api.MapPost("/channels", (SaveNotifyChannelRequest body, HttpContext http, NotificationService s) => Guard(() =>
+        {
+            Need(http);
+            var c = s.SaveChannel(body, Who(http));
+            http.Target($"通知 · {c.Name}");
+            var secret = body.Kind == "email" ? body.Password : body.Url;
+            http.Change($"{c.Kind}{(c.Enabled ? "" : " · 关着")}{(c.Hint != null ? " · " + c.Hint : "")}{(c.SmtpHost != null ? $" · {c.SmtpHost}:{c.SmtpPort} → {string.Join("、", c.To)}" : "")}"
+                + (secret == null ? "" : secret.Length == 0 ? " · 清掉密钥" : " · 换了地址或密钥") + (body.SignSecret is { } sg ? (sg.Length == 0 ? " · 清掉加签" : " · 换了加签") : ""));
+            return c;
+        }));
+        api.MapDelete("/channels/{id}", (string id, HttpContext http, NotificationService s) => Guard(() =>
+        {
+            Need(http);
+            var c = s.DeleteChannel(id, Who(http));
+            http.Target($"通知 · {c.Name}");
+            return c;
+        }));
+        api.MapPost("/rules", (SaveNotifyRulesRequest body, HttpContext http, NotificationService s) => Guard(() =>
+        {
+            Need(http);
+            var r = s.SaveRules(body, Who(http));
+            http.Target("通知 · 发到哪");
+            var names = r.Channels.ToDictionary(c => c.Id, c => c.Name);
+            http.Change(string.Join("；", r.Rules.Where(x => x.ChannelIds.Count > 0).Select(x => $"{x.Event} → {string.Join("、", x.ChannelIds.Select(i => names.GetValueOrDefault(i, i)))}"))
+                + $"；夜里{(r.Quiet.Enabled ? $" {r.Quiet.Start}–{r.Quiet.End}{(r.Quiet.Weekend ? " + 周末" : "")}" : "不管")}");
+            return r;
+        }));
+        api.MapPost("/channels/{id}/test", async (string id, HttpContext http, NotificationService s, CancellationToken ct) =>
+        {
+            try
+            {
+                Need(http);
+                var r = await s.TestAsync(id, Who(http), ct);
+                http.Target("通知 · 试发");
+                http.Change(r.Ok ? "发出去了" : "没发出去：" + r.Text);
+                return Results.Ok(r);
+            }
+            catch (FlowRuntimeException ex) { return Results.Problem(ex.Message, statusCode: ex.Status); }
+        });
+        return app;
+    }
+
+    private static string Who(HttpContext http) => http.AuthSession()?.DisplayName ?? "?";
+
+    private static void Need(HttpContext http)
+    {
+        var s = http.AuthSession() ?? throw new FlowRuntimeException(401, "先登录");
+        if (Permissions.Refuse(s.Role, Permissions.SystemSettings) is { } no) throw new FlowRuntimeException(403, no);
+    }
+
+    private static IResult Guard<T>(Func<T> action)
+    {
+        try { return Results.Ok(action()); }
+        catch (FlowRuntimeException ex) { return Results.Problem(ex.Message, statusCode: ex.Status); }
+    }
+}

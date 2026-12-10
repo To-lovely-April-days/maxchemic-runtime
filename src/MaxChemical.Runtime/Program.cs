@@ -85,6 +85,7 @@ app.MapQueueEndpoints();
 app.MapMaterialEndpoints();
 app.MapDoeEndpoints();
 app.MapAssistantEndpoints();
+app.MapNotifyEndpoints();
 app.MapHub<RuntimeHub>("/hubs/runtime");
 
 try

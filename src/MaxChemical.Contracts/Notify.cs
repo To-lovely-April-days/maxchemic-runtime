@@ -1,0 +1,75 @@
+namespace MaxChemical.Contracts;
+
+// 通知（画板 Helm-SetNotify：设置 · 通知）
+
+/// <summary>
+/// 一个发通知的地方。Kind：wecom 企业微信群机器人 / dingtalk 钉钉群机器人 / feishu 飞书群机器人 / webhook 通用 JSON / email 邮件（SMTP）。
+/// 机器人的地址里带着密钥、SMTP 密码：都只进不出（HasSecret + Hint 给界面看）。
+/// </summary>
+public sealed record NotifyChannelDto(
+    string Id,
+    string Kind,
+    string Name,
+    bool Enabled,
+    bool HasSecret,
+    // 「qyapi.weixin.qq.com …a1b2」这样，给人认是哪一个
+    string? Hint,
+    // 群里 @ 谁（企业微信、钉钉填手机号，逗号隔开；all = 所有人）
+    string? Mention,
+    // 钉钉 / 飞书填了加签密钥
+    bool HasSign,
+    // 邮件
+    string? SmtpHost,
+    int? SmtpPort,
+    bool SmtpStartTls,
+    string? SmtpUser,
+    string? From,
+    IReadOnlyList<string> To,
+    string? UpdatedBy,
+    DateTimeOffset? UpdatedAt);
+
+/// <summary>
+/// 加 / 改一个。Url：机器人或 webhook 的地址（含密钥）；SignSecret：钉钉 / 飞书「加签」的密钥；Password：SMTP 密码。
+/// 这三个 null 不改原来的，"" 清掉。
+/// </summary>
+public sealed record SaveNotifyChannelRequest(
+    string? Id,
+    string Kind,
+    string Name,
+    bool Enabled,
+    string? Url,
+    string? SignSecret,
+    string? Mention,
+    string? SmtpHost,
+    int? SmtpPort,
+    bool SmtpStartTls,
+    string? SmtpUser,
+    string? Password,
+    string? From,
+    IReadOnlyList<string>? To);
+
+/// <summary>
+/// 一种事发到哪几个地方。Event：alarm.critical 严重报警（含联锁触发）/ alarm.warning 警告 / interaction 等人确认 /
+/// run.ended 流程做完或出错停了 / doe.await DOE 等填结果 / review 流程审核（提交、退回、发布）。
+/// </summary>
+public sealed record NotifyRuleDto(string Event, IReadOnlyList<string> ChannelIds);
+
+/// <summary>夜里：Start–End 之间只发严重报警，别的攒到 End 一起发一条；Weekend=true 周末全天按夜里算。</summary>
+public sealed record NotifyQuietDto(bool Enabled, string Start, string End, bool Weekend);
+
+public sealed record NotifySettingsDto(
+    IReadOnlyList<NotifyChannelDto> Channels,
+    IReadOnlyList<NotifyRuleDto> Rules,
+    NotifyQuietDto Quiet,
+    // 攒着等早上发的有几条
+    int Held,
+    IReadOnlyList<NotifyLogDto> Recent,
+    string? UpdatedBy,
+    DateTimeOffset? UpdatedAt);
+
+public sealed record SaveNotifyRulesRequest(IReadOnlyList<NotifyRuleDto> Rules, NotifyQuietDto Quiet);
+
+/// <summary>发过的一条（最近 100 条）：Ok=false 时 Error 写为什么。</summary>
+public sealed record NotifyLogDto(DateTimeOffset At, string Event, string ChannelId, string ChannelName, string Title, bool Ok, string? Error, int Tries);
+
+public sealed record NotifyTestResultDto(bool Ok, string Text);

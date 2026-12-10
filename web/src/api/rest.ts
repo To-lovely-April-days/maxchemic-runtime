@@ -1,4 +1,5 @@
 import type {
+  NotifyChannelDto, NotifyQuietDto, NotifyRuleDto, NotifySettingsDto, NotifyTestResultDto, SaveNotifyChannel,
   CanvasLayoutDto, DeploymentDto, DeviceDto, DeviceTypeDto, FlowDefinition, FlowRunDto, InteractionRequestDto,
   AlarmDto, AlarmRuleDto, AuditPageDto, AuditQuery, AuditVerifyDto, AuthStatusDto, CreateUserRequest, LoginResponse, MeDto, OneTimePasswordDto,
   PermissionMatrixDto, SetupRequest, SignatureRequest, UpdateUserRequest, UserDto, UserRole, DeviceCommandDto, FlowValidationDto, ManualCommandResultDto, SerialPortDto, CommandParameterDto, ControlMeDto, ControlScope, ControlStateDto, ProjectSummaryDto, RuntimeStatus, StartRunRequest, TagDto, TagHistoryDto,
@@ -231,6 +232,11 @@ export const api = {
   refillMaterial: (id: string, body: RefillMaterialRequest) => call<MaterialDto>("POST", `/materials/${encodeURIComponent(id)}/refill`, body),
   materialLog: (id: string) => call<MaterialLogDto[]>("GET", `/materials/${encodeURIComponent(id)}/log`),
   // 小桐
+  notifySettings: () => call<NotifySettingsDto>("GET", "/notify/settings"),
+  saveNotifyChannel: (c: SaveNotifyChannel) => call<NotifyChannelDto>("POST", "/notify/channels", c),
+  deleteNotifyChannel: (id: string) => call<NotifyChannelDto>("DELETE", `/notify/channels/${encodeURIComponent(id)}`),
+  saveNotifyRules: (rules: NotifyRuleDto[], quiet: NotifyQuietDto) => call<NotifySettingsDto>("POST", "/notify/rules", { rules, quiet }),
+  testNotifyChannel: (id: string) => call<NotifyTestResultDto>("POST", `/notify/channels/${encodeURIComponent(id)}/test`),
   assistantStatus: () => call<AssistantStatusDto>("GET", "/assistant/status"),
   assistantSettings: () => call<AssistantSettingsDto>("GET", "/assistant/settings"),
   saveAssistantModel: (m: { id: string | null; name: string; provider: string; baseUrl: string | null; model: string; apiKey: string | null }) => call<AssistantModelDto>("POST", "/assistant/models", m),
