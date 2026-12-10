@@ -1,10 +1,11 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { PublishDialog, ReplyDialog, ReturnedDialog, ReviewBar, SubmitDialog } from "./designer/Review";
 import { css } from "../design/css";
 import { t as tt } from "../i18n";
 import { api, ApiError } from "../api/rest";
 import { setRun, useLive } from "../api/live";
-import { TERMINAL, type DeploymentDto, type FlowDiagnosticDto, type FlowValidationDto } from "../api/types";
-import { go, useRouteParam } from "../app/router";
+import { TERMINAL, type DeploymentDto, type FlowDiagnosticDto, type FlowValidationDto, type ProjectReviewDto } from "../api/types";
+import { go, goFlowDiff, useRouteParam } from "../app/router";
 import { clock } from "../app/format";
 import {
   cloneNode, countNodes, find, insertAfter, insertAt, move, newDeviceCommand, newLogic, parseProject, remove, serializeProject, str, update, walk,
@@ -96,7 +97,15 @@ function Designer({ id }: { id: string }) {
   const [savedAt, setSavedAt] = useState<Date | null>(null);
   // 控制权：可以照常改，但存进项目只有现场能做；跑一遍（部署 + 开始）要有控制权
   const control = useControl();
-  const whyEdit = control.whyEdit;
+  // 流程审核：在等审核时草稿锁住，不能存
+  const [review, setReview] = useState<ProjectReviewDto | null>(null);
+  const [reviewErr, setReviewErr] = useState<string | null>(null);
+  const [dlg, setDlg] = useState<null | "submit" | "publish" | "returned" | "reply">(null);
+  const [reviewMsg, setReviewMsg] = useState<string | null>(null);
+  const loadReview = useCallback(() => api.projectReview(id).then((r) => { setReview(r); setReviewErr(null); }, (e) => setReviewErr(message(e))), [id]);
+  useEffect(() => { void loadReview(); }, [loadReview]);
+  const reviewLock = review?.review?.status === "Pending" ? `v${review.review.version} 在等${review.review.reviewer ?? "人"}审核，草稿锁住了；要改先撤回` : null;
+  const whyEdit = control.whyEdit ?? reviewLock;
   const [categories, setCategories] = useState<Record<string, { category: string; name: string }>>({});
   const [cmds, setCmds] = useState<Record<string, CmdState>>({});
   const [validation, setValidation] = useState<FlowValidationDto | null>(null);
@@ -291,6 +300,7 @@ function Designer({ id }: { id: string }) {
       setSaved(ed.nodes);
       setSavedAt(new Date());
       savedThisSession.current = true;
+      void loadReview();
       return true;
     } catch (e) {
       setActionError(`没存上：${message(e)}`);
@@ -319,10 +329,14 @@ function Designer({ id }: { id: string }) {
       if (dirty && !(await doSave())) return;
       const [list, dep] = await Promise.all([api.projects(), api.deployment()]);
       const me = list.find((p) => p.id === id);
-      const stale = !me?.deployed || !dep || savedThisSession.current || new Date(me.modifiedAt).getTime() > new Date(dep.deployedAt).getTime();
+      // 部署着的是发布的版本（v7+…）而这里要跑草稿时也要重新部署
+      const publishedDeployed = !!dep?.flowVersion && /^v\d+\+/.test(dep.flowVersion);
+      const stale = !me?.deployed || !dep || savedThisSession.current || new Date(me.modifiedAt).getTime() > new Date(dep.deployedAt).getTime()
+        || (!!review?.versions.length && publishedDeployed);
       let d = dep;
       if (stale) {
-        d = await api.deployProject(id);
+        // 发布过的项目：设计器里跑的是正在改的草稿（试跑，只有模拟模式能跑）；没发布过的本来就部署草稿
+        d = await api.deployProject(id, !!review?.versions.length);
         savedThisSession.current = false;
       }
       if (!d || !d.canRun) {
@@ -422,6 +436,7 @@ function Designer({ id }: { id: string }) {
   const whyRun = control.why() ?? (dirty ? whyEdit : null);
   const runWhy = whyRun ? tt(whyRun) : runActive ? tt("有流程正在运行，先在运行页把它停下来")
     : errors.length ? `有 ${errors.length} 处要改，改好了才能跑`
+      : review?.versions.length ? tt(`试跑草稿：保存、部署草稿（不是发布的 v${review.versions[review.versions.length - 1].version}），在运行页从头跑一遍；只有 Runtime 在模拟模式时能跑草稿`)
       : allSim ? tt("保存、部署这个项目，然后在运行页从头跑一遍（这些设备在 Runtime 里是模拟的）")
         : tt("保存、部署这个项目，然后在运行页从头跑一遍");
 
@@ -568,6 +583,41 @@ function Designer({ id }: { id: string }) {
         </button>
       </section>
 
+      {review ? (
+        <ReviewBar r={review} dirty={dirty} busy={busy != null}
+          onSubmit={() => setDlg("submit")} onPublish={() => setDlg("publish")} onReturned={() => setDlg("returned")}
+          onDiff={() => goFlowDiff(id)}
+          onWithdraw={() => { setActionError(null); api.withdrawReview(id).then(() => { setReviewMsg(tt("撤回了，草稿解锁")); void loadReview(); }, (e) => setActionError(message(e))); }} />
+      ) : reviewErr ? (
+        <div className="check info" style={css("flex: none; align-items: center")}>
+          <span className="ms" aria-hidden="true">{"history_edu"}</span>
+          <span style={css("flex: 1")}>{tt("版本和审核读不到：") + reviewErr}</span>
+        </div>
+      ) : null}
+      {reviewMsg ? (
+        <div className="check info" style={css("flex: none; align-items: center")}>
+          <span className="ms" aria-hidden="true">{"check_circle"}</span>
+          <span style={css("flex: 1")}>{reviewMsg}</span>
+          <button type="button" className="link" onClick={() => setReviewMsg(null)} style={css("color: var(--text)")}>{tt("知道了")}</button>
+        </div>
+      ) : null}
+      {review && dlg === "submit" ? (
+        <SubmitDialog id={id} flowName={flowName} r={review} onClose={() => setDlg(null)}
+          onDone={() => { setDlg(null); setReviewMsg(tt("提交了，草稿锁住，等审核")); void loadReview(); }} />
+      ) : null}
+      {review?.review && dlg === "publish" ? (
+        <PublishDialog id={id} flowName={flowName} r={review} onClose={() => setDlg(null)} onDiff={() => goFlowDiff(id)}
+          onDone={(m) => { setDlg(null); setReviewMsg(tt(m)); void loadReview(); }} />
+      ) : null}
+      {review?.review && dlg === "returned" ? (
+        <ReturnedDialog id={id} r={review} stepOf={(nid) => ctx.numbers.get(nid) ?? null} onClose={() => setDlg(null)}
+          resubmitWhy={dirty ? "先保存改好的草稿" : review.check && !review.check.canRun ? "检查没通过，先改好" : null}
+          onLocate={(nid) => { setDlg(null); select(nid); }} onReply={() => setDlg("reply")} onResubmit={() => setDlg("submit")}
+          onDiscarded={(v) => { setDlg(null); setReviewMsg(tt(`草稿换回 v${v} 了`)); void load(); void loadReview(); }} />
+      ) : null}
+      {review?.review && dlg === "reply" ? (
+        <ReplyDialog id={id} r={review} onClose={() => setDlg("returned")} onDone={() => { setDlg(null); setReviewMsg(tt("回复发了")); void loadReview(); }} />
+      ) : null}
       {leaving ? (
         <div className="check warn" style={css("flex: none; align-items: center")}>
           <span className="ms" aria-hidden="true">{"warning"}</span>

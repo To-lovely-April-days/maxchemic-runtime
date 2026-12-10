@@ -27,6 +27,8 @@ public static class Permissions
     public const string AuditRead = "system.audit";
     public const string UserManage = "system.users";
     public const string SystemSettings = "system.settings";
+    public const string FlowSubmit = "design.submit";
+    public const string FlowPublish = "design.publish";
 
     public sealed record Rule(string Key, string Group, string Action, UserRole MinRole, string Where, bool Sign, bool Reason, string Refusal);
 
@@ -40,6 +42,8 @@ public static class Permissions
         new(ControlAsk, "运行", "申请远程控制", UserRole.Operator, "any", false, false, "只能看的账号不能申请控制"),
         new(ControlAnswer, "运行", "同意别人远程控制、收回控制", UserRole.Operator, "field", false, false, "只能看的账号不能同意或收回控制"),
         new(ProjectEdit, "设计", "改工艺画布、改流程（新建、保存、删除项目）", UserRole.Engineer, "field", false, false, "改项目要工艺员或管理员"),
+        new(FlowSubmit, "设计", "提交流程审核（要签名「我执行」）", UserRole.Engineer, "field", true, false, "提交审核要工艺员或管理员"),
+        new(FlowPublish, "设计", "审核别人提交的流程：批准发布或退回（要签名，不能审核自己提交的）", UserRole.Admin, "any", true, false, "批准发布要管理员"),
         new(DeviceOperate, "设备", "调试、手动发命令、连接 / 断开设备", UserRole.Operator, "control", false, false, "只能看的账号不能操作设备"),
         new(AlarmAck, "报警", "确认报警", UserRole.Operator, "control", false, false, "只能看的账号不能确认报警"),
         new(AlarmShelve, "报警", "屏蔽报警、取消屏蔽", UserRole.Engineer, "control", false, false, "屏蔽报警要工艺员或管理员"),

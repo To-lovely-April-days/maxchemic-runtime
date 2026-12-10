@@ -1,9 +1,9 @@
 import { api, session, setSession } from "../api/rest";
 import { useSyncExternalStore } from "react";
 
-/** 页面：#/login、#/projects、#/canvas、#/run、#/flow/<项目 ID>（流程设计器）、#/alarms、#/users（用户和权限）、#/audit（审计记录）、#/history/<运行编号>（历史实验）、#/data?run=<运行编号>&f=<字段,…>（数据 · 一起看）、#/data?compare=<编号,编号>（数据 · 对比）、#/screen（投放到大屏，只看）、#/settings/<分页>（设置）。#board=名字 是设计稿对照页。 */
-export type Route = "login" | "projects" | "canvas" | "run" | "flow" | "alarms" | "users" | "audit" | "history" | "data" | "screen" | "settings";
-const ROUTES: Route[] = ["login", "projects", "canvas", "run", "flow", "alarms", "users", "audit", "history", "data", "screen", "settings"];
+/** 页面：#/login、#/projects、#/canvas、#/run、#/flow/<项目 ID>（流程设计器）、#/alarms、#/users（用户和权限）、#/audit（审计记录）、#/history/<运行编号>（历史实验）、#/data?run=<运行编号>&f=<字段,…>（数据 · 一起看）、#/data?compare=<编号,编号>（数据 · 对比）、#/screen（投放到大屏，只看）、#/settings/<分页>（设置）、#/flowdiff/<项目 ID>（流程版本对比）。#board=名字 是设计稿对照页。 */
+export type Route = "login" | "projects" | "canvas" | "run" | "flow" | "alarms" | "users" | "audit" | "history" | "data" | "screen" | "settings" | "flowdiff";
+const ROUTES: Route[] = ["login", "projects", "canvas", "run", "flow", "alarms", "users", "audit", "history", "data", "screen", "settings", "flowdiff"];
 
 function read(): Route {
   const h = location.hash.replace(/^#\/?/, "").split("?")[0].split("/")[0];
@@ -76,6 +76,15 @@ export function goData(opt: { run?: string | null; fields?: string[]; compare?: 
 /** 路由后面 ?a=b 的参数 */
 export function hashQuery(): URLSearchParams {
   return new URLSearchParams(location.hash.split("?")[1] ?? "");
+}
+
+/** 去版本对比（#/flowdiff/<项目 ID>?left=v7&right=draft；不给就是最新发布的版本对草稿 / 提交的那份） */
+export function goFlowDiff(projectId: string, left?: string, right?: string) {
+  const q = new URLSearchParams();
+  if (left) q.set("left", left);
+  if (right) q.set("right", right);
+  const s = q.toString();
+  location.hash = "#/flowdiff/" + encodeURIComponent(projectId) + (s ? "?" + s : "");
 }
 
 export type SettingsTab = "general" | "notify" | "data" | "drivers" | "about";

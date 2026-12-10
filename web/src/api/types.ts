@@ -43,6 +43,10 @@ export type CanvasLayoutDto = { width: number; height: number; devices: CanvasDe
 export type ProjectSummaryDto = {
   id: string; name: string; description: string | null; modifiedAt: string; flowName: string; nodeCount: number;
   canvas: CanvasLayoutDto; deployed: boolean; error: string | null;
+  /** 最新发布的版本；没发布过是 null */
+  publishedVersion?: number | null;
+  /** 在审核中的那次：「v8 等张伟审核」「v8 被退回」 */
+  reviewText?: string | null;
 };
 
 // ---- 流程 ----
@@ -245,3 +249,23 @@ export type PluginLoadErrorDto = { file: string; error: string };
 export type DriversDto = { pluginPath: string; types: DeviceTypeDto[]; errors: PluginLoadErrorDto[] };
 export type ComponentDto = { name: string; version: string; license: string; where: string };
 export type AboutDto = { product: string; version: string; builtAt: string | null; runtime: string; os: string; station: string; startedAt: string; components: ComponentDto[] };
+
+// ---- 流程审核（画板 Helm-FlowSubmit / FlowPublish / FlowReturned / FlowReply / FlowDiff）----
+export type FlowChangeDto = {
+  id: string; kind: "added" | "removed" | "changed" | "moved" | "flow" | "canvas" | "first"; nodeId: string | null; step: number | null;
+  text: string; reason: string | null; verdict: "ok" | "change" | null; comment: string | null;
+};
+export type ReviewMessageDto = { kind: "submit" | "resubmit" | "return" | "comment" | "reply"; by: string; role: string | null; at: string; text: string | null; changeId: string | null; signed: boolean };
+export type FlowReviewDto = {
+  projectId: string; version: number; baseVersion: number | null; status: "Pending" | "Returned";
+  submittedBy: string; submittedById: string; submittedAt: string; reviewer: string | null; reviewerId: string | null;
+  changes: FlowChangeDto[]; thread: ReviewMessageDto[]; returnComment: string | null; returnedBy: string | null; returnedAt: string | null;
+};
+export type FlowVersionDto = { version: number; publishedAt: string; draftedBy: string; approvedBy: string; changes: FlowChangeDto[] };
+export type ReviewerDto = { id: string; name: string; role: string };
+export type ProjectReviewDto = {
+  projectId: string; versions: FlowVersionDto[]; review: FlowReviewDto | null; draftChanges: FlowChangeDto[];
+  check: FlowValidationDto | null; checkError: string | null; reviewers: ReviewerDto[]; deploysVersion: number | null;
+};
+export type DiffStepDto = { nodeId: string; step: number; depth: number; text: string; mark: "added" | "removed" | "changed" | null };
+export type FlowDiffDto = { projectId: string; left: string; right: string; leftSteps: DiffStepDto[]; rightSteps: DiffStepDto[]; changes: FlowChangeDto[] };

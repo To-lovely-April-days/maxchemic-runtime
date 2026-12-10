@@ -99,7 +99,8 @@ public sealed class FlowRuntime : IRunObserver, IFlowRunControl
     /// 有运行没结束时不允许（设备注册表也会拒绝）。编译有错误时照样保存部署结果（界面要显示错误），但不能运行。
     /// </summary>
     /// <param name="rawJson">存档原文：给了就存到 Devices:SavedDeploymentFile，Runtime 重启后按它恢复设备和流程。</param>
-    public async Task<DeploymentDto> DeployAsync(ProjectArchive archive, bool loadDevices, CancellationToken ct, string? rawJson = null)
+    /// <param name="versionLabel">发布过的版本（"v7"）：流程版本写成 "v7+部署次数"，同一个发布版本部署几次都认得出是同一版。不给就是草稿。</param>
+    public async Task<DeploymentDto> DeployAsync(ProjectArchive archive, bool loadDevices, CancellationToken ct, string? rawJson = null, string? versionLabel = null)
     {
         await _gate.WaitAsync(ct).ConfigureAwait(false);
         try
@@ -120,9 +121,10 @@ public sealed class FlowRuntime : IRunObserver, IFlowRunControl
                 }
             }
 
-            if (rawJson != null) SaveDeployment(rawJson);
+            if (rawJson != null) SaveDeployment(rawJson, versionLabel);
 
-            var version = $"{Interlocked.Increment(ref _deployCounter)}-{Guid.NewGuid().ToString("N")[..8]}";
+            var count = Interlocked.Increment(ref _deployCounter);
+            var version = versionLabel != null ? $"{versionLabel}+{count}" : $"{count}-{Guid.NewGuid().ToString("N")[..8]}";
             var result = _compiler.Compile(archive, _devices, version);
             _deployment = new Deployment(archive, result, version, _time.GetLocalNow(), deviceErrors);
 
@@ -143,7 +145,7 @@ public sealed class FlowRuntime : IRunObserver, IFlowRunControl
         }
     }
 
-    private void SaveDeployment(string rawJson)
+    private void SaveDeployment(string rawJson, string? versionLabel)
     {
         var file = _deviceOptions.CurrentValue.SavedDeploymentFile;
         if (string.IsNullOrWhiteSpace(file)) return;
@@ -154,6 +156,9 @@ public sealed class FlowRuntime : IRunObserver, IFlowRunControl
             var tmp = path + ".tmp";
             File.WriteAllText(tmp, rawJson, Encoding.UTF8);
             File.Move(tmp, path, overwrite: true);
+            // 部署的是发布的哪一版（「v7」），重启后接着这么叫；草稿没有
+            if (versionLabel != null) File.WriteAllText(path + ".label", versionLabel, Encoding.UTF8);
+            else if (File.Exists(path + ".label")) File.Delete(path + ".label");
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
@@ -689,7 +694,8 @@ public sealed class FlowRuntime : IRunObserver, IFlowRunControl
         if (_deviceOptions.CurrentValue.StartupProjectPath() is not { } path) return;
         try
         {
-            await DeployAsync(ProjectArchive.Load(path), loadDevices: false, ct).ConfigureAwait(false);
+            var label = File.Exists(path + ".label") ? File.ReadAllText(path + ".label", Encoding.UTF8).Trim() : null;
+            await DeployAsync(ProjectArchive.Load(path), loadDevices: false, ct, versionLabel: string.IsNullOrEmpty(label) ? null : label).ConfigureAwait(false);
         }
         catch (Exception ex) when (ex is IOException or JsonException or FormatException or UnauthorizedAccessException)
         {

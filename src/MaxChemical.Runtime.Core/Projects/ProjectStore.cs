@@ -87,7 +87,8 @@ public sealed class ProjectStore
             Directory.CreateDirectory(Folder);
             var stem = Sanitize(name);
             var id = stem;
-            for (var i = 2; File.Exists(PathOf(id)); i++) id = $"{stem}_{i}";
+            // 删掉的项目的版本记录可能还在（.versions 下）：新项目不用那个 ID，免得接上别人的版本
+            for (var i = 2; File.Exists(PathOf(id)) || Directory.Exists(Path.Combine(Folder, ".versions", id)); i++) id = $"{stem}_{i}";
             var now = DateTime.Now;
             var doc = new Dictionary<string, object?>
             {
@@ -116,7 +117,11 @@ public sealed class ProjectStore
         {
             var trash = Path.Combine(Folder, ".trash");
             Directory.CreateDirectory(trash);
-            File.Move(path, Path.Combine(trash, $"{id}.{DateTime.Now:yyyyMMdd-HHmmss}.mcp"), overwrite: true);
+            var stamp = DateTime.Now.ToString("yyyyMMdd-HHmmss");
+            File.Move(path, Path.Combine(trash, $"{id}.{stamp}.mcp"), overwrite: true);
+            // 版本和审核记录跟着一起进回收站
+            var versions = Path.Combine(Folder, ".versions", id);
+            if (Directory.Exists(versions)) Directory.Move(versions, Path.Combine(trash, $"{id}.{stamp}.versions"));
         }
         _logger.LogInformation("项目 {Id} 移到回收站", id);
         return true;

@@ -25,6 +25,10 @@ public sealed record ProjectSummaryDto(
     // 这个项目就是 Runtime 当前部署的那个
     bool Deployed,
     // 读存档出错时的原因（列表里照样列出来，打不开）
-    string? Error);
+    string? Error,
+    // 最新发布的版本（没发布过是 null）
+    int? PublishedVersion = null,
+    // 在审核中的那次：「v8 等张伟审核」「v8 被退回」
+    string? ReviewText = null);
 
 public sealed record CreateProjectRequest(string Name);

@@ -4,6 +4,7 @@ import type {
   PermissionMatrixDto, SetupRequest, SignatureRequest, UpdateUserRequest, UserDto, UserRole, DeviceCommandDto, FlowValidationDto, ManualCommandResultDto, SerialPortDto, CommandParameterDto, ControlMeDto, ControlScope, ControlStateDto, ProjectSummaryDto, RuntimeStatus, StartRunRequest, TagDto, TagHistoryDto,
   AuditEntryDto, ExperimentDetailDto, ExperimentFacetsDto, ExperimentNoteDto, ExperimentPageDto, ExperimentQuery, HistoryStatusDto, NodeRecordDto, NodeStatusChangedDto, ReportDto, ReportRequest,
   DataViewDto, DataExportRequest, SystemSettingsDto, SystemSettingsRequest, StorageDto, BackupDto, DriversDto, AboutDto,
+  ProjectReviewDto, FlowReviewDto, FlowVersionDto, FlowDiffDto,
 } from "./types";
 
 /**
@@ -210,6 +211,18 @@ export const api = {
     const r = await send("POST", `/experiments/${encodeURIComponent(runId)}/report`, { ...req, format: "excel" });
     return { blob: await r.blob(), fingerprint: r.headers.get("X-Report-Fingerprint") };
   },
+  /** 流程审核：版本和在审核中的那次、提交（签名）、撤回、退回（签名）、回复、批准发布（签名）、放弃草稿的改动、版本对比 */
+  projectReview: (id: string) => call<ProjectReviewDto>("GET", `/projects/${encodeURIComponent(id)}/review`),
+  submitReview: (id: string, body: { reasons: Record<string, string>; reviewerId: string | null; signature: SignatureRequest }) =>
+    call<FlowReviewDto>("POST", `/projects/${encodeURIComponent(id)}/review/submit`, body),
+  withdrawReview: (id: string) => call<FlowReviewDto>("POST", `/projects/${encodeURIComponent(id)}/review/withdraw`),
+  returnReview: (id: string, body: { comment: string; verdicts: Record<string, { verdict: "ok" | "change"; comment: string | null }>; signature: SignatureRequest }) =>
+    call<FlowReviewDto>("POST", `/projects/${encodeURIComponent(id)}/review/return`, body),
+  replyReview: (id: string, text: string, changeId: string | null) => call<FlowReviewDto>("POST", `/projects/${encodeURIComponent(id)}/review/reply`, { text, changeId }),
+  publishReview: (id: string, signature: SignatureRequest) => call<FlowVersionDto>("POST", `/projects/${encodeURIComponent(id)}/review/publish`, { signature }),
+  discardDraft: (id: string) => call<{ version: number }>("POST", `/projects/${encodeURIComponent(id)}/review/discard`),
+  flowDiff: (id: string, left?: string | null, right?: string | null) =>
+    call<FlowDiffDto>("GET", `/projects/${encodeURIComponent(id)}/diff` + query({ left: left ?? undefined, right: right ?? undefined })),
   /** 设置页：所有终端共用的设置（改要管理员、记审计）、数据和备份、驱动、关于 */
   settings: () => call<SystemSettingsDto>("GET", "/settings"),
   saveSettings: (req: SystemSettingsRequest) => call<SystemSettingsDto>("PUT", "/settings", req),
@@ -254,7 +267,8 @@ export const api = {
   saveProject: (id: string, json: string) => call<void>("PUT", `/projects/${encodeURIComponent(id)}`, json, true),
   createProject: (name: string) => call<{ id: string }>("POST", "/projects", { name }),
   deleteProject: (id: string) => call<void>("DELETE", `/projects/${encodeURIComponent(id)}`),
-  deployProject: (id: string) => call<DeploymentDto>("POST", `/projects/${encodeURIComponent(id)}/deploy`),
+  /** 部署：发布过的项目部署最新发布的版本；draft=true 试跑草稿（只有 Runtime 在模拟模式时允许） */
+  deployProject: (id: string, draft = false) => call<DeploymentDto>("POST", `/projects/${encodeURIComponent(id)}/deploy` + (draft ? "?draft=true" : "")),
 
   deployment: () => maybe(call<DeploymentDto>("GET", "/deployment")),
   deployedCanvas: () => maybe(call<CanvasLayoutDto>("GET", "/deployment/canvas")),

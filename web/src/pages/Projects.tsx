@@ -427,7 +427,14 @@ function Card({ p, menuOpen, isRunning, runText, notice, onOpen, onMore }: {
         <div style={css("font-size: 11.5px; color: var(--text-2); margin-top: 6px; display: flex; align-items: center; gap: 4px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis")}>
           <span className="ms line" aria-hidden="true" style={css("font-size: 13px; color: var(--muted);")}>{"schema"}</span>
           {flows ? `${p.flowName} · ${p.nodeCount} 步` : tt("还没有流程")}
+          {p.publishedVersion ? <span className="mono" style={css("color: var(--muted)")}>{` · v${p.publishedVersion}`}</span> : null}
         </div>
+        {p.reviewText ? (
+          <div style={css("font-size: 11px; color: #BA7517; margin-top: 2px; display: flex; align-items: center; gap: 6px")}>
+            <span className="ms" aria-hidden="true" style={css("font-size: 13px")}>{"rate_review"}</span>
+            {tt(p.reviewText)}
+          </div>
+        ) : null}
         {p.error ? (
           <div style={css("font-size: 11px; color: #C42626; margin-top: 2px")}>{"存档读不了：" + p.error}</div>
         ) : isRunning ? (

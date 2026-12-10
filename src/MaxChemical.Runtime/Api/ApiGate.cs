@@ -102,7 +102,8 @@ public static class ApiGate
                 return;
             }
 
-            var p = (rest.Value ?? "").Trim('/');
+            // 路由不分大小写（/Audit 和 /audit 是同一个接口），判断权限时也一样：一律按小写判断，免得换个大小写就绕过去
+            var p = (rest.Value ?? "").Trim('/').ToLowerInvariant();
             var write = !(HttpMethods.IsGet(req.Method) || HttpMethods.IsHead(req.Method) || HttpMethods.IsOptions(req.Method));
             if (Anonymous(req.Method, p))
             {
@@ -214,7 +215,8 @@ public static class ApiGate
     private static async Task ReadBodyAsync(HttpContext http, string p)
     {
         var req = http.Request;
-        if (p.StartsWith("projects", StringComparison.Ordinal) || p is "deployment" or "flows/validate") return;
+        // 存档很大，不在这里读；流程审核的几个请求（要签名）照常读
+        if ((p.StartsWith("projects", StringComparison.Ordinal) && !p.Contains("/review/", StringComparison.Ordinal)) || p is "deployment" or "flows/validate") return;
         if (req.ContentLength is 0 || req.ContentLength > 256 * 1024) return;
         if (!req.HasJsonContentType()) return;
         req.EnableBuffering();
@@ -233,6 +235,7 @@ public static class ApiGate
     /// <summary>写接口 → 权限、控制权、审计里的名字。</summary>
     public static RouteInfo Classify(string method, string p, HttpContext? http = null)
     {
+        p = p.ToLowerInvariant();
         var parts = p.Split('/');
         var post = HttpMethods.IsPost(method);
         var put = HttpMethods.IsPut(method);
@@ -281,6 +284,17 @@ public static class ApiGate
                 };
             case "projects":
                 if (parts.Length == 3 && parts[2] == "deploy") return R(Permissions.Deploy, WriteKind.Operate, "部署项目");
+                if (parts.Length == 4 && parts[2] == "review")
+                    return parts[3] switch
+                    {
+                        "submit" => R(Permissions.FlowSubmit, WriteKind.Edit, "提交流程审核"),
+                        "publish" => R(Permissions.FlowPublish, WriteKind.None, "批准发布流程"),
+                        "return" => R(Permissions.FlowPublish, WriteKind.None, "退回流程审核"),
+                        "withdraw" => R(Permissions.ProjectEdit, WriteKind.Edit, "撤回流程审核"),
+                        "reply" => R(Permissions.ProjectEdit, WriteKind.None, "回复审核意见"),
+                        "discard" => R(Permissions.ProjectEdit, WriteKind.Edit, "放弃草稿的改动"),
+                        _ => R(Permissions.ProjectEdit, WriteKind.Edit, "流程审核"),
+                    };
                 if (post && parts.Length == 1) return R(Permissions.ProjectEdit, WriteKind.Edit, "新建项目");
                 if (put) return R(Permissions.ProjectEdit, WriteKind.Edit, "保存项目");
                 if (delete) return R(Permissions.ProjectEdit, WriteKind.Edit, "删除项目");

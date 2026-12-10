@@ -24,6 +24,8 @@ export const P = {
   AuditRead: "system.audit",
   UserManage: "system.users",
   SystemSettings: "system.settings",
+  FlowSubmit: "design.submit",
+  FlowPublish: "design.publish",
 } as const;
 
 export const ROLES: UserRole[] = ["Viewer", "Operator", "Engineer", "Admin"];
