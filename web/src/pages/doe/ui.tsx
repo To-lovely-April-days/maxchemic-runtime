@@ -153,3 +153,41 @@ export function bestOf(d: DoeDto): DoeTrialDto | null {
   if (!c.length) return null;
   return c.reduce((a, b) => (d.objective.direction === "min" ? (b.result! < a.result! ? b : a) : (b.result! > a.result! ? b : a)));
 }
+
+/** 「到某个时间就停」的时间：datetime-local 用的本地时间写法（2026-12-11T08:00） */
+export function localInput(iso: string | null | undefined): string {
+  const d = iso ? new Date(iso) : new Date(Date.now() + 8 * 3600_000);
+  if (!iso) d.setMinutes(0, 0, 0);
+  const p = (n: number) => String(n).padStart(2, "0");
+  return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}T${p(d.getHours())}:${p(d.getMinutes())}`;
+}
+
+/** 输入框里的本地时间 → ISO；写错了或者不是以后的时间返回 null */
+export function stopAtIso(v: string): string | null {
+  const t = new Date(v).getTime();
+  return Number.isFinite(t) && t > Date.now() ? new Date(t).toISOString() : null;
+}
+
+/** 「到某个时间就停」：勾上、选时间。到点以后做完正在跑的这一次，停下来问人（不是直接结束）。 */
+export function StopAtPick({ on, onOn, value, onValue }: { on: boolean; onOn: (v: boolean) => void; value: string; onValue: (v: string) => void }) {
+  const bad = on && stopAtIso(value) == null;
+  return (
+    <div style={css("display: flex; align-items: center; gap: 8px; font-size: 12.5px; flex-wrap: wrap")}>
+      <label style={css("display: inline-flex; align-items: center; gap: 6px")}>
+        <input type="checkbox" checked={on} onChange={(e) => onOn(e.target.checked)} />
+        {tt("到某个时间就停")}
+      </label>
+      <input type="datetime-local" value={value} disabled={!on} onChange={(e) => onValue(e.target.value)} aria-label={tt("到几点停")} className="mono"
+        style={{ ...css("height: 34px; border-radius: 8px; border: 1px solid var(--edge); background: #fff; padding: 0 8px; font-size: 12.5px"), borderColor: bad ? "#C42626" : undefined, opacity: on ? 1 : 0.5 }} />
+      {bad ? <span style={css("color: #C42626; font-size: 11.5px")}>{tt("要选以后的时间")}</span> : null}
+    </div>
+  );
+}
+
+/** 「到 12-11 08:00 就停」 */
+export function stopAtText(iso: string | null | undefined): string | null {
+  if (!iso) return null;
+  const d = new Date(iso);
+  const p = (n: number) => String(n).padStart(2, "0");
+  return `到 ${p(d.getMonth() + 1)}-${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())} 就停`;
+}

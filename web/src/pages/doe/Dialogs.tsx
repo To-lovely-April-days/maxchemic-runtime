@@ -8,7 +8,7 @@ import { SignRow, useSign } from "../../app/sign";
 import { css } from "../../design/css";
 import { t as tt } from "../../i18n";
 import { ResultFileDrop } from "./ResultFile";
-import { fmt, rangeText } from "./ui";
+import { fmt, localInput, rangeText, StopAtPick, stopAtIso } from "./ui";
 
 /** DOE 的弹出框：改这个 DOE（改范围 / 加或去掉变量 / 改次数和目标 / 停掉，画板 Helm-DoeEdit / EditVar / EditGoal）、填结果（Helm-DoeFill）、自己加一组、停止。 */
 
@@ -234,16 +234,24 @@ function GoalTab({ d, onClose, onDone }: { d: DoeDto; onClose: () => void; onDon
   const [gainOn, setGainOn] = useState(d.stopBelowGain != null);
   const [gain, setGain] = useState(d.stopBelowGain != null ? String(d.stopBelowGain) : "0.5");
   const [dir, setDir] = useState(d.objective.direction);
+  // 已经过了的时间（到点停下了、或者正在做最后一次）：当没设，接着做时 Runtime 会清掉
+  const [atPast] = useState(d.stopAt != null && new Date(d.stopAt).getTime() <= Date.now());
+  const [atOn, setAtOn] = useState(d.stopAt != null && !atPast);
+  const [at, setAt] = useState(localInput(atPast ? null : d.stopAt));
+  const atIso = atOn ? stopAtIso(at) : null;
   const [metrics, setMetrics] = useState<DoeMetricDto[]>(d.metrics);
   const made = d.trials.filter((t) => t.source !== "prior" && (t.status === "Done" || t.status === "AwaitResult" || t.status === "Running" || t.status === "Starting" || (t.status === "Failed" && t.runId != null))).length;
   const nMax = num(max), nNo = num(noImp), nGain = num(gain);
   const bad = !(Number.isInteger(nMax) && nMax >= made && nMax <= 200) || !(Number.isInteger(nNo) && nNo >= 0) || (gainOn && !(nGain > 0))
-    || metrics.some((m) => m.atLeast != null && !Number.isFinite(m.atLeast));
+    || metrics.some((m) => m.atLeast != null && !Number.isFinite(m.atLeast)) || (atOn && atIso == null);
   const body: EditDoeRequest = {};
   if (nMax !== d.maxTrials) body.maxTrials = nMax;
   if (nNo !== d.stopAfterNoImprove) body.stopAfterNoImprove = nNo;
   if (gainOn && nGain !== d.stopBelowGain) body.stopBelowGain = nGain;
   if (!gainOn && d.stopBelowGain != null) body.clearStopBelowGain = true;
+  // 框里的（精确到分）和原来的一样就不算改
+  if (atOn && atIso && (d.stopAt == null || atPast || at !== localInput(d.stopAt))) body.stopAt = atIso;
+  if (!atOn && d.stopAt != null && !atPast) body.clearStopAt = true;
   if (dir !== d.objective.direction) body.objective = { ...d.objective, direction: dir };
   if (JSON.stringify(metrics) !== JSON.stringify(d.metrics)) body.metrics = metrics;
   const changed = Object.keys(body).length > 0;
@@ -267,7 +275,8 @@ function GoalTab({ d, onClose, onDone }: { d: DoeDto; onClose: () => void; onDon
           <input type="checkbox" checked={gainOn} onChange={(e) => setGainOn(e.target.checked)} aria-label={tt("模型预计提高不到就停")} />
           <span>{tt("模型预计再做也提高不到")}</span><NumBox value={gain} onChange={setGain} label="提高不到多少" width={70} bad={gainOn && !(nGain > 0)} /><span>{tt(`${d.objective.unit ?? ""}`)}</span>
         </div>
-        <div className="muted" style={css("font-size: 11.5px; margin-top: 4px")}>{tt("到某个时间就停：还没做。提前停都是停下来问人，不是直接结束。")}</div>
+        <div style={css("margin-top: 8px")}><StopAtPick on={atOn} onOn={setAtOn} value={at} onValue={setAt} /></div>
+        <div className="muted" style={css("font-size: 11.5px; margin-top: 4px")}>{tt("到点以后做完正在跑的这一次再停；接着做时过了的时间清掉。提前停都是停下来问人，不是直接结束。")}</div>
         <Label text="目标" />
         <div style={css("display: flex; align-items: center; gap: 10px")}>
           <b style={css("font-size: 13px")}>{d.objective.name}</b>

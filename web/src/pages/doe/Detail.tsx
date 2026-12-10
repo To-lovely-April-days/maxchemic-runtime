@@ -13,7 +13,7 @@ import { AddTrialDialog, EditDialog, FillDialog, StopDialog } from "./Dialogs";
 import { NarrowDialog, WriteBackDialog } from "./Finish";
 import { FillManyDialog } from "./FillMany";
 import { DoeSummaryView, usedTime } from "./Summary";
-import { bestOf, fmt, madeOf, ResultChart, SOURCE_NAMES, statusLook, SurfaceMap, TRIAL_LOOK } from "./ui";
+import { bestOf, fmt, madeOf, ResultChart, SOURCE_NAMES, statusLook, SurfaceMap, TRIAL_LOOK, stopAtText } from "./ui";
 
 /** DOE 详情（#/doe/<ID>，画板 Helm-DoeEdit 的底页）：每一次、下一组建议、结果曲线、模型觉得哪里好。 */
 export function DoeDetail({ id }: { id: string }) {
@@ -184,7 +184,7 @@ export function DoeDetail({ id }: { id: string }) {
           <div style={css("display: flex; align-items: baseline; gap: 10px; margin-bottom: 8px")}>
             <h3 style={css("margin: 0")}>{tt("每一次")}</h3>
             <span className="muted" style={css("font-size: 12px")}>
-              {tt(`做完 ${d.trials.filter((t) => t.status === "Done").length} 次 · ${awaiting.length} 次等填${d.objective.name} · ${running ? "1 次在跑" : "没在跑"} · 最多 ${d.maxTrials} 次`)}
+              {tt(`做完 ${d.trials.filter((t) => t.status === "Done").length} 次 · ${awaiting.length} 次等填${d.objective.name} · ${running ? "1 次在跑" : "没在跑"} · 最多 ${d.maxTrials} 次${(open || d.status === "Draft") && d.stopAt && new Date(d.stopAt).getTime() > Date.now() ? ` · ${stopAtText(d.stopAt)}` : ""}`)}
             </span>
             <span style={css("flex: 1")}></span>
             <button type="button" className="link" style={css("color: var(--text); font-size: 12.5px")} disabled={!open || !!whyOp} title={whyOp ? tt(whyOp) : undefined} onClick={() => setDlg("add")}>

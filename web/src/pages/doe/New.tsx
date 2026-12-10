@@ -9,7 +9,7 @@ import { P } from "../../app/permissions";
 import { goDoe } from "../../app/router";
 import { css } from "../../design/css";
 import { t as tt } from "../../i18n";
-import { fmt, SpreadPreview } from "./ui";
+import { fmt, localInput, SpreadPreview, StopAtPick, stopAtIso } from "./ui";
 
 /**
  * 新建 DOE / 改草稿（#/doe/new、#/doe/<草稿 ID>，画板 Helm-DoeNew）：左边从流程里挑变量，中间定范围、限制、目标，右边定怎么试。
@@ -48,6 +48,8 @@ export function DoeNew({ id }: { id: string }) {
   const [initial, setInitial] = useState("6");
   const [maxTrials, setMaxTrials] = useState("20");
   const [noImprove, setNoImprove] = useState("5");
+  const [atOn, setAtOn] = useState(false);
+  const [at, setAt] = useState(localInput(null));
   const [err, setErr] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [loaded, setLoaded] = useState(false);
@@ -65,6 +67,8 @@ export function DoeNew({ id }: { id: string }) {
     setInitial(String(d.initialCount));
     setMaxTrials(String(d.maxTrials));
     setNoImprove(String(d.stopAfterNoImprove));
+    setAtOn(d.stopAt != null);
+    setAt(localInput(d.stopAt));
   };
 
   useEffect(() => {
@@ -95,7 +99,8 @@ export function DoeNew({ id }: { id: string }) {
   const nInit = n(initial), nMax = n(maxTrials), nNo = n(noImprove);
   const countsBad = !(Number.isInteger(nMax) && nMax >= 1 && nMax <= 200) || !(Number.isInteger(nInit) && nInit >= 1 && nInit <= nMax) || !(Number.isInteger(nNo) && nNo >= 0);
   const objBad = !obj.name.trim() || (obj.source === "tag" && !obj.tag);
-  const anyBad = !name.trim() || !projectId || !vars.length || vars.some(varBad) || cons.some(consBad) || countsBad || objBad;
+  const atIso = atOn ? stopAtIso(at) : null;
+  const anyBad = !name.trim() || !projectId || !vars.length || vars.some(varBad) || cons.some(consBad) || countsBad || objBad || (atOn && atIso == null);
 
   const build = (): DoeDto => ({
     ...(draft ?? { status: "Draft", createdBy: "", createdAt: new Date().toISOString(), startedAt: null, endedAt: null, trials: [], changes: [], pauseAfterCurrent: false, parentId: null, held: null }),
@@ -104,7 +109,7 @@ export function DoeNew({ id }: { id: string }) {
       choices: f.kind === "choice" ? f.choices.filter(ok).map(Number) : [] })),
     constraints: cons.map((c) => ({ ifKey: c.ifKey, above: n(c.above), thenKey: c.thenKey, atMost: n(c.atMost) } as DoeConstraintDto)),
     objective: { ...obj, name: obj.name.trim() }, metrics: metrics.filter((m) => m.name.trim()),
-    initialCount: nInit, maxTrials: nMax, stopAfterNoImprove: nNo, stopBelowGain: draft?.stopBelowGain ?? null, stopAt: draft?.stopAt ?? null,
+    initialCount: nInit, maxTrials: nMax, stopAfterNoImprove: nNo, stopBelowGain: draft?.stopBelowGain ?? null, stopAt: atIso,
   });
 
   const save = async (start: boolean) => {
@@ -340,6 +345,10 @@ export function DoeNew({ id }: { id: string }) {
               <span className="muted" style={css("width: 20px")}>{tt(unit)}</span>
             </div>
           ))}
+          <div style={css("padding: 6px 0; border-bottom: 1px solid var(--line-soft)")}>
+            <StopAtPick on={atOn} onOn={setAtOn} value={at} onValue={setAt} />
+            <div className="muted" style={css("font-size: 11.5px; margin-top: 2px")}>{tt("到点做完正在跑的这一次就停下来问人，不是直接结束")}</div>
+          </div>
           <div style={css("display: flex; align-items: baseline; gap: 10px; padding: 7px 0; border-bottom: 1px solid var(--line-soft); font-size: 12.5px")}>
             <span className="muted">{tt("之后每次建议")}</span><span style={css("flex: 1")}></span><span>{tt("1 组（做完一组再算下一组）")}</span>
           </div>

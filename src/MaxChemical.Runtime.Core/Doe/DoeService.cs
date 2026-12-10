@@ -226,6 +226,7 @@ public sealed class DoeService : BackgroundService
     public DoeDto SaveDraft(DoeDto input, string by)
     {
         var clean = Validate(Authoritative(input));
+        if (clean.StopAt is { } sat && sat <= _time.GetLocalNow()) throw FlowRuntimeException.BadRequest("「到某个时间就停」要选以后的时间");
         DoeDto saved;
         lock (_gate)
         {
@@ -372,6 +373,7 @@ public sealed class DoeService : BackgroundService
             if (RunningName() is { } other) throw FlowRuntimeException.Conflict($"DOE「{other}」在跑，同一时间只能跑一个 DOE");
             if (_queue.Get().On) throw FlowRuntimeException.Conflict("队列开着：先停下队列再开始 DOE");
             var now = _time.GetLocalNow();
+            if (d.StopAt is { } sat && sat <= now) throw FlowRuntimeException.Conflict($"「到某个时间就停」的 {sat.ToLocalTime():MM-dd HH:mm} 已经过了：改一下或者去掉再开始");
             var trials = d.Trials.ToList();
             if (d.Status == "Draft")
             {
@@ -681,8 +683,13 @@ public sealed class DoeService : BackgroundService
         if (r.StopAfterNoImprove is { } sn) { next = next with { StopAfterNoImprove = sn }; what.Add(sn == 0 ? "不管连着几次没变好" : $"连着 {sn} 次没变好就停下来问人"); }
         if (r.StopBelowGain is { } sg) { next = next with { StopBelowGain = sg }; what.Add($"预计提高不到 {sg} 就停"); }
         if (r.ClearStopBelowGain) next = next with { StopBelowGain = null };
-        if (r.StopAt is { } sa) { next = next with { StopAt = sa }; what.Add($"到 {sa:MM-dd HH:mm} 就停"); }
-        if (r.ClearStopAt) next = next with { StopAt = null };
+        if (r.StopAt is { } sa)
+        {
+            if (sa <= _time.GetLocalNow()) throw FlowRuntimeException.BadRequest("「到某个时间就停」要选以后的时间");
+            next = next with { StopAt = sa };
+            what.Add($"到 {sa.ToLocalTime():MM-dd HH:mm} 就停");
+        }
+        else if (r.ClearStopAt && d.StopAt != null) { next = next with { StopAt = null }; what.Add("不按时间停了"); }
         next = Validate(next) with { Id = d.Id, Status = d.Status };
         if (next.MaxTrials < Made(d) + d.Trials.Count(t => t.Status is "Running" or "Starting"))
             throw FlowRuntimeException.BadRequest("最多做几次不能少于已经做了的");
@@ -753,6 +760,8 @@ public sealed class DoeService : BackgroundService
             {
                 Id = NewId(), Status = "Draft", CreatedBy = by, CreatedAt = _time.GetLocalNow(), StartedAt = null, EndedAt = null, Trials = trials,
                 Changes = Array.Empty<DoeChangeDto>(), PauseAfterCurrent = false, ParentId = d.Id, Held = null, WrittenBack = null,
+                // 「到某个时间就停」：还没到的照上一轮，过了的不带
+                StopAt = d.StopAt is { } sat && sat > _time.GetLocalNow() ? sat : null,
                 // 最多做几次只数这一轮新做的；「连着几次没变好」从这一轮开始数
                 NoImproveSince = prior, Fixed = fixedVals.Count > 0 ? fixedVals : null,
             };
@@ -1143,7 +1152,7 @@ public sealed class DoeService : BackgroundService
     {
         if (Made(d) >= d.MaxTrials) return (true, $"做满 {d.MaxTrials} 次了");
         if (d.PauseAfterCurrent) return (false, "按「这次做完就暂停」停下");
-        if (d.StopAt is { } at && _time.GetLocalNow() >= at) return (false, $"到 {at:MM-dd HH:mm} 了，按设置停下");
+        if (d.StopAt is { } at && _time.GetLocalNow() >= at) return (false, $"到 {at.ToLocalTime():MM-dd HH:mm} 了，按设置停下");
         if (d.StopAfterNoImprove > 0)
         {
             var done = DoeModel.Counted(d).OrderBy(t => t.No).ToList();

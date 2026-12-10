@@ -7,7 +7,7 @@ import { useMe } from "../../app/permissions";
 import { SignRow, useSign } from "../../app/sign";
 import { css } from "../../design/css";
 import { t as tt } from "../../i18n";
-import { fmt, vfmt } from "./ui";
+import { fmt, vfmt, stopAtText } from "./ui";
 
 /** 做完以后的两个弹出框：缩小范围再做一轮（画板 Helm-DoeNarrow）、把最好的参数写回流程（Helm-DoeWriteBack）。 */
 
@@ -134,7 +134,7 @@ export function NarrowDialog({ d, s, onClose, onDone }: { d: DoeDto; s: DoeSumma
         <div className="muted" style={css("font-size: 11.5px; margin-top: 4px")}>{tt("排进今晚的队列：还没做（队列只排流程，不排 DOE）。")}</div>
         <ErrLine text={err} />
       </Body>
-      <Note>{tt(`目标和提前停的条件照上一轮：${d.objective.name}越${d.objective.direction === "min" ? "低" : "高"}越好${d.stopAfterNoImprove ? `，连续 ${d.stopAfterNoImprove} 次没超过最好就停` : ""}。两轮在 DOE 列表里连在一起；上一轮停在这里。`)}</Note>
+      <Note>{tt(`目标和提前停的条件照上一轮：${d.objective.name}越${d.objective.direction === "min" ? "低" : "高"}越好${d.stopAfterNoImprove ? `，连续 ${d.stopAfterNoImprove} 次没超过最好就停` : ""}${d.stopAt && new Date(d.stopAt).getTime() > Date.now() ? `，${stopAtText(d.stopAt)}` : ""}。两轮在 DOE 列表里连在一起；上一轮停在这里。`)}</Note>
       <Foot>
         <button type="button" className="btn line" onClick={onClose}>{tt("取消")}</button>
         <button type="button" className="btn primary" style={css("background: var(--text)")} disabled={busy || anyBad || !(Number.isInteger(nMax) && nMax >= 1 && nMax <= 200)} onClick={() => void go()}>

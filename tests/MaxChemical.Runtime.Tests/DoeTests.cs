@@ -177,6 +177,19 @@ public class DoeTests
         Assert.Throws<FlowRuntimeException>(() => doe.Edit(d.Id, new EditDoeRequest(MaxTrials: 7), "张伟"));   // 要写为什么
         d = doe.Edit(d.Id, new EditDoeRequest(MaxTrials: 5, Reason: "今天只有这么多原料"), "张伟");
         Assert.Contains(d.Changes, c => c.Why == "今天只有这么多原料" && c.By == "张伟");
+        // 到某个时间就停：要选以后的时间；到点做完这一次停下来问人，接着做时过了的时间清掉
+        Assert.Throws<FlowRuntimeException>(() => doe.Edit(d.Id, new EditDoeRequest(StopAt: h.Time.GetLocalNow().AddMinutes(-1), Reason: "下班"), "张伟"));
+        d = doe.Edit(d.Id, new EditDoeRequest(StopAt: h.Time.GetLocalNow().AddMinutes(30), Reason: "下班前停"), "张伟");
+        Assert.NotNull(d.StopAt);
+        d = doe.Edit(d.Id, new EditDoeRequest(ClearStopAt: true, Reason: "不用停了"), "张伟");
+        Assert.Null(d.StopAt);
+        Assert.Contains(d.Changes, c => c.What.Contains("不按时间停了"));
+        d = doe.Edit(d.Id, new EditDoeRequest(StopAt: h.Time.GetLocalNow().AddMinutes(30), Reason: "下班前停"), "张伟");
+        h.Time.Advance(TimeSpan.FromMinutes(31));
+        await Until(x => x.Status == "Paused", "到点停下");
+        Assert.Contains("按设置停下", doe.Get(d.Id).Held);
+        d = doe.Resume(d.Id, "张伟");
+        Assert.Null(d.StopAt);
         Assert.Throws<FlowRuntimeException>(() => doe.Edit(d.Id, new EditDoeRequest(Variables: new[] { Speed(), Temp() }, Reason: "加个变量"), "张伟"));   // 加变量要另开一轮
 
         await Until(x => x.Status == "Done", "做满 5 次");
