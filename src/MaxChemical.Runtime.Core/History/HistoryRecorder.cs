@@ -234,6 +234,7 @@ public sealed class HistoryRecorder : BackgroundService
                     Error = e.Error,
                     Attempt = Math.Max(1, e.Attempt),
                     Outputs = e.Outputs is { Count: > 0 } o ? Plain(o) : null,
+                    Inputs = e.Inputs ?? open.Inputs,
                 };
                 t.Nodes[idx] = done;
             }
@@ -241,6 +242,7 @@ public sealed class HistoryRecorder : BackgroundService
             {
                 // 没看到开始（跳过的、Runtime 重启后才结束的）：开始 = 结束
                 done = NewRecord(t, e) with { Status = e.Status, EndedAt = e.At, DurationMs = 0, Outputs = e.Outputs is { Count: > 0 } o ? Plain(o) : null };
+                if (e.Inputs != null) done = done with { Inputs = e.Inputs };
                 t.Nodes.Add(done);
             }
             _writer.Enqueue(new NodeItem(done));

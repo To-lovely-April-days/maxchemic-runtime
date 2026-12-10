@@ -142,6 +142,118 @@ function StaleBox({ node, change, wait }: { node: EditNode; change: Change; wait
   );
 }
 
+type LoopTableRaw = { Columns: string[]; Rows: string[][] };
+
+function tableOf(n: EditNode): LoopTableRaw {
+  const t = (props(n).Table ?? {}) as Raw;
+  const cols = Array.isArray(t.Columns) ? (t.Columns as unknown[]).map((x) => String(x ?? "")) : [];
+  const rows = Array.isArray(t.Rows) ? (t.Rows as unknown[]).map((r) => (Array.isArray(r) ? (r as unknown[]).map((x) => String(x ?? "")) : [])) : [];
+  return { Columns: cols, Rows: rows.map((r) => cols.map((_, k) => r[k] ?? "")) };
+}
+
+/**
+ * 按一张表重复（新设计器加的）：一行做一遍，每一遍开始时把这一行的值设成以列名为名的变量（里面的步骤写 $目标温度 这样用）。
+ * 可以从 Excel 复制一块粘进来（第一行是列名）。
+ */
+function TableBox({ node, change }: { node: EditNode; change: Change }) {
+  const t = tableOf(node);
+  const [paste, setPaste] = useState("");
+  const save = (next: LoopTableRaw, key?: string) => change((n) => setProps(n, { Table: next }), key);
+  const loopVar = str(props(node).LoopVariable, "i");
+  const badName = (c: string) => !c.trim() || /[\s.${}]/.test(c) || t.Columns.filter((x) => x === c).length > 1 || c === loopVar;
+  const [pasteNote, setPasteNote] = useState<string | null>(null);
+  const fromPaste = () => {
+    // Excel 复制出来是 Tab 分隔；CSV 用逗号，双引号包着的照 CSV 规矩拆（"a,b"、""）
+    const text = paste.replace(/\r\n?/g, "\n");
+    const sep = text.split("\n")[0].includes("\t") ? "\t" : ",";
+    const rows: string[][] = [];
+    let row: string[] = [], cell = "", q = false;
+    for (let i = 0; i < text.length; i++) {
+      const ch = text[i];
+      if (q) {
+        if (ch === '"' && text[i + 1] === '"') { cell += '"'; i++; } else if (ch === '"') q = false; else cell += ch;
+      } else if (ch === '"' && cell.trim() === "") { cell = ""; q = true; }
+      else if (ch === sep) { row.push(cell.trim()); cell = ""; }
+      else if (ch === "\n") { row.push(cell.trim()); rows.push(row); row = []; cell = ""; }
+      else cell += ch;
+    }
+    if (cell !== "" || row.length) { row.push(cell.trim()); rows.push(row); }
+    const cells = rows.filter((r) => r.some((x) => x !== ""));
+    if (cells.length < 2) return;
+    const cols = cells[0].slice(0, 20);
+    const body = cells.slice(1);
+    save({ Columns: cols, Rows: body.slice(0, 1000).map((r) => cols.map((_, k) => r[k] ?? "")) });
+    setPasteNote(cells[0].length > 20 || body.length > 1000 ? `表最多 20 列、1000 行：多出来的没要（粘了 ${cells[0].length} 列、${body.length} 行）` : null);
+    setPaste("");
+  };
+  const cellCss = "height: 28px; border-radius: 6px; border: 1px solid var(--edge); background: #fff; padding: 0 6px; font-size: 12px; width: 100%; min-width: 56px";
+  return (
+    <>
+      <Label hint={tt("· 一行做一遍；列名就是变量名，里面的步骤写 $列名 用")}>{tt("表")}</Label>
+      {t.Columns.length ? (
+        <div style={css("overflow: auto; max-height: 260px; border-radius: 8px; box-shadow: inset 0 0 0 1px var(--line); padding: 6px")}>
+          <table style={css("border-collapse: separate; border-spacing: 4px; font-size: 12px")}>
+            <thead>
+              <tr>
+                <th></th>
+                {t.Columns.map((c, k) => (
+                  <th key={k} style={css("font-weight: 400")}>
+                    <div style={css("display: flex; gap: 2px; align-items: center")}>
+                      <input value={c} aria-label={tt(`第 ${k + 1} 列的名字`)} className="mono" placeholder={tt("列名")}
+                        onChange={(e) => save({ ...t, Columns: t.Columns.map((x, j) => (j === k ? e.target.value : x)) }, `tc${k}`)}
+                        style={{ ...css(cellCss + "; font-weight: 600"), borderColor: badName(c) ? "var(--red)" : undefined }} />
+                      <button type="button" className="link" aria-label={tt("去掉这一列")} style={css("color: var(--muted)")}
+                        onClick={() => save({ Columns: t.Columns.filter((_, j) => j !== k), Rows: t.Rows.map((r) => r.filter((_, j) => j !== k)) })}>
+                        <span className="ms" aria-hidden="true" style={css("font-size: 14px")}>{"close"}</span>
+                      </button>
+                    </div>
+                  </th>
+                ))}
+              </tr>
+            </thead>
+            <tbody>
+              {t.Rows.map((r, i) => (
+                <tr key={i}>
+                  <td className="mono muted" style={css("font-size: 11px; text-align: right; padding-right: 2px")}>{i + 1}</td>
+                  {r.map((v, k) => (
+                    <td key={k}>
+                      <input value={v} aria-label={tt(`第 ${i + 1} 行的${t.Columns[k] || "值"}`)} className="mono"
+                        onChange={(e) => save({ ...t, Rows: t.Rows.map((row, a) => (a === i ? row.map((x, b) => (b === k ? e.target.value : x)) : row)) }, `t${i}-${k}`)}
+                        style={{ ...css(cellCss), borderColor: v.trim() === "" ? "var(--amber)" : undefined }} />
+                    </td>
+                  ))}
+                  <td>
+                    <button type="button" className="link" aria-label={tt(`去掉第 ${i + 1} 行`)} style={css("color: var(--muted)")} onClick={() => save({ ...t, Rows: t.Rows.filter((_, a) => a !== i) })}>
+                      <span className="ms" aria-hidden="true" style={css("font-size: 14px")}>{"close"}</span>
+                    </button>
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      ) : <Hint>{tt("还没有表。加一列（比如「目标温度」），再加几行；或者从 Excel 复制一块粘到下面。")}</Hint>}
+      <div style={css("display: flex; gap: 12px; margin-top: 6px")}>
+        <button type="button" className="link" style={css("color: var(--text); font-size: 12.5px")} disabled={t.Columns.length >= 20}
+          onClick={() => save({ Columns: [...t.Columns, ""], Rows: t.Rows.map((r) => [...r, ""]) })}>
+          <span className="ms" aria-hidden="true" style={css("font-size: 15px;")}>{"add"}</span>{tt("加一列")}
+        </button>
+        <button type="button" className="link" style={css("color: var(--text); font-size: 12.5px")} disabled={!t.Columns.length || t.Rows.length >= 1000}
+          onClick={() => save({ ...t, Rows: [...t.Rows, t.Rows.length ? [...t.Rows[t.Rows.length - 1]] : t.Columns.map(() => "")] })}>
+          <span className="ms" aria-hidden="true" style={css("font-size: 15px;")}>{"add"}</span>{tt("加一行")}
+        </button>
+      </div>
+      {t.Columns.some(badName) ? <Hint color="var(--red)">{tt("列名不能空着、不能重复，不能有空格、点、$")}</Hint> : null}
+      <Label hint={tt("· 第一行是列名；会换掉上面的表")}>{tt("从 Excel 粘贴")}</Label>
+      <textarea value={paste} onChange={(e) => setPaste(e.target.value)} rows={3} aria-label={tt("从 Excel 粘贴")} placeholder={"目标温度\t流速\n280\t1.6\n300\t1.8"}
+        style={css("width: 100%; border-radius: 8px; border: 1px solid var(--edge); padding: 6px 8px; font: inherit; font-size: 12px; font-family: var(--mono, monospace); resize: vertical")} />
+      <button type="button" className="btn line" style={css("height: 30px; margin-top: 4px")} disabled={paste.trim().split("\n").filter(Boolean).length < 2} onClick={fromPaste}>{tt("用这些换掉表")}</button>
+      {pasteNote ? <Hint color="var(--amber-deep)">{tt(pasteNote)}</Hint> : null}
+      <Hint>{tt(`一共 ${t.Rows.length} 遍。用了这一项的流程，旧程序打不开。`)}</Hint>
+    </>
+  );
+}
+
 const LIMIT_UNITS = [{ value: "1", label: "s" }, { value: "60", label: "min" }, { value: "3600", label: "h" }];
 
 /** 最多做多久：到点还没做完就当出错，按「出错了」处理（新设计器加的） */
@@ -559,8 +671,9 @@ function LoopPanel({ ctx, node, change, slotTarget, onSlot }: { ctx: Ctx; node: 
       <Seg
         value={type}
         onChange={(v) => set({ LoopType: v })}
-        options={[{ value: "FixedCount", label: "固定次数" }, { value: "Conditional", label: "按条件" }, { value: "Infinite", label: "一直重复" }, { value: "table", label: "按一张表", disabled: true }]}
+        options={[{ value: "FixedCount", label: "固定次数" }, { value: "Conditional", label: "按条件" }, { value: "Infinite", label: "一直重复" }, { value: "Table", label: "按一张表" }]}
       />
+      {type === "Table" ? <TableBox node={node} change={change} /> : null}
       {type === "Conditional" ? (
         <>
           <Label hint={tt("· 成立就再做一遍")}>{tt("条件")}</Label>

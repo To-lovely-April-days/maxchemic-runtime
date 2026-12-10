@@ -28,7 +28,7 @@ internal sealed class DeviceCommandExecutor : INodeExecutor
         if (command.AsyncAction == null && command.Action == null)
             throw new InvalidOperationException($"设备命令「{command.Name}」既没有 Action 也没有 AsyncAction");
 
-        var input = CommandParameters.Build(command, node.Parameters);
+        var input = CommandParameters.Build(command, ResolveParameters(x, node, command));
         ex.Logger.LogInformation("执行设备命令开始：节点「{Node}」设备 {Device} 命令 {Command} 参数 {Params}",
             node.DisplayName, label, command.Name, CommandParameters.Format(input));
 
@@ -96,6 +96,46 @@ internal sealed class DeviceCommandExecutor : INodeExecutor
     }
 
     /// <summary>命令做完：记下输出，马上标记做完并落盘（在看停止之前）——断电 / Runtime 关闭后续跑不会再发一遍（比如加料）。</summary>
+    /// <summary>
+    /// 参数里写的 $变量 / ${变量}（按一张表重复、设变量算出来的）这时候换成当时的值；没有值、数超出设备能做的范围就算这一步出错
+    /// （不悄悄用默认值）。
+    /// </summary>
+    private static IReadOnlyDictionary<string, string> ResolveParameters(NodeExecution x, DeviceCommandNode node, DevicePlugins.Devices.DeviceCommand command)
+    {
+        if (!node.Parameters.Values.Any(v => v.TrimStart().StartsWith('$'))) return node.Parameters;
+        var defs = command.InputParameters?.Variables?.Where(v => v != null).ToDictionary(v => v.Name, StringComparer.Ordinal) ?? new();
+        var result = new Dictionary<string, string>(node.Parameters, StringComparer.Ordinal);
+        foreach (var (name, raw) in node.Parameters)
+        {
+            var t = raw.Trim();
+            if (!t.StartsWith('$')) continue;
+            var v = ExpressionEvaluator.Resolve(t, x.Run);
+            if (v == null || (v is string sv && sv.Length == 0)) throw new InvalidOperationException($"参数「{name}」用的「{t}」现在没有值");
+            var text = v switch
+            {
+                double d => d.ToString("R", System.Globalization.CultureInfo.InvariantCulture),
+                float f => f.ToString("R", System.Globalization.CultureInfo.InvariantCulture),
+                IFormattable fm => fm.ToString(null, System.Globalization.CultureInfo.InvariantCulture),
+                _ => v.ToString() ?? "",
+            };
+            var def = defs.GetValueOrDefault(name);
+            if (def is NumberParameter np)
+            {
+                // 「1,6」不当成 16（千位逗号的读法会把逗号小数读错）
+                if (text.Contains(',') || !CommandParameters.TryParseNumber(text, out var n)) throw new InvalidOperationException($"参数「{name}」用的「{t}」是「{text}」，不是数（小数点要写成「.」）");
+                if (n < np.MinValue || n > np.MaxValue) throw new InvalidOperationException($"参数「{name}」用的「{t}」= {text}，超出了设备能做的 {Values.Format(np.MinValue)} ~ {Values.Format(np.MaxValue)}");
+            }
+            else if (def is BooleanParameter && !CommandParameters.TryParseBool(text, out _))
+                throw new InvalidOperationException($"参数「{name}」用的「{t}」是「{text}」，只能是 true / false");
+            else if (def is EnumParameter ep && !CommandParameters.TryParseEnum(ep.EnumType, text, out _))
+                throw new InvalidOperationException($"参数「{name}」用的「{t}」是「{text}」，不在可选的里面");
+            result[name] = text;
+        }
+        // 记下这一步实际发给设备的值（运行记录里看到的是数，不是 $变量）
+        x.Run.NoteResolvedInputs(x.Path, result);
+        return result;
+    }
+
     private static Dictionary<string, object?> Completed(NodeExecution x, DeviceCommandNode node, string command, DeviceParameters output)
     {
         var values = CommandParameters.ToDictionary(output);

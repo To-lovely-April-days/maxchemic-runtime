@@ -85,7 +85,12 @@ public sealed record LoopNode(
     string LoopVariable,
     // 后台执行：主流程不等它，流程结束前统一等它做完。无限循环不允许后台（编译时改成前台并给警告）
     bool RunInBackground,
-    IReadOnlyList<FlowNode> Body) : FlowNode(NodeId, DisplayName, OnError);
+    IReadOnlyList<FlowNode> Body,
+    // 按一张表重复（新设计器加的）：一行一遍，每一遍开始时把这一行的值设成以列名为名的变量
+    LoopTable? Table = null) : FlowNode(NodeId, DisplayName, OnError);
+
+/// <summary>按一张表重复：列名就是变量名（「目标温度」「流速」），一行一遍；值是数就按数设，不是就按文字。</summary>
+public sealed record LoopTable(IReadOnlyList<string> Columns, IReadOnlyList<IReadOnlyList<string>> Rows);
 
 public enum ParallelWaitStrategy
 {
@@ -308,7 +313,9 @@ public sealed record NodeStatusChangedDto(
     string? Error,
     int Attempt,
     // 设备命令的输出（Succeeded 时）
-    IReadOnlyDictionary<string, object?>? Outputs);
+    IReadOnlyDictionary<string, object?>? Outputs,
+    // 参数里写了 $变量 时，实际发给设备的值（做完 / 出错时带上）
+    IReadOnlyDictionary<string, string>? Inputs = null);
 
 public sealed record RunProgressDto(string RunId, int CompletedNodes, int TotalNodes, double Percentage);
 

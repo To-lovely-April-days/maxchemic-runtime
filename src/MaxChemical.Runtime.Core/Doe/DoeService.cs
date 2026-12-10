@@ -177,6 +177,8 @@ public sealed class DoeService : BackgroundService
             {
                 foreach (var (key, label) in LogicNumbers(lt))
                 {
+                    // 按一张表的重复：次数是表的行数，LoopCount 不起作用，不拿来当 DOE 变量
+                    if (key == "LoopCount" && string.Equals(n.LogicProperties.GetValueOrDefault("LoopType")?.ToString(), "Table", StringComparison.OrdinalIgnoreCase)) continue;
                     if (!n.LogicProperties.TryGetValue(key, out var v) || !TryNum(v?.ToString(), out var cur)) continue;
                     var unit = key == "WaitTime" && lt.Equals("Wait", StringComparison.OrdinalIgnoreCase) ? UnitOf(n.LogicProperties.GetValueOrDefault("TimeUnit")?.ToString())
                         : key == "WaitTime" ? "s" : key == "LoopCount" ? "次" : null;

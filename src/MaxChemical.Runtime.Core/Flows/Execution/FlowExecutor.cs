@@ -373,7 +373,8 @@ internal sealed class FlowExecutor
     }
 
     public void Report(FlowRun run, FlowNode node, string path, NodeRunStatus status, int attempt, string? error, IReadOnlyDictionary<string, object?>? outputs)
-        => run.ReportNode(new NodeStatusChangedDto(run.RunId, node.NodeId, node.DisplayName, path, status, Time.GetLocalNow(), error, attempt, outputs));
+        => run.ReportNode(new NodeStatusChangedDto(run.RunId, node.NodeId, node.DisplayName, path, status, Time.GetLocalNow(), error, attempt, outputs,
+            status is NodeRunStatus.Running or NodeRunStatus.Retrying ? null : run.TakeResolvedInputs(path)));
 
     // ---- 后台分支 ----
 

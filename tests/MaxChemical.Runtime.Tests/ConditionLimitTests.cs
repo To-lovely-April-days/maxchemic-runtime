@@ -152,4 +152,64 @@ public class ConditionLimitTests
         Assert.Equal(FlowRunState.Completed, (await h.WaitEndAsync()).State);
         Assert.Equal(expected, r);
     }
+
+    [Fact]
+    public async Task Loop_over_a_table()
+    {
+        await using var h = new Harness();
+        var pump = h.Devices.Add("pump1").Command("Start").Command("Set", null, "flow");
+        var table = new Dictionary<string, object?>
+        {
+            ["Columns"] = new[] { "目标温度", "流速", "备注" },
+            ["Rows"] = new[] { new[] { "280", "1.6", "a" }, new[] { "300", "1.8", "b" }, new[] { "320", "2.0", "c" } },
+        };
+        await h.DeployAsync(Project(new[] { "pump1" },
+            Logic("loop", "Loop", new() { ["LoopType"] = "Table", ["Table"] = table, ["WaitTime"] = 0 },
+                Dev("set", "pump1", "Set", new() { ["flow"] = "$流速" }).Exec("LoopChildIndex", 0),
+                Logic("log", "Log", new() { ["Items"] = new[] { "$目标温度", "$备注" } }).Exec("LoopChildIndex", 1))));
+        var logs = new List<IReadOnlyDictionary<string, object?>>();
+        var sent = new List<string>();
+        h.Runtime.NodeStatusChanged += (_, e) =>
+        {
+            if (e.NodeId == "log" && e.Status == NodeRunStatus.Succeeded) lock (logs) logs.Add(e.Outputs!);
+            if (e.NodeId == "set" && e.Status == NodeRunStatus.Succeeded) lock (sent) sent.Add(e.Inputs!["flow"]);   // 运行记录里是实际发的值
+        };
+        await h.StartAsync();
+        Assert.Equal(FlowRunState.Completed, (await h.WaitEndAsync()).State);
+        lock (logs)
+        {
+            Assert.Equal(new[] { 280.0, 300.0, 320.0 }, logs.Select(l => Convert.ToDouble(l["目标温度"])));
+            Assert.Equal(new[] { "a", "b", "c" }, logs.Select(l => (string)l["备注"]!));
+        }
+        Assert.Equal(new[] { "Set(flow=1.6)", "Set(flow=1.8)", "Set(flow=2)" }, pump.Calls.Where(c => c.StartsWith("Set")).ToArray());
+        lock (sent) Assert.Equal(new[] { "1.6", "1.8", "2" }, sent);
+
+        // 参数里的 $变量 超出设备能做的范围：这一步出错，不悄悄用默认值
+        var st = new List<NodeStatusChangedDto>();
+        h.Runtime.NodeStatusChanged += (_, e) => { lock (st) st.Add(e); };
+        await h.DeployAsync(Project(new[] { "pump1" },
+            Logic("x", "SetVariable", new() { ["VariableName"] = "x", ["VariableValue"] = "5000", ["VariableType"] = "Number" }),
+            Dev("big", "pump1", "Set", new() { ["flow"] = "$x" }).Exec("ErrorPolicy", "Continue")));
+        await h.StartAsync();
+        await h.WaitEndAsync();
+        lock (st) Assert.Contains(st, e => e.NodeId == "big" && e.Status == NodeRunStatus.Skipped && e.Error!.Contains("超出了设备能做的"));
+
+        // 表不对：列名有空格、一行格数不对、没有行
+        var bad = await h.DeployAsync(Project(new[] { "pump1" }, Logic("l", "Loop", new() { ["LoopType"] = "Table", ["Table"] = new Dictionary<string, object?> { ["Columns"] = new[] { "目标 温度" }, ["Rows"] = new[] { new[] { "1" } } } })));
+        Assert.Contains(bad.Diagnostics, d => d.Severity == FlowDiagnosticSeverity.Error && d.Message.Contains("不能用"));
+        bad = await h.DeployAsync(Project(new[] { "pump1" }, Logic("l", "Loop", new() { ["LoopType"] = "Table", ["Table"] = new Dictionary<string, object?> { ["Columns"] = new[] { "a", "b" }, ["Rows"] = new[] { new[] { "1" } } } })));
+        Assert.Contains(bad.Diagnostics, d => d.Message.Contains("第 1 行有 1 格"));
+        bad = await h.DeployAsync(Project(new[] { "pump1" }, Logic("l", "Loop", new() { ["LoopType"] = "Table", ["Table"] = new Dictionary<string, object?> { ["Columns"] = new[] { "a" }, ["Rows"] = Array.Empty<string[]>() } })));
+        Assert.Contains(bad.Diagnostics, d => d.Message.Contains("还没有行"));
+        // 空着的格子：提醒，不是格数不对；逗号小数、和数第几遍的变量同名：不让过；参数用了没设过的变量：提醒
+        var ok = await h.DeployAsync(Project(new[] { "pump1" }, Logic("l", "Loop", new() { ["LoopType"] = "Table", ["Table"] = new Dictionary<string, object?> { ["Columns"] = new[] { "a", "b" }, ["Rows"] = new[] { new[] { "1", "" } } } },
+            Dev("s", "pump1", "Set", new() { ["flow"] = "$没有" }).Exec("LoopChildIndex", 0))));
+        Assert.Contains(ok.Diagnostics, d => d.Message.Contains("空着的格子"));
+        Assert.DoesNotContain(ok.Diagnostics, d => d.Severity == FlowDiagnosticSeverity.Error);
+        Assert.Contains(ok.Diagnostics, d => d.Message.Contains("前面没有设过"));
+        bad = await h.DeployAsync(Project(new[] { "pump1" }, Logic("l", "Loop", new() { ["LoopType"] = "Table", ["Table"] = new Dictionary<string, object?> { ["Columns"] = new[] { "a" }, ["Rows"] = new[] { new[] { "1,6" } } } })));
+        Assert.Contains(bad.Diagnostics, d => d.Message.Contains("小数点"));
+        bad = await h.DeployAsync(Project(new[] { "pump1" }, Logic("l", "Loop", new() { ["LoopType"] = "Table", ["Table"] = new Dictionary<string, object?> { ["Columns"] = new[] { "i" }, ["Rows"] = new[] { new[] { "1" } } } })));
+        Assert.Contains(bad.Diagnostics, d => d.Message.Contains("数第几遍"));
+    }
 }

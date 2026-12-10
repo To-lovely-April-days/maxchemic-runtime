@@ -227,6 +227,20 @@ public sealed class FlowCompiler
                 continue;
             }
             if (string.IsNullOrWhiteSpace(raw)) continue;
+            // $变量 / ${变量}：执行时才知道是多少（那时候再查范围）；写法和有没有这个变量现在就查
+            if (raw.TrimStart().StartsWith('$'))
+            {
+                var t = raw.Trim();
+                var m = System.Text.RegularExpressions.Regex.Match(t, @"^\$(\{([^{}]+)\}|([^\s{}+\-*/()]+))$");
+                if (!m.Success) ctx.Warning(id, name, $"参数「{param}」写的「{t}」像算式：Runtime 不会算，只能写一个 $变量");
+                else
+                {
+                    var v = (m.Groups[2].Success ? m.Groups[2].Value : m.Groups[3].Value).Trim();
+                    if (!v.Contains('.') && !ctx.Variables.ContainsKey(v))
+                        ctx.Warning(id, name, $"参数「{param}」用的「{v}」前面没有设过（表的列名、设变量都没有这个名字）：执行时会出错");
+                }
+                continue;
+            }
             switch (def)
             {
                 case NumberParameter np:
@@ -270,6 +284,14 @@ public sealed class FlowCompiler
 
     private LoopNode CompileLoop(ArchiveNode a, Dictionary<string, object?> props, Ctx ctx, string id, string name, ErrorPolicy? policy, string path)
     {
+        // 按一张表（新设计器加的）：当成固定次数（行数），每一遍设这一行的变量
+        LoopTable? table = null;
+        if (string.Equals(Values.Str(props, "LoopType", ""), "Table", StringComparison.OrdinalIgnoreCase))
+        {
+            var lv = Values.Str(props, "LoopVariable", "i");
+            table = ReadTable(props.TryGetValue("Table", out var tb) ? tb : null, ctx, id, name, string.IsNullOrWhiteSpace(lv) ? "i" : lv);
+            props = new Dictionary<string, object?>(props) { ["LoopType"] = "FixedCount", ["LoopCount"] = (table?.Rows.Count ?? 1).ToString(CultureInfo.InvariantCulture) };
+        }
         if (!Values.TryEnum<LoopMode>(props.TryGetValue("LoopType", out var lt) ? lt : null, out var mode))
         {
             if (lt != null) ctx.Warning(id, name, $"循环类型「{lt}」不认识，按固定次数处理");
@@ -330,7 +352,52 @@ public sealed class FlowCompiler
             .OrderBy(x => x.key).ThenBy(x => x.i)
             .Select(x => x.c).ToList();
         // 循环体的路径里带第几次，这里先用 i0 编，执行时换成实际次数
-        return new LoopNode(id, name, policy, mode, count, condition, doWhile, interval, variable, background, CompileList(body, ctx, path + "/i0"));
+        return new LoopNode(id, name, policy, mode, count, condition, doWhile, interval, variable, background, CompileList(body, ctx, path + "/i0"), table);
+    }
+
+    /// <summary>
+    /// 表：{ Columns: ["目标温度", "流速"], Rows: [["280", "1.6"], ...] }。列名是变量名（不能有空格、点、$），1–20 列，1–1000 行，
+    /// 每行的格数和列数一样；空着的格子提醒（那一遍这个变量设成空）。
+    /// </summary>
+    /// <summary>表里的格子是不是普通的数（「007」「1E5」这种当文字，免得编号被改掉）。</summary>
+    public static double? LoopTableNumber(string s) =>
+        System.Text.RegularExpressions.Regex.IsMatch(s, @"^-?(0|[1-9]\d{0,14})(\.\d{1,12})?$") && double.TryParse(s, NumberStyles.Float, CultureInfo.InvariantCulture, out var v) && double.IsFinite(v) ? v : null;
+
+    private static LoopTable? ReadTable(object? raw, Ctx ctx, string id, string name, string? loopVariable = null)
+    {
+        if (raw is not IReadOnlyDictionary<string, object?> d) { ctx.Error(id, name, "「按一张表」还没有表"); return null; }
+        // 空着的格子、空着的列名也要读进来（不能像别处那样丢掉空的，不然格数对不上）
+        static List<string> Cells(object? v) => v is IEnumerable<object?> e && v is not string ? e.Select(x => Convert.ToString(x, CultureInfo.InvariantCulture)?.Trim() ?? "").ToList() : new();
+        var cols = Cells(d.TryGetValue("Columns", out var c) ? c : null);
+        if (cols.Count == 0) { ctx.Error(id, name, "表里还没有列（列名就是变量名，比如「目标温度」）"); return null; }
+        if (cols.Count > 20) { ctx.Error(id, name, "表最多 20 列"); return null; }
+        foreach (var col in cols)
+            if (col.Length == 0 || col.Length > 40 || col.Any(ch => char.IsWhiteSpace(ch) || ch is '.' or '$' or '{' or '}'))
+            { ctx.Error(id, name, $"列名「{col}」不能用：不能空着，不能有空格、点、$"); return null; }
+        if (cols.Distinct(StringComparer.Ordinal).Count() != cols.Count) { ctx.Error(id, name, "表里有两列同名"); return null; }
+        if (loopVariable != null && cols.Contains(loopVariable)) { ctx.Error(id, name, $"列名不能是「{loopVariable}」：那是这个重复自己数第几遍用的"); return null; }
+        var rows = new List<IReadOnlyList<string>>();
+        if (d.TryGetValue("Rows", out var r) && r is IEnumerable<object?> list && r is not string)
+            foreach (var row in list)
+            {
+                var cells = Cells(row);
+                if (cells.Count != cols.Count) { ctx.Error(id, name, $"表的第 {rows.Count + 1} 行有 {cells.Count} 格，要和列数一样（{cols.Count}）"); return null; }
+                rows.Add(cells);
+            }
+        if (rows.Count == 0) { ctx.Error(id, name, "表里还没有行（一行做一遍）"); return null; }
+        if (rows.Count > 1000) { ctx.Error(id, name, "表最多 1000 行"); return null; }
+        for (var k = 0; k < cols.Count; k++)
+        {
+            // 「1,6」多半是逗号小数：执行时会被当成 16，不让过
+            if (rows.FirstOrDefault(row => System.Text.RegularExpressions.Regex.IsMatch(row[k], @"^-?\d+,\d+$")) is { } comma)
+            { ctx.Error(id, name, $"表里「{cols[k]}」有「{comma[k]}」：小数点要写成「.」"); return null; }
+            var allNum = rows.All(row => LoopTableNumber(row[k]) != null);
+            if (ctx.Variables.TryGetValue(cols[k], out var had) && had.Type != (allNum ? "Number" : "String") && had.Type is "Number" or "String")
+                ctx.Warning(id, name, $"「{cols[k]}」前面已经是{(had.Type == "Number" ? "数" : "文字")}，这张表里是{(allNum ? "数" : "文字")}");
+            ctx.AddVariable(cols[k], allNum ? "Number" : "String", id);
+            if (rows.Any(row => row[k].Length == 0)) ctx.Warning(id, name, $"表里「{cols[k]}」有空着的格子：那一遍这个变量是空的");
+        }
+        return new LoopTable(cols, rows);
     }
 
     private ParallelNode CompileParallel(ArchiveNode a, Dictionary<string, object?> props, Ctx ctx, string id, string name, ErrorPolicy? policy, string path)

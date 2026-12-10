@@ -301,6 +301,9 @@ public sealed class FlowReviewStore
     private sealed record Flat(ArchiveNode Node, string? Parent, int Index, int Step, int Depth, string? Branch);
 
     /// <summary>两份存档一步一步比：左边旧（null = 没有），右边新。</summary>
+    // 比较里显示中文原样（不转成 \uXXXX）：表、列名改了看得懂
+    private static readonly JsonSerializerOptions Readable = new() { Encoder = System.Text.Encodings.Web.JavaScriptEncoder.UnsafeRelaxedJsonEscaping };
+
     public static (IReadOnlyList<FlowChangeDto> Changes, IReadOnlyList<DiffStepDto> Left, IReadOnlyList<DiffStepDto> Right) Diff(string? leftJson, string rightJson)
     {
         var right = ProjectArchive.Parse(rightJson);
@@ -466,7 +469,7 @@ public sealed class FlowReviewStore
         string s => s,
         bool b => b ? "true" : "false",
         IFormattable f => f.ToString(null, System.Globalization.CultureInfo.InvariantCulture),
-        _ => JsonSerializer.Serialize(v),
+        _ => JsonSerializer.Serialize(v, Readable),
     };
 
     private static string Command(ArchiveNode n) =>
@@ -485,8 +488,8 @@ public sealed class FlowReviewStore
         if (a.Pipes.Count != b.Pipes.Count) parts.Add($"管路 {a.Pipes.Count} 段 → {b.Pipes.Count} 段");
         if (parts.Count == 0)
         {
-            var ja = JsonSerializer.Serialize(a);
-            var jb = JsonSerializer.Serialize(b);
+            var ja = JsonSerializer.Serialize(a, Readable);
+            var jb = JsonSerializer.Serialize(b, Readable);
             if (ja != jb) parts.Add("设备或管路挪了位置、改了名字");
         }
         return parts.Count == 0 ? null : "工艺画布：" + string.Join("，", parts);

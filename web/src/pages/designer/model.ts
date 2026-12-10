@@ -313,6 +313,12 @@ export function loopText(ctx: Ctx, n: EditNode): string {
   const gap = `每遍之间等 ${humanMs(Number(p.WaitTime ?? 0) || 0)}`;
   const bg = str(p.ExecutionMode) === "Asynchronous" ? " · 后台跑" : "";
   switch (str(p.LoopType, "FixedCount")) {
+    case "Table": {
+      const t = (p.Table ?? {}) as Raw;
+      const cols = Array.isArray(t.Columns) ? (t.Columns as unknown[]).map(String) : [];
+      const rows = Array.isArray(t.Rows) ? t.Rows.length : 0;
+      return `按表 ${rows} 遍${cols.length ? `（${cols.join("、")}）` : ""} · ${gap}${bg}`;
+    }
     case "Conditional":
       return `${p.IsDoWhile === true ? "先做一遍，" : ""}${condAll(ctx, n, str(p.LeftOperand), str(p.Operator), str(p.RightOperand))} 就再做 · ${gap}${bg}`;
     case "Infinite":
@@ -367,6 +373,7 @@ function doneWhenBase(ctx: Ctx, n: EditNode): string {
         const c = str(p.LoopCount, "1");
         return `做完 ${isExpr(c) ? operand(c) : c} 遍`;
       }
+      if (t === "Table") return `表里每一行做完`;
       if (t === "Infinite") return "不会自己做完";
       return "条件不成立时";
     }

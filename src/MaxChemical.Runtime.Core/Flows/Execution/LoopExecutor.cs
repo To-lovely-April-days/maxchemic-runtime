@@ -113,6 +113,18 @@ internal sealed class LoopExecutor : INodeExecutor
 
                 var iteration = i;
                 run.SetVariable(node.LoopVariable, iteration, node.NodeId);
+                // 按一张表：这一遍用第 iteration 行，列名就是变量名
+                // 续跑的这一遍不重设（检查点里的变量可能已经被这一遍里的步骤改过）
+                if (node.Table is { } table && iteration < table.Rows.Count && !resumedIteration)
+                {
+                    var row = table.Rows[iteration];
+                    for (var k = 0; k < table.Columns.Count; k++)
+                    {
+                        object? v = FlowCompiler.LoopTableNumber(row[k]) is { } d ? d : row[k];
+                        run.SetVariable(table.Columns[k], v, node.NodeId);
+                    }
+                    ex.Logger.LogInformation("循环「{Node}」第 {N} 遍：{Row}", node.DisplayName, iteration + 1, string.Join("，", table.Columns.Select((c, k) => $"{c}={row[k]}")));
+                }
                 run.Frames.Update(frame, f =>
                 {
                     f.Iteration = iteration;

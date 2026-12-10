@@ -220,6 +220,13 @@ public sealed class FlowRun : IExpressionScope
         return false;
     }
 
+    private readonly System.Collections.Concurrent.ConcurrentDictionary<string, IReadOnlyDictionary<string, string>> _resolvedInputs = new(StringComparer.Ordinal);
+
+    /// <summary>设备命令参数里的 $变量 换成了什么（按步骤路径）：这一步做完时带进运行记录。</summary>
+    internal void NoteResolvedInputs(string path, IReadOnlyDictionary<string, string> inputs) => _resolvedInputs[path] = inputs;
+
+    internal IReadOnlyDictionary<string, string>? TakeResolvedInputs(string path) => _resolvedInputs.TryRemove(path, out var v) ? v : null;
+
     public bool TryGetCommandOutputTime(IReadOnlyCollection<string>? deviceIds, string command, string variable, out DateTimeOffset at)
     {
         lock (_outputLock)

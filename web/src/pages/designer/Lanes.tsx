@@ -325,6 +325,10 @@ function loopLabel(n: EditNode): string {
   const t = str(p.LoopType, "FixedCount");
   if (t === "Infinite") return "一直重复";
   if (t === "Conditional") return "按条件重复";
+  if (t === "Table") {
+    const rows = (p.Table as { Rows?: unknown[] } | undefined)?.Rows;
+    return `按表重复 ×${Array.isArray(rows) ? rows.length : 0}`;
+  }
   const c = str(p.LoopCount, "1");
   const v = /^\$\{?([^}]+)\}?$/.exec(c.trim());
   return `重复 ×${v ? `「${v[1]}」` : c}`;
