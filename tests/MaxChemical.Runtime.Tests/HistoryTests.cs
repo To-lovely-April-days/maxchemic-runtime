@@ -135,6 +135,16 @@ public class HistoryTests
         await st.SetResultsAsync(run.RunId, Array.Empty<ExperimentResultInput>(), "王磊", h.Time.GetLocalNow(), replaceAll: true, CancellationToken.None);
         Assert.Null((await st.GetAsync(run.RunId, CancellationToken.None))!.Results);
 
+        // 报告签名：执行、审核各一次，签过的再签不上
+        Assert.Empty(await st.SignaturesOfAsync(run.RunId, CancellationToken.None));
+        Assert.True(await st.SignAsync(run.RunId, SignatureMeaning.Execute, "u-zhang", "张伟", h.Time.GetLocalNow(), CancellationToken.None));
+        Assert.False(await st.SignAsync(run.RunId, SignatureMeaning.Execute, "u-li", "李娜", h.Time.GetLocalNow(), CancellationToken.None));
+        Assert.True(await st.SignAsync(run.RunId, SignatureMeaning.Review, "u-li", "李娜", h.Time.GetLocalNow(), CancellationToken.None));
+        var signs = await st.SignaturesOfAsync(run.RunId, CancellationToken.None);
+        Assert.Equal(new[] { ("张伟", SignatureMeaning.Execute), ("李娜", SignatureMeaning.Review) }, signs.Select(x => (x.Name, x.Meaning)));
+        // 签了名：结果改不了（DOE 带过来的也一样）
+        await Assert.ThrowsAsync<HistoryStore.SignedException>(() => st.SetResultsAsync(run.RunId, new[] { new ExperimentResultInput("收率", 1, "%", null) }, "王磊", h.Time.GetLocalNow(), replaceAll: false, CancellationToken.None));
+
         // 运行页刷新：新的记录器（内存里没有）从库里读出每一步最后的状态
         var latest = await rig.NewRecorder().LatestAsync(run.RunId, CancellationToken.None);
         Assert.Equal(NodeRunStatus.Succeeded, latest["tick"].Status);
@@ -344,7 +354,10 @@ public class HistoryTests
         var d = (await rig.Writer.Store.DetailAsync(run.RunId, CancellationToken.None))!;
 
         var options = new ReportRequest("excel", RawData: true, Watermark: "仅供内部使用");
+        d = d with { Signatures = new[] { new ExperimentSignatureDto(SignatureMeaning.Review, "u-li", "李娜", h.Time.GetLocalNow()), new ExperimentSignatureDto(SignatureMeaning.Execute, "u-zhang", "张伟", h.Time.GetLocalNow()) } };
         var report = new ReportDto("r1", h.Time.GetLocalNow(), "张伟", "", options, d, Array.Empty<TagHistoryDto>(), Array.Empty<AuditEntryDto>());
+        // 签名也算在校验码里
+        Assert.NotEqual(ExperimentReport.Fingerprint(report), ExperimentReport.Fingerprint(report with { Detail = d with { Signatures = null } }));
         var fp = ExperimentReport.Fingerprint(report);
         Assert.Matches("^[0-9A-F]{4}-[0-9A-F]{4}-[0-9A-F]{4}$", fp);
         Assert.Equal(fp, ExperimentReport.Fingerprint(report with { Fingerprint = "随便" }));
@@ -360,6 +373,8 @@ public class HistoryTests
         var summary = wb.Worksheet("概要");
         Assert.Contains(summary.CellsUsed(), c => c.GetString() == fp);
         Assert.Contains(summary.CellsUsed(), c => c.GetString() == "仅供内部使用");
+        Assert.Contains(summary.CellsUsed(), c => c.GetString() == "执行" && c.CellRight().GetString().StartsWith("张伟 · "));
+        Assert.Contains(summary.CellsUsed(), c => c.GetString() == "审核" && c.CellRight().GetString().StartsWith("李娜 · "));
     }
 
     [Fact]

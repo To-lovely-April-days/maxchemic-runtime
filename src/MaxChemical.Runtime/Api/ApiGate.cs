@@ -336,6 +336,7 @@ public static class ApiGate
                 return parts[2] switch
                 {
                     "notes" => R(Permissions.HistoryNote, WriteKind.None, "补实验备注"),
+                    "sign" => R(Permissions.HistorySign, WriteKind.None, "在实验报告上签名"),
                     "results" => R(Permissions.HistoryNote, WriteKind.None, "填实验结果"),
                     "read-file" => R(Permissions.HistoryNote, WriteKind.None, "读实验结果文件", audit: false),
                     "report" => R(Permissions.View, WriteKind.None, "导出实验报告"),

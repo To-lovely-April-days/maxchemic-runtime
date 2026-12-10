@@ -208,6 +208,7 @@ export const api = {
   /** from / to 给了就只取这一段（数据页看最近 10 min 用） */
   experimentSeries: (runId: string, tags: string[], maxPoints = 800, from?: string | null, to?: string | null) =>
     call<TagHistoryDto[]>("GET", `/experiments/${encodeURIComponent(runId)}/series` + query({ tags: tags.join(","), maxPoints, from: from ?? undefined, to: to ?? undefined })),
+  signExperiment: (runId: string, signature: SignatureRequest) => call<ExperimentDetailDto>("POST", `/experiments/${encodeURIComponent(runId)}/sign`, { signature }),
   saveExperimentResults: (runId: string, results: ExperimentResultInput[]) => call<ExperimentDetailDto>("POST", `/experiments/${encodeURIComponent(runId)}/results`, { results }),
   experimentResultNames: (flow: string | null) => call<ResultNameDto[]>("GET", `/experiments/result-names${flow ? `?flow=${encodeURIComponent(flow)}` : ""}`),
   readExperimentFile: (runId: string, fileName: string, base64: string, targets: string[]) =>

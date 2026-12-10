@@ -24,6 +24,7 @@ public static class Permissions
     public const string AlarmRules = "alarm.rules";
     public const string EmergencyStop = "safety.estop";
     public const string HistoryNote = "history.note";
+    public const string HistorySign = "history.sign";
     public const string AuditRead = "system.audit";
     public const string UserManage = "system.users";
     public const string SystemSettings = "system.settings";
@@ -60,6 +61,7 @@ public static class Permissions
         new(AlarmShelve, "报警", "屏蔽报警、取消屏蔽", UserRole.Engineer, "control", false, false, "屏蔽报警要工艺员或管理员"),
         new(AlarmRules, "报警", "改报警规则", UserRole.Admin, "field", true, false, "改报警规则要管理员"),
         new(HistoryNote, "历史", "给做完的实验补备注（运行记录本身不能改）", UserRole.Operator, "any", false, false, "只能看的账号不能补备注"),
+        new(HistorySign, "历史", "在实验报告上签名：执行（操作员以上）、审核（工艺员以上，不能审核自己签执行的）；签了以后结果不能再改", UserRole.Operator, "any", true, false, "只能看的账号不能在报告上签名"),
         new(EmergencyStop, "安全", "急停", UserRole.Viewer, "any", false, false, ""),
         new(InterlockEdit, "安全", "加、改、删联锁", UserRole.Admin, "field", true, true, "改联锁要管理员"),
         new(InterlockBypass, "安全", "旁路联锁（还要另一个人签名批准）、提前结束旁路", UserRole.Engineer, "field", true, true, "旁路联锁要工艺员或管理员"),

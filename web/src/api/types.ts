@@ -222,7 +222,10 @@ export type ExperimentNoteDto = { id: number; runId: string; text: string; autho
 export type ExperimentDetailDto = {
   experiment: ExperimentDto; devices: { deviceId: string; deviceName: string | null }[]; nodes: NodeRecordDto[]; variables: VariableRecordDto[];
   alarms: ExperimentAlarmDto[]; notes: ExperimentNoteDto[]; series: SeriesInfoDto[]; pending: boolean;
+  /** 报告签名：执行、审核各一个 */
+  signatures?: ExperimentSignatureDto[] | null;
 };
+export type ExperimentSignatureDto = { meaning: SignatureMeaning; userId: string; name: string; at: string };
 export type HistoryStatusDto = {
   store: "MySql" | "Local"; where: string; healthy: boolean; queued: number; spooled: number; dropped: number;
   lastError: string | null; lastErrorAt: string | null; lastWriteAt: string | null;
@@ -230,7 +233,7 @@ export type HistoryStatusDto = {
 export type ExperimentQuery = { from?: string; to?: string; flow?: string; state?: string; who?: string; q?: string; offset?: number; limit?: number };
 export type ReportRequest = {
   format: "excel" | "pdf"; summary?: boolean; parameters?: boolean; curves?: boolean; steps?: boolean; operations?: boolean; alarms?: boolean;
-  audit?: boolean; rawData?: boolean; watermark?: string | null; tags?: string[] | null;
+  audit?: boolean; rawData?: boolean; watermark?: string | null; tags?: string[] | null; signatures?: boolean;
 };
 export type ReportDto = {
   reportId: string; generatedAt: string; generatedBy: string; fingerprint: string; options: ReportRequest; detail: ExperimentDetailDto;

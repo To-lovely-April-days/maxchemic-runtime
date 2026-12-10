@@ -14,15 +14,15 @@ import { ENDED, nodeLook, paramName, runDuration, saveBlob, spanOf, spanText, st
  * 导出实验报告（画板 Helm-ReportExport）。
  * Excel：Runtime 生成 .xlsx（概要、参数、步骤、变量、曲线、报警、操作、原始数据各一页），这里只负责存下来。
  * PDF：Runtime 给报告内容和校验码，这里排成 A4 的样子，用浏览器的打印存成 PDF（打印框里选「存储为 PDF」）。
- * 两种都带校验码、都记进审计。没做的（签名、英文、给客户的模板）灰着；导出多次在列表上勾选后「批量导出」。
+ * 两种都带校验码、都记进审计。签了名的带执行、审核签名。没做的（英文、给客户的模板）灰着；导出多次在列表上勾选后「批量导出」。
  */
 
-type Opts = { parameters: boolean; curves: boolean; steps: boolean; operations: boolean; alarms: boolean; audit: boolean; rawData: boolean };
+type Opts = { parameters: boolean; curves: boolean; steps: boolean; operations: boolean; alarms: boolean; audit: boolean; rawData: boolean; signatures: boolean };
 
 export function ReportDialog({ d, ops, onClose }: { d: ExperimentDetailDto; ops: AuditEntryDto[] | null; onClose: () => void }) {
   const e = d.experiment;
   const [format, setFormat] = useState<"pdf" | "excel">("pdf");
-  const [o, setO] = useState<Opts>({ parameters: true, curves: d.series.length > 0, steps: true, operations: true, alarms: true, audit: false, rawData: false });
+  const [o, setO] = useState<Opts>({ parameters: true, curves: d.series.length > 0, steps: true, operations: true, alarms: true, audit: false, rawData: false, signatures: (d.signatures?.length ?? 0) > 0 });
   const [watermark, setWatermark] = useState("");
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
@@ -82,8 +82,8 @@ export function ReportDialog({ d, ops, onClose }: { d: ExperimentDetailDto; ops:
               <Check small on={o.alarms} onChange={set("alarms")}>
                 <span>{tt("报警")}<Sub>{tt(`这次 ${d.alarms.length} 条`)}</Sub></span>
               </Check>
-              <Check small on={false} disabled title="还没做：报告的执行和审核签名">
-                <span>{tt("签名")}<Sub>{tt("执行和审核 · 还没做")}</Sub></span>
+              <Check small on={o.signatures} onChange={set("signatures")} disabled={!d.signatures?.length} title={d.signatures?.length ? undefined : "还没人签：在概要底下「报告签名」里签"}>
+                <span>{tt("签名")}<Sub>{tt(d.signatures?.length ? d.signatures.map((x) => `${x.name} · ${x.meaning === "Review" ? "审核" : "执行"}`).join("，") : "执行和审核 · 还没人签")}</Sub></span>
               </Check>
               <Check small on={o.audit} onChange={set("audit")}>
                 <span>{tt("审计摘要")}<Sub>{tt(`这次运行相关的 ${ops?.length ?? 0} 条 · 带指纹`)}</Sub></span>
@@ -182,7 +182,23 @@ function Preview({ d, ops, o, watermark, tag }: { d: ExperimentDetailDto; ops: A
       {o.operations || o.alarms ? <div style={css("font-size: 8px; font-weight: 600; margin-top: 6px")}>{tt("操作和报警")}</div> : null}
       {o.operations ? (ops ?? []).slice(0, 3).map((a) => line(clock(a.at), `${a.user.name} ${a.action}`, String(a.seq))) : null}
       {o.alarms ? line(e.endedAt ? clock(e.endedAt) : NONE, tt(`${stateLook(e.state).text} · ${d.alarms.length} 条报警`)) : null}
+      {o.signatures && d.signatures?.length ? <SignLines signs={d.signatures} size={7} /> : null}
       <div style={css("font-size: 6.5px; color: #9AA1AC; margin-top: 10px")}>{tt("校验码导出时生成 · 记在审计里，可以核对")}</div>
+    </div>
+  );
+}
+
+/** 报告底下的签名：一个人一格，上面一条线（执行在前） */
+function SignLines({ signs, size }: { signs: NonNullable<ExperimentDetailDto["signatures"]>; size: number }) {
+  const list = [...signs].sort((a, b) => (a.meaning === "Execute" ? 0 : 1) - (b.meaning === "Execute" ? 0 : 1));
+  return (
+    <div style={{ ...css("display: flex; gap: 10px; margin-top: 12px; break-inside: avoid"), fontSize: size }}>
+      {list.map((s) => (
+        <div key={s.meaning} style={css("flex: 1; padding-top: 4px; border-top: .5px solid #16181D")}>
+          <b>{s.name}</b>{" "}{tt(s.meaning === "Review" ? "· 审核" : "· 执行")}
+          <div style={css("color: #9AA1AC")}>{stamp(s.at).slice(5, 16)}</div>
+        </div>
+      ))}
     </div>
   );
 }
@@ -358,6 +374,7 @@ export function PrintReport({ r }: { r: ReportDto }) {
         </>
       ) : null}
 
+      {d.signatures?.length ? <SignLines signs={d.signatures} size={10} /> : null}
       <div style={css("margin-top: 18px; padding-top: 8px; border-top: .5px solid #9AA1AC; font-size: 9px; color: #6B7280; break-inside: avoid")}>
         {tt(`校验码 ${r.fingerprint} · ${r.generatedBy} ${stamp(r.generatedAt)} 导出 · 报告里的数字直接取自运行记录；导出这件事连同校验码记在审计里，可以核对。`)}
       </div>

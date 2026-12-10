@@ -58,9 +58,12 @@ public static class HistoryEndpoints
                 e = recorder.Fix(e);
                 if (e.State is not (nameof(FlowRunState.Completed) or nameof(FlowRunState.Stopped) or nameof(FlowRunState.Error) or "Interrupted" or "Unknown"))
                     return Problem(409, "这次运行还没结束，结束以后再填结果");
+                if ((await writer.Store.SignaturesOfAsync(id, ct)).Count > 0)
+                    return Problem(409, "报告已经签了名，结果不能再改（要补充就写备注）");
                 var who = http.AuthSession()?.DisplayName ?? "?";
                 var before = await writer.Store.ResultsOfAsync(id, ct);
-                await writer.Store.SetResultsAsync(id, clean, who, time.GetLocalNow(), replaceAll: true, ct);
+                try { await writer.Store.SetResultsAsync(id, clean, who, time.GetLocalNow(), replaceAll: true, ct); }
+                catch (HistoryStore.SignedException ex) { return Problem(409, ex.Message); }
                 http.Target($"{e.FlowName} · {e.RunId}");
                 // 审计里写改之前是多少（结果能改，原来的数要留得住）
                 static string V(double? v, string? u) => v is { } x ? x.ToString("0.###", CultureInfo.InvariantCulture) + (u != null ? " " + u : "") : "—";
@@ -74,6 +77,36 @@ public static class HistoryEndpoints
                 foreach (var b in before.Where(b => clean.All(r => r.Value == null || !string.Equals(r.Name, b.Name, StringComparison.OrdinalIgnoreCase))))
                     changes.Add($"去掉 {b.Name}（原来 {V(b.Value, b.Unit)}）");
                 http.Change(changes.Count == 0 ? "没改" : string.Join("，", changes));
+                return await Detail(id, writer, recorder, ct) is { } d ? Results.Ok(d) : Missing(id);
+            }));
+
+        // 报告签名：执行（操作员以上）、审核（工艺员以上，不能是签执行的那个人）；签名密码在 ApiGate 验过
+        api.MapPost("/experiments/{id}/sign", (string id, SignExperimentRequest body, HttpContext http, HistoryWriter writer, HistoryRecorder recorder, TimeProvider time, CancellationToken ct) =>
+            Db(writer, async () =>
+            {
+                var session = http.AuthSession();
+                if (session == null) return Problem(401, "先登录");
+                // 意思用 ApiGate 验签名时记进审计的那个（和审计里写的一定一样）
+                var meaning = http.Items.TryGetValue(ApiGate.SignatureKey, out var sk) && sk is AuditSignatureDto sig ? sig.Meaning : body.Signature?.Meaning ?? SignatureMeaning.Execute;
+                if (meaning is not (SignatureMeaning.Execute or SignatureMeaning.Review)) return Problem(400, "报告只签执行或审核");
+                var e = recorder.Live(id) ?? await writer.Store.GetAsync(id, ct);
+                if (e == null) return Missing(id);
+                e = recorder.Fix(e);
+                if (e.State is not (nameof(FlowRunState.Completed) or nameof(FlowRunState.Stopped) or nameof(FlowRunState.Error) or "Interrupted" or "Unknown"))
+                    return Problem(409, "这次运行还没结束，结束以后再签");
+                var signs = await writer.Store.SignaturesOfAsync(id, ct);
+                if (signs.FirstOrDefault(s => s.Meaning == meaning) is { } done)
+                    return Problem(409, $"{done.Name} 已经签过{(meaning == SignatureMeaning.Execute ? "执行" : "审核")}了");
+                if (meaning == SignatureMeaning.Review)
+                {
+                    if (session.Role < UserRole.Engineer) return Problem(403, "审核签名要工艺员或管理员");
+                    if (signs.FirstOrDefault(s => s.Meaning == SignatureMeaning.Execute) is not { } exec) return Problem(409, "先要有人签执行，才能审核");
+                    if (exec.UserId == session.UserId) return Problem(409, "不能审核自己签执行的报告");
+                }
+                if (!await writer.Store.SignAsync(id, meaning, session.UserId, session.DisplayName, time.GetLocalNow(), ct))
+                    return Problem(409, "刚刚有人签过了，刷新一下");
+                http.Target($"{e.FlowName} · {e.RunId}");
+                http.Change($"报告签名 · {(meaning == SignatureMeaning.Execute ? "执行" : "审核")}");
                 return await Detail(id, writer, recorder, ct) is { } d ? Results.Ok(d) : Missing(id);
             }));
 
@@ -220,6 +253,7 @@ public static class HistoryEndpoints
         Nodes = o.Steps ? d.Nodes : Array.Empty<NodeRecordDto>(),
         Variables = o.Steps ? d.Variables : Array.Empty<VariableRecordDto>(),
         Alarms = o.Alarms ? d.Alarms : Array.Empty<ExperimentAlarmDto>(),
+        Signatures = o.Signatures ? d.Signatures : null,
         Experiment = o.Parameters ? d.Experiment : d.Experiment with { ParameterOverrides = new Dictionary<string, string>() },
     };
 
@@ -247,7 +281,13 @@ public static class HistoryEndpoints
             d = new ExperimentDetailDto(live! with { Results = results }, Array.Empty<ExperimentDeviceDto>(), nodes, Array.Empty<VariableRecordDto>(),
                 Array.Empty<ExperimentAlarmDto>(), Array.Empty<ExperimentNoteDto>(), Array.Empty<SeriesInfoDto>(), true);
         }
-        return d with { Experiment = recorder.Fix(live ?? d.Experiment) with { Results = d.Experiment.Results }, Nodes = nodes, Pending = writer.HasPending };
+        IReadOnlyList<ExperimentSignatureDto> signs = Array.Empty<ExperimentSignatureDto>();
+        // 还在跑的不会有签名：不去库里查（库断了时少等一次）
+        var running = live != null && recorder.Fix(live).State is not (nameof(FlowRunState.Completed) or nameof(FlowRunState.Stopped) or nameof(FlowRunState.Error) or "Interrupted" or "Unknown");
+        if (!running)
+            try { signs = await writer.Store.SignaturesOfAsync(id, ct); }
+        catch (Exception ex) when (ex is System.Data.Common.DbException or InvalidOperationException or TimeoutException or IOException) { }
+        return d with { Experiment = recorder.Fix(live ?? d.Experiment) with { Results = d.Experiment.Results }, Nodes = nodes, Pending = writer.HasPending, Signatures = signs };
     }
 
     private static IReadOnlyList<AuditEntryDto> Operations(AuditLog audit, ExperimentDto e)

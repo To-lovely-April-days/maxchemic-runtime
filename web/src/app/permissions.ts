@@ -21,6 +21,7 @@ export const P = {
   AlarmShelve: "alarm.shelve",
   AlarmRules: "alarm.rules",
   HistoryNote: "history.note",
+  HistorySign: "history.sign",
   AuditRead: "system.audit",
   UserManage: "system.users",
   SystemSettings: "system.settings",

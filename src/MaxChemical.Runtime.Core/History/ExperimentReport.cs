@@ -128,6 +128,12 @@ public static class ExperimentReport
             summary.Add(new object?[] { "", "" });
             foreach (var n in d.Notes) summary.Add(new object?[] { "备注", $"{Time(n.At)} {n.Author}：{n.Text}" });
         }
+        if (d.Signatures is { Count: > 0 } signs)
+        {
+            summary.Add(new object?[] { "", "" });
+            foreach (var s in signs.OrderBy(x => x.Meaning))
+                summary.Add(new object?[] { s.Meaning == SignatureMeaning.Review ? "审核" : "执行", $"{s.Name} · {Time(s.At)} 签名" });
+        }
         Table("概要", new[] { "这次运行", "" }, summary);
 
         if (o.Parameters)

@@ -121,8 +121,8 @@ export function useSeries(runId: string, tags: string[], version: string | numbe
 
 // ================= 概要 =================
 
-export function Summary({ d, ops, now, onTab, noteButton, resultsButton, store }: {
-  d: ExperimentDetailDto; ops: AuditEntryDto[] | null; now: number; onTab: (t: Tab) => void; noteButton: ReactNode; resultsButton?: ReactNode; store: string | null;
+export function Summary({ d, ops, now, onTab, noteButton, resultsButton, signBox, store }: {
+  d: ExperimentDetailDto; ops: AuditEntryDto[] | null; now: number; onTab: (t: Tab) => void; noteButton: ReactNode; resultsButton?: ReactNode; signBox?: ReactNode; store: string | null;
 }) {
   const e = d.experiment;
   // 概要里画一路：记的笔数最多的那路（读数有变化才会多记，最能看出过程）
@@ -180,6 +180,7 @@ export function Summary({ d, ops, now, onTab, noteButton, resultsButton, store }
           <Faint>{tt(d.alarms.length ? `这次有 ${d.alarms.length} 条报警` : "这次没有报警")}</Faint>
         </div>
       </div>
+      {signBox}
       <div style={css("font-size: 13px; font-weight: 600; margin: 16px 0 2px")}>
         {tt("操作记录")}{" "}
         <span style={css("font-size: 11.5px; color: var(--muted); font-weight: 400")}>{tt(ops ? (ops.length > 5 ? "· 前 5 条" : "") : "· 在取")}</span>

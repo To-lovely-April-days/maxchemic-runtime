@@ -247,15 +247,17 @@ export function SignRow({ s, me, note, onEnter }: { s: SignState; me: MeDto; not
  * 通用的签名弹出框（停止整个流程、存报警规则……）。
  * reason：要不要写原因（required 时没写不能签）。onSign 里调接口，成功后弹出框自己关。
  */
-export function SignDialog({ icon = "draw", title, sub, warn, action, reasonLabel = "为什么", reasonRequired, reasonPlaceholder, confirm, cancel = "取消", danger, footNote, extra, withMeaning = true, onSign, onClose, onDone }: {
+export function SignDialog({ icon = "draw", title, sub, warn, action, reasonLabel = "为什么", reasonRequired, reasonPlaceholder, confirm, cancel = "取消", danger, footNote, extra, withMeaning = true, meaning = "Execute", onSign, onClose, onDone }: {
   icon?: string; title: string; sub?: ReactNode; warn?: ReactNode; action: string;
   /** 不给就不显示原因框 */
   reasonLabel?: string | null; reasonRequired?: boolean; reasonPlaceholder?: string;
   confirm: string; cancel?: string; danger?: boolean; footNote?: string; extra?: ReactNode; withMeaning?: boolean;
+  /** 签名的意思（不让选时用这个） */
+  meaning?: SignatureMeaning;
   onSign: (sig: SignatureRequest, reason: string) => Promise<unknown>; onClose: () => void; onDone?: () => void;
 }) {
   const me = useMe();
-  const s = useSign();
+  const s = useSign(meaning);
   const [reason, setReason] = useState("");
   const [tried, setTried] = useState(false);
   const needReason = reasonLabel != null && reasonRequired && !reason.trim();

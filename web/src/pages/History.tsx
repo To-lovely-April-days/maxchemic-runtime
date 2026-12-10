@@ -5,7 +5,8 @@ import { setRun, useLive } from "../api/live";
 import { css } from "../design/css";
 import { t as tt } from "../i18n";
 import { go, goData, useRouteParam } from "../app/router";
-import { ErrLine, Foot, Head, Modal, Note, TextArea, TextBox } from "../app/dialog";
+import { ErrLine, Foot, Head, Modal, Note, TextArea, TextBox, stamp } from "../app/dialog";
+import { SignDialog } from "../app/sign";
 import { FileDrop } from "./doe/ResultFile";
 import { P, roleWhy, useMe } from "../app/permissions";
 import { Lock, locked, useControl, useNow } from "../app/control";
@@ -226,7 +227,8 @@ export function History() {
             <>
               <Header d={detail} actions={<Actions d={detail} ended={ended} onReport={() => setDialog("report")} onRerun={(r) => { setRedeployed(r); setDialog("rerun"); }} />} />
               <Tabs tab={tab} onTab={setTab} d={detail} ops={ops} />
-              {tab === "summary" ? <Summary d={detail} ops={ops} now={now} onTab={setTab} store={store} noteButton={<NoteButton onClick={() => setDialog("note")} />} resultsButton={<ResultsButton d={detail} onClick={() => setDialog("results")} />} />
+              {tab === "summary" ? <Summary d={detail} ops={ops} now={now} onTab={setTab} store={store} noteButton={<NoteButton onClick={() => setDialog("note")} />} resultsButton={<ResultsButton d={detail} onClick={() => setDialog("results")} />}
+                signBox={<ReportSigns d={detail} onSigned={(x) => { setDetail(x); void loadList(); if (selected) void loadDetail(selected, true); }} />} />
                 : tab === "steps" ? <Steps d={detail} />
                 : tab === "curves" ? <Curves d={detail} now={now} />
                 : tab === "vars" ? <Vars d={detail} />
@@ -373,7 +375,8 @@ function RerunDialog({ d, redeployed, onClose }: { d: ExperimentDetailDto; redep
 function ResultsButton({ d, onClick }: { d: ExperimentDetailDto; onClick: () => void }) {
   const me = useMe();
   const ended = ENDED.includes(d.experiment.state);
-  const why = roleWhy(P.HistoryNote, me) ?? (ended ? null : "这次运行还没结束，结束以后再填结果");
+  const why = roleWhy(P.HistoryNote, me) ?? (ended ? null : "这次运行还没结束，结束以后再填结果")
+    ?? (d.signatures?.length ? "报告已经签了名，结果不能再改（要补充就写备注）" : null);
   const has = (d.experiment.results?.length ?? 0) > 0;
   return (
     <button type="button" className="link" disabled={!!why} onClick={onClick} {...locked(why)}
@@ -382,6 +385,64 @@ function ResultsButton({ d, onClick }: { d: ExperimentDetailDto; onClick: () => 
       {tt(has ? "改结果" : "填结果")}
       <Lock on={!!why} />
     </button>
+  );
+}
+
+/**
+ * 报告签名（画板 Helm-ReportExport 报告底下那两格）：执行（操作员以上）、审核（工艺员以上，不能审核自己签执行的）。
+ * 输签名密码，记审计；签了执行以后结果不能再改。
+ */
+function ReportSigns({ d, onSigned }: { d: ExperimentDetailDto; onSigned: (d: ExperimentDetailDto) => void }) {
+  const me = useMe();
+  const [signing, setSigning] = useState<"Execute" | "Review" | null>(null);
+  const ended = ENDED.includes(d.experiment.state);
+  const signs = d.signatures ?? [];
+  const exec = signs.find((x) => x.meaning === "Execute");
+  const review = signs.find((x) => x.meaning === "Review");
+  const base = roleWhy(P.HistorySign, me) ?? (ended ? null : "这次运行还没结束，结束以后再签");
+  const whyExec = base;
+  const whyReview = base ?? (!exec ? "先要有人签执行，才能审核"
+    : me && me.user.role !== "Engineer" && me.user.role !== "Admin" ? "审核签名要工艺员或管理员"
+    : me && exec.userId === me.user.id ? "不能审核自己签执行的报告" : null);
+  const cell = (label: string, s: typeof exec, why: string | null, meaning: "Execute" | "Review") => (
+    <div style={css("flex: 1; min-width: 0; padding-top: 6px; border-top: 1px solid var(--text); font-size: 12.5px")}>
+      {s ? (
+        <>
+          <div><b>{s.name}</b><span className="muted">{" · " + tt(label)}</span></div>
+          <div className="mono muted" style={css("font-size: 11.5px")}>{stamp(s.at).slice(0, 16)}</div>
+        </>
+      ) : (
+        <>
+          <div className="muted">{tt(`${label} · 还没签`)}</div>
+          <button type="button" className="link" disabled={!!why} onClick={() => setSigning(meaning)} {...locked(why)}
+            style={{ ...css("color: var(--text); font-size: 12.5px; margin-top: 2px"), ...(why ? css("opacity: .6") : {}) }}>
+            <span className="ms" aria-hidden="true" style={css("font-size: 15px;")}>{"draw"}</span>
+            {tt(meaning === "Execute" ? "签名（我执行的）" : "签名（我审核过）")}
+            <Lock on={!!why} />
+          </button>
+        </>
+      )}
+    </div>
+  );
+  return (
+    <>
+      <div style={css("font-size: 13px; font-weight: 600; margin: 16px 0 6px")}>
+        {tt("报告签名")}{" "}
+        <span style={css("font-size: 11.5px; color: var(--muted); font-weight: 400")}>{tt("· 签名密码签，记审计；签了以后结果不能再改，要补充就写备注")}</span>
+      </div>
+      <div style={css("display: flex; gap: 24px; max-width: 520px")}>
+        {cell("执行", exec, whyExec, "Execute")}
+        {cell("审核", review, whyReview, "Review")}
+      </div>
+      {signing ? (
+        <SignDialog title={signing === "Execute" ? "在报告上签名 · 执行" : "在报告上签名 · 审核"} reasonLabel={null} withMeaning={false} meaning={signing}
+          sub={tt([d.experiment.runId, d.experiment.flowName].join(" · "))}
+          action={signing === "Execute" ? "在报告上签名（执行）" : "在报告上签名（审核）"}
+          extra={<Note>{tt(signing === "Execute" ? "签了以后这次的结果不能再改；导出的报告上带着你的名字和签名时间。" : "确认这次的记录和结果看过了；导出的报告上带着你的名字和签名时间。")}</Note>}
+          confirm="签名" onClose={() => setSigning(null)}
+          onSign={async (sig) => { onSigned(await api.signExperiment(d.experiment.runId, sig)); }} />
+      ) : null}
+    </>
   );
 }
 

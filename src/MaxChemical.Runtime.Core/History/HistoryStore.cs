@@ -261,6 +261,17 @@ public sealed class HistoryStore
             UNIQUE KEY uq_experiment_result (experiment_id, name)
         ) DEFAULT CHARSET=utf8mb4
         """,
+        """
+        CREATE TABLE IF NOT EXISTS experiment_signatures (
+            id BIGINT AUTO_INCREMENT PRIMARY KEY,
+            experiment_id VARCHAR(50) NOT NULL,
+            meaning VARCHAR(20) NOT NULL,
+            user_id VARCHAR(50) NOT NULL,
+            user_name VARCHAR(100) NOT NULL,
+            signed_at DATETIME(3) NOT NULL,
+            UNIQUE KEY uq_experiment_signature (experiment_id, meaning)
+        ) DEFAULT CHARSET=utf8mb4
+        """,
     };
 
     private static readonly string[] SqliteTables =
@@ -379,6 +390,17 @@ public sealed class HistoryStore
             filled_by TEXT NOT NULL,
             filled_at TEXT NOT NULL,
             UNIQUE (experiment_id, name)
+        )
+        """,
+        """
+        CREATE TABLE IF NOT EXISTS experiment_signatures (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            experiment_id TEXT NOT NULL,
+            meaning TEXT NOT NULL,
+            user_id TEXT NOT NULL,
+            user_name TEXT NOT NULL,
+            signed_at TEXT NOT NULL,
+            UNIQUE (experiment_id, meaning)
         )
         """,
     };
@@ -522,6 +544,34 @@ public sealed class HistoryStore
         await ins.ExecuteNonQueryAsync(ct).ConfigureAwait(false);
     }
 
+    /// <summary>报告已经签了名，结果不能再改。</summary>
+    public sealed class SignedException : Exception
+    {
+        public SignedException() : base("报告已经签了名，结果不能再改（要补充就写备注）") { }
+    }
+
+    /// <summary>报告签名：同一次运行每种意思只能签一次（表上有唯一约束；签过了返回 false）。</summary>
+    public async Task<bool> SignAsync(string runId, SignatureMeaning meaning, string userId, string name, DateTimeOffset at, CancellationToken ct)
+    {
+        await using var c = await OpenAsync(ct).ConfigureAwait(false);
+        await using var cmd = Command(c, null,
+            (Kind == Dialect.MySql ? "INSERT IGNORE" : "INSERT OR IGNORE") + " INTO experiment_signatures (experiment_id, meaning, user_id, user_name, signed_at) VALUES (@id, @m, @u, @n, @t)",
+            ("@id", runId), ("@m", meaning.ToString()), ("@u", Cut(userId, 50)), ("@n", Cut(name, 100)), ("@t", T(at)));
+        return await cmd.ExecuteNonQueryAsync(ct).ConfigureAwait(false) > 0;
+    }
+
+    public async Task<IReadOnlyList<ExperimentSignatureDto>> SignaturesOfAsync(string runId, CancellationToken ct)
+    {
+        await using var c = await OpenAsync(ct).ConfigureAwait(false);
+        var list = new List<ExperimentSignatureDto>();
+        await using var cmd = Command(c, null, "SELECT meaning, user_id, user_name, signed_at FROM experiment_signatures WHERE experiment_id=@id ORDER BY signed_at, id", ("@id", runId));
+        await using var r = await cmd.ExecuteReaderAsync(ct).ConfigureAwait(false);
+        while (await r.ReadAsync(ct).ConfigureAwait(false))
+            if (Enum.TryParse<SignatureMeaning>(r.GetString(0), out var m))
+                list.Add(new ExperimentSignatureDto(m, r.GetString(1), r.GetString(2), ReadTime(r, 3)!.Value));
+        return list;
+    }
+
     public async Task<ExperimentNoteDto> AddNoteAsync(string runId, string text, string author, DateTimeOffset at, CancellationToken ct)
     {
         await using var c = await OpenAsync(ct).ConfigureAwait(false);
@@ -543,6 +593,10 @@ public sealed class HistoryStore
             .GroupBy(r => r.Name, StringComparer.OrdinalIgnoreCase).Select(g => g.First()).ToList();
         await using var c = await OpenAsync(ct).ConfigureAwait(false);
         await using var tx = await c.BeginTransactionAsync(ct).ConfigureAwait(false);
+        // 报告签了名就不能再改（在同一个事务里再看一遍，签名和改结果几乎同时也不会漏）
+        await using (var signed = Command(c, tx, "SELECT COUNT(*) FROM experiment_signatures WHERE experiment_id=@id", ("@id", runId)))
+            if (Convert.ToInt64(await signed.ExecuteScalarAsync(ct).ConfigureAwait(false), CultureInfo.InvariantCulture) > 0)
+                throw new SignedException();
         var old = (await ResultsAsync(c, new[] { runId }, ct, tx).ConfigureAwait(false)).GetValueOrDefault(runId) ?? new List<ExperimentResultDto>();
         if (replaceAll)
             foreach (var o in old.Where(o => rows.All(r => !string.Equals(r.Name, o.Name, StringComparison.OrdinalIgnoreCase))))

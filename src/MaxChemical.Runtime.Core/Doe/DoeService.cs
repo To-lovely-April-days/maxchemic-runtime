@@ -517,7 +517,22 @@ public sealed class DoeService : BackgroundService
                 {
                     foreach (var th in toHistory)
                         for (var i = 0; ; i++)
-                            try { await _history.Store.SetResultsAsync(th.RunId, th.Rows, by, at, replaceAll: false, CancellationToken.None).ConfigureAwait(false); break; }
+                            try
+                            {
+                                // 报告已经签了名：结果不再改（DOE 里照样记着）
+                                if ((await _history.Store.SignaturesOfAsync(th.RunId, CancellationToken.None).ConfigureAwait(false)).Count > 0)
+                                {
+                                    _logger.LogWarning("运行记录 {RunId} 的报告已经签了名，DOE 的结果没记到上面（DOE 里记着）", th.RunId);
+                                    break;
+                                }
+                                await _history.Store.SetResultsAsync(th.RunId, th.Rows, by, at, replaceAll: false, CancellationToken.None).ConfigureAwait(false);
+                                break;
+                            }
+                            catch (HistoryStore.SignedException)
+                            {
+                                _logger.LogWarning("运行记录 {RunId} 的报告已经签了名，DOE 的结果没记到上面（DOE 里记着）", th.RunId);
+                                break;
+                            }
                             catch (Exception ex) when (i < 2) { _logger.LogInformation(ex, "DOE 的结果记到运行记录 {RunId} 上没成，等一会儿再试", th.RunId); await Task.Delay(TimeSpan.FromSeconds(i == 0 ? 3 : 20)).ConfigureAwait(false); }
                             catch (Exception ex) { _logger.LogWarning(ex, "DOE 的结果没记到运行记录 {RunId} 上（DOE 里已经存了，可以在历史实验里手填）", th.RunId); break; }
                 }

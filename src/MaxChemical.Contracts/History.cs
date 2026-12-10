@@ -121,7 +121,15 @@ public sealed record ExperimentDetailDto(
     IReadOnlyList<ExperimentNoteDto> Notes,
     IReadOnlyList<SeriesInfoDto> Series,
     // 这次运行的记录是不是还有没写进库的（在队列里、或者数据库连不上先记在本机）
-    bool Pending);
+    bool Pending,
+    // 报告签名：执行、审核各一个
+    IReadOnlyList<ExperimentSignatureDto>? Signatures = null);
+
+/// <summary>报告签名：Meaning 是 Execute（执行）或 Review（审核）；签名密码签的，记审计。签了执行以后结果不能再改。</summary>
+public sealed record ExperimentSignatureDto(SignatureMeaning Meaning, string UserId, string Name, DateTimeOffset At);
+
+/// <summary>在报告上签名：正文 { "signature": { "password": "…", "meaning": "Execute" | "Review" } }。</summary>
+public sealed record SignExperimentRequest(SignatureRequest? Signature);
 
 public sealed record ExperimentDeviceDto(string DeviceId, string? DeviceName);
 
@@ -159,10 +167,12 @@ public sealed record ReportRequest(
     bool Alarms = true,
     bool Audit = false,
     bool RawData = false,
-    // 选填，比如「仅供内部使用」
+    // 选填，比如「仅供内部使用」（Watermark 前面）
     string? Watermark = null,
     // 放进报告的曲线（不给就按记下的读数前 3 路）
-    IReadOnlyList<string>? Tags = null);
+    IReadOnlyList<string>? Tags = null,
+    // 报告上带不带签名（执行、审核）
+    bool Signatures = true);
 
 /// <summary>
 /// 报告的内容（PDF 用）：数字都取自运行记录。Fingerprint 是对内容算的 SHA-256 前 12 位，
