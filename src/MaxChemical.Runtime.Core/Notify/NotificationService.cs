@@ -94,6 +94,7 @@ public sealed class NotificationService : BackgroundService
         flows.RunChanged += OnRun;
         if (doe != null) doe.Changed += OnDoe;
         reviews.Happened += OnReview;
+        flows.Notifier = OnFlowNotice;
     }
 
     // ───────────── 设置 ─────────────
@@ -142,6 +143,12 @@ public sealed class NotificationService : BackgroundService
             return new NotifySettingsDto(d.Channels.Select(ToDto).ToList(), Events.Select(e => d.Rules.FirstOrDefault(r => r.Event == e) ?? new NotifyRuleDto(e, Array.Empty<string>())).ToList(),
                 d.Quiet, d.Held.Count, _recent.AsEnumerable().Reverse().ToList(), d.UpdatedBy, d.UpdatedAt);
         }
+    }
+
+    /// <summary>流程里选「发到哪」用：只给名字。</summary>
+    public IReadOnlyList<NotifyChannelBriefDto> Brief()
+    {
+        lock (_gate) return Load().Channels.Select(c => new NotifyChannelBriefDto(c.Id, c.Kind, c.Name, c.Enabled)).ToList();
     }
 
     private static NotifyChannelDto ToDto(Ch c) => new(c.Id, c.Kind, c.Name, c.Enabled,
@@ -381,6 +388,35 @@ public sealed class NotificationService : BackgroundService
     private void RaiseLater(string ev, string key, string title, IReadOnlyList<string> lines, string level) =>
         _work.Writer.TryWrite(_ => { Raise(ev, key, title, lines, level); return Task.CompletedTask; });
 
+    /// <summary>
+    /// 流程里的「发通知」：发到这一步选的地方（不看「什么事发到哪」的勾）。夜里不是严重的就攒着；不去重（循环里每一遍都发）。
+    /// 在流程的线程上调：只排队、存盘，不等发完。
+    /// </summary>
+    private string OnFlowNotice(FlowNotice n)
+    {
+        var now = _time.GetLocalNow();
+        var level = n.Level is "critical" or "warning" ? n.Level : "info";
+        // 模拟跑的也发（照样能试通知），标题前面写明「（模拟）」
+        var msg = new NotifyMessage("flow.notify", (n.Simulation ? "（模拟）" : "") + Cut(n.Title, 120), n.Lines.Take(20).Select(l => Cut(l, 300)).ToList(), level, now, _station());
+        List<Ch> targets;
+        lock (_gate)
+        {
+            Data d;
+            try { d = Load(); } catch (FlowRuntimeException ex) { return "没发：" + ex.Message; }
+            targets = d.Channels.Where(c => c.Enabled && n.ChannelIds.Contains(c.Id)).ToList();
+            if (n.ChannelIds.Count == 0) return "没发：这一步没选发到哪";
+            if (targets.Count == 0) return "没发：选的地方都关着或者被删了（设置 · 通知）";
+            if (level != "critical" && IsQuiet(d.Quiet, now))
+            {
+                if (d.Held.Count >= 500) return "没发：夜里攒的太多了";
+                Save(new Data { Channels = d.Channels, Rules = d.Rules, Quiet = d.Quiet, Held = d.Held.Append(new HeldItem(msg.Event, msg.Title + (n.Lines.Count > 1 ? " · " + Cut(n.Lines[0], 60) : ""), now, targets.Select(t => t.Id).ToList())).ToList(), UpdatedBy = d.UpdatedBy, UpdatedAt = d.UpdatedAt });
+                return $"夜里，攒着早上一起发到{string.Join("、", targets.Select(t => t.Name))}";
+            }
+        }
+        foreach (var c in targets) Enqueue(c.Id, msg, 1);
+        return $"交给通知发到{string.Join("、", targets.Select(t => t.Name))}（发没发出去看设置 · 通知的「最近发过的」）" + (targets.Count < n.ChannelIds.Count ? "；有的地方关着或者被删了" : "");
+    }
+
     private bool Mark(string key)
     {
         lock (_seen)
@@ -461,7 +497,8 @@ public sealed class NotificationService : BackgroundService
                 if (!_perChannel.TryGetValue(channelId, out var q)) _perChannel[channelId] = q = new Queue<DateTimeOffset>();
                 while (q.Count > 0 && now - q.Peek() >= TimeSpan.FromMinutes(1)) q.Dequeue();
                 var cost = c.Kind == "wecom" && !string.IsNullOrWhiteSpace(c.Mention) ? 2 : 1;   // 要 @ 人的企业微信一条发两次
-                if (q.Count + cost > Math.Max(1, _options.CurrentValue.MaxPerMinute))
+                // 严重的不受这个限制（流程里的通知、警告多了，不能把严重报警挤掉）
+                if (msg.Level != "critical" && q.Count + cost > Math.Max(1, _options.CurrentValue.MaxPerMinute))
                 {
                     LogLocked(new NotifyLogDto(now, msg.Event, channelId, name, msg.Title, false, "一分钟里发得太多了，这条没发", 0));
                     return;
@@ -579,6 +616,7 @@ public sealed class NotificationService : BackgroundService
         _flows.RunChanged -= OnRun;
         if (_doe != null) _doe.Changed -= OnDoe;
         _reviews.Happened -= OnReview;
+        if (_flows.Notifier == OnFlowNotice) _flows.Notifier = null;
         base.Dispose();
     }
 

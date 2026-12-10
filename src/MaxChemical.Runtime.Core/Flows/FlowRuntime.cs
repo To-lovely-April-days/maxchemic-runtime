@@ -910,6 +910,11 @@ public sealed class FlowRuntime : IRunObserver, IFlowRunControl
         }
     }
 
+    /// <summary>流程里「发通知」交给谁发（通知服务启动时接上）；返回一句话：发到了哪、为什么没发。</summary>
+    public Func<FlowNotice, string>? Notifier { get; set; }
+
+    string IFlowRunControl.Notify(FlowNotice notice) => Notifier?.Invoke(notice) ?? "没发：通知没开";
+
     void IFlowRunControl.SaveCheckpointNow(FlowRun run)
     {
         if (!ReferenceEquals(run, _current)) return;
@@ -994,3 +999,6 @@ public sealed class FlowRuntime : IRunObserver, IFlowRunControl
         return string.Join("；", shown) + (errors.Count > 5 ? $"……共 {errors.Count} 个错误" : "");
     }
 }
+
+/// <summary>流程里的一条通知：哪次运行、哪一步、标题和几行字、级别、发到哪几个地方。</summary>
+public sealed record FlowNotice(string RunId, string FlowName, string NodeId, string Title, IReadOnlyList<string> Lines, string Level, IReadOnlyList<string> ChannelIds, bool Simulation = false);

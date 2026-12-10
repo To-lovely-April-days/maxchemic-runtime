@@ -53,7 +53,7 @@ public sealed record AssistantReplyDto(string Text, string ModelName, string See
 public sealed record FlowDraftRequest(string ProjectId, IReadOnlyList<AssistantMessageDto> Messages);
 
 /// <summary>
-/// 一步草稿。Do：device 设备命令 / wait 等一段时间 / waitStable 等设备稳住 / waitUntil 等到条件成立 / if 如果 / loop 重复 / parallel 几路同时 / set 设变量 / end 结束。
+/// 一步草稿。Do：device 设备命令 / wait 等一段时间 / waitStable 等设备稳住 / waitUntil 等到条件成立 / if 如果 / loop 重复 / parallel 几路同时 / set 设变量 / log 记一笔 / notify 发通知 / end 结束。
 /// Branches：if 是 [是, 否]，loop 是 [每一遍]，parallel 是每一路。Problem 不是空的：这一步 Runtime 认不了（设备、命令、参数不对，或者超出范围），放不进流程。
 /// </summary>
 public sealed record DraftStepDto(
@@ -82,6 +82,13 @@ public sealed record DraftStepDto(
     string? VarValue,
     string? VarType,
     IReadOnlyList<IReadOnlyList<DraftStepDto>> Branches,
+    // log：记哪几样、备注；notify：标题、几句话、级别、发到哪（设置 · 通知里的 ID）
+    IReadOnlyList<string> Items,
+    string? Note,
+    string? Title,
+    string? Body,
+    string? Level,
+    IReadOnlyList<string> ChannelIds,
     // 给人看的一句话（「升温到 330 ℃」）
     string Text,
     string? Problem);

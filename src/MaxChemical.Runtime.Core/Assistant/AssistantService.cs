@@ -529,7 +529,7 @@ public sealed class AssistantService
         foreach (var (n, step) in FlowReviewStore.Steps(a.Nodes).Take(80))
         {
             var what = n.DeviceCommandName is { } c ? $"{n.BoundDeviceName ?? n.BoundDeviceId} · {c}{(n.ParameterOverrides.Count > 0 ? "（" + string.Join("，", n.ParameterOverrides.Select(kv => $"{kv.Key}={kv.Value}")) + "）" : "")}"
-                : $"{n.LogicCommandType}{(n.LogicProperties.Count > 0 ? "（" + string.Join("，", n.LogicProperties.Where(kv => kv.Value is not null && kv.Key != "Description").Take(6).Select(kv => $"{kv.Key}={Cut(kv.Value?.ToString() ?? "", 60)}")) + "）" : "")}";
+                : $"{n.LogicCommandType}{(n.LogicProperties.Count > 0 ? "（" + string.Join("，", n.LogicProperties.Where(kv => kv.Value is not null && kv.Key != "Description").Take(6).Select(kv => $"{kv.Key}={Cut(kv.Value is System.Collections.IEnumerable and not string ? JsonSerializer.Serialize(kv.Value) : kv.Value?.ToString() ?? "", 60)}")) + "）" : "")}";
             sb.AppendLine($"{step}. {Cut(n.DisplayName, 60)} · {what}");
         }
         return true;

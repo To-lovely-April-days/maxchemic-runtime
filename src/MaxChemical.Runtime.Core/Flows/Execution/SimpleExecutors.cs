@@ -60,3 +60,64 @@ internal sealed class EndExecutor : INodeExecutor
         return Task.FromResult<IReadOnlyDictionary<string, object?>?>(null);
     }
 }
+
+/// <summary>记一笔：读数 / 变量当时的值记成这一步的输出（运行记录里就有了），备注里的 ${变量} 换成当时的值。</summary>
+internal sealed class LogExecutor : INodeExecutor
+{
+    public Task<IReadOnlyDictionary<string, object?>?> ExecuteAsync(NodeExecution x)
+    {
+        var node = (LogNode)x.Node;
+        var outputs = new Dictionary<string, object?>(StringComparer.Ordinal);
+        foreach (var item in node.Items)
+        {
+            object? v;
+            // 包成 ${…} 求值：读不到的读数是 null（不会把这几个字本身记下来）
+            try { v = ExpressionEvaluator.Resolve(item.StartsWith('$') ? item : "${" + item + "}", x.Run); }
+            catch (Exception ex) { x.Executor.Logger.LogWarning(ex, "记一笔「{Item}」求值出错", item); v = null; }
+            var label = LabelOf(item);
+            while (outputs.ContainsKey(label)) label += "'";
+            outputs[label] = v;
+        }
+        if (node.Note != null) outputs["备注"] = FlowText.Fill(node.Note, x.Run);
+        x.Executor.Logger.LogInformation("记一笔「{Node}」：{Values}", node.DisplayName, string.Join("，", outputs.Select(kv => $"{kv.Key}={Values.Format(kv.Value)}")));
+        return Task.FromResult<IReadOnlyDictionary<string, object?>?>(outputs);
+    }
+
+    /// <summary>「碳化硅#1.获取温度.T1」→「T1（碳化硅#1）」；「$流速」→「流速」。</summary>
+    internal static string LabelOf(string item)
+    {
+        var t = item.Trim();
+        if (t.StartsWith('$')) return ExpressionEvaluator.ExtractActualVariableName(t);
+        var parts = t.Split('.');
+        return parts.Length >= 3 ? $"{string.Join(".", parts.Skip(2))}（{parts[0]}）" : t;
+    }
+}
+
+/// <summary>发通知：交给通知服务（设置 · 通知）去发；发不出去不让流程停，结果写进这一步的输出。</summary>
+internal sealed class NotifyExecutor : INodeExecutor
+{
+    public Task<IReadOnlyDictionary<string, object?>?> ExecuteAsync(NodeExecution x)
+    {
+        var node = (NotifyNode)x.Node;
+        var title = FlowText.Fill(node.Title, x.Run);
+        var lines = node.Text == null ? new List<string>() : FlowText.Fill(node.Text, x.Run).Replace("\r\n", "\n").Split('\n').Select(l => l.TrimEnd()).Where(l => l.Length > 0).ToList();
+        lines.Add($"流程「{x.Run.Flow.Name}」· {node.DisplayName}");
+        string result;
+        try { result = x.Executor.Control.Notify(new FlowNotice(x.Run.RunId, x.Run.Flow.Name, node.NodeId, title, lines, node.Level, node.ChannelIds, x.Run.Simulation)); }
+        catch (Exception ex) { x.Executor.Logger.LogWarning(ex, "流程里的通知没交出去"); result = "没发：" + ex.Message; }
+        x.Executor.Logger.LogInformation("发通知「{Title}」：{Result}", title, result);
+        return Task.FromResult<IReadOnlyDictionary<string, object?>?>(new Dictionary<string, object?> { ["标题"] = title, ["结果"] = result });
+    }
+}
+
+/// <summary>文字里的 ${变量} / ${设备名.命令.读回名} 换成当时的值（求不出来写「—」）。</summary>
+internal static class FlowText
+{
+    private static readonly System.Text.RegularExpressions.Regex Slot = new(@"\$\{([^}]{1,120})\}", System.Text.RegularExpressions.RegexOptions.Compiled);
+
+    public static string Fill(string text, IExpressionScope scope) => Slot.Replace(text, m =>
+    {
+        try { return ExpressionEvaluator.Resolve("${" + m.Groups[1].Value + "}", scope) is { } v ? Values.Format(v) : "—"; }
+        catch (Exception) { return "—"; }
+    });
+}

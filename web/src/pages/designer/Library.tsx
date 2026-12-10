@@ -21,8 +21,8 @@ const LOGIC: Item[] = [
 const GENERAL: Item[] = [
   { key: "wait", label: "等待", sym: { shape: "general", icon: "timer" }, what: { logic: "wait" } },
   { key: "var", label: "设变量", sym: { shape: "general", icon: "data_object" }, what: { logic: "setVariable" } },
-  { key: "log", label: "记一笔", sym: { shape: "general", icon: "edit_note" }, disabled: true, title: "还没做：Runtime 里还没有「记一笔」这种步骤" },
-  { key: "note", label: "发通知", sym: { shape: "general", icon: "notifications" }, disabled: true, title: "还没做：Runtime 里还没有「发通知」这种步骤" },
+  { key: "log", label: "记一笔", sym: { shape: "general", icon: "edit_note" }, what: { logic: "log" }, title: "把这时候的读数、变量记进运行记录（旧程序打不开带这一步的流程）" },
+  { key: "note", label: "发通知", sym: { shape: "general", icon: "notifications" }, what: { logic: "notify" }, title: "按设置 · 通知发到群里或邮箱（旧程序打不开带这一步的流程）" },
   { key: "end", label: "结束", sym: { shape: "general", icon: "flag" }, what: { logic: "end" }, title: "流程走到这里就结束" },
 ];
 

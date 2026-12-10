@@ -36,6 +36,9 @@ internal interface IFlowRunControl
 
     /// <summary>马上同步写一次检查点（设备命令发出前、做完后：断电时不会重做已经做完的命令）。</summary>
     void SaveCheckpointNow(FlowRun run);
+
+    /// <summary>流程里的「发通知」：交给通知去发，返回一句话（发到了哪、为什么没发）。不抛异常。</summary>
+    string Notify(FlowNotice notice);
 }
 
 /// <summary>节点出错，按出错策略中止。</summary>
@@ -89,6 +92,8 @@ internal sealed class FlowExecutor
             [typeof(WaitNode)] = new WaitExecutor(),
             [typeof(SetVariableNode)] = new SetVariableExecutor(),
             [typeof(EndNode)] = new EndExecutor(),
+            [typeof(LogNode)] = new LogExecutor(),
+            [typeof(NotifyNode)] = new NotifyExecutor(),
         };
     }
 
@@ -293,7 +298,8 @@ internal sealed class FlowExecutor
                 run.Frames.End(frame, parentSeq, s => s.Index = Math.Max(s.Index, index + 1));
             else
                 run.Frames.End(frame);
-            if (isCommand) Control.SaveCheckpointNow(run);
+            // 发通知做完也马上写：断电续跑时不会把同一条通知再发一遍
+            if (isCommand || node is NotifyNode) Control.SaveCheckpointNow(run);
         }
 
         if (!ctx.ResumeInBackground) run.NodeCompleted();

@@ -139,6 +139,8 @@ public sealed class FlowCompiler
             case "waitif": return CompileWait(props, ctx, id, name, policy);
             case "setvariable": return CompileSetVariable(props, ctx, id, name, policy);
             case "end": return new EndNode(id, name, policy);
+            case "log": return CompileLog(props, ctx, id, name, policy);
+            case "notify": return CompileNotify(props, ctx, id, name, policy);
             default:
                 ctx.Error(id, name, $"不认识的节点类型「{a.LogicCommandType}」");
                 return null;
@@ -388,6 +390,39 @@ public sealed class FlowCompiler
             RunAsync: ReadExecutionModeAsync(props.TryGetValue("ExecutionMode", out var em) ? em : null),
             Description: Values.Str(props, "Description"),
             IsResidenceTimeWait: Values.ToBool(props.TryGetValue("IsResidenceTimeWait", out var rt) ? rt : null, false));
+    }
+
+    private static LogNode? CompileLog(Dictionary<string, object?> props, Ctx ctx, string id, string name, ErrorPolicy? policy)
+    {
+        var items = Values.ToStringList(props.TryGetValue("Items", out var v) ? v : null).Select(x => x.Trim()).Where(x => x.Length > 0).Distinct().ToList();
+        var note = Values.Str(props, "Note", "")?.Trim();
+        if (items.Count == 0 && string.IsNullOrEmpty(note))
+        {
+            ctx.Error(id, name, "「记一笔」没写记什么：加几个读数或变量，或者写一句备注");
+            return null;
+        }
+        if (items.Count > 30) ctx.Error(id, name, "「记一笔」一次最多记 30 个");
+        foreach (var it in items.Where(x => !x.StartsWith('$') && x.Split('.').Length < 3))
+            ctx.Warning(id, name, $"「{it}」不像读数（设备名.命令名.读回名）也不像变量（$变量名）：记下来的会是这几个字本身");
+        return new LogNode(id, name, policy, items, string.IsNullOrEmpty(note) ? null : note);
+    }
+
+    private static readonly string[] NotifyLevels = { "info", "warning", "critical" };
+
+    private static NotifyNode? CompileNotify(Dictionary<string, object?> props, Ctx ctx, string id, string name, ErrorPolicy? policy)
+    {
+        var title = Values.Str(props, "Title", "")?.Trim() ?? "";
+        if (title.Length == 0)
+        {
+            ctx.Error(id, name, "「发通知」没写标题");
+            return null;
+        }
+        var level = Values.Str(props, "Level", "info") ?? "info";
+        if (!NotifyLevels.Contains(level)) { ctx.Warning(id, name, $"不认识的级别「{level}」，按普通的发"); level = "info"; }
+        var channels = Values.ToStringList(props.TryGetValue("ChannelIds", out var c) ? c : null).Where(x => x.Length > 0).Distinct().ToList();
+        if (channels.Count == 0) ctx.Warning(id, name, "「发通知」没选发到哪：这一步不会发出去");
+        var text = Values.Str(props, "Text", "")?.Trim();
+        return new NotifyNode(id, name, policy, title, string.IsNullOrEmpty(text) ? null : text, level, channels);
     }
 
     private SetVariableNode? CompileSetVariable(Dictionary<string, object?> props, Ctx ctx, string id, string name, ErrorPolicy? policy)

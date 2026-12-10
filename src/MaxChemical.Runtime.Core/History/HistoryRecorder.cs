@@ -387,6 +387,8 @@ public sealed class HistoryRecorder : BackgroundService
         WaitNode => "wait",
         SetVariableNode => "setVariable",
         EndNode => "end",
+        LogNode => "log",
+        NotifyNode => "notify",
         _ => "unknown",
     };
 

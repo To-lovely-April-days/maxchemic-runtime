@@ -1,11 +1,13 @@
-import { useState, type ReactNode } from "react";
+import { useEffect, useState, type ReactNode } from "react";
+import { api } from "../../api/rest";
 import { css } from "../../design/css";
 import { t as tt } from "../../i18n";
 import { deviceIcon, deviceImage } from "../../app/deviceImages";
-import type { CommandParameterDto } from "../../api/types";
+import type { CommandParameterDto, NotifyChannelBriefDto } from "../../api/types";
 import { policyOf, props, setParam, setPolicy, setProps, str, walk, waitMode, type EditNode, type Policy, type Raw } from "../../flow/archive";
 import {
   cleanVar, commandOf, deviceName, deviceOf, isExpr, mentions, nodeId, OPS, overrides, suggestions, symbolOf, TIME_UNITS, title, whoDoes, type Ctx,
+  logItems, notifyChannels,
 } from "./model";
 import { Box, Check, DeviceDot, Hint, KV, Label, NOT_YET, Section, Seg, Select, StepSym, UnitSelect } from "./ui";
 import type { SlotTarget } from "./Lanes";
@@ -608,6 +610,81 @@ function VarPanel({ ctx, node, change, onSelect }: { ctx: Ctx; node: EditNode; c
   );
 }
 
+function LogPanel({ ctx, node, change }: { ctx: Ctx; node: EditNode; change: Change }) {
+  const p = props(node);
+  const items = logItems(node);
+  const [add, setAdd] = useState("");
+  const setItems = (list: string[]) => change((n) => setProps(n, { Items: list }));
+  const push = () => {
+    const v = add.trim();
+    if (!v || items.includes(v)) return;
+    setItems([...items, v]);
+    setAdd("");
+  };
+  return (
+    <>
+      <Label hint={tt("· 记的是走到这一步时的值，在运行记录和历史实验里看")}>{tt("记什么")}</Label>
+      {items.length === 0 ? <Hint>{tt("还没加。下面选一个读数或变量，点「加上」。")}</Hint> : null}
+      {items.map((x) => (
+        <div key={x} style={css("display: flex; align-items: center; gap: 8px; padding: 5px 0; border-bottom: 1px solid var(--line-soft); font-size: 12.5px")}>
+          <span className="ms line" aria-hidden="true" style={css("font-size: 16px; color: var(--muted)")}>{x.startsWith("$") ? "data_object" : "sensors"}</span>
+          <span style={css("flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap")} title={x}>{x.startsWith("$") ? `「${cleanVar(x)}」` : x}</span>
+          <button type="button" className="link" style={css("color: var(--muted)")} aria-label={tt("去掉")} onClick={() => setItems(items.filter((y) => y !== x))}>
+            <span className="ms" aria-hidden="true" style={css("font-size: 16px")}>{"close"}</span>
+          </button>
+        </div>
+      ))}
+      <div style={css("display: flex; gap: 6px; margin-top: 8px")}>
+        <div style={css("flex: 1; min-width: 0")}><Box value={add} mono={false} list="fd-sugg" placeholder={tt("$变量，或「设备.命令.读回名」")} onChange={setAdd} /></div>
+        <button type="button" className="btn line" style={css("height: 34px")} disabled={!add.trim() || items.length >= 30} onClick={push}>{tt("加上")}</button>
+      </div>
+      {suggestions(ctx).length === 0 ? <Hint>{tt("前面还没有读数的步骤：先加一步读温度、读压力这类命令，这里才有得选。")}</Hint> : null}
+      <Label hint={tt("· 可以不写；${变量} 会换成当时的值")}>{tt("备注")}</Label>
+      <Box value={str(p.Note)} mono={false} placeholder={tt("比如：取样 1，颜色 ${颜色}")} onChange={(v) => change((n) => setProps(n, { Note: v }), "note")} />
+    </>
+  );
+}
+
+function NotifyPanel({ node, change }: { node: EditNode; change: Change }) {
+  const p = props(node);
+  const chosen = notifyChannels(node);
+  const [chs, setChs] = useState<NotifyChannelBriefDto[] | null>(null);
+  const [err, setErr] = useState<string | null>(null);
+  useEffect(() => { api.notifyChannelsBrief().then(setChs, (e: Error) => setErr(e.message)); }, []);
+  const set = (q: Raw, key?: string) => change((n) => setProps(n, q), key);
+  const missing = chs ? chosen.filter((id) => !chs.some((c) => c.id === id)) : [];
+  return (
+    <>
+      <Label hint={tt("· ${变量} 会换成当时的值")}>{tt("标题")}</Label>
+      <Box value={str(p.Title)} mono={false} bad={!str(p.Title).trim()} placeholder={tt("比如：第 ${i} 遍做完了，T1 ${T1}")} onChange={(v) => set({ Title: v }, "title")} />
+      <Label>{tt("再说几句")}</Label>
+      <Box value={str(p.Text)} mono={false} placeholder={tt("可以不写，比如：去取样")} onChange={(v) => set({ Text: v }, "text")} />
+      <Label>{tt("要紧吗")}</Label>
+      <Seg value={str(p.Level, "info")} onChange={(v) => set({ Level: v })}
+        options={[{ value: "info", label: "普通" }, { value: "warning", label: "要看一眼" }, { value: "critical", label: "严重 · 夜里也发" }]} />
+      <Label hint={tt("· 地方在设置 · 通知里加")}>{tt("发到哪")}</Label>
+      {err ? <Hint color="var(--red)">{err}</Hint> : !chs ? <Hint>{tt("在读…")}</Hint> : null}
+      {chs && chs.length === 0 ? <Hint>{tt("还没有地方：请管理员在设置 · 通知里加企业微信、钉钉、飞书群或邮箱。")}</Hint> : null}
+      {chs?.map((c) => {
+        const on = chosen.includes(c.id);
+        return (
+          <Check key={c.id} on={on} sub={c.enabled ? undefined : tt("这个地方关着，不会发")}
+            onChange={(v) => set({ ChannelIds: v ? [...chosen, c.id] : chosen.filter((x) => x !== c.id) })}>
+            {c.name}
+          </Check>
+        );
+      })}
+      {missing.length ? (
+        <Hint color="var(--amber-deep)">
+          {tt(`有 ${missing.length} 个选过的地方已经被删了，发不过去。`)}
+          <button type="button" className="link" style={css("color: var(--text); margin-left: 6px")} onClick={() => set({ ChannelIds: chosen.filter((x) => !missing.includes(x)) })}>{tt("拿掉")}</button>
+        </Hint>
+      ) : null}
+      <Hint>{tt("发不出去不会让流程停下，结果记在这一步的运行记录里。夜里（设置 · 通知）不是严重的会攒到早上一起发。")}</Hint>
+    </>
+  );
+}
+
 // ---- 面板 ----
 
 export function Panel(pr: Props) {
@@ -626,6 +703,8 @@ export function Panel(pr: Props) {
     case "parallel": body = <ParallelPanel ctx={ctx} node={node} change={change} slotTarget={pr.slotTarget} onSlot={pr.onSlot} />; break;
     case "setVariable": body = <VarPanel ctx={ctx} node={node} change={change} onSelect={pr.onSelect} />; break;
     case "end": body = <Hint>{tt("流程走到这里就结束，后面的步骤不再做。")}</Hint>; break;
+    case "log": body = <LogPanel ctx={ctx} node={node} change={change} />; break;
+    case "notify": body = <NotifyPanel node={node} change={change} />; break;
     default: body = <Hint>{tt("这一步在存档里的类型这里还不认识，保存时原样留着。")}</Hint>;
   }
   return (

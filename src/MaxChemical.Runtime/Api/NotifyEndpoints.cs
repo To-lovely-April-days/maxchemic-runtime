@@ -12,6 +12,11 @@ public static class NotifyEndpoints
     {
         var api = app.MapGroup("/api/v1/notify");
 
+        api.MapGet("/channels/brief", (HttpContext http, NotificationService s) => Guard(() =>
+        {
+            if (http.AuthSession() == null) throw new FlowRuntimeException(401, "先登录");
+            return s.Brief();
+        }));
         api.MapGet("/settings", (HttpContext http, NotificationService s) => Guard(() => { Need(http); return s.Settings(); }));
 
         api.MapPost("/channels", (SaveNotifyChannelRequest body, HttpContext http, NotificationService s) => Guard(() =>

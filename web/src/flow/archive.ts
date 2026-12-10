@@ -13,7 +13,7 @@
 
 export type Raw = Record<string, unknown>;
 
-export type NodeKind = "device" | "if" | "loop" | "parallel" | "wait" | "setVariable" | "end" | "unknown";
+export type NodeKind = "device" | "if" | "loop" | "parallel" | "wait" | "setVariable" | "end" | "log" | "notify" | "unknown";
 
 /** 一组子节点：If 的「是 / 否」、循环体、并行的每一路。 */
 export type Slot = { key: string; label: string; nodes: EditNode[] };
@@ -46,6 +46,8 @@ export function kindOf(raw: Raw): NodeKind {
     case "wait": case "waitif": return "wait";
     case "setvariable": return "setVariable";
     case "end": return "end";
+    case "log": return "log";
+    case "notify": return "notify";
     default: return "unknown";
   }
 }
@@ -146,7 +148,7 @@ const WAIT_DEFAULTS: Raw = {
   Description: "等待指定时间", WaitForStability: false, StabilityDeviceIds: [], StabilityTimeoutSeconds: 600.0, IsResidenceTimeWait: false,
 };
 
-export type LogicTemplate = "wait" | "waitUntil" | "if" | "loop" | "parallel" | "setVariable" | "end";
+export type LogicTemplate = "wait" | "waitUntil" | "if" | "loop" | "parallel" | "setVariable" | "end" | "log" | "notify";
 
 export function newLogic(t: LogicTemplate): EditNode {
   const logic = (type: string, name: string, props: Raw, kind: NodeKind, slots: Slot[] = []): EditNode => ({
@@ -177,6 +179,11 @@ export function newLogic(t: LogicTemplate): EditNode {
       return logic("SetVariable", "设变量", { VariableName: "", VariableValue: "", VariableType: "Number", Description: "设置变量" }, "setVariable");
     case "end":
       return logic("End", "结束", {}, "end");
+    // 新设计器加的两种（旧程序打不开）
+    case "log":
+      return logic("Log", "记一笔", { Items: [], Note: "", Description: "把读数记进运行记录" }, "log");
+    case "notify":
+      return logic("Notify", "发通知", { Title: "", Text: "", Level: "info", ChannelIds: [], Description: "按设置 · 通知发一条" }, "notify");
   }
 }
 

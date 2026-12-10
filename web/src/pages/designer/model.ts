@@ -52,7 +52,7 @@ export function title(n: EditNode): string {
 }
 
 export const KIND_NAME: Record<EditNode["kind"], string> = {
-  device: "设备命令", if: "如果", loop: "重复", parallel: "两路同时", wait: "等待", setVariable: "设变量", end: "结束", unknown: "不认识的步骤",
+  device: "设备命令", if: "如果", loop: "重复", parallel: "两路同时", wait: "等待", setVariable: "设变量", end: "结束", log: "记一笔", notify: "发通知", unknown: "不认识的步骤",
 };
 
 // ---- 图标 ----
@@ -90,6 +90,8 @@ export function symbolOf(n: EditNode): Sym {
     case "wait": return waitMode(n) === "Condition" ? { shape: "logic", icon: "hourglass_top" } : { shape: "general", icon: "timer" };
     case "setVariable": return { shape: "general", icon: "data_object" };
     case "end": return { shape: "general", icon: "flag" };
+    case "log": return { shape: "general", icon: "edit_note" };
+    case "notify": return { shape: "general", icon: "notifications" };
     default: return { shape: "general", icon: "help" };
   }
 }
@@ -288,6 +290,17 @@ export function summary(ctx: Ctx, n: EditNode): Part[] {
     }
     case "end":
       return [{ text: "后面不再做", muted: true }];
+    case "log": {
+      const items = logItems(n);
+      const note = str(p.Note).trim();
+      if (!items.length && !note) return [{ text: "还没写记什么", muted: true }];
+      return [{ text: `${items.map((x) => varName(x) ?? (x.split(".").length >= 3 ? x.split(".").slice(2).join(".") : x)).join("、")}${items.length ? " → 运行记录" : ""}${note ? (items.length ? " · " : "") + note : ""}`, muted: false }];
+    }
+    case "notify": {
+      const t = str(p.Title).trim();
+      const k = notifyChannels(n).length;
+      return [{ text: t ? `「${t}」→ ${k ? `${k} 个地方` : "还没选发到哪"}` : "还没写标题", muted: !t || !k }];
+    }
     default:
       return [{ text: `存档里的类型「${str(n.raw.LogicCommandType || n.raw.CommandType)}」这里不认识`, muted: true }];
   }
@@ -348,6 +361,8 @@ export function doneWhen(ctx: Ctx, n: EditNode): string {
     }
     case "setVariable": return "立刻";
     case "end": return "流程到这里结束";
+    case "log": return "立刻";
+    case "notify": return "交出去就算（不等发完）";
     default: return "";
   }
 }
@@ -358,7 +373,8 @@ export function mentions(n: EditNode, name: string): boolean {
   const vals: string[] = [];
   Object.values(overrides(n)).forEach((v) => vals.push(String(v)));
   const p = props(n);
-  for (const k of ["LeftOperand", "RightOperand", "ConditionLeftVariable", "ConditionRightValue", "LoopCount", "WaitTime", "VariableValue"]) vals.push(str(p[k]));
+  for (const k of ["LeftOperand", "RightOperand", "ConditionLeftVariable", "ConditionRightValue", "LoopCount", "WaitTime", "VariableValue", "Note", "Title", "Text"]) vals.push(str(p[k]));
+  if (n.kind === "log") logItems(n).forEach((x) => vals.push(x));
   return vals.some((v) => re.test(v));
 }
 
@@ -393,4 +409,16 @@ export function suggestions(ctx: Ctx): { value: string; label: string }[] {
     cmd.outputs.forEach((o) => add(`${dev.name}.${cmd.name}.${o.name}`, `${o.label || o.name}${o.unit ? " · " + o.unit : ""}`));
   });
   return out;
+}
+
+/** 「记一笔」要记的几样（设备名.命令.读回名 或 $变量） */
+export function logItems(n: EditNode): string[] {
+  const v = props(n).Items;
+  return Array.isArray(v) ? v.map((x) => String(x)) : [];
+}
+
+/** 「发通知」发到的几个地方（设置 · 通知里的 ID） */
+export function notifyChannels(n: EditNode): string[] {
+  const v = props(n).ChannelIds;
+  return Array.isArray(v) ? v.map((x) => String(x)) : [];
 }

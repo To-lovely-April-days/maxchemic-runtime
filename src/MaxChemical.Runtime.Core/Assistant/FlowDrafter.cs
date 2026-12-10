@@ -21,6 +21,9 @@ public sealed class FlowDrafter
     private readonly ProjectStore _projects;
     private readonly DevicePluginCatalog? _catalog;
 
+    /// <summary>通知能发到的地方（设置 · 通知）：ID、名字、开没开。没接上就是没有。</summary>
+    public Func<IReadOnlyList<(string Id, string Name, bool Enabled)>>? Channels { get; set; }
+
     /// <summary>测试里换掉驱动的命令表。</summary>
     public Func<string, IReadOnlyList<DeviceCommandDto>?>? CommandLookup { get; set; }
 
@@ -48,14 +51,15 @@ public sealed class FlowDrafter
         var devs = a.Devices.Select(d => new Dev(d.Id, a.DeviceDisplayNames.GetValueOrDefault(d.Id) ?? d.Name ?? d.Id, d.TypeName ?? "", CommandsOf(d.TypeName))).ToList();
         if (devs.Count == 0) throw FlowRuntimeException.Conflict("工艺画布上还没有设备：先在工艺设计里把设备摆上");
         var vars = ExistingVariables(a.Nodes);
+        var channels = Channels?.Invoke() ?? Array.Empty<(string Id, string Name, bool Enabled)>();
 
         var turns = msgs.Select(m => new ChatTurn(m.Role == "assistant" ? "assistant" : "user", m.Text.Trim())).ToList();
         if (turns[0].Role == "assistant") turns.RemoveAt(0);
         var sendData = false;
-        var (text, stop, model, seconds) = await _assistant.CompleteAsync(by, send => { sendData = send; return SystemPrompt(devs, send ? vars : new HashSet<string>(), send ? a : null); }, turns, ct).ConfigureAwait(false);
+        var (text, stop, model, seconds) = await _assistant.CompleteAsync(by, send => { sendData = send; return SystemPrompt(devs, send ? vars : new HashSet<string>(), send ? a : null, channels); }, turns, ct).ConfigureAwait(false);
         if (stop is "refusal" or "filtered" && text.Trim().Length == 0) throw new FlowRuntimeException(502, "模型不写这个（被服务商的安全规则拦下了）。换个说法试试。");
         if (stop == "max_tokens") throw new FlowRuntimeException(502, "草稿太长被截断了：分几段说，或者少写几步");
-        var draft = Check(text, devs, vars);
+        var draft = Check(text, devs, vars, channels);
         var sees = $"看得到：画布上的 {devs.Count} 台设备和它们的命令" + (sendData && a.Nodes.Count > 0 ? "、现在的步骤" : "");
         return draft with { ModelName = model, Seconds = seconds, Sees = sees };
     }
@@ -87,9 +91,11 @@ public sealed class FlowDrafter
 
     private static string N(double? v) => v is { } d ? d.ToString("0.###", CultureInfo.InvariantCulture) : "";
 
-    private static string SystemPrompt(List<Dev> devs, IReadOnlyCollection<string> vars, ProjectArchive? current)
+    private static string SystemPrompt(List<Dev> devs, IReadOnlyCollection<string> vars, ProjectArchive? current, IReadOnlyList<(string Id, string Name, bool Enabled)> channels)
     {
         var sb = new StringBuilder();
+        var open = channels.Where(c => c.Enabled).Select(c => Safe(c.Name)).ToList();
+        sb.AppendLine(open.Count > 0 ? $"「发通知」能发到的地方：{string.Join("、", open.Select(n => $"「{n}」"))}" : "设置 · 通知里还没有能发的地方：不能写「发通知」。");
         foreach (var d in devs)
         {
             sb.AppendLine($"设备「{Safe(d.Name)}」（类型 {Safe(d.Type)}）的命令：");
@@ -128,6 +134,8 @@ public sealed class FlowDrafter
             {"do":"loop","count":6,"gapSec":300,"body":[步骤…]}                    count 可以是数或 "$变量"
             {"do":"parallel","branches":[[步骤…],[步骤…]]}                         几路同时开始，都做完再往下
             {"do":"set","name":"变量名","value":"值"}
+            {"do":"log","items":["设备名.命令名.读回名","$变量名"],"note":"可以不写"}     记一笔：把这时候的值记进运行记录
+            {"do":"notify","title":"…","text":"可以不写","level":"info","to":["地方的名字"]}   发通知：level 是 info / warning / critical（critical 夜里也发）；to 只能写下面列出来的地方
             {"do":"end"}
 
             规矩：
@@ -135,7 +143,7 @@ public sealed class FlowDrafter
             - 参数值写字符串：数（在范围里）、true/false、可选值之一，或者 "$变量名"。没说的参数不写（用默认值）。
             - 条件的左边写 "设备名.命令名.读回名"（前面要有一步执行过这条命令，值才是新的）或 "$变量名"；右边写数或 "$变量名"。op 只能是 > >= < <= == !=。
             - 不会算式子：不能写「$流速 - 0.2」「=目标炉温+5」。要改一个数就直接写算好的数，或者写进 cannot。
-            - 没有「记一笔」「发通知」这种步骤：要通知写进 cannot，并说可以在设置 · 通知里勾「做完了」。
+            - 标题、备注、几句话里可以写 ${变量名} 或 ${设备名.命令名.读回名}，到时候换成当时的值。
             - 要定期读数，用 loop 套「读的命令 + wait」。
             - 用户接着说要改哪里，就在上一份草稿上改，回完整的新草稿。
             - 最多 {{{MaxSteps}}} 步。
@@ -153,6 +161,7 @@ public sealed class FlowDrafter
     {
         public required List<Dev> Devs { get; init; }
         public required HashSet<string> Vars { get; init; }
+        public IReadOnlyList<(string Id, string Name, bool Enabled)> Channels { get; init; } = Array.Empty<(string, string, bool)>();
         public HashSet<string> Read { get; } = new(StringComparer.Ordinal);   // 「设备名.命令」执行过的
         public List<string> Warnings { get; } = new();
         public int Problems { get; set; }
@@ -161,13 +170,13 @@ public sealed class FlowDrafter
         public HashSet<string> UsedDevices { get; } = new(StringComparer.Ordinal);
     }
 
-    private static FlowDraftDto Check(string text, List<Dev> devs, HashSet<string> vars)
+    private static FlowDraftDto Check(string text, List<Dev> devs, HashSet<string> vars, IReadOnlyList<(string Id, string Name, bool Enabled)> channels)
     {
         var raw = ExtractJson(text) ?? throw new FlowRuntimeException(502, "模型回的不是草稿（不是 JSON）：再说一遍试试，或者换个模型");
         JsonObject root;
         try { root = JsonNode.Parse(raw) as JsonObject ?? throw new JsonException(); }
         catch (JsonException) { throw new FlowRuntimeException(502, "模型回的草稿格式不对：再说一遍试试，或者换个模型"); }
-        var c = new Ctx { Devs = devs, Vars = new HashSet<string>(vars, StringComparer.Ordinal) };
+        var c = new Ctx { Devs = devs, Vars = new HashSet<string>(vars, StringComparer.Ordinal), Channels = channels };
         var steps = Steps(root["steps"], c, 0);
         if (c.Count == 0) throw new FlowRuntimeException(502, "模型没写出步骤：说得具体一点试试（用哪台设备、做什么）");
         foreach (var x in Strings(root["cannot"])) c.Warnings.Insert(0, "做不到：" + x);
@@ -213,7 +222,8 @@ public sealed class FlowDrafter
     };
 
     private static DraftStepDto Empty(string kind, string text) => new(kind, null, null, null, new Dictionary<string, string>(), null, null, Array.Empty<string>(),
-        null, null, null, null, null, null, null, null, null, Array.Empty<IReadOnlyList<DraftStepDto>>(), text, null);
+        null, null, null, null, null, null, null, null, null, Array.Empty<IReadOnlyList<DraftStepDto>>(),
+        Array.Empty<string>(), null, null, null, null, Array.Empty<string>(), text, null);
 
     private static DraftStepDto Step(JsonObject o, Ctx c, int depth)
     {
@@ -326,6 +336,36 @@ public sealed class FlowDrafter
                     : value.StartsWith('$') || value.Split('.').Length >= 3 ? "Number" : "String";
                 return Empty("set", $"{name} = {value}") with { VarName = name, VarValue = value, VarType = type };
             }
+            case "log":
+            {
+                var items = Strings(o["items"]).Distinct().Take(30).ToList();
+                var note = (Str(o["note"]) ?? "").Trim();
+                if (items.Count == 0 && note.Length == 0) return Bad("记一笔", "没写记什么");
+                foreach (var it in items)
+                    if (RefProblem(it, c) is { } why) return Bad($"记一笔 · {Cut(it, 30)}", why);
+                var names = items.Select(it => it.StartsWith('$') ? VarOf(it) : string.Join(".", it.Split('.')[2..])).ToList();
+                return Empty("log", $"记一笔：{(names.Count > 0 ? string.Join("、", names) + " → 运行记录" : "")}{(note.Length > 0 ? (names.Count > 0 ? " · " : "") + Cut(note, 60) : "")}") with
+                    { Items = items, Note = note.Length > 0 ? Cut(note, 300) : null };
+            }
+            case "notify":
+            {
+                var title = (Str(o["title"]) ?? "").Trim();
+                if (title.Length == 0) return Bad("发通知", "没写标题");
+                var level = Str(o["level"]) is "warning" or "critical" ? Str(o["level"])! : "info";
+                var to = Strings(o["to"]).ToList();
+                if (to.Count == 0) return Bad($"发通知「{Cut(title, 30)}」", c.Channels.Count == 0 ? "设置 · 通知里还没有地方" : "没写发到哪");
+                var ids = new List<string>();
+                foreach (var n in to)
+                {
+                    var ch = c.Channels.FirstOrDefault(x => x.Name == n);
+                    if (ch.Id == null) return Bad($"发通知「{Cut(title, 30)}」", $"设置 · 通知里没有「{Cut(n, 20)}」");
+                    if (!ch.Enabled) c.Warnings.Add($"「{ch.Name}」在设置 · 通知里关着，发不出去");
+                    ids.Add(ch.Id);
+                }
+                var body = (Str(o["text"]) ?? "").Trim();
+                return Empty("notify", $"发通知「{Cut(title, 40)}」→ {string.Join("、", to)}{(level == "critical" ? " · 严重" : level == "warning" ? " · 要看一眼" : "")}") with
+                    { Title = Cut(title, 120), Body = body.Length > 0 ? Cut(body, 500) : null, Level = level, ChannelIds = ids.Distinct().ToList() };
+            }
             case "end":
                 if (depth > 0) return Bad("结束", "「结束」只能放在最后（放在里面会把整个流程停掉）");
                 return Empty("end", "结束（后面不再做）");
@@ -366,6 +406,25 @@ public sealed class FlowDrafter
             default:
                 return val.Length > 200 ? $"「{name}」太长了" : null;
         }
+    }
+
+    /// <summary>「记一笔」的一样：$变量（前面没设过只提醒）或「设备名.命令名.读回名」（设备、命令、读回名要对）。</summary>
+    private static string? RefProblem(string it, Ctx c)
+    {
+        if (it.StartsWith('$'))
+        {
+            if (!c.Vars.Contains(VarOf(it))) c.Warnings.Add($"记的变量「{VarOf(it)}」前面没有设过");
+            return null;
+        }
+        var parts = it.Split('.');
+        if (parts.Length < 3) return $"「{Cut(it, 30)}」要写成「设备名.命令名.读回名」或「$变量」";
+        var dev = c.Devs.FirstOrDefault(d => d.Name == parts[0]);
+        if (dev == null) return $"「{Cut(parts[0], 30)}」不在画布上";
+        var cmd = dev.Commands.FirstOrDefault(x => x.Name == parts[1]);
+        var outName = string.Join(".", parts[2..]);
+        if (cmd == null || cmd.Outputs.All(x => x.Name != outName)) return $"「{dev.Name}」没有「{parts[1]}」读回「{outName}」";
+        if (!c.Read.Contains($"{dev.Name}.{cmd.Name}")) c.Warnings.Add($"记一笔用到「{dev.Name}」的「{cmd.Name}」，但前面没有执行这条命令（记下的是旧值或空的）");
+        return null;
     }
 
     private static double Seconds(double v, string unit) => unit switch { "Minutes" => v * 60, "Hours" => v * 3600, "Milliseconds" => v / 1000, _ => v };

@@ -88,7 +88,14 @@ public static class DeviceHostServiceCollectionExtensions
         services.Configure<Assistant.AssistantOptions>(configuration.GetSection(Assistant.AssistantOptions.Section));
         services.AddSingleton(_ => Assistant.ChatProviders.Default(new HttpClient { Timeout = Timeout.InfiniteTimeSpan }));
         services.AddSingleton<Assistant.AssistantService>();
-        services.AddSingleton(sp => new Assistant.FlowDrafter(sp.GetRequiredService<Assistant.AssistantService>(), sp.GetRequiredService<Projects.ProjectStore>(), sp.GetService<Devices.DevicePluginCatalog>()));
+        services.AddSingleton(sp => new Assistant.FlowDrafter(sp.GetRequiredService<Assistant.AssistantService>(), sp.GetRequiredService<Projects.ProjectStore>(), sp.GetService<Devices.DevicePluginCatalog>())
+        {
+            Channels = () =>
+            {
+                try { return sp.GetRequiredService<Notify.NotificationService>().Brief().Select(c => (c.Id, c.Name, c.Enabled)).ToList(); }
+                catch (Flows.FlowRuntimeException) { return new List<(string, string, bool)>(); }   // 通知设置读不了：当没有地方
+            },
+        });
         // 通知（画板 Helm-SetNotify）：企业微信 / 钉钉 / 飞书群机器人、webhook、邮件
         services.Configure<Notify.NotifyOptions>(configuration.GetSection(Notify.NotifyOptions.Section));
         services.AddSingleton<Notify.INotifySender>(sp => new Notify.NotifySender(new HttpClient { Timeout = TimeSpan.FromSeconds(30) }, sp.GetRequiredService<TimeProvider>()));

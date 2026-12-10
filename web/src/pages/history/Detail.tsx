@@ -237,7 +237,7 @@ export function Steps({ d }: { d: ExperimentDetailDto }) {
         const depth = n.path.split("/").filter((x) => !x.startsWith("i")).length - 1;
         const what = whatText(n);
         const params = n.inputs ? Object.entries(n.inputs).map(([k, v]) => `${k}=${v}`).join(" · ") : "";
-        const outs = n.outputs ? Object.entries(n.outputs).map(([k, v]) => `${k}=${typeof v === "number" ? num(v) : String(v)}`).join(" · ") : "";
+        const outs = n.outputs ? Object.entries(n.outputs).map(([k, v]) => `${k}=${typeof v === "number" ? num(v) : v == null ? "—（没读到）" : String(v)}`).join(" · ") : "";
         return (
           <div key={n.seq} style={css(cols + "; padding: 7px 0; border-bottom: 1px solid var(--line-soft); font-size: 12.5px")}>
             <span className="mono" style={css("color: var(--muted)")}>{clock(n.startedAt, true)}</span>

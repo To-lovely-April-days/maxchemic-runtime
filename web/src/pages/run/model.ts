@@ -148,6 +148,8 @@ export function nodeIcon(n: FlowNode): { icon: string; shape: Shape } {
     case "if": return { icon: "question_mark", shape: "diamond" };
     case "wait": return { icon: n.mode === "Stability" ? "balance" : n.mode === "Condition" ? "hourglass_top" : "timer", shape: "square" };
     case "setVariable": return { icon: "edit_note", shape: "square" };
+    case "log": return { icon: "edit_note", shape: "square" };
+    case "notify": return { icon: "notifications", shape: "square" };
     case "end": return { icon: "flag", shape: "dark" };
     case "deviceCommand": {
       const s = n.commandName + " " + n.displayName;
@@ -195,6 +197,8 @@ export function defSub(n: FlowNode): string {
     case "loop": { const t = loopTotal(n); return t ? `共 ${t} 遍` : n.mode === "Infinite" ? "一直重复" : "按条件重复"; }
     case "parallel": return `${n.branches.length} 路同时`;
     case "setVariable": return `记到 ${n.variable}`;
+    case "log": return n.items.length ? `记 ${n.items.length} 样 → 运行记录` : "记备注";
+    case "notify": return `发通知「${n.title}」`;
     case "if": return condText(n.condition);
     case "end": return "";
   }

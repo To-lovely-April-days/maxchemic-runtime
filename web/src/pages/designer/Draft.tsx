@@ -156,7 +156,7 @@ function DraftCard({ d, stale }: { d: FlowDraftDto; stale: boolean }) {
   );
 }
 
-const ICON: Record<string, string> = { wait: "timer", waitStable: "hourglass_top", waitUntil: "hourglass_top", if: "question_mark", loop: "repeat", parallel: "call_split", set: "data_object", end: "flag" };
+const ICON: Record<string, string> = { log: "edit_note", notify: "notifications", wait: "timer", waitStable: "hourglass_top", waitUntil: "hourglass_top", if: "question_mark", loop: "repeat", parallel: "call_split", set: "data_object", end: "flag" };
 const BRANCH: Record<string, string[]> = { if: ["是", "否"], loop: ["每一遍"] };
 
 function StepList({ steps, depth }: { steps: DraftStepDto[]; depth: number }) {
@@ -222,6 +222,10 @@ function toNode(s: DraftStepDto): EditNode {
       const n = newLogic("parallel");
       return { ...n, slots: s.branches.map((b, k) => ({ key: `b${k}`, label: `第 ${k + 1} 路`, nodes: toNodes(b) })) };
     }
+    case "log":
+      return setProps(newLogic("log"), { Items: s.items, Note: s.note ?? "" });
+    case "notify":
+      return setProps(newLogic("notify"), { Title: s.title ?? "", Text: s.body ?? "", Level: s.level ?? "info", ChannelIds: s.channelIds });
     case "set":
       return setProps(newLogic("setVariable"), { VariableName: s.varName ?? "", VariableValue: s.varValue ?? "", VariableType: s.varType ?? "String" });
     default:

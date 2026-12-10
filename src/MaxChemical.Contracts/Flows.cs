@@ -39,6 +39,8 @@ public sealed record VariableDefinition(string Name, string Type, string Defined
 [JsonDerivedType(typeof(WaitNode), "wait")]
 [JsonDerivedType(typeof(SetVariableNode), "setVariable")]
 [JsonDerivedType(typeof(EndNode), "end")]
+[JsonDerivedType(typeof(LogNode), "log")]
+[JsonDerivedType(typeof(NotifyNode), "notify")]
 public abstract record FlowNode(string NodeId, string DisplayName, ErrorPolicy? OnError);
 
 /// <summary>
@@ -139,6 +141,20 @@ public sealed record SetVariableNode(
 
 /// <summary>结束整个流程（算正常完成）。其它分支里正在等待的节点会被打断，正在执行的设备命令会做完。</summary>
 public sealed record EndNode(string NodeId, string DisplayName, ErrorPolicy? OnError) : FlowNode(NodeId, DisplayName, OnError);
+
+/// <summary>
+/// 记一笔（新设计器加的，旧程序打不开）：把几个读数 / 变量当时的值记进这一步的输出（运行记录里看得到），可以再写一句备注。
+/// Items 的写法和条件一样：「设备名.命令.读回名」或「$变量」；Note 里 ${变量} 换成当时的值。
+/// </summary>
+public sealed record LogNode(string NodeId, string DisplayName, ErrorPolicy? OnError, IReadOnlyList<string> Items, string? Note)
+    : FlowNode(NodeId, DisplayName, OnError);
+
+/// <summary>
+/// 发通知（新设计器加的，旧程序打不开）：按设置 · 通知里的地方发一条。Title / Text 里 ${变量} 换成当时的值。
+/// Level：info / warning / critical（critical 夜里也发）。发不出去不让流程停下：结果写进这一步的输出。
+/// </summary>
+public sealed record NotifyNode(string NodeId, string DisplayName, ErrorPolicy? OnError, string Title, string? Text, string Level, IReadOnlyList<string> ChannelIds)
+    : FlowNode(NodeId, DisplayName, OnError);
 
 public enum ConditionOperator
 {

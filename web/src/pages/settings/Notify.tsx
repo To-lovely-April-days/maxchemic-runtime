@@ -31,7 +31,7 @@ const EVENTS = [
   { id: "doe.await", name: "DOE 要填结果", sub: "离线分析的值等人填" },
   { id: "review", name: "流程审核", sub: "提交、退回、发布" },
 ];
-const EVENT_NAME: Record<string, string> = { ...Object.fromEntries(EVENTS.map((e) => [e.id, e.name])), test: "试发", digest: "夜里的汇总" };
+const EVENT_NAME: Record<string, string> = { ...Object.fromEntries(EVENTS.map((e) => [e.id, e.name])), test: "试发", digest: "夜里的汇总", "flow.notify": "流程里的通知" };
 
 export function Notify() {
   const me = useMe();

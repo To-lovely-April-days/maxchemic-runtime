@@ -169,6 +169,56 @@ public class NotifyTests
         }
     }
 
+    [Fact]
+    public async Task Flow_log_and_notify_steps()
+    {
+        await using var h = new Harness();
+        h.Devices.Add("pump1").Command("Start");
+        var alarms = new AlarmService(h.Tags, new NoDevices(), h.Runtime, h.Time,
+            new TestOptions<AlarmOptions>(new AlarmOptions { File = Path.Combine(h.Dir, "alarms.json"), RulesFile = Path.Combine(h.Dir, "rules.json") }), NullLogger<AlarmService>.Instance);
+        var projects = new ProjectStore(new TestOptions<ProjectOptions>(new ProjectOptions { Folder = Path.Combine(h.Dir, "projects") }), NullLogger<ProjectStore>.Instance);
+        var reviews = new FlowReviewStore(projects, h.Time, NullLogger<FlowReviewStore>.Instance);
+        var fake = new Fake();
+        var s = new NotificationService(alarms, h.Interactions, h.Runtime, null, reviews, projects, () => "1 号工作站", fake, new Rot(), h.Time,
+            new TestOptions<NotifyOptions>(new NotifyOptions { File = Path.Combine(h.Dir, "notify.json"), RetrySeconds = new[] { 0 } }), NullLogger<NotificationService>.Instance);
+        var wx = s.SaveChannel(new SaveNotifyChannelRequest(null, "wecom", "实验群", true, "https://qyapi.weixin.qq.com/cgi-bin/webhook/send?key=k-0001", null, null, null, null, false, null, null, null, null), "管理员");
+        var outputs = new Dictionary<string, IReadOnlyDictionary<string, object?>?>();
+        h.Runtime.NodeStatusChanged += (_, e) => { if (e.Status == NodeRunStatus.Succeeded) lock (outputs) outputs[e.NodeId] = e.Outputs; };
+
+        var json = Project(new[] { "pump1" },
+            Logic("v", "SetVariable", new() { ["VariableName"] = "流速", ["VariableValue"] = "1.6", ["VariableType"] = "Number" }),
+            Logic("log", "Log", new() { ["Items"] = new[] { "$流速", "$没有这个" }, ["Note"] = "流速是 ${流速}" }),
+            Logic("n1", "Notify", new() { ["Title"] = "做完了，流速 ${流速}", ["Text"] = "去取样", ["Level"] = "info", ["ChannelIds"] = new[] { wx.Id } }),
+            Logic("n2", "Notify", new() { ["Title"] = "没选地方", ["ChannelIds"] = Array.Empty<string>() }));
+        var dep = await h.DeployAsync(json);
+        Assert.Contains(dep.Diagnostics, d => d.Message.Contains("没选发到哪"));   // 提醒，不挡着跑
+        await s.StartAsync(CancellationToken.None);
+        try
+        {
+            await h.StartAsync();
+            var end = await h.WaitEndAsync();
+            Assert.Equal(FlowRunState.Completed, end.State);
+            Assert.Equal(1.6, Convert.ToDouble(outputs["log"]!["流速"]));
+            Assert.Null(outputs["log"]!["没有这个"]);
+            Assert.Equal("流速是 1.6", outputs["log"]!["备注"]);
+            Assert.StartsWith("交给通知发到实验群", (string)outputs["n1"]!["结果"]!);
+            Assert.Contains("没选发到哪", (string)outputs["n2"]!["结果"]!);
+            await Until(() => fake.Count == 1);
+            Assert.EndsWith("做完了，流速 1.6", fake.Sent[0].Msg.Title);
+            Assert.Contains("去取样", fake.Sent[0].Msg.Lines);
+            Assert.Equal("flow.notify", fake.Sent[0].Msg.Event);
+        }
+        finally
+        {
+            await s.StopAsync(CancellationToken.None);
+            s.Dispose();
+        }
+
+        // 「记一笔」什么都没写：检查不过
+        var bad = await h.DeployAsync(Project(new[] { "pump1" }, Logic("log", "Log", new() { ["Items"] = Array.Empty<string>() })));
+        Assert.Contains(bad.Diagnostics, d => d.Severity == FlowDiagnosticSeverity.Error && d.Message.Contains("没写记什么"));
+    }
+
     [Theory]
     [InlineData("22:00", "07:00", 23, true)]
     [InlineData("22:00", "07:00", 6, true)]

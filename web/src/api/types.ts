@@ -70,7 +70,9 @@ export type WaitNode = NodeBase & {
 };
 export type SetVariableNode = NodeBase & { kind: "setVariable"; variable: string; value: string; variableType: string };
 export type EndNode = NodeBase & { kind: "end" };
-export type FlowNode = DeviceCommandNode | IfNode | LoopNode | ParallelNode | WaitNode | SetVariableNode | EndNode;
+export type LogNode = NodeBase & { kind: "log"; items: string[]; note: string | null };
+export type NotifyNode = NodeBase & { kind: "notify"; title: string; text: string | null; level: string; channelIds: string[] };
+export type FlowNode = DeviceCommandNode | IfNode | LoopNode | ParallelNode | WaitNode | SetVariableNode | EndNode | LogNode | NotifyNode;
 
 export type FlowDefinition = {
   flowId: string; version: string; name: string; projectId: string | null; projectName: string | null; compiledAt: string;
@@ -402,7 +404,8 @@ export type DraftStepDto = {
   waitValue: number | null; waitUnit: string | null; stableDeviceIds: string[];
   left: string | null; op: string | null; right: string | null; timeoutSeconds: number | null;
   count: string | null; gapMs: number | null; varName: string | null; varValue: string | null; varType: string | null;
-  branches: DraftStepDto[][]; text: string; problem: string | null;
+  branches: DraftStepDto[][]; items: string[]; note: string | null; title: string | null; body: string | null; level: string | null; channelIds: string[];
+  text: string; problem: string | null;
 };
 export type FlowDraftDto = {
   title: string; say: string; steps: DraftStepDto[]; stepCount: number; assumptions: string[]; checks: string[]; warnings: string[];
@@ -417,3 +420,5 @@ export type ResultFileDto = {
   peaks: { name: string; rt: number | null; areaPct: number | null; area: number | null }[];
   warn: string | null; why: string | null;
 };
+
+export type NotifyChannelBriefDto = { id: string; kind: string; name: string; enabled: boolean };

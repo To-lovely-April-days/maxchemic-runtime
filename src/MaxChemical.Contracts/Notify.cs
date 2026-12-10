@@ -73,3 +73,6 @@ public sealed record SaveNotifyRulesRequest(IReadOnlyList<NotifyRuleDto> Rules, 
 public sealed record NotifyLogDto(DateTimeOffset At, string Event, string ChannelId, string ChannelName, string Title, bool Ok, string? Error, int Tries);
 
 public sealed record NotifyTestResultDto(bool Ok, string Text);
+
+/// <summary>流程里「发通知」选地方用：只有名字和发法，不带地址（登录了就能看）。</summary>
+public sealed record NotifyChannelBriefDto(string Id, string Kind, string Name, bool Enabled);

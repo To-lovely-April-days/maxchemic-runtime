@@ -157,6 +157,29 @@ public class FlowDrafterTests
         Assert.Equal(FlowDrafter.MaxSteps, r.StepCount);
         Assert.True(r.Problems > 0);
 
+        // 记一笔、发通知：发到的地方按名字换成 ID；没有的地方、没读过的读数要说
+        d.Channels = () => new[] { ("ch1", "实验群", true), ("ch2", "旧邮箱", false) };
+        fake.Reply = () => new ChatResult("""
+            {"title":"读完通知","steps":[
+              {"do":"device","device":"furnace","command":"读温度"},
+              {"do":"log","items":["furnace.读温度.T1","泵#1.读压力.Pressure"],"note":"取样 1"},
+              {"do":"notify","title":"T1 ${furnace.读温度.T1}","level":"warning","to":["实验群","旧邮箱"]},
+              {"do":"notify","title":"x","to":["没有的群"]},
+              {"do":"log","items":["furnace.读温度.不存在"]}
+            ]}
+            """, null);
+        r = await d.DraftAsync(new FlowDraftRequest("p", new[] { new AssistantMessageDto("user", "读一次温度记下来，发群里") }), "王磊", CancellationToken.None);
+        Assert.Contains("实验群", fake.System);
+        Assert.Equal(new[] { "furnace.读温度.T1", "泵#1.读压力.Pressure" }, r.Steps[1].Items);
+        Assert.Equal("取样 1", r.Steps[1].Note);
+        Assert.Contains(r.Warnings, w => w.Contains("读压力"));                  // 压力没读过
+        Assert.Equal(new[] { "ch1", "ch2" }, r.Steps[2].ChannelIds);
+        Assert.Equal("warning", r.Steps[2].Level);
+        Assert.Contains(r.Warnings, w => w.Contains("旧邮箱") && w.Contains("关着"));
+        Assert.Contains("没有「没有的群」", r.Steps[3].Problem);
+        Assert.NotNull(r.Steps[4].Problem);
+        Assert.Equal(2, r.Problems);
+
         // 回的不是 JSON
         fake.Reply = () => new ChatResult("我不太明白你的意思。", null);
         var ex = await Assert.ThrowsAsync<FlowRuntimeException>(() => d.DraftAsync(new FlowDraftRequest("p", new[] { new AssistantMessageDto("user", "随便写点") }), "王磊", CancellationToken.None));
