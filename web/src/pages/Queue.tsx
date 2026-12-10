@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { api } from "../api/rest";
 import { useLive } from "../api/live";
-import type { DoeSummaryDto, InteractionRequestDto, MaterialDto, ProjectSummaryDto, QueueItemDto, RunQueueDto } from "../api/types";
+import type { DoeSummaryDto, InteractionRequestDto, MaterialDto, ProjectSummaryDto, QueueItemDto, RunQueueDto, ScheduleDto } from "../api/types";
 import { clock, duration, num } from "../app/format";
 import { Body, ErrLine, Foot, Head, Label, Modal, Note, Seg, TextBox } from "../app/dialog";
 import { useControl, useNow } from "../app/control";
@@ -38,6 +38,15 @@ export function Queue() {
   const [dlg, setDlg] = useState<null | "add" | "doe" | "stop">(null);
   const [drag, setDrag] = useState<string | null>(null);
   const [projects, setProjects] = useState<ProjectSummaryDto[]>([]);
+  // 排程（OR-Tools 算的）：有了就按它显示每一个几点开始、几点做完（几个一起跑时，自己往后接着算是错的）
+  const [sched, setSched] = useState<ScheduleDto | null>(null);
+  useEffect(() => {
+    let off = false;
+    const load = () => api.schedule().then((x) => { if (!off) setSched(x); }, () => {});
+    void load();
+    const t = setInterval(load, 10000);
+    return () => { off = true; clearInterval(t); };
+  }, [q?.items.length, q?.on]);
   useEffect(() => { api.projects().then(setProjects, () => setProjects([])); }, []);
 
   const load = useCallback(() => {
@@ -74,7 +83,7 @@ export function Queue() {
   const firstWaiting = items.findIndex((x) => x.status === "Waiting");
   const rinseBefore = (k: number) => {
     const i = items[k];
-    if (!q?.rinseProjectId || i.status !== "Waiting") return false;
+    if (!q?.rinseProjectId || i.status !== "Waiting" || i.afterPrevious === false) return false;
     return k !== firstWaiting || !!q.needsRinse || (running != null && running.kind !== "rinse");
   };
 
@@ -97,7 +106,14 @@ export function Queue() {
       cursor = null;
     }
   }
-  const allDone = open.length && cursor != null ? cursor : null;
+  for (const i of open) {
+    const j = sched?.jobs.find((x) => x.queueItemId === i.id || (i.runId != null && x.runId === i.runId));
+    if (j) plan.set(i.id, { from: Date.parse(j.start), to: Date.parse(j.end) });
+  }
+  // 队列全部做完：只看队列里的（手动开的别的实验不算）
+  const mineJobs = sched?.jobs.filter((j) => j.queueItemId != null || j.kind === "rinse" || (j.runId != null && open.some((i) => i.runId === j.runId))) ?? [];
+  const schedEnd = mineJobs.length ? Math.max(...mineJobs.map((j) => Date.parse(j.end))) : null;
+  const allDone = open.length && schedEnd != null ? schedEnd : open.length && cursor != null ? cursor : null;
   const lowMats = mats.filter((m) => m.lowAt != null && m.amount < m.lowAt);
   const ask = running?.runId ? asks.find((a) => a.runId === running.runId) : undefined;
   const needPerson = q?.held ?? (ask ? `流程在等人：${ask.title}` : null) ?? q?.waiting ?? (lowMats.length ? `补${lowMats.map((m) => m.name).join("、")}` : null);
@@ -210,7 +226,8 @@ export function Queue() {
                     progress={progressOf(i.runId)}
                     canEdit={!why && !busy} dragging={drag === i.id}
                     onDragStart={() => setDrag(i.id)} onDrop={() => dropOn(i.id)} onDragEnd={() => setDrag(null)}
-                    onRemove={() => void act(() => api.queueRemove(i.id))} />}
+                    onRemove={() => void act(() => api.queueRemove(i.id))}
+                    onAfter={i.status === "Waiting" && k > 0 && i.kind !== "doe" ? (on) => void act(() => api.queueAfterPrevious(i.id, on)) : undefined} />}
               </div>
             ))}
           </div>
@@ -342,9 +359,11 @@ function RinseRow({ i, now, canEdit, onRemove }: { i: QueueItemDto; now: number;
   );
 }
 
-function Row({ i, n, plan, now, progress, canEdit, dragging, onDragStart, onDrop, onDragEnd, onRemove }: {
+function Row({ i, n, plan, now, progress, canEdit, dragging, onDragStart, onDrop, onDragEnd, onRemove, onAfter }: {
   i: QueueItemDto; n: number; plan: { from: number; to: number } | null; now: number; progress: number | null;
   canEdit: boolean; dragging: boolean; onDragStart: () => void; onDrop: () => void; onDragEnd: () => void; onRemove: () => void;
+  /** 改「等前一个做完」（还没开始的、不是第一个） */
+  onAfter?: (on: boolean) => void;
 }) {
   const active = i.status === "Running" || i.status === "Starting";
   const waiting = i.status === "Waiting";
@@ -377,6 +396,16 @@ function Row({ i, n, plan, now, progress, canEdit, dragging, onDragStart, onDrop
           <button type="button" className="link" style={css("color: var(--text); font-weight: 600")} onClick={() => (doe && i.doeId ? goDoe(i.doeId) : goFlow(i.projectId))}>{i.projectName}</button>
         </div>
         <div style={css("font-size: 12px; color: var(--muted)")}>{tt(sub)}</div>
+        {onAfter ? (
+          <button type="button" className="link" disabled={!canEdit} onClick={() => onAfter(i.afterPrevious === false)}
+            title={tt(i.afterPrevious === false ? "前一个开始了、设备不冲突就一起跑；冲突了等着" : "等前面的都做完再开始（换下一个之前冲洗管路只在这种时候做）")}
+            style={css("display: inline-flex; align-items: center; gap: 6px; margin-top: 4px; font-size: 12px; color: var(--text-2)")}>
+            <span className={i.afterPrevious === false ? "chk" : "chk on"} aria-hidden="true">
+              {i.afterPrevious === false ? null : <span className="ms">{"check"}</span>}
+            </span>
+            {tt(i.afterPrevious === false ? "不等前一个：设备不冲突就一起跑" : "等前一个做完")}
+          </button>
+        ) : null}
         {i.status === "Starting" ? <div style={css("font-size: 12px; color: var(--text-2); margin-top: 3px")}>{tt("在部署…")}</div> : null}
         {ended && i.result ? <div style={{ ...css("font-size: 12px; margin-top: 3px"), color: bad ? "#C42626" : "var(--text-2)" }}>{tt(i.result)}</div> : null}
         {i.status === "Running" && progress != null ? (

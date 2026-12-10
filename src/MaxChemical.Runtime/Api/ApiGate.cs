@@ -399,6 +399,7 @@ public static class ApiGate
                     "queue/hold" => "停下队列",
                     "queue/settings" => "改队列设置",
                     "queue/clear" => "清掉做完的",
+                    _ when p.EndsWith("/after-previous", StringComparison.Ordinal) => "改队列里一个等不等前一个",
                     _ when delete => "从队列里拿掉",
                     _ => "排队",
                 });

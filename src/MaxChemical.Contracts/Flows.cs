@@ -46,7 +46,16 @@ public abstract record FlowNode(string NodeId, string DisplayName, ErrorPolicy? 
 {
     /// <summary>这一步最多做多久（秒，暂停的时间也算）；到了还没做完就当这一步出错，按出错策略处理。null = 不限。新设计器加的。</summary>
     public double? TimeLimitSeconds { get; init; }
+
+    /// <summary>时间窗：从前面哪一步做完算，这一步至少隔多久、最多隔多久开始（取样后 10 min 内必须进样）。null = 没有。</summary>
+    public TimeWindow? Window { get; init; }
 }
+
+/// <summary>
+/// 时间窗：AfterNodeId 那一步做完到这一步开始，至少隔 MinSeconds（没到就等）、最多隔 MaxSeconds（快到了借设备排最前面；
+/// 超了按 OnMiss："alarm" 报警接着做 / "pause" 暂停这个实验 / "error" 按出错处理）。排程把它当硬条件来排。
+/// </summary>
+public sealed record TimeWindow(string AfterNodeId, double? MinSeconds, double? MaxSeconds, string OnMiss);
 
 /// <summary>
 /// 执行一条设备命令。Parameters 是存档里的参数覆盖（字符串原样保留），执行时和驱动命令的参数模板合并，
@@ -314,6 +323,24 @@ public sealed record UnitAllocationDto(string DeviceId, string? DeviceName, stri
 /// </summary>
 public sealed record DeviceUsageDto(string DeviceId, string Mode = "exclusive", int Capacity = 2, string Priority = "urgent", double MaxHoldMinutes = 10,
     string? HandOverCommand = null, string? UpdatedBy = null, DateTimeOffset? UpdatedAt = null);
+
+/// <summary>
+/// 排程（OR-Tools CP-SAT 算的）：在跑的和排着的实验几点开始、几点做完，每台设备什么时候被谁占着。
+/// Solver：用的什么算的（「OR-Tools CP-SAT · 最优 · 0.3 s」或者退回的简单规则和为什么）。Changes：和上一次比推迟 / 提前了的。
+/// </summary>
+public sealed record ScheduleDto(DateTimeOffset Now, DateTimeOffset PlannedAt, string Solver, IReadOnlyList<ScheduleJobDto> Jobs, IReadOnlyList<ScheduleDeviceDto> Devices,
+    IReadOnlyList<ScheduleBarDto> Bars, IReadOnlyList<ScheduleChangeDto> Changes, IReadOnlyList<string> Notes);
+
+/// <summary>Kind：run 在跑的 / queue 队列里排着的 / rinse 冲洗管路。Rough：没跑完过、时长是粗估的。</summary>
+public sealed record ScheduleJobDto(string Key, string Kind, string Name, string? RunId, string? QueueItemId, string State, DateTimeOffset Start, DateTimeOffset End,
+    bool Rough, IReadOnlyList<string> DeviceIds, string? Waiting);
+
+public sealed record ScheduleDeviceDto(string DeviceId, string Name, string Mode, int Capacity);
+
+/// <summary>一台设备上的一段：Kind exclusive 整段占着 / turns 借着 / shared 一起用；Past：已经过去的。</summary>
+public sealed record ScheduleBarDto(string DeviceId, string JobKey, string Kind, DateTimeOffset Start, DateTimeOffset End, bool Past, string? Step);
+
+public sealed record ScheduleChangeDto(string Name, DateTimeOffset? From, DateTimeOffset To, string Why);
 
 /// <summary>一台设备现在的样子：用法、谁占着、谁在等、要不要人看。</summary>
 public sealed record DeviceUseStateDto(string DeviceId, DeviceUsageDto Usage, IReadOnlyList<UnitAllocationDto> Holders, IReadOnlyList<DeviceWaiterDto> Waiting, string? Attention);

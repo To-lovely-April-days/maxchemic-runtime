@@ -24,6 +24,8 @@ public sealed class ResourceArbiter
         public required DateTimeOffset Since;
         public required TimeSpan BoostAfter;
         public string? Step;
+        // 时间窗：最晚什么时候得开始（排在最前面，越早的越前）
+        public DateTimeOffset? Deadline;
         public readonly TaskCompletionSource Done = new(TaskCreationOptions.RunContinuationsAsynchronously);
     }
 
@@ -118,12 +120,13 @@ public sealed class ResourceArbiter
     /// 「要人看」的设备不借出去，直到有人确认。
     /// </summary>
     /// <param name="boostAfter">等了这么久还没轮到就往前提一位（防止一直被急的插队）。</param>
-    internal Task AcquireTurnsAsync(string runId, string flowName, IReadOnlyList<string> deviceIds, bool urgent, TimeSpan boostAfter, string? step, CancellationToken ct)
+    internal Task AcquireTurnsAsync(string runId, string flowName, IReadOnlyList<string> deviceIds, bool urgent, TimeSpan boostAfter, string? step, CancellationToken ct,
+        DateTimeOffset? deadline = null)
     {
         var w = new Waiter
         {
             RunId = runId, FlowName = flowName, Devices = deviceIds.Distinct(StringComparer.Ordinal).ToList(), Urgent = urgent,
-            Since = _time.GetLocalNow(), BoostAfter = boostAfter, Step = step,
+            Since = _time.GetLocalNow(), BoostAfter = boostAfter, Step = step, Deadline = deadline,
         };
         lock (_lock) _waiters.Add(w);
         Pump();
@@ -193,9 +196,13 @@ public sealed class ResourceArbiter
         if (granted.Count > 0) Bump();
     }
 
-    // 在锁里调：排的先后（急的、等太久的在前，同样的先来先给）
+    // 在锁里调：排的先后（有时间窗的最前，越早到期越前；再是急的、等太久的；同样的先来先给）
+    // 时间窗 5 min 内就到期的才排最前（还早的不插队，等太久往前提也照样管用）
     private List<Waiter> Ordered(DateTimeOffset now)
-        => _waiters.OrderBy(w => w.Urgent || now - w.Since >= w.BoostAfter ? 0 : 1).ThenBy(w => w.Since).ToList();
+        => _waiters.OrderBy(w => Due(w, now) ? 0 : w.Urgent || now - w.Since >= w.BoostAfter ? 1 : 2)
+            .ThenBy(w => Due(w, now) ? w.Deadline!.Value : DateTimeOffset.MaxValue).ThenBy(w => w.Since).ToList();
+
+    private static bool Due(Waiter w, DateTimeOffset now) => w.Deadline is { } d && d - now <= TimeSpan.FromMinutes(5);
 
     private bool FreeForTurnLocked(string id, string runId)
     {

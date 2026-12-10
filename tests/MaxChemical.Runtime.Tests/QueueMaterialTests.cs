@@ -46,6 +46,7 @@ public class QueueMaterialTests
             var hopts = new HistoryOptions { LocalFile = Path.Combine(H.Dir, "history.db"), SpoolFolder = Path.Combine(H.Dir, "spool") };
             var writer = new HistoryWriter(Microsoft.Extensions.Options.Options.Create(hopts), Alarms, H.Time, NullLogger<HistoryWriter>.Instance);
             var recorder = new HistoryRecorder(H.Runtime, H.Tags, Alarms, writer, H.Time, Microsoft.Extensions.Options.Options.Create(hopts), NullLogger<HistoryRecorder>.Instance);
+            Writer = writer;
             QueueOptions = new RunQueueOptions { File = Path.Combine(H.Dir, "queue.json") };
             Queue = NewQueue(writer, recorder);
             NewQueueAgain = () => NewQueue(writer, recorder);
@@ -60,6 +61,7 @@ public class QueueMaterialTests
             NullLogger<MaterialService>.Instance);
 
         public Harness H { get; }
+        public HistoryWriter Writer { get; }
         public AlarmService Alarms { get; }
         public AuditLog Audit { get; }
         public ProjectStore Projects { get; }
@@ -115,6 +117,42 @@ public class QueueMaterialTests
         Assert.False(rig.Queue.Get().On);                             // 都做完了：关上
         Assert.Equal(3, rig.Queue.ClearFinished() - 1);               // 做完 3 个 + 出错 1 个
         Assert.Empty(rig.Queue.Get().Items);
+    }
+
+    [Fact]
+    public async Task Items_that_do_not_wait_run_alongside_and_the_schedule_shows_it()
+    {
+        await using var rig = new Rig();
+        rig.H.Devices.Add("pump2").Command("Start");
+        rig.Projects.Save("a", Project(new[] { "pump1" }, Dev("a", "pump1", "Start"), Wait("w", 1, "Hours")));
+        rig.Projects.Save("b", Project(new[] { "pump2" }, Dev("b", "pump2", "Start"), Wait("w", 1, "Hours")));
+        rig.Projects.Save("c", Project(new[] { "pump1" }, Dev("c", "pump1", "Start")));
+        rig.Queue.Add("a", null, 1, "李娜");
+        rig.Queue.Add("b", null, 1, "李娜");
+        rig.Queue.Add("c", null, 1, "李娜");
+        var items = rig.Queue.Get().Items;
+        rig.Queue.SetAfterPrevious(items[1].Id, false);   // b 不等 a 做完
+
+        var planner = new MaxChemical.Runtime.Core.Schedule.SchedulePlanner(rig.H.Runtime, rig.Queue, rig.Deployer, rig.Writer, rig.H.Time,
+            new TestOptions<FlowOptions>(rig.H.Options), NullLogger<MaxChemical.Runtime.Core.Schedule.SchedulePlanner>.Instance);
+        var plan = await planner.PlanAsync(CancellationToken.None);
+        Assert.StartsWith("OR-Tools CP-SAT", plan.Solver);
+        var ja = plan.Jobs.Single(j => j.QueueItemId == items[0].Id);
+        var jb = plan.Jobs.Single(j => j.QueueItemId == items[1].Id);
+        var jc = plan.Jobs.Single(j => j.QueueItemId == items[2].Id);
+        Assert.Equal(ja.Start, jb.Start);           // 设备不冲突、不等：一起开始
+        Assert.True(jc.Start >= ja.End);            // c 等前面做完（也要 pump1）
+        Assert.Contains(plan.Bars, x => x.DeviceId == "pump1" && x.JobKey == ja.Key);
+
+        rig.Queue.Start("李娜");
+        await rig.UntilQueue(q => q.Items[0].Status == "Running" && q.Items[1].Status == "Running", "a、b 一起跑");
+        Assert.Equal("Waiting", rig.Queue.Get().Items[2].Status);
+        Assert.Equal(2, rig.H.Runtime.Active().Count);
+
+        plan = await planner.PlanAsync(CancellationToken.None);
+        Assert.Equal(2, plan.Jobs.Count(j => j.Kind == "run"));
+        Assert.Contains(plan.Jobs, j => j.QueueItemId == items[2].Id && j.State == "planned");
+        Assert.Throws<FlowRuntimeException>(() => rig.Queue.SetAfterPrevious(items[0].Id, false));   // 开始了的不能改
     }
 
     [Fact]

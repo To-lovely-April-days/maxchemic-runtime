@@ -1,5 +1,5 @@
 import type {
-  UnitAllocationDto, DeviceUseStateDto, DeviceUsageDto, NotifyPeopleDto, NotifyPersonDto, DutyShiftDto, NotifyEscalateDto, NotifyPauseBriefDto, RunEstimateDto, RetentionPreviewDto, FlowDraftDto, ResultFileDto, DoeFileReadDto, FillManyItem, NotifyChannelBriefDto, NotifyChannelDto, NotifyQuietDto, NotifyRuleDto, NotifySettingsDto, NotifyTestResultDto, SaveNotifyChannel,
+  UnitAllocationDto, ScheduleDto, DeviceUseStateDto, DeviceUsageDto, NotifyPeopleDto, NotifyPersonDto, DutyShiftDto, NotifyEscalateDto, NotifyPauseBriefDto, RunEstimateDto, RetentionPreviewDto, FlowDraftDto, ResultFileDto, DoeFileReadDto, FillManyItem, NotifyChannelBriefDto, NotifyChannelDto, NotifyQuietDto, NotifyRuleDto, NotifySettingsDto, NotifyTestResultDto, SaveNotifyChannel,
   CanvasLayoutDto, DeploymentDto, DeviceDto, DeviceTypeDto, FlowDefinition, FlowRunDto, InteractionRequestDto,
   AlarmDto, AlarmRuleDto, AuditPageDto, AuditQuery, AuditVerifyDto, AuthStatusDto, CreateUserRequest, LoginResponse, MeDto, OneTimePasswordDto,
   PermissionMatrixDto, SetupRequest, SignatureRequest, UpdateUserRequest, UserDto, UserRole, DeviceCommandDto, FlowValidationDto, ManualCommandResultDto, SerialPortDto, CommandParameterDto, ControlMeDto, ControlScope, ControlStateDto, ProjectSummaryDto, RuntimeStatus, StartRunRequest, TagDto, TagHistoryDto,
@@ -298,6 +298,9 @@ export const api = {
   queueAddDoe: (doeId: string, count: number, note: string | null) => call<RunQueueDto>("POST", "/queue/doe", { doeId, count, note }),
   queueRemove: (id: string) => call<RunQueueDto>("DELETE", `/queue/items/${encodeURIComponent(id)}`),
   queueOrder: (ids: string[]) => call<RunQueueDto>("POST", "/queue/order", { ids }),
+  queueAfterPrevious: (id: string, on: boolean) => call<RunQueueDto>("POST", `/queue/items/${encodeURIComponent(id)}/after-previous`, { on }),
+  /** 排程：在跑的、排着的几点开始几点做完，每台设备被谁占着（OR-Tools 算的，只是预计） */
+  schedule: () => call<ScheduleDto>("GET", "/schedule"),
   queueSettings: (body: { onError?: "pause" | "skip"; pauseAfterCurrent?: boolean; rinseProjectId?: string }) => call<RunQueueDto>("POST", "/queue/settings", body),
   queueClear: () => call<RunQueueDto>("POST", "/queue/clear"),
   queueStart: () => call<RunQueueDto>("POST", "/queue/start"),

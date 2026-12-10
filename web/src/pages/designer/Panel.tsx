@@ -4,7 +4,7 @@ import { css } from "../../design/css";
 import { t as tt } from "../../i18n";
 import { deviceIcon, deviceImage } from "../../app/deviceImages";
 import type { CommandParameterDto, DeviceUsageDto, NotifyChannelBriefDto, NotifyPersonDto } from "../../api/types";
-import { combineOf, moreConds, policyOf, props, setParam, setPolicy, setProps, setTimeLimit, str, timeLimitOf, walk, waitMode, type EditNode, type MoreCond, type Policy, type Raw } from "../../flow/archive";
+import { combineOf, execOf, moreConds, policyOf, props, setExec, setParam, setPolicy, setProps, setTimeLimit, str, timeLimitOf, walk, waitMode, type EditNode, type MoreCond, type Policy, type Raw } from "../../flow/archive";
 import {
   cleanVar, commandOf, deviceName, deviceOf, isExpr, mentions, nodeId, OPS, overrides, suggestions, symbolOf, TIME_UNITS, title, whoDoes, type Ctx,
   logItems, notifyChannels,
@@ -74,13 +74,14 @@ function Diags({ ctx, id }: { ctx: Ctx; id: string }) {
 
 // ---- 跑的时候：出错了 ----
 
-function PolicyBox({ node, change }: { node: EditNode; change: Change }) {
+function PolicyBox({ ctx, node, change }: { ctx: Ctx; node: EditNode; change: Change }) {
   const p = policyOf(node);
   const set = (q: Partial<Policy>, key?: string) => change((n) => setPolicy(n, { ...policyOf(n), ...q }), key);
   const retryN = p.kind === "Retry" ? p.retryCount : 2;
   return (
     <Section title={tt("跑的时候")} sub={tt("调度按这几条处理这一步")}>
       {!["setVariable", "log", "end"].includes(node.kind) ? <LimitBox node={node} change={change} /> : null}
+      {!["setVariable", "log", "end"].includes(node.kind) ? <WindowBox ctx={ctx} node={node} change={change} /> : null}
       <Label>{tt("出错了")}</Label>
       <Seg
         value={p.kind}
@@ -285,6 +286,69 @@ function LimitBox({ node, change }: { node: EditNode; change: Change }) {
         onChange={(v) => { setText(v); apply(v, f); }}
         suffix={<UnitSelect value={unit} options={LIMIT_UNITS} onChange={(u) => { setUnit(u); apply(text, Number(u)); }} />} />
       {limit ? <Hint>{tt("到点还没做完，就当这一步出错，按下面「出错了」处理（停下等人 / 重试 / 跳过 / 中止）。暂停的时间也算。设备命令到点不再等它，但命令还在设备里做。")}</Hint> : null}
+    </>
+  );
+}
+
+/**
+ * 时间窗（画板 Helm-SchedFlow）：从前面哪一步做完算，这一步至少隔多久、最多隔多久开始；超了怎么办。
+ * 排程按它排，跑的时候「至少隔」没到就等，「最多隔」快到了借设备排最前面。
+ */
+function WindowBox({ ctx, node, change }: { ctx: Ctx; node: EditNode; change: Change }) {
+  const e = execOf(node);
+  const after = str(e.WindowAfter);
+  const myId = str(node.raw.NodeId);
+  const mine = ctx.numbers.get(myId) ?? 0;
+  // 能选的：编号在前面、不是套着这一步的那几层
+  // 每一步外面套着哪几层（层用「容器 ID/分支」记：同一个「如果」的是、否两支算不同的层）
+  const layers = new Map<string, string[]>();
+  const collect = (list: EditNode[], trail: string[]) => list.forEach((n) => {
+    const id = str(n.raw.NodeId);
+    layers.set(id, trail);
+    n.slots.forEach((s) => collect(s.nodes, [...trail, `${id}/${s.key}`]));
+  });
+  collect(ctx.nodes, []);
+  const myLayers = layers.get(myId) ?? [];
+  // 能选的：编号在前面、在同一层或外面一层（别的分支、循环里面的不一定做），不是套着这一步的
+  const options: { value: string; label: string }[] = [{ value: "", label: tt("不设") }];
+  walk(ctx.nodes, (n) => {
+    const id = str(n.raw.NodeId);
+    const no = ctx.numbers.get(id) ?? 0;
+    const its = layers.get(id) ?? [];
+    const outer = its.every((l) => myLayers.includes(l));
+    const wraps = myLayers.some((l) => l.startsWith(id + "/"));
+    if (id !== myId && no < mine && outer && !wraps) options.push({ value: id, label: `第 ${no} 步 · ${str(n.raw.DisplayName) || id}` });
+  });
+  const set = (patch: Raw, key?: string) => change((n) => setExec(n, patch), key);
+  const min = str(e.WindowMinMinutes);
+  const max = str(e.WindowMaxMinutes);
+  const bad = (v: string) => v.trim() !== "" && !(Number(v) >= 0);
+  const onMiss = str(e.WindowOnMiss, "alarm");
+  return (
+    <>
+      <Label hint={tt("· 从前面哪一步做完算")}>{tt("时间窗")}</Label>
+      <Select value={after} onChange={(v) => set(v ? { WindowAfter: v } : { WindowAfter: null, WindowMinMinutes: null, WindowMaxMinutes: null, WindowOnMiss: null })} options={options} />
+      {after ? (
+        <>
+          <div style={css("display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-top: 8px")}>
+            <div>
+              <Label hint={tt("· 没到就等")}>{tt("至少隔")}</Label>
+              <NumBox value={min} unit="min" bad={bad(min)} placeholder={tt("不限")} onChange={(v) => set({ WindowMinMinutes: v.trim() }, "wmin")} />
+            </div>
+            <div>
+              <Label hint={tt("· 超了按下面")}>{tt("最多隔")}</Label>
+              <NumBox value={max} unit="min" bad={bad(max) || (min !== "" && max !== "" && Number(min) > Number(max))} placeholder={tt("不限")} onChange={(v) => set({ WindowMaxMinutes: v.trim() }, "wmax")} />
+            </div>
+          </div>
+          {max ? (
+            <>
+              <Label>{tt("超了的时候")}</Label>
+              <Seg value={onMiss} onChange={(v) => set({ WindowOnMiss: v })} options={[{ value: "alarm", label: "报警，接着做" }, { value: "pause", label: "暂停这个实验" }, { value: "error", label: "按出错处理" }]} />
+            </>
+          ) : null}
+          <Hint>{tt("排程按它排；跑的时候「至少隔」没到就等，「最多隔」快到了这一步借设备排在最前面。超了记进运行记录。")}</Hint>
+        </>
+      ) : null}
     </>
   );
 }
@@ -1031,7 +1095,7 @@ export function Panel(pr: Props) {
       <div style={css("flex: 1; min-height: 0; overflow: auto; padding-bottom: 12px")}>
         <Diags ctx={ctx} id={id} />
         {body}
-        {node.kind !== "end" ? <PolicyBox node={node} change={change} /> : null}
+        {node.kind !== "end" ? <PolicyBox ctx={ctx} node={node} change={change} /> : null}
       </div>
       {pr.confirming ? (
         <div style={css("display: flex; align-items: center; gap: 10px; padding-top: 10px; border-top: 1px solid var(--line-soft); font-size: 12.5px")}>

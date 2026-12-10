@@ -42,7 +42,7 @@ internal sealed class DeviceCommandExecutor : INodeExecutor
         }
 
         // 轮流用的设备（机械手、天平……）：这一步前借，做完还（在「连着用」里已经借着了就不用）
-        await using var turn = await ex.Control.AcquireTurnsAsync(x.Run, new[] { node.DeviceId }, null, node.DisplayName, x.Ctx).ConfigureAwait(false);
+        await using var turn = await ex.AcquireForStepAsync(x.Run, node, new[] { node.DeviceId }, null, x.Ctx).ConfigureAwait(false);
 
         ex.Control.SaveCheckpointNow(x.Run);   // 命令发出前落盘：断电后知道这条命令可能已经发出去了
         var sw = Stopwatch.StartNew();

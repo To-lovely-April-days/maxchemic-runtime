@@ -57,7 +57,9 @@ export type ConditionOperator =
   | "Equal" | "NotEqual" | "GreaterThan" | "GreaterThanOrEqual" | "LessThan" | "LessThanOrEqual"
   | "Contains" | "NotContains" | "StartsWith" | "EndsWith" | "IsTrue" | "IsFalse" | "IsEmpty" | "IsNotEmpty";
 export type FlowCondition = { left: string; operator: ConditionOperator; right: string; tolerance: "None" | "Absolute" | "Relative"; toleranceValue: number; more?: FlowCondition[] | null; anyOf?: boolean };
-type NodeBase = { nodeId: string; displayName: string; onError: ErrorPolicy | null; timeLimitSeconds?: number | null };
+/** 时间窗：afterNodeId 那一步做完到这一步开始，至少隔 / 最多隔多少秒；超了 onMiss：alarm / pause / error */
+export type TimeWindow = { afterNodeId: string; minSeconds: number | null; maxSeconds: number | null; onMiss: "alarm" | "pause" | "error" };
+type NodeBase = { nodeId: string; displayName: string; onError: ErrorPolicy | null; timeLimitSeconds?: number | null; window?: TimeWindow | null };
 export type DeviceCommandNode = NodeBase & { kind: "deviceCommand"; deviceId: string; deviceName: string | null; commandName: string; parameters: Record<string, string> };
 export type IfNode = NodeBase & { kind: "if"; condition: FlowCondition; then: FlowNode[]; else: FlowNode[] };
 export type LoopNode = NodeBase & {
@@ -118,6 +120,19 @@ export type DeviceUsageDto = {
   deviceId: string; mode: "exclusive" | "turns" | "shared"; capacity: number; priority: "fifo" | "urgent"; maxHoldMinutes: number;
   handOverCommand: string | null; updatedBy?: string | null; updatedAt?: string | null;
 };
+/** 排程（OR-Tools CP-SAT 算的，只是预计） */
+export type ScheduleDto = {
+  now: string; plannedAt: string; solver: string; jobs: ScheduleJobDto[]; devices: ScheduleDeviceDto[]; bars: ScheduleBarDto[];
+  changes: ScheduleChangeDto[]; notes: string[];
+};
+/** kind：run 在跑 / queue 排着 / rinse 冲洗；state：running / paused / waiting / recovering / planned；rough：没跑完过，时长粗估 */
+export type ScheduleJobDto = {
+  key: string; kind: "run" | "queue" | "rinse"; name: string; runId: string | null; queueItemId: string | null; state: string;
+  start: string; end: string; rough: boolean; deviceIds: string[]; waiting: string | null;
+};
+export type ScheduleDeviceDto = { deviceId: string; name: string; mode: "exclusive" | "turns" | "shared"; capacity: number };
+export type ScheduleBarDto = { deviceId: string; jobKey: string; kind: "exclusive" | "turns" | "shared"; start: string; end: string; past: boolean; step: string | null };
+export type ScheduleChangeDto = { name: string; from: string | null; to: string; why: string };
 export type DeviceWaiterDto = { runId: string; flowName: string; since: string; urgent: boolean; step: string | null };
 export type DeviceUseStateDto = { deviceId: string; usage: DeviceUsageDto; holders: UnitAllocationDto[]; waiting: DeviceWaiterDto[]; attention: string | null };
 /** 一台设备分给了哪次运行（ISA-88 单元分配） */
@@ -373,6 +388,8 @@ export type QueueItemDto = {
   kind?: "run" | "rinse" | "doe";
   /** kind = doe：轮到时跑这个 DOE 的下一次 */
   doeId?: string | null;
+  /** 等前一个做完再开始（默认）；false：前一个开始了、设备不冲突就一起跑 */
+  afterPrevious?: boolean;
 };
 export type RunQueueDto = {
   items: QueueItemDto[]; on: boolean; pauseAfterCurrent: boolean; onError: "pause" | "skip";

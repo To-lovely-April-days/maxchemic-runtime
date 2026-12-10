@@ -100,6 +100,8 @@ public sealed class RunQueueService : BackgroundService
         // run：排进来的；rinse：队列自己加的冲洗管路；doe：轮到时跑这个 DOE 的下一次
         public string Kind { get; set; } = "run";
         public string? DoeId { get; set; }
+        // 等前一个做完再开始（旧文件没有这个字段 = true，和以前一样一个接一个）
+        public bool AfterPrevious { get; set; } = true;
     }
 
     private sealed class Data
@@ -142,7 +144,7 @@ public sealed class RunQueueService : BackgroundService
     {
         var e = est.TryGetValue(i.ArchiveId ?? i.ProjectId, out var x) ? x : ((double Avg, int N)?)null;
         return new QueueItemDto(i.Id, i.ProjectId, i.ProjectName, i.Note, i.AddedBy, i.AddedAt, i.Status, i.RunId, i.StartedAt, i.EndedAt, i.Result,
-            e?.Avg, e?.N ?? 0, i.Version, i.Kind, i.DoeId);
+            e?.Avg, e?.N ?? 0, i.Version, i.Kind, i.DoeId, i.AfterPrevious);
     }
 
     // ================= 人做的（接口记审计） =================
@@ -209,6 +211,25 @@ public sealed class RunQueueService : BackgroundService
         DoeQueued?.Invoke(doeId, by);
         Changed?.Invoke(this, EventArgs.Empty);
         return added.Select(i => ToDto(i, _estimates)).ToList();
+    }
+
+    /// <summary>这一个等不等前一个做完（不等的：前一个开始了、设备不冲突就一起跑）。只能改还没开始的。</summary>
+    public QueueItemDto SetAfterPrevious(string id, bool on)
+    {
+        Item i;
+        lock (_gate)
+        {
+            EnsureLoaded();
+            i = _data.Items.FirstOrDefault(x => x.Id == id) ?? throw FlowRuntimeException.NotFound("队列里没有这一个");
+            if (i.Status != "Waiting") throw FlowRuntimeException.Conflict("这一个已经开始了");
+            if (i.Kind == "rinse") throw FlowRuntimeException.Conflict("冲洗管路一定等前一个做完");
+            if (i.Kind == "doe") throw FlowRuntimeException.Conflict("DOE 的下一次要等前一次做完（参数按前面的结果定）");
+            i.AfterPrevious = on;
+            Save();
+        }
+        Changed?.Invoke(this, EventArgs.Empty);
+        _ = Task.Run(() => TickAsync(CancellationToken.None));
+        return ToDto(i, _estimates);
     }
 
     public QueueItemDto Remove(string id)
@@ -448,8 +469,11 @@ public sealed class RunQueueService : BackgroundService
                 string? waiting = null;
                 if (_data.On)
                 {
-                    // 别的实验（不是队列开始的）在跑不用等：设备不冲突就一起跑，冲突了开始时会等着
-                    if (_data.Items.Any(i => i.Status is "Starting" or "Running")) waiting = null;
+                    // 别的实验（不是队列开始的）在跑不用等：设备不冲突就一起跑，冲突了开始时会等着。
+                    // 队列自己的：下一个勾了「等前一个做完」就等；没勾的前一个开始了就能一起跑（一次只开始一个）
+                    var nextWaiting = _data.Items.FirstOrDefault(i => i.Status == "Waiting");
+                    if (_data.Items.Any(i => i.Status == "Starting")) waiting = null;
+                    else if (_data.Items.Any(i => i.Status == "Running") && (nextWaiting == null || nextWaiting.AfterPrevious || _data.PauseAfterCurrent)) waiting = null;
                     else if (BusyElsewhere?.Invoke() is { } busy) waiting = busy;
                     else if (_busy != null && _busyVersion == _flows.Arbiter.Version) waiting = _busy;
                     else if (_data.Items.FirstOrDefault(i => i.Status == "Waiting") is { } n)
@@ -457,7 +481,7 @@ public sealed class RunQueueService : BackgroundService
                         waiting = _busy;
                         // 换下一个之前冲洗管路：队列里跑过流程、还没冲洗（冲洗没做完的也算）就先冲洗
                         var idx = _data.Items.IndexOf(n);
-                        if (_data.RinseProjectId != null && _data.NeedsRinse && n.Kind != "rinse")
+                        if (_data.RinseProjectId != null && _data.NeedsRinse && n.Kind != "rinse" && n.AfterPrevious)
                         {
                             var r = new Item
                             {

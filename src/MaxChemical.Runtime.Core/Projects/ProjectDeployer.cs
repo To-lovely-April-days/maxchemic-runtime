@@ -48,6 +48,9 @@ public sealed class ProjectDeployer
         return await _flows.DeployAndStartAsync(archive, LoadDevices, request, ct, json, label, reuse: true).ConfigureAwait(false);
     }
 
+    /// <summary>这个项目会跑的那一版的存档（排程看它用哪些设备）。</summary>
+    public ProjectArchive ArchiveOf(string id) => Prepare(id, draft: false).Archive;
+
     private (ProjectArchive Archive, string Json, string? Label, string Change) Prepare(string id, bool draft)
     {
         if (_store.Read(id) is not { } json) throw FlowRuntimeException.NotFound($"没有项目「{id}」");

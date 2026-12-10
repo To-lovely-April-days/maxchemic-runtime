@@ -59,6 +59,7 @@ public sealed class FlowCompiler
         ApplyOverrideCheck(ctx);
 
         var nodes = CompileList(archive.Nodes, ctx, "");
+        CheckWindows(ctx);
         var defaultPolicy = ReadPolicy(archive.FlowProperties.TryGetValue("DefaultErrorPolicy", out var dp) ? dp : null, ctx, null, null) ?? ErrorPolicy.Abort;
 
         var flow = new FlowDefinition(
@@ -112,8 +113,17 @@ public sealed class FlowCompiler
 
     private FlowNode? CompileNode(ArchiveNode a, Ctx ctx, string path)
     {
-        var node = CompileNodeCore(a, ctx, path);
+        // 时间窗要知道先后、谁套着谁：进来时记下第几个、外面是哪几层
+        var myId = string.IsNullOrWhiteSpace(a.NodeId) ? "node-" + path.Replace('/', '-') : a.NodeId;
+        ctx.Order.TryAdd(myId, ctx.Order.Count);
+        ctx.Paths.TryAdd(myId, path);
+        ctx.Ancestors.TryAdd(myId, ctx.Stack.ToHashSet(StringComparer.Ordinal));
+        ctx.Stack.Push(myId);
+        FlowNode? node;
+        try { node = CompileNodeCore(a, ctx, path); }
+        finally { ctx.Stack.Pop(); }
         if (node == null) return null;
+        if (ReadWindow(a, ctx, node) is { } window) node = node with { Window = window };
         var hasLimit = a.ExecutionProperties.TryGetValue("TimeLimitSeconds", out var tl0) && Values.ToDouble(tl0, 0) > 0;
         if (!hasLimit && node is IfNode { Condition.Stale.Action: StaleAction.Wait })
             ctx.Warning(node.NodeId, node.DisplayName, "「读数旧了 → 等它更新」没设「最多做多久」：要是一直没有别的步骤去读，会一直等下去");
@@ -138,6 +148,62 @@ public sealed class FlowCompiler
         if (limit > 7 * 86400) { ctx.Warning(node.NodeId, node.DisplayName, "「最多做多久」超过 7 天，按 7 天"); limit = 7 * 86400; }
         if (limit < 1) { ctx.Warning(node.NodeId, node.DisplayName, "「最多做多久」不到 1 s，按 1 s"); limit = 1; }
         return node with { TimeLimitSeconds = limit };
+    }
+
+    /// <summary>
+    /// 时间窗（新设计器加的，存在 ExecutionProperties）：WindowAfter（前面哪一步的 ID）、WindowMinMinutes、WindowMaxMinutes、WindowOnMiss（alarm / pause / error）。
+    /// </summary>
+    private static TimeWindow? ReadWindow(ArchiveNode a, Ctx ctx, FlowNode node)
+    {
+        var after = Values.Str(a.ExecutionProperties, "WindowAfter", "")?.Trim();
+        if (string.IsNullOrEmpty(after)) return null;
+        double? Minutes(string key)
+        {
+            var raw = Values.Str(a.ExecutionProperties, key, "")?.Trim();
+            if (string.IsNullOrEmpty(raw)) return null;
+            if (!double.TryParse(raw, NumberStyles.Float, CultureInfo.InvariantCulture, out var m) || m < 0)
+            {
+                ctx.Warning(node.NodeId, node.DisplayName, $"时间窗的「{(key == "WindowMinMinutes" ? "至少隔" : "最多隔")}」不是数，不算");
+                return null;
+            }
+            return m > 0 ? Math.Min(m, 7 * 24 * 60) * 60 : null;
+        }
+        var min = Minutes("WindowMinMinutes");
+        var max = Minutes("WindowMaxMinutes");
+        if (min == null && max == null)
+        {
+            ctx.Warning(node.NodeId, node.DisplayName, "时间窗选了从哪一步算，但「至少隔」「最多隔」都没填");
+            return null;
+        }
+        if (min != null && max != null && min > max) ctx.Error(node.NodeId, node.DisplayName, "时间窗的「至少隔」比「最多隔」还长，永远做不到");
+        var onMiss = (Values.Str(a.ExecutionProperties, "WindowOnMiss", "alarm") ?? "alarm").Trim().ToLowerInvariant();
+        if (onMiss is not ("alarm" or "pause" or "error")) onMiss = "alarm";
+        var w = new TimeWindow(after, min, max, onMiss);
+        ctx.Windows.Add((node.NodeId, node.DisplayName, w));
+        return w;
+    }
+
+    // 时间窗从哪一步算：那一步要有、要在这一步前面、不能是套着它的那一层（那一层做完时这一步早做完了）
+    private static void CheckWindows(Ctx ctx)
+    {
+        foreach (var (id, name, w) in ctx.Windows)
+        {
+            if (w.AfterNodeId == id) ctx.Error(id, name, "时间窗不能从这一步自己算");
+            else if (!ctx.Order.TryGetValue(w.AfterNodeId, out var at)) ctx.Error(id, name, "时间窗从哪一步算：那一步不在流程里了");
+            else if (ctx.Ancestors.TryGetValue(id, out var up) && up.Contains(w.AfterNodeId)) ctx.Error(id, name, "时间窗不能从套着这一步的那一层算（那一层做完时这一步早就做完了）");
+            else if (at > ctx.Order[id]) ctx.Error(id, name, "时间窗要从前面的步骤算");
+            else if (!SameOrOuter(ctx.Paths.GetValueOrDefault(w.AfterNodeId), ctx.Paths.GetValueOrDefault(id)))
+                ctx.Error(id, name, "时间窗要从同一层或外面一层前面的步骤算（别的分支、循环里面的那一步不一定做、不一定做完）");
+        }
+    }
+
+    // 前面那一步所在的那一串，是不是这一步所在的那一串或者它外面的（路径像 "2/then/0"：去掉最后一段就是它在的那一串）
+    private static bool SameOrOuter(string? anchorPath, string? myPath)
+    {
+        if (anchorPath == null || myPath == null) return true;
+        var cut = anchorPath.LastIndexOf('/');
+        var seq = cut < 0 ? "" : anchorPath[..cut];
+        return seq.Length == 0 || myPath.StartsWith(seq + "/", StringComparison.Ordinal);
     }
 
     private FlowNode? CompileNodeCore(ArchiveNode a, Ctx ctx, string path)
@@ -751,6 +817,12 @@ public sealed class FlowCompiler
         public SortedSet<string> UsedDevices { get; } = new(StringComparer.Ordinal);
         // 正在编译几层「连着用」里面
         public int HoldDepth { get; set; }
+        // 时间窗：每一步第几个进来、外面是哪几层、设了时间窗的
+        public Dictionary<string, int> Order { get; } = new(StringComparer.Ordinal);
+        public Dictionary<string, HashSet<string>> Ancestors { get; } = new(StringComparer.Ordinal);
+        public Dictionary<string, string> Paths { get; } = new(StringComparer.Ordinal);
+        public Stack<string> Stack { get; } = new();
+        public List<(string Id, string Name, TimeWindow Window)> Windows { get; } = new();
         public Dictionary<string, VariableDefinition> Variables { get; } = new(StringComparer.Ordinal);
         public bool HasErrors => Diagnostics.Any(d => d.Severity == FlowDiagnosticSeverity.Error);
 

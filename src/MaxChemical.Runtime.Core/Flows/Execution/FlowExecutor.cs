@@ -55,7 +55,10 @@ internal interface IFlowRunControl
     /// 返回的东西 Dispose 时先做「交出去之前」的指令再还回去；不用借（都不是轮流用的、已经借着了）返回 null。
     /// hold：「连着用」的设置（最多等多久、等不到怎么办、急不急）；单条设备命令是 null（一直等，不急）。
     /// </summary>
-    Task<IAsyncDisposable?> AcquireTurnsAsync(FlowRun run, IReadOnlyCollection<string> deviceIds, HoldNode? hold, string step, NodeContext ctx);
+    Task<IAsyncDisposable?> AcquireTurnsAsync(FlowRun run, IReadOnlyCollection<string> deviceIds, HoldNode? hold, string step, NodeContext ctx, DateTimeOffset? deadline = null);
+
+    /// <summary>时间窗超了：报警（同一步只报一次）；pause 时暂停这个实验（设备保持现在的样子），等人接着跑。</summary>
+    Task WindowMissedAsync(FlowRun run, string text, bool pause);
 }
 
 /// <summary>借来的轮流用设备：Dispose 时还回去。</summary>
@@ -63,6 +66,9 @@ internal interface ITurnLease : IAsyncDisposable
 {
     /// <summary>借来的这台上，命令没等它做完就不等了：还的时候不做交出去之前的指令，标成「要人看」。</summary>
     void Abandon(string why);
+
+    /// <summary>借到了还没用就还回去（不做交出去之前的指令）。</summary>
+    ValueTask ReleaseUnusedAsync();
 }
 
 /// <summary>节点出错，按出错策略中止。</summary>
@@ -216,7 +222,8 @@ internal sealed class FlowExecutor
                     run.Frames.End(relaunch);
                 }
             }
-            Report(run, node, path, NodeRunStatus.Succeeded, 0, null, null);
+            run.NodeEnds.TryAdd(node.NodeId, Time.GetLocalNow());   // 检查点里有这一步做完的时间就用它（时间窗从这里算）
+            ReportCore(run, node, path, NodeRunStatus.Succeeded, 0, null, null);
             if (parentSeq != null) run.Frames.Update(parentSeq, s => s.Index = Math.Max(s.Index, index + 1));
             if (!ctx.ResumeInBackground) run.NodeCompleted();
             return;
@@ -248,6 +255,9 @@ internal sealed class FlowExecutor
             {
                 attempt++;
                 Report(run, node, path, NodeRunStatus.Running, attempt, null, null);
+                // 时间窗「至少隔」：没到就等（不算进「最多做多久」）；续跑进来的也看
+                var windowNow = attempt == 1 && node.Window != null && saved?.Phase != RunFrame.Done;
+                if (windowNow) await WaitWindowAsync(run, node, ctx).ConfigureAwait(false);
                 // 「最多做多久」：到点把这一步（连同里面的步骤）停下，当成出错，下面按出错策略走（重试 / 跳过 / 停下等人 / 中止）
                 using var limitTimer = node.TimeLimitSeconds is { } limit ? new CancellationTokenSource(TimeSpan.FromSeconds(limit), Time) : null;
                 using var limitCts = limitTimer != null ? CancellationTokenSource.CreateLinkedTokenSource(ctx.Soft, limitTimer.Token) : null;
@@ -256,6 +266,8 @@ internal sealed class FlowExecutor
                 try
                 {
                     IReadOnlyDictionary<string, object?>? outputs;
+                    // 时间窗「最多隔」：已经超了按设的办（第一次做的时候看，重试不再看）
+                    if (windowNow) await CheckWindowAsync(run, node, stepCtx).ConfigureAwait(false);
                     try
                     {
                         outputs = await executor.ExecuteAsync(new NodeExecution(run, node, path, stepCtx, plan, frame, this)).ConfigureAwait(false);
@@ -391,8 +403,113 @@ internal sealed class FlowExecutor
     }
 
     public void Report(FlowRun run, FlowNode node, string path, NodeRunStatus status, int attempt, string? error, IReadOnlyDictionary<string, object?>? outputs)
+    {
+        if (status == NodeRunStatus.Succeeded) run.NodeEnds[node.NodeId] = Time.GetLocalNow();
+        // 又开始了（循环的下一遍）：上一遍做完的时间不算了；记第几次开始（时间窗「同一次只办一次」按它分）
+        if (status == NodeRunStatus.Running && attempt <= 1)
+        {
+            run.NodeEnds.TryRemove(node.NodeId, out _);
+            run.NodeStarts.AddOrUpdate(node.NodeId, 1, (_, n) => n + 1);
+        }
+        ReportCore(run, node, path, status, attempt, error, outputs);
+    }
+
+    private void ReportCore(FlowRun run, FlowNode node, string path, NodeRunStatus status, int attempt, string? error, IReadOnlyDictionary<string, object?>? outputs)
         => run.ReportNode(new NodeStatusChangedDto(run.RunId, node.NodeId, node.DisplayName, path, status, Time.GetLocalNow(), error, attempt, outputs,
             status is NodeRunStatus.Running or NodeRunStatus.Retrying ? null : run.TakeResolvedInputs(path)));
+
+    // ---- 时间窗 ----
+
+    /// <summary>这一步最晚什么时候开始（时间窗的「最多隔」；前面那步还没做完、没设的是 null）。</summary>
+    public DateTimeOffset? WindowDeadline(FlowRun run, FlowNode node)
+        => node.Window is { MaxSeconds: { } max } w && run.NodeEnds.TryGetValue(w.AfterNodeId, out var t0) ? t0 + TimeSpan.FromSeconds(max) : null;
+
+    private async Task WaitWindowAsync(FlowRun run, FlowNode node, NodeContext ctx)
+    {
+        if (node.Window is not { MinSeconds: { } min } w || !run.NodeEnds.TryGetValue(w.AfterNodeId, out var t0)) return;
+        var until = t0 + TimeSpan.FromSeconds(min);
+        var left = until - Time.GetLocalNow();
+        if (left <= TimeSpan.Zero) return;
+        Logger.LogInformation("「{Node}」离前面那步做完至少隔 {Min}，等到 {Until:HH:mm:ss}", node.DisplayName, LimitText(min), until);
+        run.SetMessage($"「{node.DisplayName}」等到 {until.ToLocalTime():HH:mm:ss}（时间窗：至少隔 {LimitText(min)}）");
+        await Task.Delay(left, Time, ctx.Soft).ConfigureAwait(false);
+        await WaitGatesAsync(run, ctx).ConfigureAwait(false);
+    }
+
+    /// <summary>超了时间窗的「最多隔」吗：超了按设的办（报警接着做 / 暂停这个实验等人接着跑 / 按出错处理）。借到设备以后也再看一次。</summary>
+    public async Task CheckWindowAsync(FlowRun run, FlowNode node, NodeContext ctx)
+    {
+        if (node.Window is not { } w || WindowDeadline(run, node) is not { } deadline) return;
+        var late = Time.GetLocalNow() - deadline;
+        if (late <= TimeSpan.Zero) return;
+        if (!run.WindowHandled.TryAdd($"{node.NodeId}#{run.NodeStarts.GetValueOrDefault(node.NodeId)}", 0)) return;
+        var anchor = FindName(run.Flow.Nodes, w.AfterNodeId) ?? w.AfterNodeId;
+        var text = $"「{node.DisplayName}」离「{anchor}」做完超过 {LimitText(w.MaxSeconds!.Value)}（晚了 {LimitText(Math.Ceiling(late.TotalSeconds))}）";
+        if (!run.WindowMisses.Contains(text)) run.WindowMisses.Enqueue(text);
+        Logger.LogWarning("时间窗超了：{Text}", text);
+        run.SetMessage("时间窗超了：" + text);
+        switch (w.OnMiss)
+        {
+            case "error":
+                throw new TimeoutException("时间窗超了：" + text);
+            case "pause":
+                await Control.WindowMissedAsync(run, text, pause: true).ConfigureAwait(false);
+                await WaitGatesAsync(run, ctx).ConfigureAwait(false);
+                break;
+            default:
+                await Control.WindowMissedAsync(run, text, pause: false).ConfigureAwait(false);
+                break;
+        }
+    }
+
+    /// <summary>
+    /// 这一步借轮流用的设备（时间窗快到期的排前面）；借到了再看时间窗：超了、设的是暂停，就先把设备还回去（没用过，不做交出去之前的指令），
+    /// 暂停等人接着跑，再重新排——不占着设备干等人。
+    /// </summary>
+    public async Task<IAsyncDisposable?> AcquireForStepAsync(FlowRun run, FlowNode node, IReadOnlyCollection<string> devices, HoldNode? hold, NodeContext ctx)
+    {
+        while (true)
+        {
+            var lease = await Control.AcquireTurnsAsync(run, devices, hold, node.DisplayName, ctx, WindowDeadline(run, node)).ConfigureAwait(false);
+            if (lease == null) return null;
+            if (node.Window is { OnMiss: "pause" } && WindowDeadline(run, node) is { } d && Time.GetLocalNow() > d
+                && !run.WindowHandled.ContainsKey($"{node.NodeId}#{run.NodeStarts.GetValueOrDefault(node.NodeId)}"))
+            {
+                if (lease is ITurnLease tl) await tl.ReleaseUnusedAsync().ConfigureAwait(false);
+                else await lease.DisposeAsync().ConfigureAwait(false);
+                await CheckWindowAsync(run, node, ctx).ConfigureAwait(false);
+                continue;
+            }
+            try
+            {
+                await CheckWindowAsync(run, node, ctx).ConfigureAwait(false);
+            }
+            catch
+            {
+                await lease.DisposeAsync().ConfigureAwait(false);
+                throw;
+            }
+            return lease;
+        }
+    }
+
+    private static string? FindName(IEnumerable<FlowNode> nodes, string id)
+    {
+        foreach (var n in nodes)
+        {
+            if (n.NodeId == id) return n.DisplayName;
+            var kids = n switch
+            {
+                IfNode i => i.Then.Concat(i.Else),
+                LoopNode l => l.Body,
+                ParallelNode p => p.Branches.SelectMany(b => b),
+                HoldNode h => h.Body,
+                _ => Enumerable.Empty<FlowNode>(),
+            };
+            if (FindName(kids, id) is { } found) return found;
+        }
+        return null;
+    }
 
     // ---- 后台分支 ----
 

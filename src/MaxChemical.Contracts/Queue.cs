@@ -22,7 +22,9 @@ public sealed record QueueItemDto(
     string? Version,
     // run：排进来的流程；rinse：换下一个之前队列自己加的冲洗管路；doe：轮到时跑这个 DOE 的下一次
     string Kind = "run",
-    string? DoeId = null);
+    string? DoeId = null,
+    // 等前一个做完再开始（默认）；不勾的：前一个开始了、设备不冲突就一起跑
+    bool AfterPrevious = true);
 
 /// <param name="On">队列开着：一个做完自动接下一个。</param>
 /// <param name="PauseAfterCurrent">这个做完就把队列停下（不接下一个）。</param>

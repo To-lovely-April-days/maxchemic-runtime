@@ -115,6 +115,18 @@ public sealed class FlowRun : IExpressionScope
     internal Func<UnitWaitDto?>? WaitingNow { get; set; }
     internal Func<IReadOnlyList<string>>? TurnsNow { get; set; }
 
+    /// <summary>每一步最近一次做完的时间（时间窗从这里算；存进检查点）。</summary>
+    internal ConcurrentDictionary<string, DateTimeOffset> NodeEnds { get; } = new(StringComparer.Ordinal);
+
+    /// <summary>超了时间窗的（运行记录、排程上标出来）：哪一步、超了多久。</summary>
+    internal ConcurrentQueue<string> WindowMisses { get; } = new();
+
+    /// <summary>已经按超了处理过的（这一步@前面那步做完的时间）：借到设备以后再看时不重复处理。</summary>
+    internal ConcurrentDictionary<string, byte> WindowHandled { get; } = new(StringComparer.Ordinal);
+
+    /// <summary>每一步开始了几次（循环里每一遍算一次）。</summary>
+    internal ConcurrentDictionary<string, int> NodeStarts { get; } = new(StringComparer.Ordinal);
+
     /// <summary>急停停下的（已经在停的时候按急停也算）：借着的设备不做交出去之前的指令，标「要人看」。</summary>
     internal bool EmergencyStopped { get; set; }
 
@@ -401,7 +413,8 @@ public sealed class FlowRun : IExpressionScope
         Frames: Frames.Snapshot(),
         Pauses: PausesForCheckpoint(now),
         Devices: DeviceConfigs?.ToList(),
-        HeldTurns: TurnsNow?.Invoke() is { Count: > 0 } t ? t.ToList() : null);
+        HeldTurns: TurnsNow?.Invoke() is { Count: > 0 } t ? t.ToList() : null,
+        NodeEnds: NodeEnds.IsEmpty ? null : new Dictionary<string, DateTimeOffset>(NodeEnds, StringComparer.Ordinal));
 
     // 存检查点时：停过的几段 + 正在停的那段（先当它停到现在）
     private List<PauseSpanDto> PausesForCheckpoint(DateTimeOffset now)
@@ -437,7 +450,9 @@ public sealed record RunCheckpoint(
     // 这次运行用到的设备的部署设置：重启后最后部署的不一定是这个项目，按它把设备补回来；旧的检查点没有
     List<DeviceInstanceConfig>? Devices = null,
     // 存的时候正借着的轮流用设备：重启后它们先「要人看」，确认过才借出去
-    List<string>? HeldTurns = null)
+    List<string>? HeldTurns = null,
+    // 每一步做完的时间（续跑时时间窗接着算）
+    Dictionary<string, DateTimeOffset>? NodeEnds = null)
 {
     public const int CurrentFormat = 1;
 }

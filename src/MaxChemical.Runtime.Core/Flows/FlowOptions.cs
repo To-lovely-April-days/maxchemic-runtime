@@ -35,6 +35,9 @@ public sealed class FlowOptions
     /// <summary>同时最多跑几个实验（每个只占自己用到的设备）。</summary>
     public int MaxConcurrentRuns { get; set; } = 4;
 
+    /// <summary>排程每次最多算几秒（OR-Tools CP-SAT；超时用当时找到的最好结果）。</summary>
+    public double PlannerSeconds { get; set; } = 2;
+
     /// <summary>两次写检查点之间至少隔多久（毫秒）。节点开始、结束都会触发写，太快的循环会被合并。</summary>
     public int CheckpointMinIntervalMs { get; set; } = 200;
 

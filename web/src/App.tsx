@@ -18,6 +18,7 @@ import { Projects } from "./pages/Projects";
 import { ProcessCanvas } from "./pages/ProcessCanvas";
 import { FlowRun } from "./pages/FlowRun";
 import { FlowDesigner } from "./pages/FlowDesigner";
+import { Schedule } from "./pages/Schedule";
 import { Alarms } from "./pages/Alarms";
 import { Queue } from "./pages/Queue";
 import { Materials } from "./pages/Materials";
@@ -70,7 +71,7 @@ export default function App() {
         </div>
       ) : null}
       {route === "projects" ? <Projects /> : route === "canvas" ? <ProcessCanvas /> : route === "flow" ? <FlowDesigner /> : route === "alarms" ? <Alarms />
-        : route === "users" ? <Users /> : route === "audit" ? <Audit /> : route === "history" ? <History /> : route === "data" ? <Data /> : route === "settings" ? <Settings /> : route === "flowdiff" ? <FlowDiff /> : route === "interlocks" ? <Interlocks /> : route === "queue" ? <Queue /> : route === "materials" ? <Materials /> : route === "doe" ? <Doe /> : <FlowRun />}
+        : route === "users" ? <Users /> : route === "audit" ? <Audit /> : route === "history" ? <History /> : route === "data" ? <Data /> : route === "settings" ? <Settings /> : route === "flowdiff" ? <FlowDiff /> : route === "interlocks" ? <Interlocks /> : route === "queue" ? <Queue /> : route === "materials" ? <Materials /> : route === "sched" ? <Schedule /> : route === "doe" ? <Doe /> : <FlowRun />}
       <AlarmBell route={route} />
       <Xiaotong route={route} />
       <ControlCard route={route} />

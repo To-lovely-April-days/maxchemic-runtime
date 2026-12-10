@@ -260,6 +260,12 @@ public sealed class FlowRuntime : IRunObserver, IFlowRunControl
     /// <summary>正占着这台设备的运行（没有就是 null）。</summary>
     public FlowRunDto? RunUsing(string deviceId) => _arbiter.OwnerOf(deviceId) is { } id ? Find(id)?.ToDto() : null;
 
+    /// <summary>按现在的设备编译一份存档看看（排程用：会用哪些设备）；有错的是 null。</summary>
+    public FlowDefinition? Probe(ProjectArchive archive) => _compiler.Compile(archive, _devices, "probe").Flow;
+
+    /// <summary>设备的用法（排程用）。</summary>
+    public DeviceUsageDto UsageOf(string deviceId) => _usage?.Get(deviceId) ?? new DeviceUsageDto(deviceId);
+
     /// <summary>这次运行开始时用的工艺存档（画布）。</summary>
     public ProjectArchive? GetRunArchive(string runId) => Find(runId)?.Archive;
 
@@ -894,6 +900,7 @@ public sealed class FlowRuntime : IRunObserver, IFlowRunControl
         run.RestoreOutputs(cp.Outputs);
         run.RestoreProgress(cp.CompletedNodes, cp.TotalNodes);
         run.RestorePauses(cp.Pauses);
+        foreach (var (id, at) in cp.NodeEnds ?? new Dictionary<string, DateTimeOffset>()) run.NodeEnds[id] = at;
         string? allocError = null;
         try
         {
@@ -1148,7 +1155,13 @@ public sealed class FlowRuntime : IRunObserver, IFlowRunControl
         foreach (var run in ActiveRuns()) Raise(RunChanged, run.ToDto());
     }
 
-    async Task<IAsyncDisposable?> IFlowRunControl.AcquireTurnsAsync(FlowRun run, IReadOnlyCollection<string> deviceIds, HoldNode? hold, string step, NodeContext ctx)
+    async Task IFlowRunControl.WindowMissedAsync(FlowRun run, string text, bool pause)
+    {
+        Alert?.Invoke($"window:{run.RunId}:{text}", $"「{run.Flow.Name}」时间窗超了", text + (pause ? "，按设置暂停这个实验" : ""));
+        if (pause) await PauseForWaitAsync(run, "时间窗超了：" + text).ConfigureAwait(false);
+    }
+
+    async Task<IAsyncDisposable?> IFlowRunControl.AcquireTurnsAsync(FlowRun run, IReadOnlyCollection<string> deviceIds, HoldNode? hold, string step, NodeContext ctx, DateTimeOffset? deadline)
     {
         // 外面的「连着用」已经替这一段借着的不用再借；别的（包括同一个实验另一路借着的）都要排队
         var need = deviceIds.Where(id => run.TurnDevices.Contains(id) && ctx.HeldTurns?.Contains(id) != true).Distinct(StringComparer.Ordinal).ToList();
@@ -1167,7 +1180,8 @@ public sealed class FlowRuntime : IRunObserver, IFlowRunControl
             while (true)
             {
                 using var cancel = CancellationTokenSource.CreateLinkedTokenSource(ctx.Soft);
-                var got = _arbiter.AcquireTurnsAsync(run.RunId, run.Flow.Name, need, urgent, boost, step, cancel.Token);
+                var got = _arbiter.AcquireTurnsAsync(run.RunId, run.Flow.Name, need, urgent, boost, step, cancel.Token,
+                    need.All(id => (_usage?.Get(id).Priority ?? "urgent") == "urgent") ? deadline : null);   // 先要先给的设备：时间窗也不插队
                 if (!got.IsCompleted)
                 {
                     if (!waited)
@@ -1302,6 +1316,12 @@ public sealed class FlowRuntime : IRunObserver, IFlowRunControl
 
         /// <summary>命令没等它做完就不等了（还在驱动里跑）：不做交出去之前的指令，还的时候标成「要人看」。</summary>
         public void Abandon(string why) => _abandoned = why;
+
+        public ValueTask ReleaseUnusedAsync()
+        {
+            if (Interlocked.Exchange(ref _done, 1) == 0) _owner._arbiter.ReleaseTurns(_run.RunId, _ids);
+            return ValueTask.CompletedTask;
+        }
 
         private readonly FlowRuntime _owner;
         private readonly FlowRun _run;

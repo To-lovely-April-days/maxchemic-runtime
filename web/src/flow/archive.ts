@@ -353,6 +353,20 @@ export function timeLimitOf(n: EditNode): number | null {
   return Number.isFinite(v) && v > 0 ? v : null;
 }
 
+/** 改执行属性（null / 空的删掉）：时间窗 WindowAfter / WindowMinMinutes / WindowMaxMinutes / WindowOnMiss 存在这里 */
+export function setExec(n: EditNode, patch: Raw): EditNode {
+  const e = { ...exec(n.raw) };
+  for (const [k, v] of Object.entries(patch)) {
+    if (v == null || v === "") delete e[k];
+    else e[k] = v;
+  }
+  return { ...n, raw: { ...n.raw, ExecutionProperties: e } };
+}
+
+export function execOf(n: EditNode): Raw {
+  return exec(n.raw);
+}
+
 export function setTimeLimit(n: EditNode, seconds: number | null): EditNode {
   const e = { ...exec(n.raw) };
   if (seconds == null || !(seconds > 0)) delete e.TimeLimitSeconds;

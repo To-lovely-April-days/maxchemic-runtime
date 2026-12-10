@@ -44,6 +44,17 @@ public static class QueueEndpoints
             return q.Get();
         }));
 
+        // 这一个等不等前一个做完：正文 { "on": true }
+        api.MapPost("/items/{id}/after-previous", (string id, HttpContext http, RunQueueService q) => Guard(() =>
+        {
+            Need(http, Permissions.RunOperate);
+            var on = http.BodyBool("on") ?? true;
+            var i = q.SetAfterPrevious(id, on);
+            http.Target(i.ProjectName);
+            http.Change(on ? "等前一个做完再开始" : "前一个开始了、设备不冲突就一起跑");
+            return q.Get();
+        }));
+
         api.MapPost("/order", (QueueOrderRequest body, HttpContext http, RunQueueService q) => Guard(() =>
         {
             Need(http, Permissions.RunOperate);

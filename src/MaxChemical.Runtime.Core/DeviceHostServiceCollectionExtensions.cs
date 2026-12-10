@@ -82,6 +82,9 @@ public static class DeviceHostServiceCollectionExtensions
         services.Configure<Queue.RunQueueOptions>(configuration.GetSection(Queue.RunQueueOptions.Section));
         services.AddSingleton<Queue.RunQueueService>();
         services.AddHostedService(sp => sp.GetRequiredService<Queue.RunQueueService>());
+        // 排程（OR-Tools CP-SAT）：在跑的、排着的几点开始几点做完，每台设备被谁占着
+        services.AddSingleton<Schedule.SchedulePlanner>();
+        services.AddHostedService(sp => sp.GetRequiredService<Schedule.SchedulePlanner>());
         services.Configure<Materials.MaterialOptions>(configuration.GetSection(Materials.MaterialOptions.Section));
         services.AddSingleton<Materials.MaterialService>();
         services.AddHostedService(sp => sp.GetRequiredService<Materials.MaterialService>());

@@ -22,7 +22,7 @@ internal sealed class HoldExecutor : INodeExecutor
             return null;
         }
 
-        await using var lease = await ex.Control.AcquireTurnsAsync(x.Run, node.DeviceIds, node, node.DisplayName, x.Ctx).ConfigureAwait(false);
+        await using var lease = await ex.AcquireForStepAsync(x.Run, node, node.DeviceIds, node, x.Ctx).ConfigureAwait(false);
         if (lease != null) ex.Logger.LogInformation("「{Node}」借到了设备，开始连着做", node.DisplayName);
         // 里面的步骤用这一段借着的设备，不用再借（同一个实验另一路要用得排队）
         var held = new HashSet<string>(x.Ctx.HeldTurns ?? new HashSet<string>(), StringComparer.Ordinal);

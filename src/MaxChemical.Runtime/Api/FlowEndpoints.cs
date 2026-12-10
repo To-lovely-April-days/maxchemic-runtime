@@ -71,6 +71,9 @@ public static class FlowEndpoints
         // 每台分出去的设备归哪次运行（ISA-88 单元分配）
         api.MapGet("/allocations", (FlowRuntime flows) => flows.Allocations());
 
+        // 排程：在跑的、队列里排着的几点开始、几点做完，每台设备什么时候被谁占着（OR-Tools CP-SAT 算的，只是预计）
+        api.MapGet("/schedule", async (MaxChemical.Runtime.Core.Schedule.SchedulePlanner planner, CancellationToken ct) => await planner.GetAsync(ct));
+
         // 这次运行实际用的流程定义（部署可能已经换成了别的项目）
         api.MapGet("/runs/{id}/flow", (string id, FlowRuntime flows) =>
             flows.GetRunFlow(id) is { } f ? Results.Ok(f) : Problem(404, $"没有运行 {id}"));
