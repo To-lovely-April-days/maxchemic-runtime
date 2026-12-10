@@ -77,6 +77,7 @@ app.MapReviewEndpoints();
 app.MapInterlockEndpoints();
 app.MapQueueEndpoints();
 app.MapMaterialEndpoints();
+app.MapDoeEndpoints();
 app.MapHub<RuntimeHub>("/hubs/runtime");
 
 try

@@ -1,0 +1,180 @@
+using DevicePlugins.Devices;
+using MaxChemical.Contracts;
+using MaxChemical.Runtime.Core.Alarms;
+using MaxChemical.Runtime.Core.Audit;
+using MaxChemical.Runtime.Core.Devices;
+using MaxChemical.Runtime.Core.Doe;
+using MaxChemical.Runtime.Core.Flows;
+using MaxChemical.Runtime.Core.History;
+using MaxChemical.Runtime.Core.Projects;
+using MaxChemical.Runtime.Core.Queue;
+using MaxChemical.Runtime.Tests.Support;
+using Microsoft.Extensions.Logging.Abstractions;
+using static MaxChemical.Runtime.Tests.Support.Mcp;
+
+namespace MaxChemical.Runtime.Tests;
+
+/// <summary>DOE：铺点、高斯过程建议、一次一次地跑、填结果、跑着改要写原因、做满停下。</summary>
+public class DoeTests
+{
+    private static DoeVariableDto Speed(double lo = 10, double hi = 50) =>
+        new("a.speed", "转速", "第 1 步「开泵」", "rpm", "range", lo, hi, Array.Empty<double>(), 30, 1, 0, 100);
+
+    private static DoeVariableDto Temp() =>
+        new("b.temp", "温度", "第 2 步", "℃", "range", 100, 200, Array.Empty<double>(), 150, 0);
+
+    private static DoeDto Draft(params DoeVariableDto[] vars) => new("", "找最好的转速", "p", "", "Draft", "", DateTimeOffset.Now, null, null,
+        vars, Array.Empty<DoeConstraintDto>(), new DoeObjectiveDto("收率", "%", "max", "manual"), new[] { new DoeMetricDto("纯度", "%") },
+        InitialCount: 3, MaxTrials: 6, StopAfterNoImprove: 0, StopBelowGain: null, StopAt: null, Array.Empty<DoeTrialDto>(), Array.Empty<DoeChangeDto>(),
+        PauseAfterCurrent: false, ParentId: null, Held: null);
+
+    [Fact]
+    public void Latin_hypercube_spreads_points_and_respects_limits()
+    {
+        var vars = new[] { Speed(), Temp() };
+        var cs = new[] { new DoeConstraintDto("b.temp", 180, "a.speed", 20) };
+        var pts = DoeModel.LatinHypercube(vars, cs, 10, 42);
+        Assert.Equal(10, pts.Count);
+        // 每一段正好一个点（没被限制重抽的那些）
+        Assert.True(pts.Select(p => (int)((p["a.speed"] - 10) / 4)).Distinct().Count() >= 8);
+        Assert.All(pts, p => Assert.True(DoeModel.Allowed(cs, p)));
+        Assert.All(pts, p => Assert.InRange(p["b.temp"], 100, 200));
+    }
+
+    [Fact]
+    public void Gaussian_process_fits_and_suggests_near_the_peak()
+    {
+        // y = 80 - (x-30)²/10，峰在 30
+        var d = Draft(Speed()) with
+        {
+            Trials = new[] { 12.0, 20, 26, 41, 48 }.Select((x, i) => new DoeTrialDto(i + 1, "init", new Dictionary<string, double> { ["a.speed"] = x }, "Done", null, null, null,
+                80 - (x - 30) * (x - 30) / 10, new Dictionary<string, double?>(), null, true, null, null, null, null)).ToList(),
+        };
+        var pred = DoeModel.Predict(d, new Dictionary<string, double> { ["a.speed"] = 26 })!.Value;
+        Assert.InRange(pred.Mean, 76, 80);
+        var s = DoeModel.Suggest(d, 1)!.Value;
+        Assert.Equal("model", s.Suggestion.Source);
+        Assert.InRange(s.Suggestion.Params["a.speed"], 24, 38);
+        Assert.NotNull(s.Suggestion.PredStd);
+        Assert.Equal(26, DoeModel.Best(d)!.Params["a.speed"]);
+
+        var surf = DoeModel.Surface(d with { Variables = new[] { Speed(), Temp() } }, "a.speed", "b.temp");
+        Assert.NotNull(surf);
+        Assert.Equal(24, surf!.Xs.Count);
+
+        // 越小越好：最好的反过来
+        Assert.Contains(DoeModel.Best(d with { Objective = d.Objective with { Direction = "min" } })!.Params["a.speed"], new[] { 12.0, 48.0 });   // 两头一样低
+    }
+
+    [Fact]
+    public void Choices_run_out_and_rounding_stays_in_range()
+    {
+        var a = new DoeVariableDto("a.x", "A", null, null, "choice", null, null, new[] { 1.0, 2.0 }, 1, 0);
+        var b = new DoeVariableDto("b.y", "B", null, null, "choice", null, null, new[] { 5.0, 6.0 }, 5, 0);
+        var trials = new[] { (1.0, 5.0), (1, 6), (2, 5), (2, 6) }.Select((p, i) => new DoeTrialDto(i + 1, "init", new Dictionary<string, double> { ["a.x"] = p.Item1, ["b.y"] = p.Item2 },
+            "Done", null, null, null, i * 1.0, new Dictionary<string, double?>(), null, true, null, null, null, null)).ToList();
+        Assert.Null(DoeModel.Suggest(Draft(a, b) with { Trials = trials }, 1));      // 四种组合都试过了：挑不出新的
+
+        var c = new DoeVariableDto("c.z", "C", null, null, "range", 0.5, 1.5, Array.Empty<double>(), 1, 0);
+        Assert.Equal(1.5, DoeModel.FromUnit(c, 1));                                    // 取整到 2 要拉回范围里
+    }
+
+    private sealed class NoDevices : IDeviceRegistry
+    {
+        public IReadOnlyList<DeviceDto> GetAll() => Array.Empty<DeviceDto>();
+        public DeviceDto? Get(string id) => null;
+        public bool TryGet(string deviceId, out IDevice device) { device = null!; return false; }
+        public Task<IReadOnlyList<string>> LoadAsync(IReadOnlyList<DeviceInstanceConfig> configs, CancellationToken ct) => Task.FromResult<IReadOnlyList<string>>(Array.Empty<string>());
+        public Task UnloadAsync(CancellationToken ct) => Task.CompletedTask;
+        public IDisposable AcquireRunLease(string owner) => new MemoryStream();
+        public event EventHandler? Changed { add { } remove { } }
+        public event EventHandler<DeviceStatusChangedDto>? StatusChanged { add { } remove { } }
+    }
+
+    [Fact]
+    public async Task Runs_trials_one_by_one_with_overrides_and_needs_reasons_to_change()
+    {
+        await using var h = new Harness();
+        var seen = new List<string>();
+        h.Devices.Add("pump1").Command("Start", c => { seen.Add(Convert.ToDouble(c.Variables.First(v => v.Name == "speed").Value, System.Globalization.CultureInfo.InvariantCulture).ToString("F1", System.Globalization.CultureInfo.InvariantCulture)); return Task.FromResult(FakeDevice.Output()); }, "speed");
+        var alarms = new AlarmService(h.Tags, new NoDevices(), h.Runtime, h.Time,
+            new TestOptions<AlarmOptions>(new AlarmOptions { File = Path.Combine(h.Dir, "alarms.json"), RulesFile = Path.Combine(h.Dir, "rules.json") }), NullLogger<AlarmService>.Instance);
+        var audit = new AuditLog(h.Time, new TestOptions<AuditOptions>(new AuditOptions { Folder = Path.Combine(h.Dir, "audit") }), NullLogger<AuditLog>.Instance);
+        var projects = new ProjectStore(new TestOptions<ProjectOptions>(new ProjectOptions { Folder = Path.Combine(h.Dir, "projects") }), NullLogger<ProjectStore>.Instance);
+        var reviews = new FlowReviewStore(projects, h.Time, NullLogger<FlowReviewStore>.Instance);
+        var deployer = new ProjectDeployer(projects, reviews, h.Runtime, new TestOptions<DeviceHostOptions>(new DeviceHostOptions { Simulation = true })) { LoadDevices = false };
+        var hopts = new HistoryOptions { LocalFile = Path.Combine(h.Dir, "history.db"), SpoolFolder = Path.Combine(h.Dir, "spool") };
+        var writer = new HistoryWriter(Microsoft.Extensions.Options.Options.Create(hopts), alarms, h.Time, NullLogger<HistoryWriter>.Instance);
+        var recorder = new HistoryRecorder(h.Runtime, h.Tags, alarms, writer, h.Time, Microsoft.Extensions.Options.Options.Create(hopts), NullLogger<HistoryRecorder>.Instance);
+        var queue = new RunQueueService(h.Runtime, deployer, projects, writer, recorder, alarms, audit, h.Time,
+            new TestOptions<RunQueueOptions>(new RunQueueOptions { File = Path.Combine(h.Dir, "queue.json") }), NullLogger<RunQueueService>.Instance);
+        var opts = new TestOptions<DoeOptions>(new DoeOptions { Folder = Path.Combine(h.Dir, "doe") });
+        DoeService New() => new(h.Runtime, deployer, projects, reviews, null, writer, recorder, queue, alarms, audit, h.Time, opts, NullLogger<DoeService>.Instance)
+        {
+            CommandLookup = (_, name) => name == "Start"
+                ? new DeviceCommandDto("Start", "", new[] { new CommandParameterDto("speed", "转速", "number", "30", 0, 100, 1, "rpm", Array.Empty<string>()) }, Array.Empty<CommandParameterDto>())
+                : null,
+        };
+        var doe = New();
+
+        projects.Save("p", Project(new[] { "pump1" }, Dev("a", "pump1", "Start", new() { ["speed"] = "30" })));
+        Assert.Throws<FlowRuntimeException>(() => doe.SaveDraft(Draft(Speed(10, 200)), "李娜"));    // 超过设备上限
+        var d = doe.SaveDraft(Draft(Speed()), "李娜");
+        Assert.Equal("Draft", d.Status);
+
+        async Task Until(Func<DoeDto, bool> ok, string what)
+        {
+            var deadline = DateTime.UtcNow.AddSeconds(5);
+            while (true)
+            {
+                await doe.TickAsync(CancellationToken.None);
+                if (ok(doe.Get(d.Id))) return;
+                if (DateTime.UtcNow > deadline) throw new TimeoutException("等不到：" + what + " · " + string.Join(",", doe.Get(d.Id).Trials.Select(t => t.Status)));
+                await Task.Delay(10);
+            }
+        }
+
+        d = doe.Start(d.Id, "李娜");
+        Assert.Equal(3, d.Trials.Count(t => t.Source == "init"));
+        doe.PauseAfterCurrent(d.Id, true);
+        await Until(x => x.Status == "Paused", "这次做完就暂停");
+        var paused = doe.Get(d.Id);
+        Assert.Equal(3, paused.Trials.Count(t => t.Status == "Planned") + DoeService.Made(paused));   // 暂停不丢排着的
+        Assert.Throws<FlowRuntimeException>(() => doe.Start(d.Id, "李娜"));            // 暂停着要「接着做」
+        doe.Resume(d.Id, "李娜");
+        Assert.Throws<FlowRuntimeException>(() => queue.Start("李娜"));                              // DOE 在跑，队列不让开始
+        await Until(x => x.Trials.Count(t => t.Status == "AwaitResult") == 3, "铺点都跑完");
+        d = doe.Get(d.Id);
+        Assert.Equal(d.Trials.Take(3).Select(t => t.Params["a.speed"].ToString("F1", System.Globalization.CultureInfo.InvariantCulture)), seen.Take(3));   // 参数覆盖带进去了
+
+        // 没填结果也接着跑（第 4 组按已有的先给）；填了以后按模型
+        foreach (var t in d.Trials.Take(3))
+        {
+            var x = t.Params["a.speed"];
+            Assert.Throws<FlowRuntimeException>(() => doe.Fill(d.Id, t.No, new FillDoeTrialRequest(null, null, null, true, true), "王磊"));   // 提交要有结果
+            doe.Fill(d.Id, t.No, new FillDoeTrialRequest(80 - (x - 30) * (x - 30) / 10, new() { ["纯度"] = 95 }, null, true, true), "王磊");
+        }
+        Assert.Equal("model", doe.Next(d.Id)!.Source);
+
+        Assert.Throws<FlowRuntimeException>(() => doe.Edit(d.Id, new EditDoeRequest(MaxTrials: 7), "张伟"));   // 要写为什么
+        d = doe.Edit(d.Id, new EditDoeRequest(MaxTrials: 5, Reason: "今天只有这么多原料"), "张伟");
+        Assert.Contains(d.Changes, c => c.Why == "今天只有这么多原料" && c.By == "张伟");
+        Assert.Throws<FlowRuntimeException>(() => doe.Edit(d.Id, new EditDoeRequest(Variables: new[] { Speed(), Temp() }, Reason: "加个变量"), "张伟"));   // 加变量要另开一轮
+
+        await Until(x => x.Status == "Done", "做满 5 次");
+        d = doe.Get(d.Id);
+        Assert.Equal(5, d.Trials.Count(t => t.Status is "Done" or "AwaitResult"));
+        Assert.Contains("做满", d.Held);
+
+        Assert.Throws<FlowRuntimeException>(() => doe.Start(d.Id, "李娜"));            // 做完了不能再开始
+
+        // 另开一轮：做完的带过去
+        var round = doe.NextRound(d.Id, new NextRoundRequest(null, new[] { Speed(20, 40) }), "张伟");
+        Assert.Equal("Draft", round.Status);
+        Assert.Equal(d.Id, round.ParentId);
+        Assert.Equal(3, round.Trials.Count(t => t.Source == "prior"));
+
+        // 重启以后还在
+        Assert.Equal(2, New().List().Count);
+    }
+}

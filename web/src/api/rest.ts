@@ -7,6 +7,7 @@ import type {
   ProjectReviewDto, FlowReviewDto, FlowVersionDto, FlowDiffDto,
   InterlocksDto, InterlockRuleDto, InterlockBypassDto,
   MaterialsDto, MaterialDto, MaterialLogDto, RefillMaterialRequest, RunQueueDto,
+  DoeDto, DoeSummaryDto, DoeCandidatesDto, DoeSuggestionDto, DoeSurfaceDto, EditDoeRequest, DoePreviewDto, DoeVariableDto,
 } from "./types";
 
 /**
@@ -228,6 +229,25 @@ export const api = {
   deleteMaterial: (id: string) => call<MaterialDto>("DELETE", `/materials/${encodeURIComponent(id)}`),
   refillMaterial: (id: string, body: RefillMaterialRequest) => call<MaterialDto>("POST", `/materials/${encodeURIComponent(id)}/refill`, body),
   materialLog: (id: string) => call<MaterialLogDto[]>("GET", `/materials/${encodeURIComponent(id)}/log`),
+  // DOE
+  doeList: () => call<DoeSummaryDto[]>("GET", "/doe"),
+  doe: (id: string) => call<DoeDto>("GET", `/doe/${encodeURIComponent(id)}`),
+  doeNext: (id: string) => call<DoeSuggestionDto | null>("GET", `/doe/${encodeURIComponent(id)}/next`),
+  doeSurface: (id: string, x: string, y: string) => call<DoeSurfaceDto | null>("GET", `/doe/${encodeURIComponent(id)}/surface?x=${encodeURIComponent(x)}&y=${encodeURIComponent(y)}`),
+  doeCandidates: (projectId: string) => call<DoeCandidatesDto>("GET", `/doe/candidates/${encodeURIComponent(projectId)}`),
+  saveDoe: (doe: DoeDto) => call<DoeDto>("POST", "/doe", { doe }),
+  deleteDoe: (id: string) => call<DoeDto>("DELETE", `/doe/${encodeURIComponent(id)}`),
+  doeStart: (id: string) => call<DoeDto>("POST", `/doe/${encodeURIComponent(id)}/start`),
+  doeResume: (id: string) => call<DoeDto>("POST", `/doe/${encodeURIComponent(id)}/resume`),
+  doePauseAfter: (id: string, on: boolean) => call<DoeDto>("POST", `/doe/${encodeURIComponent(id)}/pause-after`, { on }),
+  doeStop: (id: string, reason: string) => call<DoeDto>("POST", `/doe/${encodeURIComponent(id)}/stop`, { reason }),
+  doeSkip: (id: string) => call<DoeDto>("POST", `/doe/${encodeURIComponent(id)}/skip`),
+  doeAddTrial: (id: string, params: Record<string, number>) => call<DoeDto>("POST", `/doe/${encodeURIComponent(id)}/trials`, { params }),
+  doeEdit: (id: string, body: EditDoeRequest) => call<DoeDto>("POST", `/doe/${encodeURIComponent(id)}/edit`, body),
+  doePreview: (id: string, body: EditDoeRequest) => call<DoePreviewDto>("POST", `/doe/${encodeURIComponent(id)}/preview`, body),
+  doeNextRound: (id: string, name: string | null, variables: DoeVariableDto[] | null) => call<DoeDto>("POST", `/doe/${encodeURIComponent(id)}/next-round`, { name, variables }),
+  doeFill: (id: string, no: number, body: { result: number | null; metrics: Record<string, number | null>; note: string | null; counted: boolean; submit: boolean }) =>
+    call<DoeDto>("POST", `/doe/${encodeURIComponent(id)}/trials/${no}/fill`, body),
   // 排队
   queue: () => call<RunQueueDto>("GET", "/queue"),
   queueAdd: (projectId: string, note: string | null, count: number) => call<RunQueueDto>("POST", "/queue/items", { projectId, note, count }),

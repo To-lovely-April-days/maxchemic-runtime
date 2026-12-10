@@ -65,6 +65,9 @@ public sealed class RunQueueService : BackgroundService
 
     public event EventHandler? Changed;
 
+    /// <summary>别的东西（DOE）在用设备：返回原因，队列不接下一个、不让开始。</summary>
+    public Func<string?>? BusyElsewhere { get; set; }
+
     private sealed class Item
     {
         public string Id { get; set; } = "";
@@ -220,6 +223,7 @@ public sealed class RunQueueService : BackgroundService
             EnsureLoaded();
             if (_data.Items.All(i => i.Status != "Waiting") && _data.Items.All(i => i.Status is not ("Starting" or "Running")))
                 throw FlowRuntimeException.Conflict("队列里没有等着的");
+            if (BusyElsewhere?.Invoke() is { } busy) throw FlowRuntimeException.Conflict(busy);
             _data.On = true;
             _data.Held = null;
             _data.HeldAt = null;
@@ -373,6 +377,7 @@ public sealed class RunQueueService : BackgroundService
                 {
                     var cur = _flows.Current;
                     if (_data.Items.Any(i => i.Status is "Starting" or "Running")) waiting = null;
+                    else if (BusyElsewhere?.Invoke() is { } busy) waiting = busy;
                     else if (cur != null && !Ended(cur.State))
                         waiting = cur.State is FlowRunState.Paused or FlowRunState.Pausing ? "流程暂停着，接着跑或停止以后才接下一个"
                             : cur.State == FlowRunState.Recovering ? "上次没跑完的流程在等人选续跑还是停止"

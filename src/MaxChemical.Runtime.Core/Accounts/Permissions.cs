@@ -34,6 +34,8 @@ public static class Permissions
     public const string FlowPublish = "design.publish";
     public const string MaterialEdit = "material.edit";
     public const string MaterialRefill = "material.refill";
+    public const string DoeEdit = "doe.edit";
+    public const string DoeFill = "doe.fill";
 
     public sealed record Rule(string Key, string Group, string Action, UserRole MinRole, string Where, bool Sign, bool Reason, string Refusal);
 
@@ -49,6 +51,8 @@ public static class Permissions
         new(ProjectEdit, "设计", "改工艺画布、改流程（新建、保存、删除项目）", UserRole.Engineer, "field", false, false, "改项目要工艺员或管理员"),
         new(FlowSubmit, "设计", "提交流程审核（要签名「我执行」）", UserRole.Engineer, "field", true, false, "提交审核要工艺员或管理员"),
         new(FlowPublish, "设计", "审核别人提交的流程：批准发布或退回（要签名，不能审核自己提交的）", UserRole.Admin, "any", true, false, "批准发布要管理员"),
+        new(DoeEdit, "DOE", "新建、改、停止、删 DOE，另开一轮（开始、暂停、接着做按「开始、暂停、接着跑」）", UserRole.Engineer, "any", false, false, "DOE 要工艺员或管理员来设"),
+        new(DoeFill, "DOE", "填 DOE 每一次的结果", UserRole.Operator, "any", false, false, "只能看的账号不能填结果"),
         new(MaterialEdit, "原料", "登记、改、删原料", UserRole.Engineer, "any", false, false, "登记和改原料要工艺员或管理员"),
         new(MaterialRefill, "原料", "补料、改余量", UserRole.Operator, "any", false, false, "只能看的账号不能补料"),
         new(DeviceOperate, "设备", "调试、手动发命令、连接 / 断开设备", UserRole.Operator, "control", false, false, "只能看的账号不能操作设备"),

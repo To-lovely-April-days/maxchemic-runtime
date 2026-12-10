@@ -31,6 +31,8 @@ export const P = {
   InterlockReset: "safety.interlock.reset",
   MaterialEdit: "material.edit",
   MaterialRefill: "material.refill",
+  DoeEdit: "doe.edit",
+  DoeFill: "doe.fill",
 } as const;
 
 export const ROLES: UserRole[] = ["Viewer", "Operator", "Engineer", "Admin"];

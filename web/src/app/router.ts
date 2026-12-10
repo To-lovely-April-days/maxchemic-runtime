@@ -1,9 +1,9 @@
 import { api, session, setSession } from "../api/rest";
 import { useSyncExternalStore } from "react";
 
-/** 页面：#/login、#/projects、#/canvas、#/run、#/flow/<项目 ID>（流程设计器）、#/alarms、#/users（用户和权限）、#/audit（审计记录）、#/history/<运行编号>（历史实验）、#/data?run=<运行编号>&f=<字段,…>（数据 · 一起看）、#/data?compare=<编号,编号>（数据 · 对比）、#/screen（投放到大屏，只看）、#/settings/<分页>（设置）、#/flowdiff/<项目 ID>（流程版本对比）、#/interlocks（联锁）、#/queue（排队）、#/materials（原料和试剂）。#board=名字 是设计稿对照页。 */
-export type Route = "login" | "projects" | "canvas" | "run" | "flow" | "alarms" | "users" | "audit" | "history" | "data" | "screen" | "settings" | "flowdiff" | "interlocks" | "queue" | "materials";
-const ROUTES: Route[] = ["login", "projects", "canvas", "run", "flow", "alarms", "users", "audit", "history", "data", "screen", "settings", "flowdiff", "interlocks", "queue", "materials"];
+/** 页面：#/login、#/projects、#/canvas、#/run、#/flow/<项目 ID>（流程设计器）、#/alarms、#/users（用户和权限）、#/audit（审计记录）、#/history/<运行编号>（历史实验）、#/data?run=<运行编号>&f=<字段,…>（数据 · 一起看）、#/data?compare=<编号,编号>（数据 · 对比）、#/screen（投放到大屏，只看）、#/settings/<分页>（设置）、#/flowdiff/<项目 ID>（流程版本对比）、#/interlocks（联锁）、#/queue（排队）、#/materials（原料和试剂）、#/doe（DOE 列表）、#/doe/new?project=<项目>（新建）、#/doe/<ID>（草稿编辑或运行详情）。#board=名字 是设计稿对照页。 */
+export type Route = "login" | "projects" | "canvas" | "run" | "flow" | "alarms" | "users" | "audit" | "history" | "data" | "screen" | "settings" | "flowdiff" | "interlocks" | "queue" | "materials" | "doe";
+const ROUTES: Route[] = ["login", "projects", "canvas", "run", "flow", "alarms", "users", "audit", "history", "data", "screen", "settings", "flowdiff", "interlocks", "queue", "materials", "doe"];
 
 function read(): Route {
   const h = location.hash.replace(/^#\/?/, "").split("?")[0].split("/")[0];
@@ -96,4 +96,13 @@ export function goSettings(tab: SettingsTab = "general") {
 
 export function goHistory(runId?: string | null) {
   location.hash = "#/history" + (runId ? "/" + encodeURIComponent(runId) : "");
+}
+
+/** 去 DOE：不给 ID 是列表；"new" 是新建（可以带项目、或者照哪个 DOE 再建一个）。 */
+export function goDoe(id?: string | null, q?: { project?: string; from?: string }) {
+  const qs = new URLSearchParams();
+  if (q?.project) qs.set("project", q.project);
+  if (q?.from) qs.set("from", q.from);
+  const s = qs.toString();
+  location.hash = "#/doe" + (id ? "/" + encodeURIComponent(id) : "") + (s ? "?" + s : "");
 }

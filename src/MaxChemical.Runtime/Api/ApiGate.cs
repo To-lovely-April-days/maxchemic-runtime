@@ -348,6 +348,22 @@ public static class ApiGate
                         _ => R(Permissions.InterlockEdit, WriteKind.Edit, "改联锁"),
                     };
                 return R(Permissions.InterlockEdit, WriteKind.Edit, delete ? "删联锁" : "改联锁");
+            case "doe":
+                if (parts.Length == 5 && parts[2] == "trials" && parts[4] == "fill") return R(Permissions.DoeFill, WriteKind.None, "填 DOE 结果");
+                if (parts.Length == 3)
+                    switch (parts[2])
+                    {
+                        case "preview": return R(Permissions.View, WriteKind.None, "预览 DOE 修改", audit: false);
+                        case "start": return R(Permissions.RunOperate, WriteKind.Operate, "开始 DOE");
+                        case "resume": return R(Permissions.RunOperate, WriteKind.Operate, "DOE 接着做");
+                        case "pause-after": return R(Permissions.RunOperate, WriteKind.Operate, "DOE 这次做完就暂停");
+                        case "skip": return R(Permissions.RunOperate, WriteKind.Operate, "跳过 DOE 的一组");
+                        case "trials": return R(Permissions.RunOperate, WriteKind.Operate, "DOE 自己加一组");
+                        case "edit": return R(Permissions.DoeEdit, WriteKind.None, "改 DOE");
+                        case "stop": return R(Permissions.DoeEdit, WriteKind.None, "停止 DOE");
+                        case "next-round": return R(Permissions.DoeEdit, WriteKind.None, "DOE 另开一轮");
+                    }
+                return R(Permissions.DoeEdit, WriteKind.None, delete ? "删 DOE" : parts.Length == 1 ? "存 DOE" : "DOE 操作");
             case "queue":
                 if (p == "queue/stop") return R(Permissions.RunStop, WriteKind.Scoped, "停止队列和正在跑的流程", ControlScope.Stop);
                 return R(Permissions.RunOperate, WriteKind.Operate, p switch

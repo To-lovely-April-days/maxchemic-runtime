@@ -318,6 +318,9 @@ public sealed class FlowReviewStore
     private static FlowChangeDto Change(ArchiveNode n, int step, string key, string text) =>
         new(Id("changed", n.NodeId, key), "changed", n.NodeId, step, text, null, null, null);
 
+    /// <summary>每个节点是第几步（和流程设计器上一样的编号）。DOE 挑变量时用。</summary>
+    public static IReadOnlyList<(ArchiveNode Node, int Step)> Steps(IReadOnlyList<ArchiveNode> nodes) => Flatten(nodes).Select(f => (f.Node, f.Step)).ToList();
+
     /// <summary>深度优先、和流程设计器上一样编号（第一步是第 1 步）；判断先「是」后「否」，同时做按第几路，循环按里面的顺序。</summary>
     private static List<Flat> Flatten(IReadOnlyList<ArchiveNode> nodes)
     {

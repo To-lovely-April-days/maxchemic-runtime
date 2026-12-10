@@ -316,3 +316,44 @@ export type RunQueueDto = {
   items: QueueItemDto[]; on: boolean; pauseAfterCurrent: boolean; onError: "pause" | "skip";
   held: string | null; heldAt: string | null; waiting: string | null; now: string;
 };
+
+// ---- DOE（画板 Helm-DoeList / DoeNew / DoeEdit / DoeFill） ----
+
+export type DoeVariableDto = {
+  key: string; label: string; step: string | null; unit: string | null; kind: "range" | "choice";
+  min: number | null; max: number | null; choices: number[]; current: number; decimals: number; hardMin?: number | null; hardMax?: number | null;
+};
+export type DoeConstraintDto = { ifKey: string; above: number; thenKey: string; atMost: number };
+export type DoeObjectiveDto = { name: string; unit: string | null; direction: "max" | "min"; source: "manual" | "tag"; tag?: string | null; aggregate?: "last" | "max" | "min" | "avg" | null };
+export type DoeMetricDto = { name: string; unit: string | null; atLeast?: number | null };
+export type DoeTrialStatus = "Planned" | "Starting" | "Running" | "AwaitResult" | "Done" | "Failed" | "Skipped";
+export type DoeTrialDto = {
+  no: number; source: "init" | "model" | "manual" | "prior"; params: Record<string, number>; status: DoeTrialStatus; runId: string | null;
+  startedAt: string | null; endedAt: string | null; result: number | null; metrics: Record<string, number | null>; note: string | null; counted: boolean;
+  predMean: number | null; predStd: number | null; filledBy: string | null; problem: string | null;
+};
+export type DoeChangeDto = { at: string; by: string; what: string; why: string; fromTrial: number };
+export type DoeStatus = "Draft" | "Running" | "Paused" | "Stopped" | "Done";
+export type DoeDto = {
+  id: string; name: string; projectId: string; projectName: string; status: DoeStatus; createdBy: string; createdAt: string;
+  startedAt: string | null; endedAt: string | null; variables: DoeVariableDto[]; constraints: DoeConstraintDto[]; objective: DoeObjectiveDto; metrics: DoeMetricDto[];
+  initialCount: number; maxTrials: number; stopAfterNoImprove: number; stopBelowGain: number | null; stopAt: string | null;
+  trials: DoeTrialDto[]; changes: DoeChangeDto[]; pauseAfterCurrent: boolean; parentId: string | null; held: string | null;
+  waiting?: string | null; minutesPerRun?: number | null; noImproveSince?: number;
+};
+export type DoeSummaryDto = {
+  id: string; name: string; projectId: string; projectName: string; status: DoeStatus; held: string | null; doneCount: number; awaitCount: number; maxTrials: number;
+  runningNo: number | null; best: number | null; bestNo: number | null; objectiveName: string; objectiveUnit: string | null; direction: "max" | "min";
+  variableCount: number; createdBy: string; createdAt: string; startedAt: string | null; endedAt: string | null; parentId: string | null;
+};
+export type DoeCandidatesDto = { projectId: string; projectName: string; version: string | null; stepCount: number; minutesPerRun: number | null; candidates: DoeVariableDto[] };
+export type DoeSuggestionDto = { no: number; source: string; params: Record<string, number>; predMean: number | null; predStd: number | null; text: string };
+export type DoeSurfaceDto = {
+  xKey: string; yKey: string; xs: number[]; ys: number[]; mean: number[][]; fixed: Record<string, number>;
+  points: { no: number; x: number; y: number; result: number | null; source: string; best: boolean }[];
+};
+export type EditDoeRequest = {
+  variables?: DoeVariableDto[]; constraints?: DoeConstraintDto[]; objective?: DoeObjectiveDto; metrics?: DoeMetricDto[]; maxTrials?: number; stopAfterNoImprove?: number;
+  stopBelowGain?: number; clearStopBelowGain?: boolean; stopAt?: string; clearStopAt?: boolean; keepOutOfRange?: boolean; reason?: string;
+};
+export type DoePreviewDto = { before: DoeSuggestionDto | null; after: DoeSuggestionDto | null; note: string | null };
