@@ -20,8 +20,9 @@ public sealed record QueueItemDto(
     int EstimateFrom,
     // 会跑哪一版：v3（发布的）或「草稿」（没发布过的）
     string? Version,
-    // run：排进来的流程；rinse：换下一个之前队列自己加的冲洗管路
-    string Kind = "run");
+    // run：排进来的流程；rinse：换下一个之前队列自己加的冲洗管路；doe：轮到时跑这个 DOE 的下一次
+    string Kind = "run",
+    string? DoeId = null);
 
 /// <param name="On">队列开着：一个做完自动接下一个。</param>
 /// <param name="PauseAfterCurrent">这个做完就把队列停下（不接下一个）。</param>
@@ -45,6 +46,9 @@ public sealed record RunQueueDto(
     bool NeedsRinse = false);
 
 public sealed record AddQueueItemRequest(string ProjectId, string? Note, int Count = 1);
+
+/// <summary>从 DOE 加几次：轮到时跑这个 DOE 的下一次（排着的那组，或者模型按当时已有的结果给的下一组）。</summary>
+public sealed record AddQueueDoeRequest(string DoeId, int Count = 1, string? Note = null);
 
 public sealed record QueueOrderRequest(IReadOnlyList<string> Ids);
 

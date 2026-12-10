@@ -391,6 +391,7 @@ public static class ApiGate
                 return R(Permissions.RunOperate, WriteKind.Operate, p switch
                 {
                     "queue/items" => "往队列里加流程",
+                    "queue/doe" => "从 DOE 往队列里加几次",
                     "queue/order" => "换队列顺序",
                     "queue/start" => "开始队列",
                     "queue/hold" => "停下队列",

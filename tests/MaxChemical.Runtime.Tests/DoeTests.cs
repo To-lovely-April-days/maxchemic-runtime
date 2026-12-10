@@ -92,6 +92,63 @@ public class DoeTests
     }
 
     [Fact]
+    public async Task Queue_runs_the_next_trials_of_a_doe()
+    {
+        await using var h = new Harness();
+        var seen = new List<string>();
+        h.Devices.Add("pump1").Command("Start", c => { seen.Add(Convert.ToDouble(c.Variables.First(v => v.Name == "speed").Value, System.Globalization.CultureInfo.InvariantCulture).ToString("F1", System.Globalization.CultureInfo.InvariantCulture)); return Task.FromResult(FakeDevice.Output()); }, "speed");
+        var alarms = new AlarmService(h.Tags, new NoDevices(), h.Runtime, h.Time,
+            new TestOptions<AlarmOptions>(new AlarmOptions { File = Path.Combine(h.Dir, "alarms.json"), RulesFile = Path.Combine(h.Dir, "rules.json") }), NullLogger<AlarmService>.Instance);
+        var audit = new AuditLog(h.Time, new TestOptions<AuditOptions>(new AuditOptions { Folder = Path.Combine(h.Dir, "audit") }), NullLogger<AuditLog>.Instance);
+        var projects = new ProjectStore(new TestOptions<ProjectOptions>(new ProjectOptions { Folder = Path.Combine(h.Dir, "projects") }), NullLogger<ProjectStore>.Instance);
+        var reviews = new FlowReviewStore(projects, h.Time, NullLogger<FlowReviewStore>.Instance);
+        var deployer = new ProjectDeployer(projects, reviews, h.Runtime, new TestOptions<DeviceHostOptions>(new DeviceHostOptions { Simulation = true })) { LoadDevices = false };
+        var hopts = new HistoryOptions { LocalFile = Path.Combine(h.Dir, "history.db"), SpoolFolder = Path.Combine(h.Dir, "spool") };
+        var writer = new HistoryWriter(Microsoft.Extensions.Options.Options.Create(hopts), alarms, h.Time, NullLogger<HistoryWriter>.Instance);
+        var recorder = new HistoryRecorder(h.Runtime, h.Tags, alarms, writer, h.Time, Microsoft.Extensions.Options.Options.Create(hopts), NullLogger<HistoryRecorder>.Instance);
+        var queue = new RunQueueService(h.Runtime, deployer, projects, writer, recorder, alarms, audit, h.Time,
+            new TestOptions<RunQueueOptions>(new RunQueueOptions { File = Path.Combine(h.Dir, "queue.json") }), NullLogger<RunQueueService>.Instance);
+        var opts = new TestOptions<DoeOptions>(new DoeOptions { Folder = Path.Combine(h.Dir, "doe") });
+        DoeService New() => new(h.Runtime, deployer, projects, reviews, null, writer, recorder, queue, alarms, audit, h.Time, opts, NullLogger<DoeService>.Instance)
+        {
+            CommandLookup = (_, name) => name == "Start"
+                ? new DeviceCommandDto("Start", "", new[] { new CommandParameterDto("speed", "转速", "number", "30", 0, 100, 1, "rpm", Array.Empty<string>()) }, Array.Empty<CommandParameterDto>())
+                : null,
+        };
+        var doe = New();
+        projects.Save("p", Project(new[] { "pump1" }, Dev("a", "pump1", "Start", new() { ["speed"] = "30" })));
+        var d = doe.SaveDraft(Draft(Speed()), "李娜");
+        Assert.Throws<FlowRuntimeException>(() => queue.AddDoe("nope", null, 1, "李娜"));
+        var added = queue.AddDoe(d.Id, "夜里跑", 2, "李娜");
+        Assert.All(added, i => Assert.Equal(("doe", d.Name), (i.Kind, i.ProjectName)));
+        queue.Start("李娜");
+        var deadline = DateTime.UtcNow.AddSeconds(5);
+        while (queue.Get().Items.Any(i => i.Status != "Done"))
+        {
+            await queue.TickAsync(CancellationToken.None);
+            await doe.TickAsync(CancellationToken.None);
+            if (DateTime.UtcNow > deadline) throw new TimeoutException("等不到队列跑完：" + string.Join(",", queue.Get().Items.Select(i => i.Status + " " + i.Result)));
+            await Task.Delay(10);
+        }
+        await doe.TickAsync(CancellationToken.None);
+        d = doe.Get(d.Id);
+        // 草稿的先把铺点排好；队列跑了前两组，DOE 自己没跑（暂停着、写交给队列）
+        Assert.Equal("Paused", d.Status);
+        Assert.Contains("交给队列", d.Held);
+        Assert.Equal(2, d.Trials.Count(t => t.Status == "AwaitResult"));
+        Assert.Equal(d.Trials.Where(t => t.Status == "AwaitResult").Select(t => t.Params["a.speed"].ToString("F1", System.Globalization.CultureInfo.InvariantCulture)), seen);
+        Assert.Equal(new[] { "第 1 次 · 夜里跑", "第 2 次 · 夜里跑" }, queue.Get().Items.Select(i => i.Note));
+        Assert.Equal(d.Trials.Where(t => t.Status == "AwaitResult").Select(t => t.RunId), queue.Get().Items.Select(i => i.RunId));
+
+        // DOE 自己在跑：队列不让开始；有一次在跑的 DOE 删不了
+        queue.ClearFinished();
+        queue.AddDoe(d.Id, null, 1, "李娜");
+        doe.Resume(d.Id, "李娜");
+        Assert.Equal("Running", doe.Get(d.Id).Status);
+        Assert.Throws<FlowRuntimeException>(() => queue.Start("李娜"));
+    }
+
+    [Fact]
     public async Task Runs_trials_one_by_one_with_overrides_and_needs_reasons_to_change()
     {
         await using var h = new Harness();

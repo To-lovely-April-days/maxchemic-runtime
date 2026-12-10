@@ -68,6 +68,15 @@ public sealed class RunQueueService : BackgroundService
     /// <summary>别的东西（DOE）在用设备：返回原因，队列不接下一个、不让开始。</summary>
     public Func<string?>? BusyElsewhere { get; set; }
 
+    /// <summary>DOE 的名字和用的项目（「从 DOE 加几次」用；DoeService 设）。没有这个 DOE 返回 null。</summary>
+    public Func<string, (string Name, string ProjectId)?>? DoeLookup { get; set; }
+
+    /// <summary>轮到时跑这个 DOE 的下一次：返回运行编号和第几次（DoeService 设）；开始不了抛出 FlowRuntimeException。</summary>
+    public Func<string, string, CancellationToken, Task<(string RunId, int No)>>? RunDoeTrial { get; set; }
+
+    /// <summary>有人把这个 DOE 排进了队列（DoeService 设：当成「接着做」，清掉过了的停止时间等）。</summary>
+    public Action<string, string>? DoeQueued { get; set; }
+
     private sealed class Item
     {
         public string Id { get; set; } = "";
@@ -84,8 +93,9 @@ public sealed class RunQueueService : BackgroundService
         public DateTimeOffset? EndedAt { get; set; }
         public string? Result { get; set; }
         public string? Version { get; set; }
-        // run：排进来的；rinse：队列自己加的冲洗管路
+        // run：排进来的；rinse：队列自己加的冲洗管路；doe：轮到时跑这个 DOE 的下一次
         public string Kind { get; set; } = "run";
+        public string? DoeId { get; set; }
     }
 
     private sealed class Data
@@ -128,7 +138,7 @@ public sealed class RunQueueService : BackgroundService
     {
         var e = est.TryGetValue(i.ArchiveId ?? i.ProjectId, out var x) ? x : ((double Avg, int N)?)null;
         return new QueueItemDto(i.Id, i.ProjectId, i.ProjectName, i.Note, i.AddedBy, i.AddedAt, i.Status, i.RunId, i.StartedAt, i.EndedAt, i.Result,
-            e?.Avg, e?.N ?? 0, i.Version, i.Kind);
+            e?.Avg, e?.N ?? 0, i.Version, i.Kind, i.DoeId);
     }
 
     // ================= 人做的（接口记审计） =================
@@ -160,6 +170,39 @@ public sealed class RunQueueService : BackgroundService
             }
             Save();
         }
+        Changed?.Invoke(this, EventArgs.Empty);
+        return added.Select(i => ToDto(i, _estimates)).ToList();
+    }
+
+    /// <summary>从 DOE 加几次：轮到时跑它的下一次（参数轮到时才定，按那时候已有的结果）。</summary>
+    public IReadOnlyList<QueueItemDto> AddDoe(string doeId, string? note, int count, string by)
+    {
+        if (count is < 1 or > 20) throw FlowRuntimeException.BadRequest("一次加 1–20 次");
+        var doe = DoeLookup?.Invoke(doeId) ?? throw FlowRuntimeException.NotFound("没有这个 DOE");
+        note = string.IsNullOrWhiteSpace(note) ? null : note.Trim();
+        if (note?.Length > 200) throw FlowRuntimeException.BadRequest("备注太长了（最多 200 字）");
+        string? archiveId = null;
+        try
+        {
+            if (_projects.Read(doe.ProjectId) is { } json) archiveId = ProjectArchive.Parse(json).ProjectId;
+        }
+        catch (Exception ex) when (ex is JsonException or FormatException) { }
+        var added = new List<Item>();
+        lock (_gate)
+        {
+            EnsureLoaded();
+            if (_data.Items.Count(i => Open(i.Status)) + count > _options.CurrentValue.MaxItems)
+                throw FlowRuntimeException.Conflict($"队列最多 {_options.CurrentValue.MaxItems} 个");
+            var now = _time.GetLocalNow();
+            for (var k = 0; k < count; k++)
+            {
+                var i = new Item { Id = $"q{++_data.Seq}", Kind = "doe", DoeId = doeId, ProjectId = doe.ProjectId, ProjectName = doe.Name, ArchiveId = archiveId, Note = note, AddedBy = by, AddedAt = now };
+                _data.Items.Add(i);
+                added.Add(i);
+            }
+            Save();
+        }
+        DoeQueued?.Invoke(doeId, by);
         Changed?.Invoke(this, EventArgs.Empty);
         return added.Select(i => ToDto(i, _estimates)).ToList();
     }
@@ -503,6 +546,23 @@ public sealed class RunQueueService : BackgroundService
         {
             var version = _deployer.VersionOf(i.ProjectId) ?? "草稿";
             lock (_gate) i.Version = version;
+            if (i.Kind == "doe")
+            {
+                // DOE 的下一次：DoeService 自己挑参数、部署、开始（DOE 记着是第几次）
+                if (RunDoeTrial == null || i.DoeId == null) throw FlowRuntimeException.Conflict("DOE 现在不能从队列跑");
+                lock (_gate) aborted = _abortStart;
+                if (aborted == null)
+                {
+                    var (rid, no) = await RunDoeTrial(i.DoeId, i.AddedBy, ct).ConfigureAwait(false);
+                    runId = rid;
+                    lock (_gate) i.Note = $"第 {no} 次" + (string.IsNullOrEmpty(i.Note) ? "" : $" · {i.Note}");
+                    lock (_gate) aborted = _abortStart;
+                    if (aborted != null)
+                        await _flows.StopAsync(rid, "队列刚开始它就被停止了：" + aborted).ConfigureAwait(false);
+                }
+            }
+            else
+            {
             var (deployment, _) = await _deployer.DeployAsync(i.ProjectId, draft: false, ct).ConfigureAwait(false);
             lock (_gate) aborted = _abortStart;
             if (aborted == null)
@@ -516,6 +576,7 @@ public sealed class RunQueueService : BackgroundService
                 lock (_gate) aborted = _abortStart;
                 if (aborted != null)
                     await _flows.StopAsync(run.RunId, "队列刚开始它就被停止了：" + aborted).ConfigureAwait(false);
+            }
             }
         }
         catch (OperationCanceledException) when (ct.IsCancellationRequested)

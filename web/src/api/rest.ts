@@ -294,6 +294,7 @@ export const api = {
   // 排队
   queue: () => call<RunQueueDto>("GET", "/queue"),
   queueAdd: (projectId: string, note: string | null, count: number) => call<RunQueueDto>("POST", "/queue/items", { projectId, note, count }),
+  queueAddDoe: (doeId: string, count: number, note: string | null) => call<RunQueueDto>("POST", "/queue/doe", { doeId, count, note }),
   queueRemove: (id: string) => call<RunQueueDto>("DELETE", `/queue/items/${encodeURIComponent(id)}`),
   queueOrder: (ids: string[]) => call<RunQueueDto>("POST", "/queue/order", { ids }),
   queueSettings: (body: { onError?: "pause" | "skip"; pauseAfterCurrent?: boolean; rinseProjectId?: string }) => call<RunQueueDto>("POST", "/queue/settings", body),

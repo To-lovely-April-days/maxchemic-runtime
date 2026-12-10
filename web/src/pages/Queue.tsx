@@ -1,11 +1,11 @@
 import { useCallback, useEffect, useState } from "react";
 import { api } from "../api/rest";
 import { useLive } from "../api/live";
-import type { InteractionRequestDto, MaterialDto, ProjectSummaryDto, QueueItemDto, RunQueueDto } from "../api/types";
+import type { DoeSummaryDto, InteractionRequestDto, MaterialDto, ProjectSummaryDto, QueueItemDto, RunQueueDto } from "../api/types";
 import { clock, duration, num } from "../app/format";
 import { Body, ErrLine, Foot, Head, Label, Modal, Note, Seg, TextBox } from "../app/dialog";
 import { useControl, useNow } from "../app/control";
-import { go, goFlow } from "../app/router";
+import { go, goDoe, goFlow } from "../app/router";
 import { SignDialog } from "../app/sign";
 import { css } from "../design/css";
 import { t as tt } from "../i18n";
@@ -29,7 +29,7 @@ export function Queue() {
   const [mats, setMats] = useState<MaterialDto[]>([]);
   const [asks, setAsks] = useState<InteractionRequestDto[]>([]);
   const [busy, setBusy] = useState(false);
-  const [dlg, setDlg] = useState<null | "add" | "stop">(null);
+  const [dlg, setDlg] = useState<null | "add" | "doe" | "stop">(null);
   const [drag, setDrag] = useState<string | null>(null);
   const [projects, setProjects] = useState<ProjectSummaryDto[]>([]);
   useEffect(() => { api.projects().then(setProjects, () => setProjects([])); }, []);
@@ -179,8 +179,8 @@ export function Queue() {
             <button type="button" className="link" style={css("color: var(--text); font-size: 12.5px")} disabled={!!why} title={why ? tt(why) : undefined} onClick={() => setDlg("add")}>
               <span className="ms" aria-hidden="true" style={css("font-size: 15px;")}>{why ? "lock" : "add"}</span>{tt("加流程")}
             </button>
-            <button type="button" className="link" style={css("color: var(--muted); font-size: 12.5px; margin-left: 12px")} disabled title={tt("还没做（DOE 还没做）")}>
-              <span className="ms" aria-hidden="true" style={css("font-size: 15px;")}>{"experiment"}</span>{tt("从 DOE 加几次")}
+            <button type="button" className="link" style={css("color: var(--text); font-size: 12.5px; margin-left: 12px")} disabled={!!why} title={why ? tt(why) : tt("轮到时跑这个 DOE 的下一次，参数轮到时按已有的结果定")} onClick={() => setDlg("doe")}>
+              <span className="ms" aria-hidden="true" style={css("font-size: 15px;")}>{why ? "lock" : "experiment"}</span>{tt("从 DOE 加几次")}
             </button>
             {items.some((i) => !OPEN.includes(i.status)) ? (
               <button type="button" className="link" style={css("color: var(--text); font-size: 12.5px; margin-left: 12px")} disabled={busy || !!why} title={why ? tt(why) : undefined}
@@ -210,7 +210,7 @@ export function Queue() {
           </div>
           <ErrLine text={err && q ? err : null} />
           <div style={css("font-size: 11.5px; color: var(--faint); padding-top: 10px; border-top: 1px solid var(--line-soft)")}>
-            {tt("轮到哪个就部署它最新发布的版本（没发布过的跑草稿），开始的人记成「队列」。时间按这个项目以前做完的几次平均算，没跑完过的估不了。排进来前查设备冲突和原料够不够、DOE 自动填参数：还没做。")}
+            {tt("轮到哪个就部署它最新发布的版本（没发布过的跑草稿），开始的人记成「队列」。时间按这个项目以前做完的几次平均算，没跑完过的估不了。排进来前查设备冲突和原料够不够：还没做。")}
           </div>
         </section>
         <section className="card" style={css("width: 400px; flex: none; display: flex; flex-direction: column; min-height: 0; overflow: auto")}>
@@ -292,6 +292,7 @@ export function Queue() {
         </section>
       </div>
       {dlg === "add" ? <AddDialog onClose={() => setDlg(null)} onDone={(x) => { setQ(x); setDlg(null); }} /> : null}
+      {dlg === "doe" ? <AddDoeDialog onClose={() => setDlg(null)} onDone={(x) => { setQ(x); setDlg(null); }} /> : null}
       {dlg === "stop" ? (
         <SignDialog icon="stop_circle" title="停止队列" danger action="停止队列和正在跑的流程"
           sub={running ? tt(`正在跑：${running.projectName}`) : tt("队列停下，不接下一个")}
@@ -344,8 +345,11 @@ function Row({ i, n, plan, now, progress, canEdit, dragging, onDragStart, onDrop
   const ended = !OPEN.includes(i.status);
   const bad = i.status === "Failed" || i.status === "Stopped";
   const at = (ms: number) => clock(new Date(ms).toISOString());
-  const icon = active ? "play_arrow" : i.status === "Done" ? "check" : bad ? (i.status === "Stopped" ? "stop" : "error") : "schema";
-  const sub = [i.version ?? (waiting ? "轮到时部署最新发布的版本" : null), `${i.addedBy} 排的`, i.note].filter(Boolean).join(" · ");
+  const doe = i.kind === "doe";
+  const icon = active ? "play_arrow" : i.status === "Done" ? "check" : bad ? (i.status === "Stopped" ? "stop" : "error") : doe ? "experiment" : "schema";
+  const sub = doe
+    ? ["DOE", waiting ? "参数轮到时按已有的结果定" : null, `${i.addedBy} 排的`, i.note].filter(Boolean).join(" · ")
+    : [i.version ?? (waiting ? "轮到时部署最新发布的版本" : null), `${i.addedBy} 排的`, i.note].filter(Boolean).join(" · ");
   return (
     <div draggable={waiting && canEdit} onDragStart={onDragStart} onDragEnd={onDragEnd}
       onDragOver={(e) => { if (waiting) e.preventDefault(); }} onDrop={(e) => { e.preventDefault(); onDrop(); }}
@@ -364,7 +368,7 @@ function Row({ i, n, plan, now, progress, canEdit, dragging, onDragStart, onDrop
       </span>
       <div style={css("min-width: 0")}>
         <div style={css("font-size: 14px; font-weight: 600")}>
-          <button type="button" className="link" style={css("color: var(--text); font-weight: 600")} onClick={() => goFlow(i.projectId)}>{i.projectName}</button>
+          <button type="button" className="link" style={css("color: var(--text); font-weight: 600")} onClick={() => (doe && i.doeId ? goDoe(i.doeId) : goFlow(i.projectId))}>{i.projectName}</button>
         </div>
         <div style={css("font-size: 12px; color: var(--muted)")}>{tt(sub)}</div>
         {i.status === "Starting" ? <div style={css("font-size: 12px; color: var(--text-2); margin-top: 3px")}>{tt("在部署…")}</div> : null}
@@ -464,3 +468,67 @@ function AddDialog({ onClose, onDone }: { onClose: () => void; onDone: (q: RunQu
   );
 }
 
+
+/**
+ * 从 DOE 加几次（画板 Helm-Queue「DOE 第二轮 第 5 次 · 参数等第 4 次结果出来再算」）：轮到时跑这个 DOE 的下一次——
+ * 排着的那组，或者模型按那时候已有的结果给的下一组。DOE 自己要停着（草稿或暂停）；草稿的第一次轮到时先把铺点排好。
+ */
+function AddDoeDialog({ onClose, onDone }: { onClose: () => void; onDone: (q: RunQueueDto) => void }) {
+  const [does, setDoes] = useState<DoeSummaryDto[] | null>(null);
+  const [id, setId] = useState("");
+  const [count, setCount] = useState("2");
+  const [note, setNote] = useState("");
+  const [err, setErr] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  useEffect(() => {
+    api.doeList().then((l) => {
+      const open = l.filter((d) => d.status === "Draft" || d.status === "Paused" || d.status === "Running");
+      setDoes(open);
+      setId((x) => x || open.find((d) => d.status !== "Running")?.id || "");
+    }, (e: Error) => setErr(e.message));
+  }, []);
+  const n = Number(count);
+  const nBad = !(Number.isInteger(n) && n >= 1 && n <= 20);
+  const sel = does?.find((d) => d.id === id) ?? null;
+  const left = sel ? Math.max(0, sel.maxTrials - sel.doneCount) : null;
+  const submit = async () => {
+    setBusy(true);
+    setErr(null);
+    try { onDone(await api.queueAddDoe(id, n, note.trim() || null)); }
+    catch (e) { setErr((e as Error).message); }
+    finally { setBusy(false); }
+  };
+  return (
+    <Modal label="从 DOE 加几次" width={560} onClose={onClose}>
+      <Head icon="experiment" title="从 DOE 往队列里加几次" sub={tt("排在最后；轮到时跑这个 DOE 的下一次，参数那时候按已有的结果定")} onClose={onClose} />
+      <Body>
+        <Label text="哪个 DOE" first note="在自己跑的要先在 DOE 页暂停" />
+        <select value={id} onChange={(e) => setId(e.target.value)} aria-label={tt("哪个 DOE")}
+          style={css("width: 100%; height: 38px; border-radius: 10px; border: 1px solid var(--edge); background: #fff; padding: 0 8px")}>
+          {does == null ? <option value="">{tt("在读…")}</option> : null}
+          {does?.length === 0 ? <option value="">{tt("没有还没结束的 DOE")}</option> : null}
+          {does?.map((d) => (
+            <option key={d.id} value={d.id} disabled={d.status === "Running"}>
+              {tt(`${d.name} · ${d.status === "Draft" ? "草稿" : d.status === "Paused" ? "暂停着" : "在自己跑（先暂停）"} · 做了 ${d.doneCount} / ${d.maxTrials} 次`)}
+            </option>
+          ))}
+        </select>
+        {sel?.status === "Draft" ? <div className="muted" style={css("font-size: 11.5px; margin-top: 4px")}>{tt(`草稿：第一次轮到时先把铺点排好（${sel.projectName}）`)}</div> : null}
+        <Label text="加几次" note="1–20，一次一个排进去" />
+        <Seg value={["1", "2", "3", "5"].includes(count) ? count : ""} onPick={setCount} options={[{ id: "1", label: "1 次" }, { id: "2", label: "2 次" }, { id: "3", label: "3 次" }, { id: "5", label: "5 次" }]} />
+        <div style={css("margin-top: 8px; width: 140px")}><TextBox value={count} onChange={setCount} label="加几次" mono height={36} bad={nBad} /></div>
+        {left != null && !nBad && n > left ? <div style={css("font-size: 12px; color: #BA7517; margin-top: 4px")}>{tt(`这个 DOE 最多还能做 ${left} 次：做满了以后排着的就跑不了（按「出问题时」停下队列或跳过）`)}</div> : null}
+        <Label text="备注" note="选填，显示在队列里" />
+        <TextBox value={note} onChange={setNote} label="备注" placeholder="比如：夜里跑" />
+        <ErrLine text={err} />
+      </Body>
+      <Note>{tt("排进来就当「接着做」：过了的停止时间清掉、「连着几次没变好」从现在重新数。DOE 自己的「该停了」（做满、到点、连着几次没变好、提高不到）照样算：到了就不跑，按「出问题时」停下队列或跳过，DOE 页写为什么。结果照样在 DOE 页填。")}</Note>
+      <Foot>
+        <button type="button" className="btn line" onClick={onClose}>{tt("不加了")}</button>
+        <button type="button" className="btn primary" style={css("background: var(--text)")} disabled={busy || !id || nBad || sel?.status === "Running"} onClick={() => void submit()}>
+          <span className="ms" aria-hidden="true" style={css("font-size: 18px;")}>{"add"}</span>{tt(nBad ? "加进队列" : `加 ${n} 次进队列`)}
+        </button>
+      </Foot>
+    </Modal>
+  );
+}

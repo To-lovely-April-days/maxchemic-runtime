@@ -343,7 +343,9 @@ export type QueueItemDto = {
   runId: string | null; startedAt: string | null; endedAt: string | null; result: string | null;
   estimateSeconds: number | null; estimateFrom: number; version: string | null;
   /** run：排进来的；rinse：换下一个之前队列自己加的冲洗管路 */
-  kind?: "run" | "rinse";
+  kind?: "run" | "rinse" | "doe";
+  /** kind = doe：轮到时跑这个 DOE 的下一次 */
+  doeId?: string | null;
 };
 export type RunQueueDto = {
   items: QueueItemDto[]; on: boolean; pauseAfterCurrent: boolean; onError: "pause" | "skip";

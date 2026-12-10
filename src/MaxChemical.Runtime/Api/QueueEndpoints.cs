@@ -27,6 +27,15 @@ public static class QueueEndpoints
             return q.Get();
         }));
 
+        api.MapPost("/doe", (AddQueueDoeRequest body, HttpContext http, RunQueueService q) => Guard(() =>
+        {
+            Need(http, Permissions.RunOperate);
+            var added = q.AddDoe(body.DoeId ?? "", body.Note, body.Count, Who(http));
+            http.Target($"DOE「{added.FirstOrDefault()?.ProjectName}」");
+            http.Change($"从 DOE 加了 {added.Count} 次");
+            return q.Get();
+        }));
+
         api.MapDelete("/items/{id}", (string id, HttpContext http, RunQueueService q) => Guard(() =>
         {
             Need(http, Permissions.RunOperate);

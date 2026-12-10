@@ -74,6 +74,10 @@ public sealed class DoeService : BackgroundService
         _logger = logger;
         // 有 DOE 在跑时队列不接下一个（两个都去部署会打架）
         _queue.BusyElsewhere = () => RunningName() is { } n ? $"DOE「{n}」在跑，它停下以后才接下一个" : null;
+        // 队列里「从 DOE 加几次」：轮到时由队列来跑这个 DOE 的下一次
+        _queue.DoeLookup = id => { lock (_gate) { EnsureLoaded(); return _all.TryGetValue(id, out var d) ? (d.Name, d.ProjectId) : null; } };
+        _queue.DoeQueued = QueuedBy;
+        _queue.RunDoeTrial = RunNextForQueueAsync;
     }
 
     public event EventHandler? Changed;
@@ -337,6 +341,7 @@ public sealed class DoeService : BackgroundService
             EnsureLoaded();
             d = Find(id);
             if (d.Status is "Running") throw FlowRuntimeException.Conflict("在跑的 DOE 先停下再删");
+            if (d.Trials.Any(t => t.Status is "Starting" or "Running")) throw FlowRuntimeException.Conflict("有一次还在跑（队列在跑它）：等它跑完再删");
             var path = PathOf(id);
             try
             {
@@ -391,6 +396,109 @@ public sealed class DoeService : BackgroundService
         Changed?.Invoke(this, EventArgs.Empty);
         _ = Task.Run(() => TickAsync(CancellationToken.None));
         return d;
+    }
+
+    /// <summary>
+    /// 队列轮到「从 DOE 加的一次」：跑这个 DOE 的下一次（排着的那组，没有就按现在已有的结果让模型给一组）。
+    /// DOE 自己不跑（要在草稿或暂停着；草稿的先把铺点排好），跑的这段时间 DOE 写「交给队列」。
+    /// 做满了、到点了、连着几次没变好这些「该停了」照样算：不跑，告诉队列为什么。
+    /// </summary>
+    /// <summary>
+    /// 有人把这个 DOE 排进了队列：当成「接着做」——过了的「到某个时间就停」清掉、「连着几次没变好」从现在重新数、「这次做完就暂停」去掉，
+    /// 写明交给队列。在自己跑的、已经结束的不动（轮到时队列会说为什么）。
+    /// </summary>
+    private void QueuedBy(string id, string by)
+    {
+        lock (_gate)
+        {
+            EnsureLoaded();
+            if (!_all.TryGetValue(id, out var d) || d.Status is not ("Draft" or "Paused")) return;
+            var now = _time.GetLocalNow();
+            d = d with
+            {
+                StopAt = d.StopAt is { } at && now >= at ? null : d.StopAt,
+                NoImproveSince = d.Trials.Select(t => t.No).DefaultIfEmpty(0).Max(),
+                PauseAfterCurrent = false,
+                Held = d.Status == "Paused" ? $"交给队列跑（{by} 排的）；要自己接着做点「接着做」" : d.Held,
+                Changes = d.Status == "Paused" ? d.Changes.Append(new DoeChangeDto(now, by, "交给队列跑", "排进了队列", NextNo(d))).ToList() : d.Changes,
+            };
+            Commit(d);
+        }
+        _alarms.ReturnSystem(AlarmKey);
+        Changed?.Invoke(this, EventArgs.Empty);
+    }
+
+    public async Task<(string RunId, int No)> RunNextForQueueAsync(string id, string by, CancellationToken ct)
+    {
+        // 上一次刚跑完、DOE 还没记下来（运行结束的通知和队列几乎同时到）：先记下来，最多等 5 s
+        for (var k = 0; k < 50; k++)
+        {
+            bool pending;
+            lock (_gate)
+            {
+                EnsureLoaded();
+                pending = _all.TryGetValue(id, out var cur) && cur.Trials.Any(t => t.Status == "Running" && t.RunId != null && (_flows.GetRun(t.RunId) is not { } r || Ended(r.State)));
+            }
+            if (!pending) break;
+            await TickAsync(ct).ConfigureAwait(false);
+            await Task.Delay(100, ct).ConfigureAwait(false);
+        }
+        DoeDto d;
+        DoeTrialDto next;
+        lock (_gate)
+        {
+            EnsureLoaded();
+            d = _all.TryGetValue(id, out var found) ? found : throw FlowRuntimeException.Conflict("这个 DOE 被删了");
+            if (d.Status is "Running") throw FlowRuntimeException.Conflict($"DOE「{d.Name}」在自己跑：要交给队列就先在 DOE 页暂停它");
+            if (d.Status is "Done" or "Stopped") throw FlowRuntimeException.Conflict($"DOE「{d.Name}」已经结束了");
+            if (d.Trials.Any(t => t.Status is "Starting" or "Running")) throw FlowRuntimeException.Conflict($"DOE「{d.Name}」有一次还在跑");
+            var now = _time.GetLocalNow();
+            if (d.Status == "Draft")
+            {
+                var trials = d.Trials.ToList();
+                var no = trials.Count == 0 ? 0 : trials.Max(t => t.No);
+                var prior = trials.Count(t => t.Source == "prior");
+                foreach (var p in DoeModel.LatinHypercube(d.Variables, d.Constraints, Math.Max(0, d.InitialCount - prior), Seed(d)))
+                    trials.Add(NewTrial(++no, "init", p, null, null));
+                d = d with { Status = "Paused", StartedAt = d.StartedAt ?? now, Trials = trials, Held = "交给队列跑" };
+                AuditSys(d, "DOE 开始（交给队列）", by);
+                Commit(d);
+            }
+            if (StopReason(d) is { } h)
+            {
+                if (h.Done)
+                {
+                    d = d with { Status = "Done", Held = h.Text, EndedAt = now, Trials = d.Trials.Select(t => t.Status == "Planned" ? t with { Status = "Skipped", Problem = h.Text } : t).ToList() };
+                    Commit(d);
+                    AuditSys(d, "DOE 做完了", h.Text);
+                }
+                else Commit(d with { Held = h.Text });
+                throw FlowRuntimeException.Conflict($"DOE「{d.Name}」{h.Text}");
+            }
+            var planned = d.Trials.FirstOrDefault(t => t.Status == "Planned");
+            if (planned == null)
+            {
+                var sug = DoeModel.Suggest(d, Seed(d)) ?? throw FlowRuntimeException.Conflict($"DOE「{d.Name}」挑不出新的一组了：能试的组合都试过了，或者限制太紧");
+                // 「提高不到」和 DOE 自己跑时一样算（排进队列以后至少再跑完一次才看）
+                var sinceQueued = d.NoImproveSince == 0 || d.Trials.Any(t => t.No > d.NoImproveSince && t.Status is "Done" or "AwaitResult" or "Failed");
+                if (d.StopBelowGain is { } g && sug.Gain is { } gain && gain < g && sinceQueued)
+                {
+                    var text = $"模型预计再做也提高不到 {DoeModel.Fmt(g, 2)}（下一组预计多 {DoeModel.Fmt(gain, 2)}），停下来问人";
+                    Commit(d with { Held = text });
+                    throw FlowRuntimeException.Conflict($"DOE「{d.Name}」{text}");
+                }
+                planned = NewTrial(sug.Suggestion.No, sug.Suggestion.Source, sug.Suggestion.Params, sug.Suggestion.PredMean, sug.Suggestion.PredStd);
+                d = d with { Trials = d.Trials.Append(planned).ToList() };
+            }
+            next = planned with { Status = "Starting", StartedAt = now };
+            d = Replace(d with { Held = $"交给队列跑（{by} 排的）" }, next);
+            Commit(d);
+        }
+        Changed?.Invoke(this, EventArgs.Empty);
+        // 开始了就用开始时拿到的运行编号（跑得很快的，回来时可能已经跑完、记成等结果了）
+        var (runId, error) = await StartTrialAsync(d, next, ct, byQueue: true).ConfigureAwait(false);
+        if (runId != null) return (runId, next.No);
+        throw FlowRuntimeException.Conflict($"DOE「{d.Name}」第 {next.No} 次没开始：{(error == "stopped" ? "DOE 停了" : error)}");
     }
 
     private static DoeTrialDto NewTrial(int no, string source, IReadOnlyDictionary<string, double> p, double? mean, double? std) =>
@@ -721,7 +829,7 @@ public sealed class DoeService : BackgroundService
         {
             EnsureLoaded();
             d = Find(id);
-            if (d.Status == "Running" && d.Trials.Any(t => t.Status is "Starting" or "Running")) throw FlowRuntimeException.Conflict("这一次还在跑：等它跑完（或者先停止 DOE）");
+            if (d.Trials.Any(t => t.Status is "Starting" or "Running")) throw FlowRuntimeException.Conflict("这一次还在跑：等它跑完（或者先停止 DOE）");
             var vars = Authoritative(d with { Variables = r.Variables ?? d.Variables }).Variables.ToList();
             // 固定的变量：要是这个项目里真有的数、在设备上下限里
             var fixedIn = r.Fixed ?? d.Fixed ?? new Dictionary<string, double>();
@@ -1232,7 +1340,7 @@ public sealed class DoeService : BackgroundService
         }
     }
 
-    private async Task StartTrialAsync(DoeDto d, DoeTrialDto t, CancellationToken ct)
+    private async Task<(string? RunId, string? Error)> StartTrialAsync(DoeDto d, DoeTrialDto t, CancellationToken ct, bool byQueue = false)
     {
         string? error = null;
         string? runId = null;
@@ -1243,7 +1351,7 @@ public sealed class DoeService : BackgroundService
                 await _deployer.DeployAsync(d.ProjectId, draft: false, ct).ConfigureAwait(false);
             // 部署的这段时间里 DOE 被停了：不开始
             lock (_gate)
-                if (!_all.TryGetValue(d.Id, out var now) || now.Status != "Running") throw new OperationCanceledException("DOE 停了");
+                if (!_all.TryGetValue(d.Id, out var now) || (byQueue ? now.Status is "Done" or "Stopped" : now.Status != "Running")) throw new OperationCanceledException("DOE 停了");
             var overrides = d.Variables.ToDictionary(v => v.Key, v => DoeModel.Fmt(t.Params.TryGetValue(v.Key, out var x) ? x : v.Current, v.Decimals));
             foreach (var (k, x) in d.Fixed ?? new Dictionary<string, double>()) overrides.TryAdd(k, DoeModel.Fmt(x, 4).TrimEnd('0').TrimEnd('.'));
             var run = await _flows.StartAsync(new StartRunRequest(ParameterOverrides: overrides), ct).ConfigureAwait(false);
@@ -1270,21 +1378,23 @@ public sealed class DoeService : BackgroundService
         }
         lock (_gate)
         {
-            if (!_all.TryGetValue(d.Id, out var cur) || cur.Trials.FirstOrDefault(x => x.No == t.No) is not { Status: "Starting" } st) return;
+            if (!_all.TryGetValue(d.Id, out var cur) || cur.Trials.FirstOrDefault(x => x.No == t.No) is not { Status: "Starting" } st) return (runId, error);
             if (error == "stopped")
             {
                 CommitOrKeep(Replace(cur, st with { Status = "Skipped", Problem = "部署时 DOE 停了，没开始" }));
-                return;
+                return (null, error);
             }
             var nt = error == null ? st with { Status = "Running", RunId = runId } : st with { Status = "Failed", Counted = false, EndedAt = _time.GetLocalNow(), Problem = "没开始：" + error };
             cur = Replace(cur, nt);
             // 部署 / 开始不了：停下来问人，不一直试（DOE 这期间被停了的不改状态）
-            if (error != null && cur.Status == "Running") cur = cur with { Status = "Paused", Held = $"第 {t.No} 次没开始：{error}" };
+            if (error != null && (cur.Status == "Running" || byQueue)) cur = cur with { Status = cur.Status == "Running" ? "Paused" : cur.Status, Held = $"第 {t.No} 次没开始：{error}" };
             CommitOrKeep(cur);
             AuditSys(cur, error == null ? $"DOE 第 {t.No} 次开始" : $"DOE 第 {t.No} 次没开始", error ?? string.Join(" · ", cur.Variables.Select(v => $"{v.Label} {DoeModel.Fmt(t.Params.GetValueOrDefault(v.Key, v.Current), v.Decimals)}")));
         }
-        if (error != null) _alarms.RaiseSystem(AlarmKey, AlarmPriority.Warning, "DOE 停下来了", $"第 {t.No} 次没开始：{error}", "看 DOE 页");
+        // 队列开始的：队列自己会报（不另报 DOE 的）
+        if (error != null && !byQueue) _alarms.RaiseSystem(AlarmKey, AlarmPriority.Warning, "DOE 停下来了", $"第 {t.No} 次没开始：{error}", "看 DOE 页");
         Changed?.Invoke(this, EventArgs.Empty);
+        return (runId, error);
     }
 
     private string? ArchiveIdOf(string projectId)
