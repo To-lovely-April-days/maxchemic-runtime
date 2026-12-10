@@ -32,13 +32,15 @@ public static class Permissions
     public const string InterlockBypass = "safety.interlock.bypass";
     public const string InterlockReset = "safety.interlock.reset";
     public const string FlowPublish = "design.publish";
+    public const string MaterialEdit = "material.edit";
+    public const string MaterialRefill = "material.refill";
 
     public sealed record Rule(string Key, string Group, string Action, UserRole MinRole, string Where, bool Sign, bool Reason, string Refusal);
 
     /// <summary>权限表。Refusal 是角色不够时给人看的话。</summary>
     public static readonly IReadOnlyList<Rule> Rules = new Rule[]
     {
-        new(RunOperate, "运行", "开始、暂停、接着跑", UserRole.Operator, "control", false, false, "只能看的账号不能开始、暂停流程"),
+        new(RunOperate, "运行", "开始、暂停、接着跑，排队（加、删、换顺序、开始队列）", UserRole.Operator, "control", false, false, "只能看的账号不能开始、暂停流程"),
         new(RunStop, "运行", "停止整个流程", UserRole.Operator, "control", true, true, "只能看的账号不能停止流程（急停不受限制）"),
         new(Respond, "运行", "回复等待和确认（跳过等待、确认继续……）", UserRole.Operator, "control", false, false, "只能看的账号不能回复流程的等待和确认"),
         new(Deploy, "运行", "部署项目（把项目装到 Runtime 上准备运行）", UserRole.Operator, "control", false, false, "只能看的账号不能部署项目"),
@@ -47,6 +49,8 @@ public static class Permissions
         new(ProjectEdit, "设计", "改工艺画布、改流程（新建、保存、删除项目）", UserRole.Engineer, "field", false, false, "改项目要工艺员或管理员"),
         new(FlowSubmit, "设计", "提交流程审核（要签名「我执行」）", UserRole.Engineer, "field", true, false, "提交审核要工艺员或管理员"),
         new(FlowPublish, "设计", "审核别人提交的流程：批准发布或退回（要签名，不能审核自己提交的）", UserRole.Admin, "any", true, false, "批准发布要管理员"),
+        new(MaterialEdit, "原料", "登记、改、删原料", UserRole.Engineer, "any", false, false, "登记和改原料要工艺员或管理员"),
+        new(MaterialRefill, "原料", "补料、改余量", UserRole.Operator, "any", false, false, "只能看的账号不能补料"),
         new(DeviceOperate, "设备", "调试、手动发命令、连接 / 断开设备", UserRole.Operator, "control", false, false, "只能看的账号不能操作设备"),
         new(AlarmAck, "报警", "确认报警", UserRole.Operator, "control", false, false, "只能看的账号不能确认报警"),
         new(AlarmShelve, "报警", "屏蔽报警、取消屏蔽", UserRole.Engineer, "control", false, false, "屏蔽报警要工艺员或管理员"),

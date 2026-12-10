@@ -19,6 +19,8 @@ import { ProcessCanvas } from "./pages/ProcessCanvas";
 import { FlowRun } from "./pages/FlowRun";
 import { FlowDesigner } from "./pages/FlowDesigner";
 import { Alarms } from "./pages/Alarms";
+import { Queue } from "./pages/Queue";
+import { Materials } from "./pages/Materials";
 import { AlarmBell } from "./app/AlarmBell";
 import { ControlCard } from "./app/ControlCard";
 import { useRuntimeLost } from "./api/live";
@@ -66,7 +68,7 @@ export default function App() {
         </div>
       ) : null}
       {route === "projects" ? <Projects /> : route === "canvas" ? <ProcessCanvas /> : route === "flow" ? <FlowDesigner /> : route === "alarms" ? <Alarms />
-        : route === "users" ? <Users /> : route === "audit" ? <Audit /> : route === "history" ? <History /> : route === "data" ? <Data /> : route === "settings" ? <Settings /> : route === "flowdiff" ? <FlowDiff /> : route === "interlocks" ? <Interlocks /> : <FlowRun />}
+        : route === "users" ? <Users /> : route === "audit" ? <Audit /> : route === "history" ? <History /> : route === "data" ? <Data /> : route === "settings" ? <Settings /> : route === "flowdiff" ? <FlowDiff /> : route === "interlocks" ? <Interlocks /> : route === "queue" ? <Queue /> : route === "materials" ? <Materials /> : <FlowRun />}
       <AlarmBell route={route} />
       <ControlCard route={route} />
       {lock ? <LockScreen lock={lock} /> : null}

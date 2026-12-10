@@ -345,6 +345,22 @@ public static class ApiGate
                         _ => R(Permissions.InterlockEdit, WriteKind.Edit, "改联锁"),
                     };
                 return R(Permissions.InterlockEdit, WriteKind.Edit, delete ? "删联锁" : "改联锁");
+            case "queue":
+                if (p == "queue/stop") return R(Permissions.RunStop, WriteKind.Scoped, "停止队列和正在跑的流程", ControlScope.Stop);
+                return R(Permissions.RunOperate, WriteKind.Operate, p switch
+                {
+                    "queue/items" => "往队列里加流程",
+                    "queue/order" => "换队列顺序",
+                    "queue/start" => "开始队列",
+                    "queue/hold" => "停下队列",
+                    "queue/settings" => "改队列设置",
+                    "queue/clear" => "清掉做完的",
+                    _ when delete => "从队列里拿掉",
+                    _ => "排队",
+                });
+            case "materials":
+                if (parts.Length == 3 && parts[2] == "refill") return R(Permissions.MaterialRefill, WriteKind.None, "补料");
+                return R(Permissions.MaterialEdit, WriteKind.None, delete ? "删原料" : "登记 / 改原料");
             case "settings":
                 // 只能在现场工作站改（比如把自动锁屏改成不锁，不能远程改）
                 return R(Permissions.SystemSettings, WriteKind.Edit, "改设置");

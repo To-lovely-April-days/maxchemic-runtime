@@ -70,43 +70,14 @@ public static class ProjectEndpoints
         // 部署这个项目：按存档重新部署设备、编译流程（和 POST /deployment 一样，只是存档从项目文件夹里取）
         // 发布过的项目部署最新发布的版本（草稿里的改动发布以后才会跑）；没发布过的部署草稿
         // draft=true：试跑草稿（流程设计器的「跑一遍」）。只有 Runtime 在模拟模式时允许：实际设备上只跑发布过的版本
-        api.MapPost("/projects/{id}/deploy", async (string id, bool? draft, HttpContext http, ProjectStore store, FlowReviewStore reviews, FlowRuntime flows,
-            Microsoft.Extensions.Options.IOptionsMonitor<MaxChemical.Runtime.Core.Devices.DeviceHostOptions> devices, CancellationToken ct) =>
+        api.MapPost("/projects/{id}/deploy", async (string id, bool? draft, HttpContext http, ProjectDeployer deployer, CancellationToken ct) =>
         {
             http.Target(id);
-            if (store.Read(id) is not { } json) return Problem(404, $"没有项目「{id}」");
-            string? label = null;
             try
             {
-                var latest = reviews.Latest(id);
-                if (draft == true && latest != null)
-                {
-                    if (!devices.CurrentValue.Simulation)
-                        return Problem(409, $"这台 Runtime 连的是实际设备，只能跑发布过的版本（现在是 v{latest.Value.Version}）；草稿要发布以后才能跑");
-                }
-                else if (latest is { } l)
-                {
-                    json = l.Json;
-                    label = $"v{l.Version}";
-                }
-            }
-            catch (FlowRuntimeException ex)
-            {
-                return Problem(ex.Status, ex.Message);
-            }
-            http.Change(label != null ? $"部署发布的 {label}" : draft == true ? "部署草稿（模拟试跑）" : "部署草稿（还没发布过）");
-            ProjectArchive archive;
-            try
-            {
-                archive = ProjectArchive.Parse(json);
-            }
-            catch (Exception ex) when (ex is JsonException or FormatException)
-            {
-                return Problem(400, "存档读不了：" + ex.Message);
-            }
-            try
-            {
-                return Results.Ok(await flows.DeployAsync(archive, loadDevices: true, ct, json, label));
+                var (d, change) = await deployer.DeployAsync(id, draft == true, ct);
+                http.Change(change);
+                return Results.Ok(d);
             }
             catch (FlowRuntimeException ex)
             {

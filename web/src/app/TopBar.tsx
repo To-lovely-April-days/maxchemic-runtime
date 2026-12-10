@@ -9,7 +9,7 @@ import { TERMINAL } from "../api/types";
 type Item = { label: string; icon: string; route?: Route; match?: Route[] };
 const ITEMS: Item[] = [
   { label: "工艺设计", icon: "account_tree", route: "projects", match: ["projects", "canvas", "interlocks"] },
-  { label: "流程设计", icon: "schema", route: "flow", match: ["flow", "run", "flowdiff"] },
+  { label: "流程设计", icon: "schema", route: "flow", match: ["flow", "run", "flowdiff", "queue", "materials"] },
   { label: "DOE", icon: "experiment" },
   { label: "3D 实验室", icon: "view_in_ar" },
   { label: "历史实验", icon: "history", route: "history", match: ["history"] },

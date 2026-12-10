@@ -81,7 +81,7 @@ function keyOf(scope?: ControlScope): string {
 
 /** 权限 Key 要的是什么样的控制权（和 Runtime 的 ApiGate.Classify 对应） */
 const EDIT_KEYS: string[] = [P.ProjectEdit, P.AlarmRules];
-const ANY_KEYS: string[] = [P.ControlAsk, P.ControlAnswer, P.AuditRead, P.UserManage];
+const ANY_KEYS: string[] = [P.ControlAsk, P.ControlAnswer, P.AuditRead, P.UserManage, P.MaterialEdit, P.MaterialRefill];
 
 export function useControl(): Control {
   const who = useMe();

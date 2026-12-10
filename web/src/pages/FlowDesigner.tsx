@@ -18,6 +18,7 @@ import { ListView } from "./designer/ListView";
 import { Overview, Panel, type Change } from "./designer/Panel";
 import { DesignerStyle } from "./designer/ui";
 import { Lock, useControl } from "../app/control";
+import { FlowTabs } from "./queue/FlowTabs";
 
 /**
  * 流程设计器（#/flow/<项目 ID>，画板 Helm-Flow / Helm-FlowList，右边按步骤类型用 Helm-DvFlow / GnWait / LgWait / LgIf / LgRepeat / LgPar / GnVar）。
@@ -119,7 +120,7 @@ function Designer({ id }: { id: string }) {
   const [actionError, setActionError] = useState<string | null>(null);
   const [deployProblems, setDeployProblems] = useState<DeploymentDto | null>(null);
   const [showDiags, setShowDiags] = useState(false);
-  const [leaving, setLeaving] = useState<null | "projects" | "canvas">(null);
+  const [leaving, setLeaving] = useState<null | "projects" | "canvas" | "queue" | "materials">(null);
   const savedThisSession = useRef(false);
   const run = useLive((s) => s.run);
   const liveDevices = useLive((s) => s.devices);
@@ -310,7 +311,7 @@ function Designer({ id }: { id: string }) {
     }
   };
 
-  const saveAndGo = async (to: "projects" | "canvas") => {
+  const saveAndGo = async (to: "projects" | "canvas" | "queue" | "materials") => {
     setBusy(to === "canvas" ? "back" : "save");
     const ok = !dirty || (await doSave());
     setBusy(null);
@@ -478,6 +479,8 @@ function Designer({ id }: { id: string }) {
         <button type="button" className="round line" title={tt("返回我的项目")} aria-label={tt("返回")} onClick={() => (dirty ? setLeaving("projects") : go("projects"))}>
           <span className="ms" aria-hidden="true" style={css("font-size: 20px;")}>{"arrow_back"}</span>
         </button>
+        <FlowTabs on="flow" onPick={(t) => { if (t !== "flow") { if (dirty) setLeaving(t); else go(t); } }} />
+        <span style={css("width: 1px; height: 28px; background: var(--line); flex: none")}></span>
         <div style={css("min-width: 0")}>
           <div className="muted" style={css("font-size: 11px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis")}>{`流程设计 / ${projectName}`}</div>
           <div style={css("font-size: 20px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis")}>{flowName}</div>

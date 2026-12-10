@@ -70,6 +70,15 @@ public static class DeviceHostServiceCollectionExtensions
         services.Configure<Projects.ProjectOptions>(configuration.GetSection(Projects.ProjectOptions.Section));
         services.AddSingleton<Projects.ProjectStore>();
         services.AddSingleton<Projects.FlowReviewStore>();
+        services.AddSingleton<Projects.ProjectDeployer>();
+
+        // 排队、原料（画板 Helm-Queue / Helm-Materials）
+        services.Configure<Queue.RunQueueOptions>(configuration.GetSection(Queue.RunQueueOptions.Section));
+        services.AddSingleton<Queue.RunQueueService>();
+        services.AddHostedService(sp => sp.GetRequiredService<Queue.RunQueueService>());
+        services.Configure<Materials.MaterialOptions>(configuration.GetSection(Materials.MaterialOptions.Section));
+        services.AddSingleton<Materials.MaterialService>();
+        services.AddHostedService(sp => sp.GetRequiredService<Materials.MaterialService>());
 
         // 账号、登录、签名和审计记录（架构 4.10）
         services.Configure<Audit.AuditOptions>(configuration.GetSection(Audit.AuditOptions.Section));

@@ -6,6 +6,7 @@ import type {
   DataViewDto, DataExportRequest, SystemSettingsDto, SystemSettingsRequest, StorageDto, BackupDto, DriversDto, AboutDto,
   ProjectReviewDto, FlowReviewDto, FlowVersionDto, FlowDiffDto,
   InterlocksDto, InterlockRuleDto, InterlockBypassDto,
+  MaterialsDto, MaterialDto, MaterialLogDto, RefillMaterialRequest, RunQueueDto,
 } from "./types";
 
 /**
@@ -221,6 +222,22 @@ export const api = {
   unbypassInterlock: (n: number, reason: string, signature: SignatureRequest) => call<InterlocksDto>("POST", `/interlocks/${n}/unbypass`, { reason, signature }),
   resetInterlock: (n: number, checked: string[], note: string | null, signature: SignatureRequest) => call<InterlocksDto>("POST", `/interlocks/${n}/reset`, { checked, note, signature }),
   testInterlock: (rule: InterlockRuleDto, value: number | null, disconnected: boolean) => call<{ wouldTrip: boolean; text: string }>("POST", "/interlocks/test", { rule, value, disconnected }),
+  // 原料
+  materials: () => call<MaterialsDto>("GET", "/materials"),
+  saveMaterial: (material: MaterialDto) => call<MaterialDto>("POST", "/materials", { material }),
+  deleteMaterial: (id: string) => call<MaterialDto>("DELETE", `/materials/${encodeURIComponent(id)}`),
+  refillMaterial: (id: string, body: RefillMaterialRequest) => call<MaterialDto>("POST", `/materials/${encodeURIComponent(id)}/refill`, body),
+  materialLog: (id: string) => call<MaterialLogDto[]>("GET", `/materials/${encodeURIComponent(id)}/log`),
+  // 排队
+  queue: () => call<RunQueueDto>("GET", "/queue"),
+  queueAdd: (projectId: string, note: string | null, count: number) => call<RunQueueDto>("POST", "/queue/items", { projectId, note, count }),
+  queueRemove: (id: string) => call<RunQueueDto>("DELETE", `/queue/items/${encodeURIComponent(id)}`),
+  queueOrder: (ids: string[]) => call<RunQueueDto>("POST", "/queue/order", { ids }),
+  queueSettings: (body: { onError?: "pause" | "skip"; pauseAfterCurrent?: boolean }) => call<RunQueueDto>("POST", "/queue/settings", body),
+  queueClear: () => call<RunQueueDto>("POST", "/queue/clear"),
+  queueStart: () => call<RunQueueDto>("POST", "/queue/start"),
+  queueHold: () => call<RunQueueDto>("POST", "/queue/hold"),
+  queueStop: (reason: string, signature: SignatureRequest) => call<RunQueueDto>("POST", "/queue/stop", { reason, signature }),
   /** 流程审核：版本和在审核中的那次、提交（签名）、撤回、退回（签名）、回复、批准发布（签名）、放弃草稿的改动、版本对比 */
   projectReview: (id: string) => call<ProjectReviewDto>("GET", `/projects/${encodeURIComponent(id)}/review`),
   submitReview: (id: string, body: { reasons: Record<string, string>; reviewerId: string | null; signature: SignatureRequest }) =>

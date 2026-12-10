@@ -283,3 +283,36 @@ export type InterlockStateDto = {
   tripValue: number | null; done: string | null; results: SafeStateResultDto[]; bypass: InterlockBypassDto | null; value: number | null; now: string | null; lastReset: string | null;
 };
 export type InterlocksDto = { rules: InterlockRuleDto[]; states: InterlockStateDto[]; version: number; updatedBy: string | null; updatedAt: string | null };
+
+// ---- 原料和试剂（画板 Helm-Materials / Helm-MatNew） ----
+
+export type MaterialKind = "solution" | "pure" | "gas" | "solid";
+/** flow 按泵流量扣 · reading 直接用读数（天平、压力表）· manual 补料时手填 */
+export type MaterialTrack = "flow" | "reading" | "manual";
+
+export type MaterialDto = {
+  id: string; name: string; kind: MaterialKind; conc: number | null; concUnit: string | null; solvent: string | null;
+  deviceId: string | null; where: string | null; container: string | null;
+  amount: number; capacity: number | null; unit: string; lowAt: number | null;
+  track: MaterialTrack; tag: string | null; batch: string | null; preparedBy: string | null; expiry: string | null; hazards: string[];
+  updatedBy?: string | null; updatedAt?: string | null; amountAt?: string | null; trackProblem?: string | null;
+};
+export type MaterialsDto = { items: MaterialDto[]; now: string };
+export type MaterialLogDto = {
+  at: string; materialId: string; kind: "refill" | "set" | "used" | "create" | "delete"; amount: number | null; before: number | null; after: number | null;
+  batch: string | null; by: string | null; runId: string | null; note: string | null;
+};
+export type RefillMaterialRequest = { added: number | null; setTo: number | null; newBatch: boolean; batch: string | null; expiry: string | null; note: string | null };
+
+// ---- 排队（画板 Helm-Queue） ----
+
+export type QueueItemStatus = "Waiting" | "Starting" | "Running" | "Done" | "Failed" | "Stopped";
+export type QueueItemDto = {
+  id: string; projectId: string; projectName: string; note: string | null; addedBy: string; addedAt: string; status: QueueItemStatus;
+  runId: string | null; startedAt: string | null; endedAt: string | null; result: string | null;
+  estimateSeconds: number | null; estimateFrom: number; version: string | null;
+};
+export type RunQueueDto = {
+  items: QueueItemDto[]; on: boolean; pauseAfterCurrent: boolean; onError: "pause" | "skip";
+  held: string | null; heldAt: string | null; waiting: string | null; now: string;
+};

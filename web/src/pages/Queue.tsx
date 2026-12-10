@@ -1,0 +1,401 @@
+import { useCallback, useEffect, useState } from "react";
+import { api } from "../api/rest";
+import { useLive } from "../api/live";
+import type { InteractionRequestDto, MaterialDto, ProjectSummaryDto, QueueItemDto, RunQueueDto } from "../api/types";
+import { clock, duration, num } from "../app/format";
+import { Body, ErrLine, Foot, Head, Label, Modal, Note, Seg, TextBox } from "../app/dialog";
+import { useControl, useNow } from "../app/control";
+import { go, goFlow } from "../app/router";
+import { SignDialog } from "../app/sign";
+import { css } from "../design/css";
+import { t as tt } from "../i18n";
+import { FlowTabs } from "./queue/FlowTabs";
+
+/**
+ * 排队（#/queue，画板 Helm-Queue）：一个做完 Runtime 自动部署、开始下一个。
+ * 左边是队列（拖 ⋮⋮ 换顺序），右边是出问题时怎么办、原料、通知。
+ * 时间按这个项目以前做完的几次平均算；没跑完过的不估。冲洗管路、原料够不够、DOE 自动填参数、通知都还没做，照实写。
+ */
+
+const OPEN = ["Waiting", "Starting", "Running"];
+
+export function Queue() {
+  const control = useControl();
+  const live = useLive((s) => s.run);
+  const now = useNow(1000);
+  const [q, setQ] = useState<RunQueueDto | null>(null);
+  const [err, setErr] = useState<string | null>(null);
+  const [mats, setMats] = useState<MaterialDto[]>([]);
+  const [asks, setAsks] = useState<InteractionRequestDto[]>([]);
+  const [busy, setBusy] = useState(false);
+  const [dlg, setDlg] = useState<null | "add" | "stop">(null);
+  const [drag, setDrag] = useState<string | null>(null);
+
+  const load = useCallback(() => {
+    api.queue().then((x) => { setQ(x); setErr(null); }, (e: Error) => setErr(e.message));
+    api.materials().then((x) => setMats(x.items), () => setMats([]));
+    api.pendingInteractions().then(setAsks, () => setAsks([]));
+  }, []);
+  useEffect(() => {
+    load();
+    const t = setInterval(load, 2000);
+    return () => clearInterval(t);
+  }, [load]);
+
+  const why = control.why();
+  const whyStop = control.why("Stop");
+  const act = async (f: () => Promise<RunQueueDto>) => {
+    setBusy(true);
+    try {
+      setQ(await f());
+      setErr(null);
+    } catch (e) {
+      setErr((e as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const items = q?.items ?? [];
+  const open = items.filter((i) => OPEN.includes(i.status));
+  const running = items.find((i) => i.status === "Running" || i.status === "Starting") ?? null;
+  const runningIdx = running ? open.indexOf(running) + 1 : 0;
+
+  // 估时间：在跑的按开始时间 + 平均时长，后面的接着往后排；有一个没估的，后面的都不估
+  const plan = new Map<string, { from: number; to: number } | null>();
+  let cursor: number | null = now;
+  for (const i of open) {
+    if (i.status === "Running" || i.status === "Starting") {
+      const start = i.startedAt ? Date.parse(i.startedAt) : now;
+      cursor = i.estimateSeconds != null ? Math.max(now, start + i.estimateSeconds * 1000) : null;
+      plan.set(i.id, i.estimateSeconds != null ? { from: start, to: start + i.estimateSeconds * 1000 } : null);
+    } else if (cursor != null && i.estimateSeconds != null) {
+      plan.set(i.id, { from: cursor, to: cursor + i.estimateSeconds * 1000 });
+      cursor += i.estimateSeconds * 1000;
+    } else {
+      plan.set(i.id, null);
+      cursor = null;
+    }
+  }
+  const allDone = open.length && cursor != null ? cursor : null;
+  const lowMats = mats.filter((m) => m.lowAt != null && m.amount < m.lowAt);
+  const ask = running?.runId ? asks.find((a) => a.runId === running.runId) : undefined;
+  const needPerson = q?.held ?? (ask ? `流程在等人：${ask.title}` : null) ?? q?.waiting ?? (lowMats.length ? `补${lowMats.map((m) => m.name).join("、")}` : null);
+
+  const dropOn = (target: string) => {
+    if (!drag || drag === target) return;
+    const waiting = items.filter((i) => i.status === "Waiting").map((i) => i.id);
+    const from = waiting.indexOf(drag);
+    const to = waiting.indexOf(target);
+    if (from < 0 || to < 0) return;
+    waiting.splice(to, 0, waiting.splice(from, 1)[0]);
+    setDrag(null);
+    void act(() => api.queueOrder(waiting));
+  };
+
+  return (
+    <main className="page" style={css("flex: 1 1 auto; min-height: 0; position: relative")}>
+      <section className="card" style={css("display: flex; align-items: center; gap: 16px; flex: none")}>
+        <FlowTabs on="queue" />
+        <span style={css("width: 1px; height: 28px; background: var(--line)")}></span>
+        <div style={css("min-width: 0")}>
+          <div className="muted" style={css("font-size: 11px")}>{tt("流程设计 / 排队")}</div>
+          <div style={css("display: flex; align-items: baseline; gap: 10px")}>
+            <span style={css("font-size: 20px; font-weight: 600")}>{tt("队列")}</span>
+            {running ? <span style={css("font-size: 13px; color: #1D9E75; font-weight: 600")}>{tt(`在跑第 ${runningIdx} / ${open.length} 个`)}</span> : null}
+            <span className="muted" style={css("font-size: 12px")}>{tt(q ? (q.on ? "· 队列开着，一个做完接下一个" : open.length ? "· 队列停着" : "· 队列是空的") : "")}</span>
+          </div>
+        </div>
+        <span style={css("flex: 1")}></span>
+        <div style={css("font-size: 12px; line-height: 1.75; margin-right: 8px; max-width: 360px")}>
+          <div style={css("display: flex; align-items: center; gap: 6px")}>
+            <span className="ms line" aria-hidden="true" style={css("font-size: 16px; color: var(--muted);")}>{"flag"}</span>
+            <span className="muted">{tt("全部做完约")}</span>
+            <b className="mono">{allDone != null ? clock(new Date(allDone).toISOString()) : "—"}</b>
+          </div>
+          <div style={css("display: flex; align-items: center; gap: 6px; min-width: 0")}>
+            <span className="ms line" aria-hidden="true" style={css("font-size: 16px; color: var(--muted);")}>{"person"}</span>
+            <span className="muted" style={css("flex: none")}>{tt("要人的地方")}</span>
+            {ask ? (
+              <button type="button" className="link" style={css("font-weight: 600; color: #BA7517; white-space: nowrap; overflow: hidden; text-overflow: ellipsis")} title={tt("去运行页回复")} onClick={() => go("run")}>{tt(needPerson!)}</button>
+            ) : (
+              <b style={css("white-space: nowrap; overflow: hidden; text-overflow: ellipsis")} title={needPerson ?? undefined}>{needPerson ? tt(needPerson) : tt("没有")}</b>
+            )}
+          </div>
+        </div>
+        <span style={css("width: 1px; height: 28px; background: var(--line); margin: 0 2px")}></span>
+        {q?.on ? (
+          <>
+            <button type="button" className="orig" disabled={busy || !!why} title={why ? tt(why) : undefined}
+              onClick={() => void act(() => api.queueSettings({ pauseAfterCurrent: !q.pauseAfterCurrent }))}>
+              <span className="od" style={css(q.pauseAfterCurrent ? "background: var(--text)" : "background: var(--amber)")}>
+                <span className="ms" aria-hidden="true" style={css("font-size: 15px; color: #fff;")}>{q.pauseAfterCurrent ? "undo" : "pause"}</span>
+              </span>
+              {tt(q.pauseAfterCurrent ? "做完接着下一个" : "这个做完就暂停队列")}
+            </button>
+            <button type="button" className="orig" disabled={busy || !!why} title={why ? tt(why) : tt("不接下一个；正在跑的照跑")} onClick={() => void act(() => api.queueHold())}>
+              <span className="od" style={css("background: var(--slate)")}>
+                <span className="ms" aria-hidden="true" style={css("font-size: 15px; color: #fff;")}>{"pause_circle"}</span>
+              </span>
+              {tt("停下队列")}
+            </button>
+          </>
+        ) : (
+          <button type="button" className="orig" disabled={busy || !!why || !items.some((i) => i.status === "Waiting")}
+            title={why ? tt(why) : !items.some((i) => i.status === "Waiting") ? tt("队列里没有等着的") : undefined} onClick={() => void act(() => api.queueStart())}>
+            <span className="od" style={css("background: var(--green)")}>
+              <span className="ms" aria-hidden="true" style={css("font-size: 15px; color: #fff;")}>{"play_arrow"}</span>
+            </span>
+            {tt("开始队列")}
+          </button>
+        )}
+        <button type="button" className="orig" disabled={busy || !!whyStop || (!q?.on && !running)} title={whyStop ? tt(whyStop) : tt("停下队列，正在跑的流程也停止（要签名）")} onClick={() => setDlg("stop")}>
+          <span className="od" style={css("background: var(--red)")}>
+            <span className="ms" aria-hidden="true" style={css("font-size: 15px; color: #fff;")}>{"stop"}</span>
+          </span>
+          {tt("停止")}
+        </button>
+      </section>
+      <div className="row" style={css("flex: 1 1 auto; min-height: 0; align-items: stretch")}>
+        <section className="card" style={css("flex: 1; min-width: 0; display: flex; flex-direction: column; min-height: 0")}>
+          <div style={css("display: flex; align-items: center; gap: 12px; margin-bottom: 8px")}>
+            <h3 style={css("margin: 0")}>{tt("队列")}</h3>
+            <span className="muted" style={css("font-size: 12px")}>{tt(`${open.length} 个 · 一个做完自动接下一个 · 拖 ⋮⋮ 换顺序`)}</span>
+            <span style={css("flex: 1")}></span>
+            <button type="button" className="link" style={css("color: var(--text); font-size: 12.5px")} disabled={!!why} title={why ? tt(why) : undefined} onClick={() => setDlg("add")}>
+              <span className="ms" aria-hidden="true" style={css("font-size: 15px;")}>{why ? "lock" : "add"}</span>{tt("加流程")}
+            </button>
+            <button type="button" className="link" style={css("color: var(--muted); font-size: 12.5px; margin-left: 12px")} disabled title={tt("还没做（DOE 还没做）")}>
+              <span className="ms" aria-hidden="true" style={css("font-size: 15px;")}>{"experiment"}</span>{tt("从 DOE 加几次")}
+            </button>
+            {items.some((i) => !OPEN.includes(i.status)) ? (
+              <button type="button" className="link" style={css("color: var(--text); font-size: 12.5px; margin-left: 12px")} disabled={busy || !!why} title={why ? tt(why) : undefined}
+                onClick={() => void act(() => api.queueClear())}>
+                <span className="ms" aria-hidden="true" style={css("font-size: 15px;")}>{"clear_all"}</span>{tt("清掉做完的")}
+              </button>
+            ) : null}
+          </div>
+          <div style={css("flex: 1; min-height: 0; overflow: auto")}>
+            {!q ? <div className="muted" style={css("padding: 20px 0")}>{err ? tt("读不到队列：") + err : tt("在读…")}</div> : null}
+            {q && !items.length ? (
+              <div className="muted" style={css("padding: 24px 12px; font-size: 13px")}>{tt("队列是空的。点「加流程」把要跑的项目排进来，再点「开始队列」。")}</div>
+            ) : null}
+            {items.map((i, k) => (
+              <Row key={i.id} i={i} n={k + 1} plan={plan.get(i.id) ?? null} now={now}
+                progress={live && i.runId === live.runId && live.totalNodes > 0 ? live.completedNodes / live.totalNodes : null}
+                canEdit={!why && !busy} dragging={drag === i.id}
+                onDragStart={() => setDrag(i.id)} onDrop={() => dropOn(i.id)} onDragEnd={() => setDrag(null)}
+                onRemove={() => void act(() => api.queueRemove(i.id))} />
+            ))}
+          </div>
+          <ErrLine text={err && q ? err : null} />
+          <div style={css("font-size: 11.5px; color: var(--faint); padding-top: 10px; border-top: 1px solid var(--line-soft)")}>
+            {tt("轮到哪个就部署它最新发布的版本（没发布过的跑草稿），开始的人记成「队列」。时间按这个项目以前做完的几次平均算，没跑完过的估不了。换下一个之前冲洗管路、排进来前查设备冲突和原料够不够、DOE 自动填参数：还没做。")}
+          </div>
+        </section>
+        <section className="card" style={css("width: 400px; flex: none; display: flex; flex-direction: column; min-height: 0; overflow: auto")}>
+          <div style={css("display: flex; align-items: center; gap: 10px")}>
+            <h3 style={css("margin: 0")}>{tt("没人看着的时候")}</h3>
+            <span style={css("flex: 1")}></span>
+            <label className="mode" style={css("font-size: 12.5px; opacity: .45")} title={tt("还没做")}>
+              <span className="msw" aria-hidden="true"><span></span></span>
+              {tt("无人值守")}
+            </label>
+          </div>
+          <div style={css("font-size: 12px; color: var(--text-2); margin: 10px 0 4px")}>{tt("出问题时")}</div>
+          {([
+            ["pause", "停下队列，等人来看", "出错的那个停在那里，报一条警告；部署不上、流程出错都算"],
+            ["skip", "跳过这一个，接着下一个", "只适合互相不影响的流程；人点了停止的照样停下队列"],
+          ] as const).map(([id, title, sub]) => {
+            const on = q?.onError === id;
+            return (
+              <button key={id} type="button" disabled={!q || busy || !!why} title={why ? tt(why) : undefined}
+                onClick={() => { if (!on) void act(() => api.queueSettings({ onError: id })); }}
+                style={css(`display: flex; gap: 10px; padding: 8px 10px; border-radius: 10px; text-align: left; width: 100%; ${on ? "background: #F2F3F6;" : ""}`)}>
+                <span style={css(`width: 18px; height: 18px; border-radius: 50%; flex: none; margin-top: 1px; box-shadow: ${on ? "inset 0 0 0 5.5px var(--text)" : "inset 0 0 0 1.5px #BFC4CC"}`)}></span>
+                <span>
+                  <span style={css(`display: block; font-size: 13px; font-weight: ${on ? 600 : 500}`)}>{tt(title)}</span>
+                  <span style={css("display: block; font-size: 11.5px; color: var(--muted)")}>{tt(sub)}</span>
+                </span>
+              </button>
+            );
+          })}
+          <div style={css("font-size: 12px; color: var(--text-2); margin: 12px 0 2px")}>{tt("除了每个流程自己的，夜里再加")}</div>
+          <div className="muted" style={css("font-size: 12px; padding: 7px 0; border-bottom: 1px solid var(--line-soft)")}>{tt("冷水机断了走关机流程、原料低于多少做完就停、报警没人确认再打电话：还没做")}</div>
+          <div style={css("display: flex; align-items: baseline; gap: 8px; margin: 12px 0 2px")}>
+            <span style={css("font-size: 12px; color: var(--text-2)")}>{tt("原料")}</span>
+            <span style={css("flex: 1")}></span>
+            <button type="button" className="link" style={css("font-size: 12px; color: var(--text)")} onClick={() => go("materials")}>{tt("去原料页")}</button>
+          </div>
+          {!mats.length ? <div className="muted" style={css("font-size: 12px; padding: 7px 0")}>{tt("还没登记原料")}</div> : null}
+          {mats.map((m) => {
+            const low = m.lowAt != null && m.amount < m.lowAt;
+            const pct = m.capacity ? Math.max(0, Math.min(100, (m.amount / m.capacity) * 100)) : null;
+            return (
+              <div key={m.id} style={css("padding: 7px 0; border-bottom: 1px solid var(--line-soft); font-size: 12.5px")}>
+                <div style={css("display: flex; align-items: baseline; gap: 8px")}>
+                  <span style={css("min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap")}>{m.name}</span>
+                  <span style={css("flex: 1")}></span>
+                  <span className="mono">{tt("剩")} <b>{num(m.amount, m.amount < 10 ? 2 : 0)}</b>{m.capacity != null ? ` / ${num(m.capacity)}` : ""} {m.unit}</span>
+                  <span style={{ ...css("font-weight: 600; width: 64px; text-align: right"), color: low ? "#BA7517" : "var(--muted)" }}>{tt(low ? "快没了" : m.lowAt != null ? "没到提醒线" : "—")}</span>
+                </div>
+                {pct != null ? (
+                  <div style={css("height: 4px; border-radius: 2px; background: #EEF0F3; margin-top: 5px; position: relative")}>
+                    <span style={{ ...css("position: absolute; left: 0; top: 0; bottom: 0; border-radius: 2px"), width: `${pct}%`, background: low ? "#BA7517" : "#16181D" }}></span>
+                  </div>
+                ) : null}
+              </div>
+            );
+          })}
+          <div className="muted" style={css("font-size: 11.5px; margin-top: 6px")}>{tt("流程里没写每次要用多少原料，算不出够不够跑完整个队列；这里只按提醒线看。")}</div>
+          <div style={css("font-size: 12px; color: var(--text-2); margin: 12px 0 2px")}>{tt("通知谁")}</div>
+          <div className="muted" style={css("font-size: 12px; padding: 7px 0; border-bottom: 1px solid var(--line-soft)")}>{tt("还没做：出问题时只在报警中心报一条，不会打电话、发消息")}</div>
+          <span style={css("flex: 1")}></span>
+          {q?.held || q?.waiting ? (
+            <div style={css("display: flex; align-items: center; gap: 8px; padding-top: 10px; margin-top: 10px; border-top: 1px solid var(--line-soft); font-size: 12px; color: #BA7517")}>
+              {tt(q.held ? `队列停着：${q.held}` : q.waiting!)}
+            </div>
+          ) : null}
+        </section>
+      </div>
+      {dlg === "add" ? <AddDialog onClose={() => setDlg(null)} onDone={(x) => { setQ(x); setDlg(null); }} /> : null}
+      {dlg === "stop" ? (
+        <SignDialog icon="stop_circle" title="停止队列" danger action="停止队列和正在跑的流程"
+          sub={running ? tt(`正在跑：${running.projectName}`) : tt("队列停下，不接下一个")}
+          warn={running ? tt("正在跑的流程会马上停止，设备进入停止时的状态；后面的不会再开始。") : undefined}
+          reasonLabel="为什么停" reasonRequired reasonPlaceholder="比如：B 液不够了，今天先不跑了" confirm="签名并停止" cancel="不停"
+          onSign={(sig, reason) => api.queueStop(reason, sig).then(setQ)} onClose={() => setDlg(null)} />
+      ) : null}
+    </main>
+  );
+}
+
+function Row({ i, n, plan, now, progress, canEdit, dragging, onDragStart, onDrop, onDragEnd, onRemove }: {
+  i: QueueItemDto; n: number; plan: { from: number; to: number } | null; now: number; progress: number | null;
+  canEdit: boolean; dragging: boolean; onDragStart: () => void; onDrop: () => void; onDragEnd: () => void; onRemove: () => void;
+}) {
+  const active = i.status === "Running" || i.status === "Starting";
+  const waiting = i.status === "Waiting";
+  const ended = !OPEN.includes(i.status);
+  const bad = i.status === "Failed" || i.status === "Stopped";
+  const at = (ms: number) => clock(new Date(ms).toISOString());
+  const icon = active ? "play_arrow" : i.status === "Done" ? "check" : bad ? (i.status === "Stopped" ? "stop" : "error") : "schema";
+  const sub = [i.version ?? (waiting ? "轮到时部署最新发布的版本" : null), `${i.addedBy} 排的`, i.note].filter(Boolean).join(" · ");
+  return (
+    <div draggable={waiting && canEdit} onDragStart={onDragStart} onDragEnd={onDragEnd}
+      onDragOver={(e) => { if (waiting) e.preventDefault(); }} onDrop={(e) => { e.preventDefault(); onDrop(); }}
+      style={{
+        ...css("display: grid; grid-template-columns: 24px 20px 36px minmax(0, 1fr) 170px 28px; gap: 12px; align-items: center; padding: 12px 12px; border-radius: 12px;"),
+        background: active ? "#F2F3F6" : undefined, opacity: dragging ? 0.5 : ended ? 0.75 : 1,
+      }}>
+      <span className="mono" style={css("font-size: 12px; color: var(--muted)")}>{n}</span>
+      <span style={{ ...css("display: inline-flex; color: #C9CDD3"), cursor: waiting && canEdit ? "grab" : undefined }}>
+        {waiting ? <span className="ms" aria-hidden="true" style={css("font-size: 16px;")}>{"drag_indicator"}</span> : null}
+      </span>
+      <span style={css(active
+        ? "width: 36px; height: 36px; border-radius: 50%; background: var(--text); box-shadow: 0 0 0 5px rgba(29,158,117,.18); display: inline-flex; align-items: center; justify-content: center; flex: none"
+        : "width: 36px; height: 36px; border-radius: 50%; background: #fff; box-shadow: inset 0 0 0 1.5px #DADDE3; display: inline-flex; align-items: center; justify-content: center; flex: none")}>
+        <span className="ms" aria-hidden="true" style={{ ...css("font-size: 18px;"), color: active ? "#fff" : i.status === "Done" ? "#087A45" : bad ? "#C42626" : "#16181D" }}>{icon}</span>
+      </span>
+      <div style={css("min-width: 0")}>
+        <div style={css("font-size: 14px; font-weight: 600")}>
+          <button type="button" className="link" style={css("color: var(--text); font-weight: 600")} onClick={() => goFlow(i.projectId)}>{i.projectName}</button>
+        </div>
+        <div style={css("font-size: 12px; color: var(--muted)")}>{tt(sub)}</div>
+        {i.status === "Starting" ? <div style={css("font-size: 12px; color: var(--text-2); margin-top: 3px")}>{tt("在部署…")}</div> : null}
+        {ended && i.result ? <div style={{ ...css("font-size: 12px; margin-top: 3px"), color: bad ? "#C42626" : "var(--text-2)" }}>{tt(i.result)}</div> : null}
+        {i.status === "Running" && progress != null ? (
+          <div style={css("display: flex; align-items: center; gap: 8px; margin-top: 6px")}>
+            <span style={css("flex: 1; height: 4px; border-radius: 2px; background: #EEF0F3; position: relative")}>
+              <span style={{ ...css("position: absolute; left: 0; top: 0; bottom: 0; background: #1D9E75; border-radius: 2px"), width: `${Math.round(progress * 100)}%` }}></span>
+            </span>
+            <span className="mono" style={css("font-size: 11.5px; color: #1D9E75")}>{`${Math.round(progress * 100)}%`}</span>
+          </div>
+        ) : null}
+      </div>
+      <div style={css("text-align: right; font-size: 12.5px")}>
+        {ended ? (
+          <>
+            <b className="mono">{i.startedAt ? `${clock(i.startedAt)} – ${clock(i.endedAt)}` : clock(i.endedAt)}</b>
+            {i.startedAt && i.endedAt ? <div style={css("font-size: 11px; color: var(--muted)")}>{tt(`用了 ${duration(Date.parse(i.endedAt) - Date.parse(i.startedAt))}`)}</div> : null}
+          </>
+        ) : active ? (
+          <>
+            <b className="mono">{i.startedAt ? (plan ? `${clock(i.startedAt)} – ${at(plan.to)}` : tt(`${clock(i.startedAt)} 开始`)) : "—"}</b>
+            <div style={css("font-size: 11px; color: var(--muted)")}>
+              {tt(plan ? (plan.to > now ? `还要约 ${duration(plan.to - now)}` : "比以前慢了") : "没跑完过，估不了")}
+            </div>
+          </>
+        ) : plan ? (
+          <>
+            <b className="mono">{tt(`约 ${at(plan.from)} – ${at(plan.to)}`)}</b>
+            <div style={css("font-size: 11px; color: var(--muted)")}>{tt(`按以前 ${i.estimateFrom} 次平均`)}</div>
+          </>
+        ) : (
+          <span className="muted" style={css("font-size: 12px")}>{tt(i.estimateSeconds == null ? "没跑完过，估不了" : "前面的估不了")}</span>
+        )}
+      </div>
+      <span>
+        {!active ? (
+          <button type="button" className="link" title={tt(canEdit ? "从队列里拿掉" : "现在不能改队列")} aria-label={tt("从队列里拿掉")} disabled={!canEdit} onClick={onRemove}
+            style={css("color: var(--muted)")}>
+            <span className="ms" aria-hidden="true" style={css("font-size: 18px;")}>{"close"}</span>
+          </button>
+        ) : null}
+      </span>
+    </div>
+  );
+}
+
+function AddDialog({ onClose, onDone }: { onClose: () => void; onDone: (q: RunQueueDto) => void }) {
+  const [projects, setProjects] = useState<ProjectSummaryDto[] | null>(null);
+  const [pid, setPid] = useState("");
+  const [count, setCount] = useState("1");
+  const [note, setNote] = useState("");
+  const [err, setErr] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  useEffect(() => {
+    api.projects().then((p) => { setProjects(p); setPid((x) => x || p[0]?.id || ""); }, (e: Error) => setErr(e.message));
+  }, []);
+  const n = Number(count);
+  const nBad = !(Number.isInteger(n) && n >= 1 && n <= 20);
+  const submit = async () => {
+    setBusy(true);
+    setErr(null);
+    try {
+      onDone(await api.queueAdd(pid, note.trim() || null, n));
+    } catch (e) {
+      setErr((e as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <Modal label="加流程" width={560} onClose={onClose}>
+      <Head icon="playlist_add" title="往队列里加流程" sub={tt("排在最后；轮到时部署这个项目最新发布的版本")} onClose={onClose} />
+      <Body>
+        <Label text="哪个项目" first />
+        <select value={pid} onChange={(e) => setPid(e.target.value)} aria-label={tt("哪个项目")}
+          style={css("width: 100%; height: 38px; border-radius: 10px; border: 1px solid var(--edge); background: #fff; padding: 0 8px")}>
+          {projects == null ? <option value="">{tt("在读…")}</option> : null}
+          {projects?.length === 0 ? <option value="">{tt("还没有项目")}</option> : null}
+          {projects?.map((p) => <option key={p.id} value={p.id}>{`${p.name}${p.flowName && p.flowName !== p.name ? ` · ${p.flowName}` : ""}`}</option>)}
+        </select>
+        <Label text="跑几次" note="1–20，一次一个排进去" />
+        <Seg value={["1", "2", "3", "5"].includes(count) ? count : ""} onPick={setCount} options={[{ id: "1", label: "1 次" }, { id: "2", label: "2 次" }, { id: "3", label: "3 次" }, { id: "5", label: "5 次" }]} />
+        <div style={css("margin-top: 8px; width: 140px")}><TextBox value={count} onChange={setCount} label="跑几次" mono height={36} bad={nBad} /></div>
+        <Label text="备注" note="选填，显示在队列里" />
+        <TextBox value={note} onChange={setNote} label="备注" placeholder="比如：换了新的一批 B 液" />
+        <ErrLine text={err} />
+      </Body>
+      <Note>{tt("排进来不会马上跑：队列开着、前面的都做完了才轮到它。")}</Note>
+      <Foot>
+        <button type="button" className="btn line" onClick={onClose}>{tt("不加了")}</button>
+        <button type="button" className="btn primary" style={css("background: var(--text)")} disabled={busy || !pid || nBad} onClick={() => void submit()}>
+          <span className="ms" aria-hidden="true" style={css("font-size: 18px;")}>{"add"}</span>{tt(nBad ? "加进队列" : `加 ${n} 个进队列`)}
+        </button>
+      </Foot>
+    </Modal>
+  );
+}
+
