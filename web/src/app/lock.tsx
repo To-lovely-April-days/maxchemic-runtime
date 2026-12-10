@@ -1,3 +1,4 @@
+import { settingsNow } from "./settings";
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { api, session } from "../api/rest";
 import { useLive, useRuntimeLost } from "../api/live";
@@ -15,7 +16,10 @@ import { go, signOut } from "./router";
  * 解锁要输登录密码（Runtime 核对，输错多次会锁一会儿）；也可以换一个人登录（退出这个人，流程照常跑）。
  */
 
-export const AUTO_LOCK_MIN = 10;
+/** 没人动多久自动锁屏（设置页「通用」里改，0 = 不锁） */
+export function autoLockMin(): number {
+  return settingsNow().autoLockMinutes;
+}
 const KEY = "mc.lock";
 type LockInfo = { at: string; auto: boolean; user: string };
 
@@ -81,7 +85,8 @@ export function useIdleLock(active: boolean) {
     const evs = ["pointerdown", "pointermove", "keydown", "wheel", "touchstart"];
     evs.forEach((e) => window.addEventListener(e, touch, { passive: true, capture: true }));
     const h = setInterval(() => {
-      if (!read() && session() && Date.now() - last.current > AUTO_LOCK_MIN * 60000) lockScreen(true);
+      const min = autoLockMin();
+      if (min > 0 && !read() && session() && Date.now() - last.current > min * 60000) lockScreen(true);
     }, 10000);
     return () => {
       evs.forEach((e) => window.removeEventListener(e, touch, { capture: true }));
@@ -201,7 +206,7 @@ export function LockScreen({ lock }: { lock: LockInfo }) {
             <div style={css("font-size: 12.5px; color: var(--muted)")}>
               {tt(`${ROLE_NAMES[me.user.role]} ·`)}{" "}
               <span className="mono">{clock(lock.at)}</span>
-              {" "}{lock.auto ? tt(`${AUTO_LOCK_MIN} min 没人动，自动锁的`) : tt("锁的")}
+              {" "}{lock.auto ? tt("没人动，自动锁的") : tt("锁的")}
             </div>
           </div>
         </div>

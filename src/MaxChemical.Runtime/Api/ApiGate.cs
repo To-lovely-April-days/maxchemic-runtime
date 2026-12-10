@@ -120,6 +120,8 @@ public static class ApiGate
                 }
                 var readKey = p.StartsWith("audit", StringComparison.Ordinal) ? Permissions.AuditRead
                     : p == "users" || p.StartsWith("users/", StringComparison.Ordinal) ? Permissions.UserManage
+                    // 数据目录、插件目录、系统版本这些只给管理员看
+                    : p.StartsWith("system/", StringComparison.Ordinal) ? Permissions.SystemSettings
                     : Permissions.View;
                 if (Permissions.Refuse(session.Role, readKey) is { } no)
                 {
@@ -317,6 +319,16 @@ public static class ApiGate
                     "notes" => R(Permissions.HistoryNote, WriteKind.None, "补实验备注"),
                     "report" => R(Permissions.View, WriteKind.None, "导出实验报告"),
                     _ => R(Permissions.HistoryNote, WriteKind.None, "实验记录操作"),
+                };
+            case "settings":
+                // 只能在现场工作站改（比如把自动锁屏改成不锁，不能远程改）
+                return R(Permissions.SystemSettings, WriteKind.Edit, "改设置");
+            case "system":
+                return p switch
+                {
+                    "system/backup" => R(Permissions.SystemSettings, WriteKind.None, "现在备份一次"),
+                    "system/diagnostics" => R(Permissions.SystemSettings, WriteKind.None, "导出诊断信息"),
+                    _ => R(Permissions.SystemSettings, WriteKind.None, "系统操作"),
                 };
             case "data":
                 return p switch

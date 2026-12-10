@@ -4,9 +4,10 @@ import { css } from "../design/css";
 import { t as tt } from "../i18n";
 import { Body, ErrLine, Foot, Head, Label, Modal, TextBox } from "./dialog";
 import { clock, when } from "./format";
-import { AUTO_LOCK_MIN, lockScreen } from "./lock";
+import { lockScreen } from "./lock";
+import { useSettings } from "./settings";
 import { P, ROLE_NAMES, can, refreshMe, useMe } from "./permissions";
-import { go, signOut } from "./router";
+import { goSettings, go, signOut } from "./router";
 
 /**
  * 顶栏右上角的头像和账号菜单（画板 Helm-UserMenu）：是谁、什么角色、在哪登录的、几点登录的；
@@ -47,6 +48,7 @@ export function UserMenuButton({ running }: { running: boolean }) {
     return () => { window.removeEventListener("mousedown", down); window.removeEventListener("keydown", key); };
   }, [open]);
 
+  const settings = useSettings();
   if (!me) {
     return (
       <span style={css("width: 36px; height: 36px; border-radius: 50%; background: var(--ind-soft); color: var(--ind-deep); display: flex; align-items: center; justify-content: center; font-weight: 600")} title={tt("未登录")}>
@@ -87,8 +89,9 @@ export function UserMenuButton({ running }: { running: boolean }) {
               <span style={css("color: var(--muted)")}>{tt("没人动自动锁屏")}</span>
               <span style={css("flex: 1")}></span>
               <span>
-                {`${AUTO_LOCK_MIN} min `}
-                <button type="button" className="link" disabled title={tt("还没做")} style={css("font-size: 12px; color: var(--muted); margin-left: 4px; opacity: .45; cursor: default")}>{tt("改")}</button>
+                {settings.autoLockMinutes > 0 ? `${settings.autoLockMinutes} min ` : tt("不锁 ")}
+                <button type="button" className="link" title={tt("在设置页「通用」里改（管理员）")} style={css("font-size: 12px; color: var(--muted); margin-left: 4px")}
+                  onClick={pick(() => goSettings("general"))}>{tt("改")}</button>
               </span>
             </div>
             {!u.signPasswordSet ? (
@@ -112,6 +115,8 @@ export function UserMenuButton({ running }: { running: boolean }) {
               {can(P.AuditRead, me) ? <Item icon="fact_check" title="审计记录" sub="谁、什么时候、在哪、做了什么" onClick={pick(() => go("audit"))} /> : null}
             </>
           ) : null}
+          {SEP}
+          <Item icon="settings" title="设置" sub="语言和时间、数据和备份、设备驱动、关于" onClick={pick(() => goSettings())} />
           {SEP}
           <Item icon="logout" title="退出登录" sub={running ? "流程在跑，退出后照常跑，回到登录页" : "回到登录页"} onClick={pick(leave)} />
         </div>

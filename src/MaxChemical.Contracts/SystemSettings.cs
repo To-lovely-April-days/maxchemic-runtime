@@ -1,0 +1,51 @@
+namespace MaxChemical.Contracts;
+
+// 设置页（画板 Helm-SetGeneral / SetNotify / SetData / SetDrivers / SetAbout）。只有管理员能改，改了都记审计。
+
+/// <summary>
+/// 存在 Runtime 上、所有终端共用的设置。
+/// StationName：这台工作站叫什么（登录页、关于、大屏上显示）；AutoLockMinutes：没人动多久自动锁屏，0 = 不锁；
+/// TimeFormat："24h" 或 "12h"。
+/// </summary>
+public sealed record SystemSettingsDto(string StationName, int AutoLockMinutes, string TimeFormat, DateTimeOffset? UpdatedAt, string? UpdatedBy);
+
+/// <summary>改设置：不给的不改。</summary>
+public sealed record SystemSettingsRequest(string? StationName = null, int? AutoLockMinutes = null, string? TimeFormat = null);
+
+/// <summary>数据和备份：数据放在哪、各占多少、硬盘还剩多少、各种数据存多久。</summary>
+public sealed record StorageDto(
+    string DataFolder,
+    string? Drive,
+    long? DriveTotalBytes,
+    long? DriveFreeBytes,
+    IReadOnlyList<StoragePartDto> Parts,
+    IReadOnlyList<RetentionDto> Retention,
+    HistoryStatusDto History,
+    IReadOnlyList<BackupDto> Backups,
+    string BackupFolder);
+
+/// <summary>一类数据占多少（Bytes 为 null 表示不在这台电脑上，比如存在 MySQL 里）。</summary>
+public sealed record StoragePartDto(string Name, string Where, long? Bytes, string? Note);
+
+/// <summary>一类数据存多久（照实际的规则写，不是能改的设置）。</summary>
+public sealed record RetentionDto(string Name, string Rule);
+
+public sealed record BackupDto(string File, long Bytes, DateTimeOffset At, IReadOnlyList<string> Contents, string? Note);
+
+public sealed record PluginLoadErrorDto(string File, string Error);
+
+/// <summary>设备驱动：插件目录、已加载的设备类型、没加载上的插件。</summary>
+public sealed record DriversDto(string PluginPath, IReadOnlyList<DeviceTypeDto> Types, IReadOnlyList<PluginLoadErrorDto> Errors);
+
+public sealed record ComponentDto(string Name, string Version, string License, string Where);
+
+/// <summary>关于：版本、运行环境、用到的开源组件。</summary>
+public sealed record AboutDto(
+    string Product,
+    string Version,
+    DateTimeOffset? BuiltAt,
+    string Runtime,
+    string Os,
+    string Station,
+    DateTimeOffset StartedAt,
+    IReadOnlyList<ComponentDto> Components);

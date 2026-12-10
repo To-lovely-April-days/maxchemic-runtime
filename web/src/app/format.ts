@@ -1,3 +1,4 @@
+import { settingsNow } from "./settings";
 import type { TagDto } from "../api/types";
 
 /** 没有值写「—」。 */
@@ -24,13 +25,24 @@ export function duration(ms: number): string {
   return m % 60 ? `${h} h ${m % 60} min` : `${h} h`;
 }
 
-/** 「14:02」 */
+/** 「14:02」；设置里选了 12 小时就是「2:02 PM」 */
 export function clock(iso: string | null | undefined, seconds = false): string {
   if (!iso) return NONE;
   const d = new Date(iso);
   if (Number.isNaN(d.getTime())) return NONE;
   const p = (x: number) => String(x).padStart(2, "0");
+  if (settingsNow().timeFormat === "12h") {
+    const h = d.getHours() % 12 || 12;
+    return `${h}:${p(d.getMinutes())}${seconds ? ":" + p(d.getSeconds()) : ""} ${d.getHours() < 12 ? "AM" : "PM"}`;
+  }
   return `${p(d.getHours())}:${p(d.getMinutes())}${seconds ? ":" + p(d.getSeconds()) : ""}`;
+}
+
+/** 「今天 14:50」「昨天 16:20」「12月8日 09:12」：哪天加几点 */
+export function whenAt(iso: string | null | undefined): string {
+  if (!iso) return NONE;
+  const w = when(iso);
+  return /^(今天|昨天)/.test(w) ? w : `${w} ${clock(iso)}`;
 }
 
 /** 「今天 14:50」「昨天 16:20」「12月8日」 */

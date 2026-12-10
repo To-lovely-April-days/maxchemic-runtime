@@ -30,6 +30,10 @@ public sealed class DevicePluginCatalog : IDisposable
     private readonly Dictionary<string, DeviceTypeEntry> _types = new(StringComparer.Ordinal);
     private CompositionContainer? _container;
     private bool _resolverAttached;
+    private readonly List<PluginLoadErrorDto> _errors = new();
+
+    /// <summary>上次加载时没加载上的插件（设置页「设备驱动」里列出来）。</summary>
+    public IReadOnlyList<PluginLoadErrorDto> LoadErrors => _errors.ToList();
 
     public DevicePluginCatalog(IOptions<DeviceHostOptions> options, ILogger<DevicePluginCatalog> logger)
     {
@@ -47,6 +51,7 @@ public sealed class DevicePluginCatalog : IDisposable
     public void Load()
     {
         _types.Clear();
+        _errors.Clear();
         _container?.Dispose();
         _container = null;
 
@@ -75,10 +80,12 @@ public sealed class DevicePluginCatalog : IDisposable
             {
                 var detail = string.Join("; ", ex.LoaderExceptions.Where(e => e != null).Select(e => e!.Message).Distinct().Take(5));
                 _logger.LogWarning("驱动插件 {File} 加载失败：类型加载失败（{Detail}）。通常是驱动的依赖没有一起放进插件目录。", file, detail);
+                _errors.Add(new PluginLoadErrorDto(file, $"类型加载失败（{detail}）。通常是驱动的依赖没有一起放进插件目录"));
             }
             catch (Exception ex)
             {
                 _logger.LogWarning("驱动插件 {File} 加载失败：{Error}", file, ex.Message);
+                _errors.Add(new PluginLoadErrorDto(file, ex.Message));
             }
         }
 
@@ -223,5 +230,6 @@ public sealed class DeviceTypeEntry
         typeof(ISafeStateCapable).IsAssignableFrom(Type),
         Template.Commands?.Select(c => c.Name).ToList() ?? new List<string>(),
         (Template as Device)?.CollectableParameters.Select(p => new CollectableParameterDto(p.Name, p.DisplayName, p.Unit)).ToList()
-            ?? new List<CollectableParameterDto>());
+            ?? new List<CollectableParameterDto>(),
+        Type.Assembly.GetName().Version?.ToString());
 }

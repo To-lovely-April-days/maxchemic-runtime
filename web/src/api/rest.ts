@@ -3,7 +3,7 @@ import type {
   AlarmDto, AlarmRuleDto, AuditPageDto, AuditQuery, AuditVerifyDto, AuthStatusDto, CreateUserRequest, LoginResponse, MeDto, OneTimePasswordDto,
   PermissionMatrixDto, SetupRequest, SignatureRequest, UpdateUserRequest, UserDto, UserRole, DeviceCommandDto, FlowValidationDto, ManualCommandResultDto, SerialPortDto, CommandParameterDto, ControlMeDto, ControlScope, ControlStateDto, ProjectSummaryDto, RuntimeStatus, StartRunRequest, TagDto, TagHistoryDto,
   AuditEntryDto, ExperimentDetailDto, ExperimentFacetsDto, ExperimentNoteDto, ExperimentPageDto, ExperimentQuery, HistoryStatusDto, NodeRecordDto, NodeStatusChangedDto, ReportDto, ReportRequest,
-  DataViewDto, DataExportRequest,
+  DataViewDto, DataExportRequest, SystemSettingsDto, SystemSettingsRequest, StorageDto, BackupDto, DriversDto, AboutDto,
 } from "./types";
 
 /**
@@ -210,6 +210,14 @@ export const api = {
     const r = await send("POST", `/experiments/${encodeURIComponent(runId)}/report`, { ...req, format: "excel" });
     return { blob: await r.blob(), fingerprint: r.headers.get("X-Report-Fingerprint") };
   },
+  /** 设置页：所有终端共用的设置（改要管理员、记审计）、数据和备份、驱动、关于 */
+  settings: () => call<SystemSettingsDto>("GET", "/settings"),
+  saveSettings: (req: SystemSettingsRequest) => call<SystemSettingsDto>("PUT", "/settings", req),
+  storage: () => call<StorageDto>("GET", "/system/storage"),
+  backupNow: () => call<BackupDto>("POST", "/system/backup"),
+  drivers: () => call<DriversDto>("GET", "/system/drivers"),
+  about: () => call<AboutDto>("GET", "/system/about"),
+  diagnostics: async () => (await send("POST", "/system/diagnostics")).blob(),
   /** 数据页：存过的字段组合（大家共用）、导出 CSV（全部的点） */
   dataViews: () => call<DataViewDto[]>("GET", "/data/views"),
   saveDataView: (name: string, fields: string[]) => call<DataViewDto>("POST", "/data/views", { name, fields }),

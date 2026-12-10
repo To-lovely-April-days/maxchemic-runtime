@@ -16,6 +16,8 @@ export type DeviceTypeDto = {
   typeName: string; name: string; category: string; manufacturer: string; assembly: string;
   supportsGateway: boolean; supportsSafeState: boolean; commands: string[];
   collectableParameters: { name: string; displayName: string; unit: string }[];
+  /** 驱动插件（程序集）的版本 */
+  assemblyVersion?: string | null;
 };
 export type CommandParameterDto = {
   name: string; label: string; kind: "number" | "boolean" | "enum" | "text"; default: string | null;
@@ -228,3 +230,18 @@ export type ReportDto = {
 /** 字段：设备读数 "{设备ID}.{参数名}"，流程变量 "var:{变量名}" */
 export type DataViewDto = { id: string; name: string; fields: string[]; by: string; at: string };
 export type DataExportRequest = { runs: string[]; fields: string[]; from?: string | null; to?: string | null };
+
+// ---- 设置页（画板 Helm-SetGeneral / SetNotify / SetData / SetDrivers / SetAbout）----
+export type SystemSettingsDto = { stationName: string; autoLockMinutes: number; timeFormat: "24h" | "12h"; updatedAt: string | null; updatedBy: string | null };
+export type SystemSettingsRequest = { stationName?: string; autoLockMinutes?: number; timeFormat?: "24h" | "12h" };
+export type StoragePartDto = { name: string; where: string; bytes: number | null; note: string | null };
+export type RetentionDto = { name: string; rule: string };
+export type BackupDto = { file: string; bytes: number; at: string; contents: string[]; note: string | null };
+export type StorageDto = {
+  dataFolder: string; drive: string | null; driveTotalBytes: number | null; driveFreeBytes: number | null;
+  parts: StoragePartDto[]; retention: RetentionDto[]; history: HistoryStatusDto; backups: BackupDto[]; backupFolder: string;
+};
+export type PluginLoadErrorDto = { file: string; error: string };
+export type DriversDto = { pluginPath: string; types: DeviceTypeDto[]; errors: PluginLoadErrorDto[] };
+export type ComponentDto = { name: string; version: string; license: string; where: string };
+export type AboutDto = { product: string; version: string; builtAt: string | null; runtime: string; os: string; station: string; startedAt: string; components: ComponentDto[] };

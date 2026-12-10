@@ -39,7 +39,9 @@ public sealed record DeviceTypeDto(
     bool SupportsGateway,
     bool SupportsSafeState,
     IReadOnlyList<string> Commands,
-    IReadOnlyList<CollectableParameterDto> CollectableParameters);
+    IReadOnlyList<CollectableParameterDto> CollectableParameters,
+    // 驱动插件（程序集）的版本
+    string? AssemblyVersion = null);
 
 public sealed record CollectableParameterDto(string Name, string DisplayName, string Unit);
 

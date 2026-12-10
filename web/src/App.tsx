@@ -6,6 +6,8 @@ import { Audit } from "./pages/Audit";
 import { History } from "./pages/History";
 import { Data } from "./pages/Data";
 import { BigScreen } from "./pages/BigScreen";
+import { Settings } from "./pages/Settings";
+import { refreshSettings, useSettings } from "./app/settings";
 import { LockScreen, useIdleLock, useLocked } from "./app/lock";
 import { useMe, refreshMe } from "./app/permissions";
 import { useEffect } from "react";
@@ -25,6 +27,8 @@ import { useRuntimeLost } from "./api/live";
  */
 export default function App() {
   const route = useRoute();
+  // 设置变了（比如时间改成 12 小时）整页重画一遍
+  useSettings();
   const lost = useRuntimeLost();
   const me = useMe();
   const lock = useLocked();
@@ -34,7 +38,8 @@ export default function App() {
   useEffect(() => {
     if (!inside) return;
     void refreshMe();
-    const h = setInterval(() => void refreshMe(), 60000);
+    void refreshSettings();
+    const h = setInterval(() => { void refreshMe(); void refreshSettings(); }, 60000);
     const focus = () => void refreshMe();
     window.addEventListener("focus", focus);
     return () => { clearInterval(h); window.removeEventListener("focus", focus); };
@@ -59,7 +64,7 @@ export default function App() {
         </div>
       ) : null}
       {route === "projects" ? <Projects /> : route === "canvas" ? <ProcessCanvas /> : route === "flow" ? <FlowDesigner /> : route === "alarms" ? <Alarms />
-        : route === "users" ? <Users /> : route === "audit" ? <Audit /> : route === "history" ? <History /> : route === "data" ? <Data /> : <FlowRun />}
+        : route === "users" ? <Users /> : route === "audit" ? <Audit /> : route === "history" ? <History /> : route === "data" ? <Data /> : route === "settings" ? <Settings /> : <FlowRun />}
       <AlarmBell route={route} />
       <ControlCard route={route} />
       {lock ? <LockScreen lock={lock} /> : null}

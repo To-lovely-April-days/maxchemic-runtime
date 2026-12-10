@@ -58,9 +58,9 @@ if (!File.Exists(Path.Combine(app.Environment.WebRootPath ?? Path.Combine(AppCon
         "<!doctype html><meta charset=\"utf-8\"><title>智能流程控制系统</title><p>Runtime 在跑。界面还没打包进来：在 web/ 下运行 <code>npm run build</code>，再重启 Runtime。</p>",
         "text/html; charset=utf-8"));
 
-app.MapGet("/api/v1/status", (RuntimeClock clock, IConfiguration cfg, IOptionsMonitor<DeviceHostOptions> devices) => new RuntimeStatus(
+app.MapGet("/api/v1/status", (RuntimeClock clock, MaxChemical.Runtime.Core.Settings.SystemSettingsStore settings, IOptionsMonitor<DeviceHostOptions> devices) => new RuntimeStatus(
     Version: typeof(Program).Assembly.GetName().Version?.ToString() ?? "0.0.0",
-    Station: cfg["Runtime:Station"] ?? "未命名工作站",
+    Station: settings.StationName,
     Simulation: devices.CurrentValue.Simulation,
     StartedAt: clock.StartedAt));
 
@@ -72,6 +72,7 @@ app.MapControlEndpoints();
 app.MapAuthEndpoints();
 app.MapHistoryEndpoints();
 app.MapDataEndpoints();
+app.MapSettingsEndpoints();
 app.MapHub<RuntimeHub>("/hubs/runtime");
 
 try

@@ -49,11 +49,24 @@ public sealed class HistoryStore
             Directory.CreateDirectory(Path.GetDirectoryName(path)!);
             _connectionString = new SqliteConnectionStringBuilder { DataSource = path, DefaultTimeout = 10 }.ToString();
             Where = "本机文件 · " + options.LocalFile;
+            LocalPath = path;
         }
     }
 
     public Dialect Kind { get; }
     public string Where { get; }
+    /// <summary>存在本机 SQLite 文件时的完整路径（存 MySQL 时是 null）。</summary>
+    public string? LocalPath { get; }
+
+    /// <summary>把本机 SQLite 库拷一份到 file（用 SQLite 自己的在线备份，写库照常，拷出来的是一致的）。只对本机文件有效。</summary>
+    public async Task BackupLocalToAsync(string file, CancellationToken ct)
+    {
+        if (Kind != Dialect.Sqlite) throw new InvalidOperationException("运行记录存在 MySQL 里，用数据库自己的备份");
+        await using var src = (SqliteConnection)await OpenAsync(ct).ConfigureAwait(false);
+        await using var dst = new SqliteConnection(new SqliteConnectionStringBuilder { DataSource = file, Pooling = false }.ToString());
+        await dst.OpenAsync(ct).ConfigureAwait(false);
+        src.BackupDatabase(dst);
+    }
 
     private async Task<DbConnection> OpenAsync(CancellationToken ct)
     {

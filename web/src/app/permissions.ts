@@ -23,6 +23,7 @@ export const P = {
   HistoryNote: "history.note",
   AuditRead: "system.audit",
   UserManage: "system.users",
+  SystemSettings: "system.settings",
 } as const;
 
 export const ROLES: UserRole[] = ["Viewer", "Operator", "Engineer", "Admin"];

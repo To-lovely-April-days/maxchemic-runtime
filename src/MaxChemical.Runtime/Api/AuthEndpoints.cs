@@ -16,8 +16,8 @@ public static class AuthEndpoints
     {
         var auth = app.MapGroup("/api/v1/auth");
 
-        auth.MapGet("/status", (HttpContext http, AccountService accounts, IConfiguration cfg) =>
-            new AuthStatusDto(accounts.NeedsSetup, ApiGate.OriginOf(http).IsField, accounts.MinPasswordLength, cfg["Runtime:Station"] ?? "未命名工作站"));
+        auth.MapGet("/status", (HttpContext http, AccountService accounts, MaxChemical.Runtime.Core.Settings.SystemSettingsStore settings) =>
+            new AuthStatusDto(accounts.NeedsSetup, ApiGate.OriginOf(http).IsField, accounts.MinPasswordLength, settings.StationName));
 
         // 第一次：一个账号都没有时，在现场工作站上建第一个管理员（建完直接登录）
         auth.MapPost("/setup", (HttpContext http, SetupRequest body, AccountService accounts) =>
