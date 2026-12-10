@@ -1,6 +1,6 @@
 # maxchemic-runtime
 
-新一代 MaxChemic：流程控制和设备管理放进一个独立运行的 Runtime（Windows 服务），界面改成 Web，DOE 的下一组建议交给 Python 服务（Ax）；排队和调度在 Runtime 里（见「调度」）。旧的 WPF 程序留在 [MaxChemic](https://github.com/To-lovely-April-days/MaxChemic) 仓库里过渡。
+新一代 MaxChemic：流程控制和设备管理放进一个独立运行的 Runtime（Windows 服务），界面改成 Web，调度编排（流程执行、排队、DOE 自动跑、定时的事）由 Runtime 自己做（见「调度」），DOE 的下一组建议交给 Python 服务（Ax）。旧的 WPF 程序留在 [MaxChemic](https://github.com/To-lovely-April-days/MaxChemic) 仓库里过渡。
 
 ## 目录
 
@@ -246,7 +246,7 @@ uvicorn app.main:app --port 5090
 
 ## 调度
 
-调度没有用第三方的调度框架，都是 Runtime 自己的（C#，.NET 的后台服务；时钟统一用 `TimeProvider`，测试里能快进）：
+Runtime 本身就是调度编排系统：流程怎么一步步做、几个实验怎么排队、DOE 怎么一次接一次跑、什么时候提醒，都是它自己做的，没有交给第三方框架（C#，.NET 的后台服务；时钟统一用 `TimeProvider`，测试里能快进）：
 
 - **流程执行**（`FlowRuntime`）：存档编译成节点树，执行器一步步做；暂停、接着跑、停止、急停；检查点，Runtime 重启以后等人选续跑还是安全停止。同一时间只跑一个流程。
 - **排队**（`RunQueueService`，存在 `State/queue.json`）：一个做完马上接下一个（运行结束的事件 + 每秒查一遍）；轮到谁部署它最新发布的版本；出问题停下或跳过；这个做完就暂停；换下一个之前冲洗管路；从 DOE 加几次；签名停止；Runtime 重启后队列先停下等人看。
