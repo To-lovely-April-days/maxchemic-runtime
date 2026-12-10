@@ -137,7 +137,17 @@ async function afterConnect() {
   try {
     const [run, interactions, alarms] = await Promise.all([api.currentRun(), api.pendingInteractions(), api.activeAlarms()]);
     set((s) => ({ run, interactions, alarms, ...(run && s.run?.runId !== run.runId ? { nodes: {}, variables: {} } : {}) }));
-    if (run) set({ variables: await api.runVariables(run.runId) });
+    if (run) {
+      // 刷新 / 重连后：每一步最近一次的状态从运行记录里取（连上以后推来的更新，以推来的为准）
+      const [variables, latest] = await Promise.all([api.runVariables(run.runId), api.runNodesLatest(run.runId).catch(() => ({}))]);
+      // 每一步留新的那个（断线前留下的可能比记录里的旧）
+      set((s) => {
+        if (s.run?.runId !== run.runId) return {};
+        const nodes = { ...s.nodes };
+        for (const [id, e] of Object.entries(latest)) if (!nodes[id] || nodes[id].at < e.at) nodes[id] = e;
+        return { variables, nodes };
+      });
+    }
   } catch { /* 心跳会告诉我们连没连上 */ }
   await refreshDevices();
   await resubscribe();

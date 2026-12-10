@@ -12,7 +12,7 @@ const ITEMS: Item[] = [
   { label: "流程设计", icon: "schema", route: "flow", match: ["flow", "run"] },
   { label: "DOE", icon: "experiment" },
   { label: "3D 实验室", icon: "view_in_ar" },
-  { label: "历史实验", icon: "history" },
+  { label: "历史实验", icon: "history", route: "history", match: ["history"] },
   { label: "数据", icon: "monitoring" },
   { label: "工具", icon: "settings" },
 ];

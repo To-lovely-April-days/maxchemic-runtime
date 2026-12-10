@@ -1,9 +1,9 @@
 import { api, session, setSession } from "../api/rest";
 import { useSyncExternalStore } from "react";
 
-/** 页面：#/login、#/projects、#/canvas、#/run、#/flow/<项目 ID>（流程设计器）、#/alarms、#/users（用户和权限）、#/audit（审计记录）。#board=名字 是设计稿对照页。 */
-export type Route = "login" | "projects" | "canvas" | "run" | "flow" | "alarms" | "users" | "audit";
-const ROUTES: Route[] = ["login", "projects", "canvas", "run", "flow", "alarms", "users", "audit"];
+/** 页面：#/login、#/projects、#/canvas、#/run、#/flow/<项目 ID>（流程设计器）、#/alarms、#/users（用户和权限）、#/audit（审计记录）、#/history/<运行编号>（历史实验）。#board=名字 是设计稿对照页。 */
+export type Route = "login" | "projects" | "canvas" | "run" | "flow" | "alarms" | "users" | "audit" | "history";
+const ROUTES: Route[] = ["login", "projects", "canvas", "run", "flow", "alarms", "users", "audit", "history"];
 
 function read(): Route {
   const h = location.hash.replace(/^#\/?/, "").split("?")[0].split("/")[0];
@@ -60,4 +60,9 @@ export function currentUser(): string | null {
 /** 退出登录：告诉 Runtime 作废这次登录，清掉凭证。 */
 export function signOut() {
   void api.logout().catch(() => setSession(null));
+}
+
+/** 去历史实验：给运行编号就直接打开那一次。 */
+export function goHistory(runId?: string | null) {
+  location.hash = "#/history" + (runId ? "/" + encodeURIComponent(runId) : "");
 }

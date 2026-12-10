@@ -190,6 +190,19 @@ public sealed class AlarmService : BackgroundService
         return clean;
     }
 
+    // ================= Runtime 自己报的 =================
+
+    /// <summary>Runtime 自己发现的问题（比如数据记录写不进数据库）：报一条，已经报着就不重复。</summary>
+    public void RaiseSystem(string key, AlarmPriority priority, string title, string rule, string? context)
+    {
+        lock (_lock)
+            if (_active.TryGetValue(key, out var a) && a.State is AlarmState.ActiveUnacked or AlarmState.ActiveAcked) return;
+        Activate(key, AlarmSource.System, priority, title, null, null, null, null, null, null, rule, _time.GetLocalNow(), context);
+    }
+
+    /// <summary>问题没了：按「恢复」处理（没确认的还要人确认才结束）。</summary>
+    public void ReturnSystem(string key) => Return(key, _time.GetLocalNow());
+
     // ================= 判断 =================
 
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)

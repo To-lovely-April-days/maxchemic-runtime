@@ -51,6 +51,12 @@ public static class DeviceHostServiceCollectionExtensions
         services.Configure<Control.ControlOptions>(configuration.GetSection(Control.ControlOptions.Section));
         services.AddSingleton<Control.ControlService>();
         services.AddHostedService(sp => sp.GetRequiredService<Control.ControlService>());
+        // 数据记录（架构 4.7）：在 FlowRuntimeHost 之前注册——先订阅（启动时的恢复也要记），关闭时后停（流程最后的状态也要写进去）
+        services.Configure<History.HistoryOptions>(configuration.GetSection(History.HistoryOptions.Section));
+        services.AddSingleton<History.HistoryWriter>();
+        services.AddHostedService(sp => sp.GetRequiredService<History.HistoryWriter>());
+        services.AddSingleton<History.HistoryRecorder>();
+        services.AddHostedService(sp => sp.GetRequiredService<History.HistoryRecorder>());
         services.AddHostedService<FlowRuntimeHost>();
 
         services.Configure<Projects.ProjectOptions>(configuration.GetSection(Projects.ProjectOptions.Section));

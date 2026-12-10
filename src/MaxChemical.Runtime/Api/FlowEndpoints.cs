@@ -72,7 +72,7 @@ public static class FlowEndpoints
             flows.GetVariables(id) is { } v ? Results.Ok(v) : Problem(404, $"没有运行 {id}"));
 
         // 开始运行。请求体可以不给（用部署时的设置）。
-        api.MapPost("/runs", async (HttpContext http, HttpRequest request, FlowRuntime flows, CancellationToken ct) =>
+        api.MapPost("/runs", async (HttpContext http, HttpRequest request, FlowRuntime flows, MaxChemical.Runtime.Core.History.HistoryRecorder history, CancellationToken ct) =>
         {
             StartRunRequest body;
             try
@@ -91,6 +91,8 @@ public static class FlowEndpoints
                 http.Target(flows.GetDeployment()?.ProjectName);
                 var run = await flows.StartAsync(body, ct);
                 http.Target($"{run.FlowName} · {run.RunId}");
+                var session = http.AuthSession();
+                history.NoteStarter(run.RunId, session?.DisplayName, session?.Where ?? ApiGate.OriginOf(http).Where);
                 return Results.Created($"/api/v1/runs/{run.RunId}", run);
             });
         });

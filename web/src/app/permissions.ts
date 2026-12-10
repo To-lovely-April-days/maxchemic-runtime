@@ -20,6 +20,7 @@ export const P = {
   AlarmAck: "alarm.ack",
   AlarmShelve: "alarm.shelve",
   AlarmRules: "alarm.rules",
+  HistoryNote: "history.note",
   AuditRead: "system.audit",
   UserManage: "system.users",
 } as const;

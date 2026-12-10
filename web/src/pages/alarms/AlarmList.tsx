@@ -70,7 +70,7 @@ export function AlarmRow({ a, tag, lost, now, selected, onSelect, onAck, onShelv
       </span>
       <div style={css("min-width: 0")}>
         <div style={css(unacked ? "font-size: 14px; font-weight: 700" : "font-size: 14px; font-weight: 600")}>{a.title}</div>
-        <div style={css("font-size: 12px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis")}>{a.deviceName ?? (a.source === "Flow" ? tt("流程") : "—")}</div>
+        <div style={css("font-size: 12px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis")}>{a.deviceName ?? (a.source === "Flow" ? tt("流程") : a.source === "System" ? tt("Runtime") : "—")}</div>
       </div>
       <ValueCell a={a} tag={tag} lost={lost} />
       <div style={css("font-size: 12.5px")}>
@@ -124,7 +124,7 @@ export function ShelvedRow({ a, now, selected, onSelect, onUnshelve, busy }: {
       </span>
       <div style={css("min-width: 0")}>
         <div style={css("font-size: 13.5px; font-weight: 600")}>{a.title}</div>
-        <div style={css("font-size: 12px; color: var(--muted)")}>{a.deviceName ?? (a.source === "Flow" ? tt("流程") : "—")}</div>
+        <div style={css("font-size: 12px; color: var(--muted)")}>{a.deviceName ?? (a.source === "Flow" ? tt("流程") : a.source === "System" ? tt("Runtime") : "—")}</div>
       </div>
       <span style={css("font-size: 12.5px; color: var(--faint)")}>{"—"}</span>
       <div style={css("font-size: 12.5px")}>

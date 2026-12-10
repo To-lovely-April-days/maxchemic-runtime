@@ -181,7 +181,7 @@ export function FlowRun() {
   const failed = looks.find(([, l]) => l === "failed");
   let stepLine: string;
   if (!r) stepLine = `共 ${total} 步 · 还没开始`;
-  else if (TERMINAL.includes(r.state) && Object.keys(ctx.nodes).length === 0) stepLine = "这次运行已经结束 · 每一步的情况要页面开着时才看得到";
+  else if (TERMINAL.includes(r.state) && Object.keys(ctx.nodes).length === 0) stepLine = "这次运行已经结束 · 运行记录里没有步骤（记录可能还没写完，或者数据库连不上）";
   else if (r.state === "Completed") stepLine = `都做完了 · 共 ${total} 步`;
   else if (failed) stepLine = `做完 ${done} 步 · 第 ${stepNo[failed[0]]} 步没做成 · 还剩 ${Math.max(0, total - done - 1)} 步`;
   else if (leaf.length) stepLine = `做完 ${done} 步 · ${paused ? "停在" : "正在"}第 ${leaf.map(([id]) => stepNo[id]).join("、")} 步 · 还剩 ${Math.max(0, total - done - leaf.length)} 步`;

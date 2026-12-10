@@ -106,9 +106,11 @@ export type InteractionResolvedDto = { interactionId: string; runId: string; opt
 
 // ---- 报警 ----
 export type AlarmPriority = "Critical" | "Warning" | "Info";
+/** System：Runtime 自己报的（数据记录写不进数据库……） */
+export type AlarmSource = "TagLimit" | "Communication" | "Flow" | "System";
 export type AlarmState = "ActiveUnacked" | "ActiveAcked" | "ReturnedUnacked" | "Ended";
 export type AlarmDto = {
-  id: string; key: string; source: "TagLimit" | "Communication" | "Flow"; priority: AlarmPriority; title: string;
+  id: string; key: string; source: AlarmSource; priority: AlarmPriority; title: string;
   deviceId: string | null; deviceName: string | null; tag: string | null; unit: string | null; value: number | null; limit: number | null;
   rule: string; state: AlarmState; shelved: boolean; raisedAt: string; returnedAt: string | null; ackedAt: string | null; ackedBy: string | null;
   shelvedUntil: string | null; shelvedBy: string | null; shelveReason: string | null; endedAt: string | null; context: string | null; timesToday: number;
@@ -175,4 +177,45 @@ export type AuditPageDto = { total: number; offset: number; limit: number; items
 export type AuditVerifyDto = { ok: boolean; count: number; checkedAt: string; brokenAtSeq: number | null; problem: string | null };
 export type AuditQuery = {
   from?: string; to?: string; user?: string; action?: string; terminal?: string; signedOnly?: boolean; q?: string; offset?: number; limit?: number;
+};
+
+// ---- 历史实验（架构 4.7） ----
+
+/** 运行中的状态；结束了是 Completed / Stopped / Error；Interrupted = Runtime 中途退出、没写结束；Unknown = 旧程序写的没有结束记录 */
+export type ExperimentState = FlowRunState | "Interrupted" | "Unknown";
+export type ExperimentDto = {
+  runId: string; flowName: string; projectId: string | null; projectName: string | null; flowVersion: string | null; state: ExperimentState;
+  simulation: boolean; startedAt: string; endedAt: string | null; durationSeconds: number | null; totalNodes: number; completedNodes: number;
+  message: string | null; error: string | null; startedBy: string | null; terminal: string | null; parameterOverrides: Record<string, string>; recovered: boolean;
+};
+export type ExperimentPageDto = { total: number; offset: number; limit: number; items: ExperimentDto[] };
+export type ExperimentFacetsDto = { flows: string[]; people: string[]; first: string | null; total: number };
+export type NodeRecordDto = {
+  runId: string; seq: number; nodeId: string; displayName: string; path: string; nodeType: string; deviceId: string | null; deviceName: string | null;
+  commandName: string | null; status: NodeRunStatus; startedAt: string; endedAt: string | null; durationMs: number | null; attempt: number; error: string | null;
+  inputs: Record<string, string> | null; outputs: Record<string, unknown> | null;
+};
+export type VariableRecordDto = { name: string; value: string | null; type: string; nodeId: string | null; at: string };
+export type SeriesInfoDto = { tag: string; deviceId: string; deviceName: string | null; name: string; unit: string | null; points: number; first: string | null; last: string | null };
+export type ExperimentAlarmDto = {
+  alarmId: string; title: string; priority: AlarmPriority; source: AlarmSource; deviceName: string | null; tag: string | null; value: number | null; limit: number | null;
+  unit: string | null; raisedAt: string; returnedAt: string | null; ackedAt: string | null; ackedBy: string | null; context: string | null;
+};
+export type ExperimentNoteDto = { id: number; runId: string; text: string; author: string; at: string };
+export type ExperimentDetailDto = {
+  experiment: ExperimentDto; devices: { deviceId: string; deviceName: string | null }[]; nodes: NodeRecordDto[]; variables: VariableRecordDto[];
+  alarms: ExperimentAlarmDto[]; notes: ExperimentNoteDto[]; series: SeriesInfoDto[]; pending: boolean;
+};
+export type HistoryStatusDto = {
+  store: "MySql" | "Local"; where: string; healthy: boolean; queued: number; spooled: number; dropped: number;
+  lastError: string | null; lastErrorAt: string | null; lastWriteAt: string | null;
+};
+export type ExperimentQuery = { from?: string; to?: string; flow?: string; state?: string; who?: string; q?: string; offset?: number; limit?: number };
+export type ReportRequest = {
+  format: "excel" | "pdf"; summary?: boolean; parameters?: boolean; curves?: boolean; steps?: boolean; operations?: boolean; alarms?: boolean;
+  audit?: boolean; rawData?: boolean; watermark?: string | null; tags?: string[] | null;
+};
+export type ReportDto = {
+  reportId: string; generatedAt: string; generatedBy: string; fingerprint: string; options: ReportRequest; detail: ExperimentDetailDto;
+  curves: TagHistoryDto[]; operations: AuditEntryDto[];
 };

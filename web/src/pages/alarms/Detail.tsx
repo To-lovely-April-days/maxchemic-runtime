@@ -82,7 +82,7 @@ export function Detail({ a, tag, lost, now, busy, error, shelveOpen, setShelveOp
         ) : (
           <>
             <Row k="规则">{a.rule}</Row>
-            <Row k={a.source === "Flow" ? "出了什么错" : "当时在做"}>{a.context ?? "—"}</Row>
+            <Row k={a.source === "Flow" || a.source === "System" ? "出了什么错" : "当时在做"}>{a.context ?? "—"}</Row>
           </>
         )}
         <Row k="今天第几次">{`第 ${a.timesToday} 次`}</Row>
@@ -104,7 +104,9 @@ export function Detail({ a, tag, lost, now, busy, error, shelveOpen, setShelveOp
               ? tt("确认 = 我看到了，不会让报警消失；读数回到规则里的解除值才算恢复。")
               : a.source === "Communication"
                 ? tt("确认 = 我看到了，不会让报警消失；设备重新连上才算恢复。")
-                : tt("确认 = 我看到了。")}
+                : a.source === "System"
+                  ? tt("确认 = 我看到了，不会让报警消失；问题没了（比如数据库连上、补写完）才算恢复。")
+                  : tt("确认 = 我看到了。")}
           </div>
           <div style={css("display: flex; align-items: center; gap: 10px")}>
             {a.shelved ? (

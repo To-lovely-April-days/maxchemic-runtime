@@ -12,7 +12,7 @@ import { Lock, useControl } from "../app/control";
 /**
  * 我的项目（设计稿 Helm-Projects）。
  * 项目列表、缩略图、搜索、排序、卡片菜单（打开 / 运行流程 / 移到回收站）、新建项目接 Runtime。
- * Runtime 还没有的：收藏、共享、模板、回收站列表、运行记录、重命名、复制、导出、打开文件——按钮留着但点不了（「还没做」）。
+ * Runtime 还没有的：收藏、共享、模板、回收站列表、重命名、复制、导出、打开文件——按钮留着但点不了（「还没做」）。
  */
 
 const TODO = "还没做";
@@ -317,7 +317,10 @@ export function Projects() {
                 <div style={css(SEP)}></div>
                 <MenuTodo icon="ios_share" label="导出项目文件" />
                 <MenuTodo icon="group_add" label="共享给…" />
-                <MenuTodo icon="history" label="看运行记录" />
+                <button type="button" role="menuitem" style={css(MI)} onClick={() => { location.hash = "#/history?q=" + encodeURIComponent(menuProject.name); }}>
+                  <span className="ms line" aria-hidden="true" style={css("font-size: 18px; color: #6B7280;")}>{"history"}</span>
+                  <span style={css("flex: 1")}>{tt("看运行记录")}</span>
+                </button>
                 <div style={css(SEP)}></div>
                 <button type="button" role="menuitem" disabled={!!whyEdit} title={whyEdit ? tt(whyEdit) : undefined}
                   style={css(whyEdit ? "display: flex; align-items: center; gap: 12px; width: 100%; height: 38px; padding: 0 12px; border-radius: 8px; text-align: left; font-size: 13px; color: var(--faint); cursor: default" : "display: flex; align-items: center; gap: 12px; width: 100%; height: 38px; padding: 0 12px; border-radius: 8px; text-align: left; font-size: 13px; color: #C42626;")} onClick={() => setMenu({ ...menu, sub: false, confirm: true })}>

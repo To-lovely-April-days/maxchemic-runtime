@@ -23,6 +23,7 @@ public static class Permissions
     public const string AlarmShelve = "alarm.shelve";
     public const string AlarmRules = "alarm.rules";
     public const string EmergencyStop = "safety.estop";
+    public const string HistoryNote = "history.note";
     public const string AuditRead = "system.audit";
     public const string UserManage = "system.users";
 
@@ -42,6 +43,7 @@ public static class Permissions
         new(AlarmAck, "报警", "确认报警", UserRole.Operator, "control", false, false, "只能看的账号不能确认报警"),
         new(AlarmShelve, "报警", "屏蔽报警、取消屏蔽", UserRole.Engineer, "control", false, false, "屏蔽报警要工艺员或管理员"),
         new(AlarmRules, "报警", "改报警规则", UserRole.Admin, "field", true, false, "改报警规则要管理员"),
+        new(HistoryNote, "历史", "给做完的实验补备注（运行记录本身不能改）", UserRole.Operator, "any", false, false, "只能看的账号不能补备注"),
         new(EmergencyStop, "安全", "急停", UserRole.Viewer, "any", false, false, ""),
         new(AuditRead, "系统", "看审计记录", UserRole.Engineer, "any", false, false, "审计记录只有工艺员和管理员能看"),
         new(UserManage, "系统", "管理账号和角色（加人、改角色、重设密码、停用）", UserRole.Admin, "any", true, false, "管理账号要管理员"),

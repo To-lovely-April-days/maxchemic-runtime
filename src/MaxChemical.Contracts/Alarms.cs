@@ -16,6 +16,8 @@ public enum AlarmSource
     Communication,
     // 流程出错停下了
     Flow,
+    // Runtime 自己的事：数据记录写不进数据库……
+    System,
 }
 
 public sealed record AlarmDto(

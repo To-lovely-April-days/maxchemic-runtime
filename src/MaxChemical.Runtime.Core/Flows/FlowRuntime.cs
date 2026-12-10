@@ -175,6 +175,9 @@ public sealed class FlowRuntime : IRunObserver, IFlowRunControl
 
     public IReadOnlyDictionary<string, object?>? GetVariables(string runId) => Find(runId)?.Variables;
 
+    /// <summary>这次运行实际用的流程定义（带参数覆盖的是覆盖后重新编译的那份）。</summary>
+    public FlowDefinition? GetRunFlow(string runId) => Find(runId)?.Flow;
+
     /// <summary>这次运行用到的设备（手动调试时判断「流程在不在用这台设备」）。</summary>
     public IReadOnlyList<string> GetRunDeviceIds(string runId) => Find(runId)?.Flow.DeviceIds ?? Array.Empty<string>();
 

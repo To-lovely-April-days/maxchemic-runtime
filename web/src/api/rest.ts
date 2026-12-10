@@ -2,6 +2,7 @@ import type {
   CanvasLayoutDto, DeploymentDto, DeviceDto, DeviceTypeDto, FlowDefinition, FlowRunDto, InteractionRequestDto,
   AlarmDto, AlarmRuleDto, AuditPageDto, AuditQuery, AuditVerifyDto, AuthStatusDto, CreateUserRequest, LoginResponse, MeDto, OneTimePasswordDto,
   PermissionMatrixDto, SetupRequest, SignatureRequest, UpdateUserRequest, UserDto, UserRole, DeviceCommandDto, FlowValidationDto, ManualCommandResultDto, SerialPortDto, CommandParameterDto, ControlMeDto, ControlScope, ControlStateDto, ProjectSummaryDto, RuntimeStatus, StartRunRequest, TagDto, TagHistoryDto,
+  AuditEntryDto, ExperimentDetailDto, ExperimentFacetsDto, ExperimentNoteDto, ExperimentPageDto, ExperimentQuery, HistoryStatusDto, NodeRecordDto, NodeStatusChangedDto, ReportDto, ReportRequest,
 } from "./types";
 
 /**
@@ -188,6 +189,26 @@ export const api = {
   auditVerify: () => call<AuditVerifyDto>("GET", "/audit/verify"),
   /** 导出 CSV（带指纹列）。要带登录凭证，所以不能直接用链接，拿到 Blob 再存 */
   auditExport: async (q: AuditQuery = {}) => (await send("GET", "/audit/export" + query({ ...q, offset: undefined, limit: undefined }))).blob(),
+
+  // ---- 历史实验（架构 4.7） ----
+  historyStatus: () => call<HistoryStatusDto>("GET", "/history/status"),
+  experiments: (q: ExperimentQuery = {}) => call<ExperimentPageDto>("GET", "/experiments" + query(q)),
+  experimentFacets: () => call<ExperimentFacetsDto>("GET", "/experiments/facets"),
+  experiment: (runId: string) => call<ExperimentDetailDto>("GET", `/experiments/${encodeURIComponent(runId)}`),
+  experimentOperations: (runId: string) => call<AuditEntryDto[]>("GET", `/experiments/${encodeURIComponent(runId)}/operations`),
+  experimentSeries: (runId: string, tags: string[], maxPoints = 800) =>
+    call<TagHistoryDto[]>("GET", `/experiments/${encodeURIComponent(runId)}/series` + query({ tags: tags.join(","), maxPoints })),
+  addExperimentNote: (runId: string, text: string) => call<ExperimentNoteDto>("POST", `/experiments/${encodeURIComponent(runId)}/notes`, { text }),
+  /** PDF：拿回报告内容（界面排版后用浏览器打印） */
+  reportPdf: (runId: string, req: Omit<ReportRequest, "format">) => call<ReportDto>("POST", `/experiments/${encodeURIComponent(runId)}/report`, { ...req, format: "pdf" }),
+  /** Excel：拿回文件（要带登录凭证，所以拿 Blob 再存），校验码在响应头里 */
+  reportExcel: async (runId: string, req: Omit<ReportRequest, "format">) => {
+    const r = await send("POST", `/experiments/${encodeURIComponent(runId)}/report`, { ...req, format: "excel" });
+    return { blob: await r.blob(), fingerprint: r.headers.get("X-Report-Fingerprint") };
+  },
+  /** 运行页刷新后：每一步的记录、每一步最近一次的状态 */
+  runNodes: (runId: string) => call<NodeRecordDto[]>("GET", `/runs/${encodeURIComponent(runId)}/nodes`),
+  runNodesLatest: (runId: string) => call<Record<string, NodeStatusChangedDto>>("GET", `/runs/${encodeURIComponent(runId)}/nodes/latest`),
 
   devices: () => call<DeviceDto[]>("GET", "/devices"),
   deviceTypes: () => call<DeviceTypeDto[]>("GET", "/device-types"),

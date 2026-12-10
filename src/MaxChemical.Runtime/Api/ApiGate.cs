@@ -301,6 +301,13 @@ public static class ApiGate
                     "safe-state" => R(Permissions.DeviceOperate, WriteKind.Operate, "让设备进入安全状态"),
                     _ => R(Permissions.DeviceOperate, WriteKind.Operate, "操作设备"),
                 };
+            case "experiments" when parts.Length == 3:
+                return parts[2] switch
+                {
+                    "notes" => R(Permissions.HistoryNote, WriteKind.None, "补实验备注"),
+                    "report" => R(Permissions.View, WriteKind.None, "导出实验报告"),
+                    _ => R(Permissions.HistoryNote, WriteKind.None, "实验记录操作"),
+                };
             case "alarms":
                 if (p == "alarms/rules") return R(Permissions.AlarmRules, WriteKind.Edit, "改报警规则");
                 if (p == "alarms/ack-all") return R(Permissions.AlarmAck, WriteKind.Operate, "确认全部报警");

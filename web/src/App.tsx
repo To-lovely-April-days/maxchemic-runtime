@@ -3,6 +3,7 @@ import { TopBar } from "./app/TopBar";
 import { useRoute } from "./app/router";
 import { Users } from "./pages/Users";
 import { Audit } from "./pages/Audit";
+import { History } from "./pages/History";
 import { LockScreen, useIdleLock, useLocked } from "./app/lock";
 import { useMe, refreshMe } from "./app/permissions";
 import { useEffect } from "react";
@@ -47,7 +48,7 @@ export default function App() {
         </div>
       ) : null}
       {route === "projects" ? <Projects /> : route === "canvas" ? <ProcessCanvas /> : route === "flow" ? <FlowDesigner /> : route === "alarms" ? <Alarms />
-        : route === "users" ? <Users /> : route === "audit" ? <Audit /> : <FlowRun />}
+        : route === "users" ? <Users /> : route === "audit" ? <Audit /> : route === "history" ? <History /> : <FlowRun />}
       <AlarmBell route={route} />
       <ControlCard route={route} />
       {lock ? <LockScreen lock={lock} /> : null}

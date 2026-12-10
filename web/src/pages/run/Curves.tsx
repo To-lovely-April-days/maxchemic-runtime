@@ -6,6 +6,7 @@ import { clock, num, tagLook } from "../../app/format";
 import { css } from "../../design/css";
 import { t as tt } from "../../i18n";
 import { stepLook, textWidth, type StepCtx } from "./model";
+import { goHistory } from "../../app/router";
 
 /** 曲线面板：按设备分组画这次运行期间的读数（历史 + 实时追加），上面一条是顶层每一步的时间段。 */
 
@@ -243,7 +244,8 @@ export function Curves({ flow, ctx, now }: { flow: FlowDefinition; ctx: StepCtx;
       <div style={css("display: flex; align-items: center; gap: 18px; font-size: 12px; color: var(--text-2); padding-top: 6px")}>
         <span className="muted" style={css("font-size: 11.5px")}>{run ? tt("从这次运行开始到现在") : tt("最近 30 分钟")}</span>
         <span style={css("flex: 1")}></span>
-        <button type="button" className="link" style={css("color: var(--text); opacity: .45; cursor: default")} disabled title={tt("还没做")}>
+        <button type="button" className="link" style={css(run ? "color: var(--text)" : "color: var(--text); opacity: .45; cursor: default")} disabled={!run}
+          title={run ? tt("去历史实验看这次运行") : tt("还没有运行")} onClick={() => run && goHistory(run.runId)}>
           <span className="ms" aria-hidden="true" style={css("font-size: 15px;")}>{"description"}</span>
           {tt("这次运行的记录")}
         </button>
