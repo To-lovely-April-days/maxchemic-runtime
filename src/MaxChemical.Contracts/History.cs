@@ -144,6 +144,9 @@ public sealed record HistoryStatusDto(
     DateTimeOffset? LastErrorAt,
     DateTimeOffset? LastWriteAt);
 
+/// <summary>批量导出（画板 Helm-ReportExport「一次导出几次」）：选的几次运行，一次一行；最多 200 次。</summary>
+public sealed record BatchReportRequest(IReadOnlyList<string> RunIds, string? Watermark = null);
+
 /// <summary>导出报告：选哪些内容放进去。</summary>
 public sealed record ReportRequest(
     // "excel" 或 "pdf"（pdf 由界面按这里返回的内容排版、用浏览器打印）

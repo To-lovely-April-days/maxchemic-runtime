@@ -699,6 +699,22 @@ public sealed class HistoryStore
         return list;
     }
 
+    /// <summary>好几次运行一起读（批量导出用）：一条查询拿概要，一条拿结果；库里没有的不在结果里。</summary>
+    public async Task<IReadOnlyDictionary<string, ExperimentDto>> GetManyAsync(IReadOnlyList<string> runIds, CancellationToken ct)
+    {
+        var map = new Dictionary<string, ExperimentDto>(StringComparer.Ordinal);
+        if (runIds.Count == 0) return map;
+        await using var c = await OpenAsync(ct).ConfigureAwait(false);
+        var names = runIds.Select((_, i) => "@r" + i).ToList();
+        await using (var cmd = Command(c, null, $"SELECT {RunColumns} FROM experiment_records WHERE experiment_id IN ({string.Join(",", names)})",
+                         runIds.Select((id, i) => ("@r" + i, (object?)id)).ToArray()))
+        await using (var r = await cmd.ExecuteReaderAsync(ct).ConfigureAwait(false))
+            while (await r.ReadAsync(ct).ConfigureAwait(false)) { var e = ReadRun(r); map[e.RunId] = e; }
+        var results = await ResultsAsync(c, map.Keys.ToList(), ct).ConfigureAwait(false);
+        foreach (var (id, rs) in results) if (map.TryGetValue(id, out var e)) map[id] = e with { Results = rs };
+        return map;
+    }
+
     public async Task<ExperimentDto?> GetAsync(string runId, CancellationToken ct)
     {
         await using var c = await OpenAsync(ct).ConfigureAwait(false);

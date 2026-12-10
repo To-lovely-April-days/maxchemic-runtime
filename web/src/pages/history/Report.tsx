@@ -14,7 +14,7 @@ import { ENDED, nodeLook, paramName, runDuration, saveBlob, spanOf, spanText, st
  * 导出实验报告（画板 Helm-ReportExport）。
  * Excel：Runtime 生成 .xlsx（概要、参数、步骤、变量、曲线、报警、操作、原始数据各一页），这里只负责存下来。
  * PDF：Runtime 给报告内容和校验码，这里排成 A4 的样子，用浏览器的打印存成 PDF（打印框里选「存储为 PDF」）。
- * 两种都带校验码、都记进审计。没做的（签名、英文、给客户的模板、批量导出）灰着。
+ * 两种都带校验码、都记进审计。没做的（签名、英文、给客户的模板）灰着；导出多次在列表上勾选后「批量导出」。
  */
 
 type Opts = { parameters: boolean; curves: boolean; steps: boolean; operations: boolean; alarms: boolean; audit: boolean; rawData: boolean };
@@ -106,7 +106,7 @@ export function ReportDialog({ d, ops, onClose }: { d: ExperimentDetailDto; ops:
             <Label text="水印" note="选填" />
             <TextBox value={watermark} onChange={setWatermark} placeholder="比如：仅供内部使用" label="水印" />
             <Label text="一次导出几次" />
-            <div style={css("font-size: 12.5px; color: var(--text-2)")}>{tt("只有这一次 · 一次导出多次（批量导出）还没做")}</div>
+            <div style={css("font-size: 12.5px; color: var(--text-2)")}>{tt("只有这一次 · 要导出多次在列表上勾选后点「批量导出」")}</div>
           </div>
           <div>
             <Label text="预览" />

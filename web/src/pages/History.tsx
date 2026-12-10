@@ -12,12 +12,12 @@ import { Lock, locked, useControl, useNow } from "../app/control";
 import { Filters, RunList, rangeBounds, rangeText, type Range } from "./history/List";
 import { Alarms, Curves, Header, Ops, Steps, Summary, Tabs, Vars, type Tab } from "./history/Detail";
 import { ReportDialog } from "./history/Report";
-import { ENDED, paramName } from "./history/model";
+import { ENDED, paramName, saveBlob } from "./history/model";
 
 /**
  * 历史实验（画板 Helm-History / Helm-ReportExport，架构 4.7）：每一次运行都留着——步骤、读数、变量、报警、操作，不能改，只能补备注、填结果。
  * 左边按天列出，右边看一次的概要 / 步骤 / 曲线 / 变量 / 操作记录 / 报警，导出报告（PDF / Excel）。
- * 画板上 Runtime 还没有的：DOE 第几轮、批量导出、数据保留到哪年——不显示或灰着写「还没做」。
+ * 画板上 Runtime 还没有的：DOE 第几轮、数据保留到哪年——不显示或灰着写「还没做」。
  */
 
 const PAGE = 100;
@@ -52,7 +52,10 @@ export function History() {
   const [detailErr, setDetailErr] = useState<string | null>(null);
   const [ops, setOps] = useState<AuditEntryDto[] | null>(null);
   const [tab, setTab] = useState<Tab>("summary");
-  const [dialog, setDialog] = useState<"report" | "note" | "rerun" | "results" | null>(null);
+  const [dialog, setDialog] = useState<"report" | "note" | "rerun" | "results" | "batch" | null>(null);
+  // 批量导出：勾了哪几次（null = 没在勾）
+  const [picked, setPicked] = useState<Set<string> | null>(null);
+  const [pickNote, setPickNote] = useState<string | null>(null);
   const [redeployed, setRedeployed] = useState(false);
 
   useEffect(() => { const h = setTimeout(() => setQDebounced(q.trim()), 300); return () => clearTimeout(h); }, [q]);
@@ -155,10 +158,28 @@ export function History() {
             {tt(`数据库连不上 · ${status.spooled} 条先记在本机，连上以后补写`)}
           </span>
         ) : null}
-        <button type="button" className="btn line" disabled title={tt("还没做")} style={css("opacity: .55")}>
-          <span className="ms" aria-hidden="true" style={css("font-size: 18px;")}>{"download"}</span>
-          {tt("批量导出")}
-        </button>
+        {picked ? (
+          <>
+            <span style={css("font-size: 12.5px; color: var(--text-2)")}>{tt(`勾了 ${picked.size} 次`)}</span>
+            <button type="button" className="link" style={css("font-size: 12.5px; color: var(--text)")}
+              onClick={() => {
+                const all = [...new Set([...picked, ...items.filter((e) => ENDED.includes(e.state)).map((e) => e.runId)])];
+                setPicked(new Set(all.slice(0, 200)));
+                setPickNote(all.length > 200 ? `一次最多 200 次，只勾了前 200 次（列出来的还有 ${all.length - 200} 次没勾）` : null);
+              }}>{tt("勾上列出来的")}</button>
+            {pickNote ? <span style={css("font-size: 12px; color: var(--amber-deep)")}>{tt(pickNote)}</span> : null}
+            <button type="button" className="link" style={css("font-size: 12.5px; color: var(--muted)")} onClick={() => setPicked(new Set())}>{tt("清空")}</button>
+            <button type="button" className="btn line" onClick={() => { setPicked(null); setPickNote(null); }}>{tt("不导了")}</button>
+            <button type="button" className="btn primary" style={css("background: var(--text)")} disabled={!picked.size} onClick={() => setDialog("batch")}>
+              <span className="ms" aria-hidden="true" style={css("font-size: 18px;")}>{"download"}</span>{tt(`导出 ${picked.size} 次`)}
+            </button>
+          </>
+        ) : (
+          <button type="button" className="btn line" title={tt("在列表上勾几次，导出一个 Excel（一次一行：参数、结果、用时）")} onClick={() => setPicked(new Set())}>
+            <span className="ms" aria-hidden="true" style={css("font-size: 18px;")}>{"download"}</span>
+            {tt("批量导出")}
+          </button>
+        )}
       </section>
       <div className="row" style={css("flex: 1 1 auto; min-height: 0; align-items: stretch")}>
         <section className="card" style={css("width: 520px; flex: none; display: flex; flex-direction: column; min-height: 0")}>
@@ -175,7 +196,12 @@ export function History() {
                 {tt(facets?.total ? `${rangeText(range)}没有符合的运行 · 换个时间或条件看看` : "还没有运行记录 · 开始一次流程以后，这里会留下每一次的记录")}
               </div>
             ) : null}
-            <RunList items={items} selected={selected} onSelect={(id) => { setSelected(id); setTab("summary"); }} now={now} />
+            <RunList items={items} selected={selected} onSelect={(id) => { setSelected(id); setTab("summary"); }} now={now}
+              picked={picked} onPick={(id) => setPicked((s) => {
+                const n = new Set(s ?? []);
+                if (n.has(id)) { n.delete(id); setPickNote(null); } else if (n.size < 200) n.add(id); else setPickNote("一次最多 200 次");
+                return n;
+              })} />
             {items.length < total && limit >= MAX ? (
               <div style={css("padding: 10px; text-align: center; font-size: 12px; color: var(--muted)")}>{tt(`只列出最近的 ${MAX} 次 · 更早的请缩小时间范围或加条件`)}</div>
             ) : null}
@@ -211,6 +237,7 @@ export function History() {
         </section>
       </div>
       {dialog === "report" && detail ? <ReportDialog d={detail} ops={ops} onClose={() => { setDialog(null); if (selected) void loadDetail(selected, true); }} /> : null}
+      {dialog === "batch" && picked?.size ? <BatchDialog ids={[...picked]} items={items} onClose={() => setDialog(null)} onDone={() => { setDialog(null); setPicked(null); setPickNote(null); }} /> : null}
       {dialog === "results" && detail ? <ResultsDialog d={detail} onClose={() => setDialog(null)} onSaved={(x) => { setDialog(null); setDetail(x); void loadList(); }} /> : null}
       {dialog === "note" && detail ? <NoteDialog d={detail} onClose={() => setDialog(null)} onSaved={() => { setDialog(null); void loadDetail(detail.experiment.runId, true); }} /> : null}
       {dialog === "rerun" && detail ? <RerunDialog d={detail} redeployed={redeployed} onClose={() => setDialog(null)} /> : null}
@@ -439,6 +466,61 @@ function ResultsDialog({ d, onClose, onSaved }: { d: ExperimentDetailDto; onClos
       <Foot>
         <button type="button" className="btn line" onClick={onClose}>{tt("不改了")}</button>
         <button type="button" className="btn primary" style={css("background: var(--text)")} disabled={busy || bad} onClick={() => void save()}>{tt("存好")}</button>
+      </Foot>
+    </Modal>
+  );
+}
+
+/** 批量导出（画板 Helm-ReportExport「一次导出几次」）：勾的几次一次一行，一个 Excel；带校验码、记审计。 */
+function BatchDialog({ ids, items, onClose, onDone }: { ids: string[]; items: ExperimentDto[]; onClose: () => void; onDone: () => void }) {
+  const [watermark, setWatermark] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState<string | null>(null);
+  const [fp, setFp] = useState<string | null>(null);
+  const known = items.filter((e) => ids.includes(e.runId));
+  const hidden = ids.length - known.length;
+  const flows = [...new Set(known.map((e) => e.flowName))];
+  const go = async () => {
+    setBusy(true);
+    setErr(null);
+    try {
+      const r = await api.batchReport(ids, watermark.trim() || null);
+      const d = new Date();
+      const p = (n: number) => String(n).padStart(2, "0");
+      saveBlob(r.blob, `实验汇总-${ids.length}次-${d.getFullYear()}${p(d.getMonth() + 1)}${p(d.getDate())}-${p(d.getHours())}${p(d.getMinutes())}.xlsx`);
+      setFp(r.fingerprint);
+    } catch (x) {
+      setErr(x instanceof Error ? x.message : String(x));
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <Modal label="批量导出" width={560} onClose={fp ? onDone : onClose}>
+      <Head icon="download" title={`导出 ${ids.length} 次`} onClose={fp ? onDone : onClose}
+        sub={tt([flows.length ? flows.slice(0, 3).join("、") + (flows.length > 3 ? ` 等 ${flows.length} 个流程` : "") : "", hidden > 0 ? `另外 ${hidden} 次是之前勾的、现在不在列表里（换了筛选），也会导出` : ""].filter(Boolean).join(" · "))} />
+      <div style={css("padding: 14px 24px 0; font-size: 12.5px; line-height: 1.7; color: var(--text-2)")}>
+        <div>{tt("一个 Excel：「汇总」页一次一行——开始结束、用时、结果、做了几步、谁开始的，每个参数一列（那次实际用的值），填过的收率、纯度这些一列一个。「说明」页写导出人、时间和校验码。")}</div>
+        <div className="muted" style={css("margin-top: 4px")}>{tt("每一次的步骤、曲线、报警要看单次报告（右边「导出报告」）。")}</div>
+        <div style={css("margin-top: 12px")}>
+          <TextBox value={watermark} onChange={setWatermark} label="水印" placeholder="水印（可以不写），比如：内部资料" height={34} />
+        </div>
+        {fp ? (
+          <div style={css("display: flex; gap: 6px; margin-top: 10px; color: var(--green)")}>
+            <span className="ms" aria-hidden="true" style={css("font-size: 16px; margin-top: 2px")}>{"check_circle"}</span>
+            {tt(`导出了 · 校验码 ${fp ?? ""}（记在审计里）`)}
+          </div>
+        ) : null}
+        <ErrLine text={err} />
+      </div>
+      <Note>{tt("导出这件事连同校验码记进审计。一次最多 200 次；还没结束的勾不了。")}</Note>
+      <Foot>
+        <button type="button" className="btn line" onClick={fp ? onDone : onClose}>{tt(fp ? "好了" : "不导了")}</button>
+        {!fp ? (
+          <button type="button" className="btn primary" style={css("background: var(--text)")} disabled={busy} onClick={() => void go()}>
+            <span className="ms" aria-hidden="true" style={css("font-size: 18px;")}>{"download"}</span>{tt(busy ? "在导出…" : "导出 Excel")}
+          </button>
+        ) : null}
       </Foot>
     </Modal>
   );

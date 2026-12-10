@@ -200,4 +200,102 @@ public static class ExperimentReport
 
     private static string DeviceOf(ExperimentDetailDto d, string tag) =>
         d.Series.FirstOrDefault(s => s.Tag == tag) is { } s ? s.DeviceName ?? s.DeviceId : "";
+
+    public const int MaxBatch = 200;
+
+    private static readonly System.Text.RegularExpressions.Regex PlainNumber = new(@"^-?(0|[1-9]\d{0,14})(\.\d{1,12})?$");
+
+    /// <summary>批量导出的校验码：选的几次运行（概要、参数、结果）+ 导出人、时间、水印。</summary>
+    public static string BatchFingerprint(IReadOnlyList<ExperimentDto> runs, string by, DateTimeOffset at, string? watermark)
+    {
+        // 和表里看到的一样：时间到秒、参数按名字排好（字典的先后不影响）
+        var canon = runs.Select(r => r with { ParameterOverrides = new SortedDictionary<string, string>(r.ParameterOverrides.ToDictionary(kv => kv.Key, kv => kv.Value), StringComparer.Ordinal) }).ToList();
+        var json = JsonSerializer.Serialize(new { runs = canon, by, at = Time(at), watermark }, HistoryStore.Json);
+        var hex = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(json)))[..12];
+        return $"{hex[..4]}-{hex[4..8]}-{hex[8..12]}";
+    }
+
+    /// <summary>参数覆盖的键「节点ID.参数名」→ 列名「参数名」；两个节点同名的参数要分开时用完整的键。</summary>
+    private static Dictionary<string, string> ParamHeaders(IEnumerable<string> keys)
+    {
+        var list = keys.Distinct(StringComparer.Ordinal).OrderBy(k => k, StringComparer.Ordinal).ToList();
+        string Short(string k) { var i = k.LastIndexOf('.'); return i > 0 ? k[(i + 1)..] : k; }
+        var dup = list.GroupBy(Short).Where(g => g.Count() > 1).Select(g => g.Key).ToHashSet();
+        return list.ToDictionary(k => k, k => dup.Contains(Short(k)) ? k : Short(k));
+    }
+
+    /// <summary>
+    /// 批量导出的 Excel：「汇总」一次一行（运行编号、流程、开始结束、用时、结果、参数一列一个、填的结果一列一个、说明）；
+    /// 「说明」页写导出人、时间、校验码。数字都取自运行记录。
+    /// </summary>
+    public static byte[] BatchExcel(IReadOnlyList<ExperimentDto> runs, string by, DateTimeOffset at, string fingerprint, string? watermark)
+    {
+        using var wb = new XLWorkbook();
+        wb.Properties.Title = $"实验汇总 · {runs.Count} 次";
+        wb.Properties.Author = by;
+        var paramCols = ParamHeaders(runs.SelectMany(r => r.ParameterOverrides.Keys));
+        if (runs.Count == 0) throw new ArgumentException("没有要导出的运行", nameof(runs));
+        // 结果：名字和单位都一样才算一列（单位不同的分开，免得 mg 写到 % 那一列里）
+        var resultCols = runs.SelectMany(r => r.Results ?? Array.Empty<ExperimentResultDto>())
+            .GroupBy(x => (x.Name.ToLowerInvariant(), (x.Unit ?? "").Trim()))
+            .Select(g => (Name: g.First().Name, Unit: g.First().Unit)).ToList();
+
+        var ws = wb.Worksheets.Add("汇总");
+        ws.PageSetup.Header.Center.AddText(string.IsNullOrWhiteSpace(watermark) ? $"实验汇总 · {runs.Count} 次" : watermark!);
+        ws.PageSetup.Footer.Right.AddText("校验码 " + fingerprint);
+        var head = new List<string> { "运行编号", "流程", "项目", "流程版本", "开始", "结束", "用时 (s)", "结果", "做了几步", "谁开始的", "模式" };
+        head.AddRange(paramCols.Values.Select(v => "参数 · " + v));
+        head.AddRange(resultCols.Select(r => r.Name + (string.IsNullOrEmpty(r.Unit) ? "" : $" ({r.Unit})")));
+        head.AddRange(new[] { "说明", "出错" });
+        for (var c = 0; c < head.Count; c++) ws.Cell(1, c + 1).Value = head[c];
+        ws.Row(1).Style.Font.Bold = true;
+        var row = 2;
+        foreach (var e in runs)
+        {
+            var cells = new List<object?>
+            {
+                e.RunId, e.FlowName, e.ProjectName, e.FlowVersion, Time(e.StartedAt), Time(e.EndedAt),
+                e.DurationSeconds is { } d ? Math.Round(d, 1) : null, StateText(e.State), $"{e.CompletedNodes} / {e.TotalNodes}", e.StartedBy, e.Simulation ? "模拟" : "真实",
+            };
+            foreach (var k in paramCols.Keys)
+            {
+                var v = e.ParameterOverrides.GetValueOrDefault(k);
+                // 普通的小数写成数（Excel 里能直接算）；「007」「1e3」「NaN」这种照原样写成字
+                cells.Add(v != null && PlainNumber.IsMatch(v.Trim()) && double.TryParse(v, NumberStyles.Float, CultureInfo.InvariantCulture, out var n) && double.IsFinite(n) ? n : v);
+            }
+            foreach (var r in resultCols)
+                cells.Add(e.Results?.FirstOrDefault(x => string.Equals(x.Name, r.Name, StringComparison.OrdinalIgnoreCase) && (x.Unit ?? "").Trim() == (r.Unit ?? "").Trim())?.Value);
+            cells.Add(e.Message);
+            cells.Add(e.Error);
+            for (var c = 0; c < cells.Count; c++)
+                ws.Cell(row, c + 1).Value = XLCellValue.FromObject(cells[c] is string str && str.Length > 32000 ? str[..32000] + "…" : cells[c]);
+            row++;
+        }
+        ws.SheetView.FreezeRows(1);
+        ws.SheetView.FreezeColumns(2);
+        ws.Columns().AdjustToContents(1, Math.Min(row, 200), 8, 50);
+
+        var info = wb.Worksheets.Add("说明");
+        var lines = new (string, string)[]
+        {
+            ("导出了几次", runs.Count.ToString(CultureInfo.InvariantCulture)),
+            ("最早的一次", Time(runs.Min(r => r.StartedAt))),
+            ("最晚的一次", Time(runs.Max(r => r.StartedAt))),
+            ("导出人", by),
+            ("导出时间", Time(at)),
+            ("校验码", fingerprint),
+            ("说明", "表里的数字直接取自运行记录（参数是那次运行实际用的覆盖值；没覆盖的按流程里写的，这里空着）。校验码对这几次运行的内容算出，导出这件事连同校验码记在审计里，可以核对。每一次的步骤、曲线、报警在单次报告里看。"),
+        };
+        if (!string.IsNullOrWhiteSpace(watermark)) info.Cell(1, 1).Value = watermark;
+        var r0 = string.IsNullOrWhiteSpace(watermark) ? 1 : 3;
+        foreach (var (k, v) in lines) { info.Cell(r0, 1).Value = k; info.Cell(r0, 2).Value = v; r0++; }
+        info.Column(1).Style.Font.Bold = true;
+        info.Column(1).Width = 14;
+        info.Column(2).Width = 80;
+        info.Column(2).Style.Alignment.WrapText = true;
+
+        using var ms = new MemoryStream();
+        wb.SaveAs(ms);
+        return ms.ToArray();
+    }
 }

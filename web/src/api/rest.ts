@@ -215,6 +215,11 @@ export const api = {
   addExperimentNote: (runId: string, text: string) => call<ExperimentNoteDto>("POST", `/experiments/${encodeURIComponent(runId)}/notes`, { text }),
   /** PDF：拿回报告内容（界面排版后用浏览器打印） */
   reportPdf: (runId: string, req: Omit<ReportRequest, "format">) => call<ReportDto>("POST", `/experiments/${encodeURIComponent(runId)}/report`, { ...req, format: "pdf" }),
+  /** 批量导出：选的几次一次一行的 Excel；校验码在响应头里 */
+  batchReport: async (runIds: string[], watermark: string | null) => {
+    const r = await send("POST", "/experiments/batch-report", { runIds, watermark });
+    return { blob: await r.blob(), fingerprint: r.headers.get("X-Report-Fingerprint") };
+  },
   /** Excel：拿回文件（要带登录凭证，所以拿 Blob 再存），校验码在响应头里 */
   reportExcel: async (runId: string, req: Omit<ReportRequest, "format">) => {
     const r = await send("POST", `/experiments/${encodeURIComponent(runId)}/report`, { ...req, format: "excel" });

@@ -3,7 +3,7 @@ import type { ExperimentDto, ExperimentFacetsDto } from "../../api/types";
 import { clock } from "../../app/format";
 import { css } from "../../design/css";
 import { t as tt } from "../../i18n";
-import { dayKey, dayLabel, runDuration, stateLook } from "./model";
+import { dayKey, dayLabel, runDuration, stateLook, ENDED } from "./model";
 
 /** 左边：搜索、筛选（时间 / 流程 / 结果 / 人）、按天排的每一次运行（画板 Helm-History）。 */
 
@@ -173,7 +173,11 @@ function RangePicker({ value, onPick, onClose }: { value: Range; onPick: (r: Ran
 }
 
 /** 按天分组的列表（时间 · 竖线上的圆点 · 流程名 + 一行说明） */
-export function RunList({ items, selected, onSelect, now }: { items: ExperimentDto[]; selected: string | null; onSelect: (id: string) => void; now: number }) {
+/** picked 不是 null：在勾选（批量导出），点一行就是勾 / 不勾；没结束的勾不了 */
+export function RunList({ items, selected, onSelect, now, picked, onPick }: {
+  items: ExperimentDto[]; selected: string | null; onSelect: (id: string) => void; now: number;
+  picked?: Set<string> | null; onPick?: (id: string) => void;
+}) {
   const rows: ReactNode[] = [];
   let lastDay = "";
   for (const e of items) {
@@ -181,7 +185,7 @@ export function RunList({ items, selected, onSelect, now }: { items: ExperimentD
     if (k !== lastDay) {
       lastDay = k;
       rows.push(
-        <div key={"d" + k} style={css("display: grid; grid-template-columns: 50px 22px minmax(0, 1fr); align-items: center; height: 34px; padding: 0 10px")}>
+        <div key={"d" + k} style={css(`display: grid; grid-template-columns: ${picked ? 72 : 50}px 22px minmax(0, 1fr); align-items: center; height: 34px; padding: 0 10px`)}>
           <span></span>
           <span style={css("position: relative; height: 100%; display: flex; justify-content: center")}>
             <span style={css("position: absolute; top: 0; bottom: 0; width: 2px; background: #E2E4E9")}></span>
@@ -192,12 +196,22 @@ export function RunList({ items, selected, onSelect, now }: { items: ExperimentD
       );
     }
     const look = stateLook(e.state);
-    const on = e.runId === selected;
+    const picking = !!picked;
+    const canPick = ENDED.includes(e.state);
+    const on = picking ? picked!.has(e.runId) : e.runId === selected;
     const bits = [e.simulation ? "模拟" : null, e.recovered ? "续跑过" : null, runDuration(e, now), e.startedBy].filter(Boolean).join(" · ");
     rows.push(
-      <button key={e.runId} type="button" onClick={() => onSelect(e.runId)} aria-current={on ? "true" : undefined}
-        style={css("width: 100%; text-align: left; display: grid; grid-template-columns: 50px 22px minmax(0, 1fr) 64px; align-items: stretch; padding: 0 10px; border-radius: 12px; " + (on ? "background: #F2F3F6;" : ""))}>
-        <span className="mono" style={css("font-size: 12px; color: var(--muted); padding-top: 14px")}>{clock(e.startedAt)}</span>
+      <button key={e.runId} type="button" onClick={() => (picking ? canPick && onPick?.(e.runId) : onSelect(e.runId))} aria-current={!picking && on ? "true" : undefined}
+        aria-pressed={picking ? on : undefined} aria-disabled={picking && !canPick ? true : undefined} title={picking && !canPick ? tt("还没结束，导不了") : undefined}
+        style={css(`width: 100%; text-align: left; display: grid; grid-template-columns: ${picking ? 72 : 50}px 22px minmax(0, 1fr) 64px; align-items: stretch; padding: 0 10px; border-radius: 12px; ` + (on ? "background: #F2F3F6;" : ""))}>
+        {picking ? (
+          <span style={css("padding-top: 12px; display: flex; align-items: flex-start; gap: 4px")}>
+            <span className="ms" aria-hidden="true" style={{ ...css("font-size: 18px"), color: on ? "var(--text)" : canPick ? "#BFC4CC" : "#E2E4E9" }}>{on ? "check_box" : "check_box_outline_blank"}</span>
+            <span className="mono" style={css("font-size: 11px; color: var(--muted); padding-top: 2px")}>{clock(e.startedAt)}</span>
+          </span>
+        ) : (
+          <span className="mono" style={css("font-size: 12px; color: var(--muted); padding-top: 14px")}>{clock(e.startedAt)}</span>
+        )}
         <span style={css("position: relative; display: flex; justify-content: center")}>
           <span style={css("position: absolute; top: 0; bottom: 0; width: 2px; background: #E2E4E9")}></span>
           <span style={css("position: relative; margin-top: 12px")}>

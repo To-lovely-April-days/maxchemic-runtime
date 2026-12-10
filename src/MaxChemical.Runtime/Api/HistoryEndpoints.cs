@@ -139,6 +139,39 @@ public static class HistoryEndpoints
                 return Results.Ok(await writer.Store.AddNoteAsync(id, text, who, time.GetLocalNow(), ct));
             }));
 
+        // 批量导出：选的几次一次一行（Excel），带校验码、记审计
+        api.MapPost("/experiments/batch-report", (BatchReportRequest body, HttpContext http, HistoryWriter writer, HistoryRecorder recorder, TimeProvider time, CancellationToken ct) =>
+            Db(writer, async () =>
+            {
+                var ids = (body.RunIds ?? Array.Empty<string>()).Where(x => !string.IsNullOrWhiteSpace(x)).Select(x => x.Trim()).Distinct(StringComparer.Ordinal).ToList();
+                if (ids.Count == 0) return Problem(400, "先在列表上勾几次");
+                if (ids.Count > ExperimentReport.MaxBatch) return Problem(400, $"一次最多导出 {ExperimentReport.MaxBatch} 次");
+                if (body.Watermark is { Length: > 60 }) return Problem(400, "水印太长了（最多 60 字）");
+                var runs = new List<ExperimentDto>();
+                var stored = await writer.Store.GetManyAsync(ids, ct);
+                foreach (var id in ids)
+                {
+                    var db = stored.GetValueOrDefault(id);
+                    var live = recorder.Live(id);
+                    // 刚结束、还没写进库的：用内存里的（结果是直接写库的，读不到就是没填）
+                    if (db == null && live == null) return Problem(404, $"没有运行记录「{id}」");
+                    var e = recorder.Fix(live is { } l ? l with { Results = db?.Results } : db!);
+                    if (e.State is not (nameof(FlowRunState.Completed) or nameof(FlowRunState.Stopped) or nameof(FlowRunState.Error) or "Interrupted" or "Unknown"))
+                        return Problem(409, $"「{e.FlowName} · {e.RunId}」还没结束，结束以后才能导出");
+                    runs.Add(e);
+                }
+                runs = runs.OrderBy(r => r.StartedAt).ToList();
+                var who = http.AuthSession()?.DisplayName ?? "?";
+                var at = time.GetLocalNow();
+                var watermark = string.IsNullOrWhiteSpace(body.Watermark) ? null : body.Watermark.Trim();
+                var fp = ExperimentReport.BatchFingerprint(runs, who, at, watermark);
+                var bytes = ExperimentReport.BatchExcel(runs, who, at, fp, watermark);
+                http.Target($"批量导出 {runs.Count} 次");
+                http.Change($"Excel · 校验码 {fp} · {string.Join("、", runs.Select(r => r.RunId).Take(20))}{(runs.Count > 20 ? $" 等 {runs.Count} 次" : "")}");
+                http.Response.Headers["X-Report-Fingerprint"] = fp;
+                return Results.File(bytes, "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", $"实验汇总-{runs.Count}次-{at:yyyyMMdd-HHmm}.xlsx");
+            }));
+
         // 导出报告：format=excel 直接回 .xlsx；format=pdf 回报告内容（界面排版、用浏览器打印成 PDF）。两种都带校验码、都记审计。
         api.MapPost("/experiments/{id}/report", (string id, ReportRequest body, HttpContext http, HistoryWriter writer, HistoryRecorder recorder, AuditLog audit,
                 TimeProvider time, CancellationToken ct) =>

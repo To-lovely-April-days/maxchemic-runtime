@@ -330,6 +330,8 @@ public static class ApiGate
                     "safe-state" => R(Permissions.DeviceOperate, WriteKind.Operate, "让设备进入安全状态"),
                     _ => R(Permissions.DeviceOperate, WriteKind.Operate, "操作设备"),
                 };
+            case "experiments" when p == "experiments/batch-report":
+                return R(Permissions.View, WriteKind.None, "批量导出实验报告");
             case "experiments" when parts.Length == 3:
                 return parts[2] switch
                 {
