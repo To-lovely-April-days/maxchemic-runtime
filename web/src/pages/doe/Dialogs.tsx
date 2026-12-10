@@ -3,6 +3,8 @@ import { api } from "../../api/rest";
 import type { DoeCandidatesDto, DoeDto, DoeMetricDto, DoePreviewDto, DoeTrialDto, DoeVariableDto, EditDoeRequest } from "../../api/types";
 import { clock, duration } from "../../app/format";
 import { Body, ErrLine, Foot, Head, Label, Modal, Note, Seg, TextArea, TextBox } from "../../app/dialog";
+import { useMe } from "../../app/permissions";
+import { SignRow, useSign } from "../../app/sign";
 import { css } from "../../design/css";
 import { t as tt } from "../../i18n";
 import { fmt, rangeText } from "./ui";
@@ -286,11 +288,30 @@ function GoalTab({ d, onClose, onDone }: { d: DoeDto; onClose: () => void; onDon
 }
 
 function StopBody({ d, onClose, onDone }: { d: DoeDto; onClose: () => void; onDone: (d: DoeDto) => void }) {
+  const me = useMe();
+  const sign = useSign("Execute");
   const [reason, setReason] = useState("");
+  const [now, setNow] = useState(false);
+  const [stopped, setStopped] = useState<DoeDto | null>(null);
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
   const running = d.trials.find((t) => t.status === "Running" || t.status === "Starting");
+  const planned = d.trials.filter((t) => t.status === "Planned");
+  const made = d.trials.filter((t) => t.status === "Done" || t.status === "AwaitResult").length;
+  const awaiting = d.trials.filter((t) => t.status === "AwaitResult");
   const go = async () => {
+    if (now && running?.runId) {
+      // 马上停：先停 DOE（不再跑下一次），再按运行页的停止停掉正在跑的流程（要签名）
+      // 签名输错重试时 DOE 已经停了，不再停一次
+      await sign.submit(async (sig) => {
+        const x = stopped ?? await api.doeStop(d.id, reason.trim());
+        setStopped(x);
+        await api.stopRun(running.runId!, { reason: `停 DOE「${d.name}」：${reason.trim()}`, signature: sig });
+        onDone(x);
+      }, () => {});
+      return;
+    }
+    if (stopped) { onDone(stopped); return; }   // 「马上停」时 DOE 已经停了（流程没停成）：不再停一次
     setBusy(true);
     setErr(null);
     try { onDone(await api.doeStop(d.id, reason.trim())); } catch (e) { setErr((e as Error).message); setBusy(false); }
@@ -298,19 +319,47 @@ function StopBody({ d, onClose, onDone }: { d: DoeDto; onClose: () => void; onDo
   return (
     <>
       <Body>
-        <div style={css("font-size: 13px; line-height: 1.7")}>
-          {tt(`停止以后不再跑下一次，排着的 ${d.trials.filter((t) => t.status === "Planned").length} 组不跑了。`)}
-          {running ? tt(`第 ${running.no} 次正在跑，会跑完（要马上停到运行页去停流程）；跑完照样能填结果。`) : null}
+        {stopped ? <div style={css("font-size: 12.5px; color: #BA7517; margin-bottom: 8px")}>{tt("DOE 已经停了，但正在跑的流程没停成：重签一次，或者到运行页去停。")}</div> : null}
+        {running ? (
+          <>
+            <Label text={`正在跑的第 ${running.no} 次`} first />
+            <div style={css("display: grid; grid-template-columns: 1fr 1fr; gap: 10px")}>
+              {([[false, "跑完再停", `第 ${running.no} 次照常做完、记结果`], [true, "马上停", `正在跑的流程马上停止 · 第 ${running.no} 次不算`]] as const).map(([v, t, sub]) => (
+                <button key={String(v)} type="button" onClick={() => setNow(v)}
+                  style={css(`display: flex; gap: 10px; padding: 10px 12px; border-radius: 10px; text-align: left; ${now === v ? "background: #F2F3F6" : "box-shadow: inset 0 0 0 1px var(--line)"}`)}>
+                  <span style={css(`width: 18px; height: 18px; border-radius: 50%; flex: none; margin-top: 1px; box-shadow: ${now === v ? "inset 0 0 0 5.5px var(--text)" : "inset 0 0 0 1.5px #BFC4CC"}`)}></span>
+                  <span><b style={css("display: block; font-size: 13px")}>{tt(t)}</b><span className="muted" style={css("font-size: 11.5px")}>{tt(sub)}</span></span>
+                </button>
+              ))}
+            </div>
+          </>
+        ) : null}
+        {planned.length ? (
+          <>
+            <Label text="排着的" first={!running} />
+            <div style={css("display: flex; align-items: baseline; gap: 10px; font-size: 12.5px")}>
+              <span>{tt(planned.map((t) => `第 ${t.no} 次（${d.variables.map((v) => fmt(t.params[v.key], v.decimals)).join(" · ")}）`).join("、"))}</span>
+              <span style={css("flex: 1")}></span><span className="muted">{tt("不跑了")}</span>
+            </div>
+          </>
+        ) : null}
+        <Label text="停了以后" first={!running && !planned.length} />
+        <div style={css("font-size: 12.5px; line-height: 1.9")}>
+          <div><span className="ms" aria-hidden="true" style={css("font-size: 15px; vertical-align: -3px; color: #087A45")}>{"check"}</span> {tt(`做完的 ${made} 次${running && !now ? `和跑完的第 ${running.no} 次` : ""}都留着，算进总结`)}</div>
+          {awaiting.length ? <div><span className="ms" aria-hidden="true" style={css("font-size: 15px; vertical-align: -3px; color: #087A45")}>{"check"}</span> {tt(`第 ${awaiting.map((t) => t.no).join("、")} 次的${d.objective.name}还没填，停了以后照样能填`)}</div> : null}
+          <div><span className="ms" aria-hidden="true" style={css("font-size: 15px; vertical-align: -3px; color: #087A45")}>{"check"}</span> {tt("生成总结：最好的一次、变量影响、模型靠不靠谱")}</div>
+          <div className="muted"><span className="ms" aria-hidden="true" style={css("font-size: 15px; vertical-align: -3px")}>{"info"}</span> {tt("停了不再建议新的一组；想继续就「缩小范围再做一轮」，结果都能带过去")}</div>
         </div>
-        <div className="muted" style={css("font-size: 12px; margin-top: 6px")}>{tt("停止总结、把最好的参数写回流程：下一批做。")}</div>
         <Label text="为什么停" note="必填" />
-        <TextArea value={reason} onChange={setReason} label="为什么停" placeholder="比如：B 液用完了；或者结果已经够好了" minHeight={48} autoFocus />
-        <ErrLine text={err} />
+        <TextArea value={reason} onChange={setReason} label="为什么停" placeholder="比如：最近 3 次都在 78 % 上下，够用了；设备下周要做别的" minHeight={48} />
+        {now && running && me ? <SignRow s={sign} me={me} note="马上停流程要签名（和运行页的停止一样）" onEnter={() => void go()} /> : null}
+        <ErrLine text={err ?? (now ? sign.error : null)} />
       </Body>
+      <Note>{tt("停 DOE 记进 DOE 的记录和审计。")}</Note>
       <Foot>
-        <button type="button" className="btn line" onClick={onClose}>{tt("不停")}</button>
-        <button type="button" className="btn primary" style={css("background: #C42626")} disabled={busy || !reason.trim()} onClick={() => void go()}>
-          <span className="ms" aria-hidden="true" style={css("font-size: 18px;")}>{"stop"}</span>{tt("停止 DOE")}
+        <button type="button" className="btn line" onClick={onClose}>{tt("不改了")}</button>
+        <button type="button" className="btn primary" style={css("background: #C42626")} disabled={busy || sign.busy || !reason.trim() || (now && !!running && !sign.password)} onClick={() => void go()}>
+          <span className="ms" aria-hidden="true" style={css("font-size: 18px;")}>{"stop_circle"}</span>{tt("停掉 DOE")}
         </button>
       </Foot>
     </>

@@ -94,7 +94,11 @@ public sealed record DoeDto(
     // 这个项目以前做完一次平均多久（分钟）；没跑完过为空
     double? MinutesPerRun = null,
     // 「连着几次没变好」从这一次以后数（停下来问人以后接着做，重新数）
-    int NoImproveSince = 0);
+    int NoImproveSince = 0,
+    // 不再试、固定下来的变量（缩小范围时去掉的）：键 → 值，每次跑都带进去
+    IReadOnlyDictionary<string, double>? Fixed = null,
+    // 写回流程以后：「v9 · 李娜 12-10 17:20 提交审核」
+    string? WrittenBack = null);
 
 public sealed record DoeSummaryDto(
     string Id,
@@ -159,5 +163,57 @@ public sealed record DoePreviewDto(DoeSuggestionDto? Before, DoeSuggestionDto? A
 
 public sealed record AddDoeTrialRequest(Dictionary<string, double> Params);
 
-/// <summary>另开一轮：把设置和已经做完的结果带过去。Variables 是新一轮的变量（加的、去掉的）。</summary>
-public sealed record NextRoundRequest(string? Name, IReadOnlyList<DoeVariableDto>? Variables);
+/// <summary>
+/// 另开一轮：把设置和已经做完的结果带过去。Variables 是新一轮的变量（加的、去掉的、范围改了的）；Fixed 是不再试、固定在某个值的变量。
+/// 缩小范围时只带落在新范围里的几次（固定的变量也要对得上）。建好是草稿，开始另外调 start（要控制权）。
+/// </summary>
+public sealed record NextRoundRequest(string? Name, IReadOnlyList<DoeVariableDto>? Variables, IReadOnlyDictionary<string, double>? Fixed = null,
+    int? InitialCount = null, int? MaxTrials = null, bool Narrow = false);
+
+/// <summary>在某一组参数再跑几次，确认能复现（总结页「在最好点再跑 2 次」）。</summary>
+public sealed record ConfirmDoeRequest(Dictionary<string, double> Params, int Count);
+
+/// <summary>停止：Now=true 时正在跑的那次也马上停（运行页的停止，要签名，界面另外调）。</summary>
+public sealed record StopDoeRequest(string? Reason);
+
+/// <summary>总结（画板 Helm-DoeDone），都是 Runtime 按做完的几次和模型算的。</summary>
+public sealed record DoeSummaryReportDto(
+    DoeTrialDto? Best,
+    // 流程里原来的值（每个变量现在写的）
+    IReadOnlyDictionary<string, double> Original,
+    // 原来的值真跑过的那次（没跑过为空）
+    DoeTrialDto? OriginalTrial,
+    // 模型预计原来的值的结果（没有模型为空）
+    double? OriginalPred,
+    // 模型算的最好点
+    IReadOnlyDictionary<string, double>? ModelBest,
+    double? ModelBestMean,
+    double? ModelBestStd,
+    IReadOnlyList<DoeInfluenceDto> Influence,
+    IReadOnlyList<DoeCurveDto> Curves,
+    IReadOnlyList<DoeLooPointDto> Loo,
+    double? LooMeanAbs,
+    DoeLooPointDto? LooWorst,
+    // 最后连着几次没超过之前最好的
+    int NotImprovedLast,
+    // 在最好的那组（或模型最好点）又跑过的几次：确认能不能复现
+    IReadOnlyList<DoeTrialDto> Repeats);
+
+/// <summary>每个变量影响多大：只动它、其他放在最好点时，预计结果变化的幅度占几成。</summary>
+public sealed record DoeInfluenceDto(string Key, double Share, double Span);
+
+/// <summary>只动一个变量时预计结果怎么变：Mean ± 1.96·Std。</summary>
+public sealed record DoeCurveDto(string Key, IReadOnlyList<double> Xs, IReadOnlyList<double> Mean, IReadOnlyList<double> Std);
+
+/// <summary>模型靠不靠谱：每次拿掉一个点、用别的点拟合，猜它的结果。</summary>
+public sealed record DoeLooPointDto(int No, double Actual, double Predicted);
+
+/// <summary>写回流程：Source trial 用实测的那次（TrialNo），model 用模型最好点。附总结会在改动说明里写上 DOE 的名字和地址。正文另带签名。</summary>
+/// <param name="ExpectedVersion">看的时候最新发布的是第几版（没发布过为空）：之后又发布过就不写。</param>
+/// <param name="Params">看的时候要写的值：和 Runtime 现在算的不一样（模型又变了）就不写。</param>
+public sealed record WriteBackRequest(string Source, int? TrialNo, string? ReviewerId, bool AttachSummary, int? ExpectedVersion = null, Dictionary<string, double>? Params = null);
+
+/// <summary>写回会动的几个数（Now 和 New 一样的是「不变」，写回时不改）。Note：要提醒的（没发布过的流程，草稿里现在的内容会一起提交）。</summary>
+public sealed record WriteBackPreviewDto(string? BaseVersion, int NextVersion, IReadOnlyList<WriteBackChangeDto> Changes, string? Blocked, int? BaseVersionNo = null, string? Note = null);
+
+public sealed record WriteBackChangeDto(string Key, string Label, string? Step, string? Unit, double? Now, double New, int Decimals);

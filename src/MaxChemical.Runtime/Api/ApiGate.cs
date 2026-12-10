@@ -350,6 +350,7 @@ public static class ApiGate
                 return R(Permissions.InterlockEdit, WriteKind.Edit, delete ? "删联锁" : "改联锁");
             case "doe":
                 if (parts.Length == 5 && parts[2] == "trials" && parts[4] == "fill") return R(Permissions.DoeFill, WriteKind.None, "填 DOE 结果");
+                if (parts.Length == 3 && parts[2] == "write-back") return R(Permissions.FlowSubmit, WriteKind.Edit, "DOE 写回流程并提交审核");
                 if (parts.Length == 3)
                     switch (parts[2])
                     {
@@ -362,6 +363,7 @@ public static class ApiGate
                         case "edit": return R(Permissions.DoeEdit, WriteKind.None, "改 DOE");
                         case "stop": return R(Permissions.DoeEdit, WriteKind.None, "停止 DOE");
                         case "next-round": return R(Permissions.DoeEdit, WriteKind.None, "DOE 另开一轮");
+                        case "confirm": return R(Permissions.RunOperate, WriteKind.Operate, "DOE 再跑几次确认");
                     }
                 return R(Permissions.DoeEdit, WriteKind.None, delete ? "删 DOE" : parts.Length == 1 ? "存 DOE" : "DOE 操作");
             case "queue":

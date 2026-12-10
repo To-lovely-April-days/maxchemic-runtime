@@ -168,13 +168,59 @@ public class DoeTests
 
         Assert.Throws<FlowRuntimeException>(() => doe.Start(d.Id, "李娜"));            // 做完了不能再开始
 
+        // 总结：最好的一次、模型最好点、影响、只动一个变量的曲线、留一法
+        var sum = doe.Summary(d.Id);
+        Assert.NotNull(sum.Best);
+        Assert.NotNull(sum.ModelBest);
+        Assert.Single(sum.Influence);
+        Assert.Equal(1.0, sum.Influence[0].Share, 6);
+        Assert.Equal(40, Assert.Single(sum.Curves).Xs.Count);
+        Assert.Empty(sum.Loo);                                                         // 少于 4 次有结果：不算
+        Assert.Equal(30, sum.Original["a.speed"]);
+
+        // 在最好的那组再跑 2 次确认：做完的 DOE 接着跑这两次
+        var bestNo = sum.Best!.No;
+        d = doe.Confirm(d.Id, sum.Best.Params.ToDictionary(kv => kv.Key, kv => kv.Value), 2, "张伟");
+        Assert.Equal("Running", d.Status);
+        await Until(x => x.Status == "Done" && x.Trials.Count(t => t.Source == "confirm" && t.Status == "AwaitResult") == 2, "确认的两次跑完");
+        foreach (var t in doe.Get(d.Id).Trials.Where(t => t.Source == "confirm"))
+            doe.Fill(d.Id, t.No, new FillDoeTrialRequest(sum.Best.Result!.Value - 0.3, null, null, true, true), "王磊");
+        Assert.Equal(2, doe.Summary(d.Id).Repeats.Count);
+        var afterConfirm = doe.Get(d.Id);
+        var firstConfirm = afterConfirm.Trials.First(t => t.Source == "confirm").No;
+        Assert.DoesNotContain(afterConfirm.Trials, t => t.No > firstConfirm && t.Source == "model" && t.Status != "Skipped");   // 只跑确认的两次，不接着优化
+
+        // 写回流程：在草稿上改这个数，提交审核
+        var json0 = projects.Read("p");
+        var wb = doe.WriteBackPreview(d.Id, "trial", bestNo);
+        Assert.Null(wb.Blocked);
+        Assert.Equal(30, Assert.Single(wb.Changes).Now);
+        Assert.Throws<FlowRuntimeException>(() => doe.WriteBack(d.Id, new WriteBackRequest("trial", bestNo, null, true, ExpectedVersion: 3), new FlowReviewStore.Who("u1", "张伟", "工艺员"), null,
+            _ => new FlowValidationDto(true, 1, Array.Empty<VariableDefinition>(), Array.Empty<FlowDiagnosticDto>())));   // 看的时候是 v3：版本对不上不写
+        Assert.Throws<FlowRuntimeException>(() => doe.WriteBack(d.Id, new WriteBackRequest("trial", bestNo, "u1", true), new FlowReviewStore.Who("u1", "张伟", "工艺员"), new FlowReviewStore.Who("u1", "张伟", "工艺员"),
+            _ => new FlowValidationDto(true, 1, Array.Empty<VariableDefinition>(), Array.Empty<FlowDiagnosticDto>())));   // 交给自己审：存之前就拒绝
+        Assert.Equal(json0, projects.Read("p"));                                       // 拒绝了的不动草稿
+        var review = doe.WriteBack(d.Id, new WriteBackRequest("trial", bestNo, null, true), new FlowReviewStore.Who("u1", "张伟", "工艺员"), null,
+            _ => new FlowValidationDto(true, 1, Array.Empty<VariableDefinition>(), Array.Empty<FlowDiagnosticDto>()));
+        Assert.Equal(1, review.Version);
+        Assert.Contains("来自 DOE", review.Changes[0].Reason);
+        Assert.Contains(sum.Best.Params["a.speed"].ToString("F1", System.Globalization.CultureInfo.InvariantCulture), projects.Read("p"));
+        Assert.Contains("v1", doe.Get(d.Id).WrittenBack);
+        Assert.NotNull(doe.WriteBackPreview(d.Id, "trial", bestNo).Blocked);          // 在等审核：不能再写
+
         // 另开一轮：做完的带过去
         var round = doe.NextRound(d.Id, new NextRoundRequest(null, new[] { Speed(20, 40) }), "张伟");
         Assert.Equal("Draft", round.Status);
         Assert.Equal(d.Id, round.ParentId);
-        Assert.Equal(3, round.Trials.Count(t => t.Source == "prior"));
+        Assert.Equal(5, round.Trials.Count(t => t.Source == "prior"));                // 3 次 + 确认的 2 次
+
+        // 缩小范围：只带落在新范围里的；固定的变量记下来
+        var narrow = doe.NextRound(d.Id, new NextRoundRequest("缩小", new[] { Speed(25, 35) }, new Dictionary<string, double> { ["a.speed"] = 1 }, 2, 4, Narrow: true), "张伟");
+        Assert.All(narrow.Trials, t => Assert.InRange(t.Params["a.speed"], 25, 35));
+        Assert.Null(narrow.Fixed);                                                     // 还在变量里的不算固定
+        Assert.Equal(4, narrow.MaxTrials);
 
         // 重启以后还在
-        Assert.Equal(2, New().List().Count);
+        Assert.Equal(3, New().List().Count);
     }
 }

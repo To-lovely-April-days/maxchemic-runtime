@@ -7,7 +7,7 @@ import type {
   ProjectReviewDto, FlowReviewDto, FlowVersionDto, FlowDiffDto,
   InterlocksDto, InterlockRuleDto, InterlockBypassDto,
   MaterialsDto, MaterialDto, MaterialLogDto, RefillMaterialRequest, RunQueueDto,
-  DoeDto, DoeSummaryDto, DoeCandidatesDto, DoeSuggestionDto, DoeSurfaceDto, EditDoeRequest, DoePreviewDto, DoeVariableDto,
+  DoeDto, DoeSummaryDto, DoeCandidatesDto, DoeSuggestionDto, DoeSurfaceDto, EditDoeRequest, DoePreviewDto, DoeVariableDto, DoeSummaryReportDto, WriteBackPreviewDto,
 } from "./types";
 
 /**
@@ -245,7 +245,14 @@ export const api = {
   doeAddTrial: (id: string, params: Record<string, number>) => call<DoeDto>("POST", `/doe/${encodeURIComponent(id)}/trials`, { params }),
   doeEdit: (id: string, body: EditDoeRequest) => call<DoeDto>("POST", `/doe/${encodeURIComponent(id)}/edit`, body),
   doePreview: (id: string, body: EditDoeRequest) => call<DoePreviewDto>("POST", `/doe/${encodeURIComponent(id)}/preview`, body),
-  doeNextRound: (id: string, name: string | null, variables: DoeVariableDto[] | null) => call<DoeDto>("POST", `/doe/${encodeURIComponent(id)}/next-round`, { name, variables }),
+  doeNextRound: (id: string, name: string | null, variables: DoeVariableDto[] | null, more: { fixed?: Record<string, number>; initialCount?: number; maxTrials?: number; narrow?: boolean } = {}) =>
+    call<DoeDto>("POST", `/doe/${encodeURIComponent(id)}/next-round`, { name, variables, ...more }),
+  doeSummary: (id: string) => call<DoeSummaryReportDto>("GET", `/doe/${encodeURIComponent(id)}/summary`),
+  doeConfirm: (id: string, params: Record<string, number>, count: number) => call<DoeDto>("POST", `/doe/${encodeURIComponent(id)}/confirm`, { params, count }),
+  doeWriteBackPreview: (id: string, source: "trial" | "model", trial: number | null) =>
+    call<WriteBackPreviewDto>("GET", `/doe/${encodeURIComponent(id)}/write-back?source=${source}${trial != null ? `&trial=${trial}` : ""}`),
+  doeWriteBack: (id: string, body: { source: "trial" | "model"; trialNo: number | null; reviewerId: string | null; attachSummary: boolean; expectedVersion: number | null; params: Record<string, number> }, signature: SignatureRequest) =>
+    call<FlowReviewDto>("POST", `/doe/${encodeURIComponent(id)}/write-back`, { ...body, signature }),
   doeFill: (id: string, no: number, body: { result: number | null; metrics: Record<string, number | null>; note: string | null; counted: boolean; submit: boolean }) =>
     call<DoeDto>("POST", `/doe/${encodeURIComponent(id)}/trials/${no}/fill`, body),
   // 排队

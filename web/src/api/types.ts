@@ -328,7 +328,7 @@ export type DoeObjectiveDto = { name: string; unit: string | null; direction: "m
 export type DoeMetricDto = { name: string; unit: string | null; atLeast?: number | null };
 export type DoeTrialStatus = "Planned" | "Starting" | "Running" | "AwaitResult" | "Done" | "Failed" | "Skipped";
 export type DoeTrialDto = {
-  no: number; source: "init" | "model" | "manual" | "prior"; params: Record<string, number>; status: DoeTrialStatus; runId: string | null;
+  no: number; source: "init" | "model" | "manual" | "prior" | "confirm"; params: Record<string, number>; status: DoeTrialStatus; runId: string | null;
   startedAt: string | null; endedAt: string | null; result: number | null; metrics: Record<string, number | null>; note: string | null; counted: boolean;
   predMean: number | null; predStd: number | null; filledBy: string | null; problem: string | null;
 };
@@ -340,7 +340,18 @@ export type DoeDto = {
   initialCount: number; maxTrials: number; stopAfterNoImprove: number; stopBelowGain: number | null; stopAt: string | null;
   trials: DoeTrialDto[]; changes: DoeChangeDto[]; pauseAfterCurrent: boolean; parentId: string | null; held: string | null;
   waiting?: string | null; minutesPerRun?: number | null; noImproveSince?: number;
+  fixed?: Record<string, number> | null; writtenBack?: string | null;
 };
+export type DoeCurveDto = { key: string; xs: number[]; mean: number[]; std: number[] };
+export type DoeLooPointDto = { no: number; actual: number; predicted: number };
+export type DoeSummaryReportDto = {
+  best: DoeTrialDto | null; original: Record<string, number>; originalTrial: DoeTrialDto | null; originalPred: number | null;
+  modelBest: Record<string, number> | null; modelBestMean: number | null; modelBestStd: number | null;
+  influence: { key: string; share: number; span: number }[]; curves: DoeCurveDto[]; loo: DoeLooPointDto[]; looMeanAbs: number | null; looWorst: DoeLooPointDto | null;
+  notImprovedLast: number; repeats: DoeTrialDto[];
+};
+export type WriteBackChangeDto = { key: string; label: string; step: string | null; unit: string | null; now: number | null; new: number; decimals: number };
+export type WriteBackPreviewDto = { baseVersion: string | null; nextVersion: number; changes: WriteBackChangeDto[]; blocked: string | null; baseVersionNo: number | null; note: string | null };
 export type DoeSummaryDto = {
   id: string; name: string; projectId: string; projectName: string; status: DoeStatus; held: string | null; doneCount: number; awaitCount: number; maxTrials: number;
   runningNo: number | null; best: number | null; bestNo: number | null; objectiveName: string; objectiveUnit: string | null; direction: "max" | "min";

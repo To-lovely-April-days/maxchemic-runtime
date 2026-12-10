@@ -224,8 +224,8 @@ public static class DoeModel
 
     public sealed record Fitted(Gp Objective, double Sign, double? BestY, List<(DoeMetricDto Metric, Gp Gp)> Limits);
 
-    /// <summary>按已有结果拟合；在跑 / 等结果 / 排着的按预计值先算进去。结果不够 2 个返回 null。</summary>
-    public static Fitted? Fit(DoeDto d)
+    /// <summary>按已有结果拟合；pending=true 时在跑 / 等结果 / 排着的按预计值先算进去（挑下一组用，总结不用）。结果不够 2 个返回 null。</summary>
+    public static Fitted? Fit(DoeDto d, bool pending = true)
     {
         var vars = d.Variables;
         var done = Counted(d).ToList();
@@ -235,7 +235,7 @@ public static class DoeModel
         var ys = done.Select(t => sign * t.Result!.Value).ToList();
         var gp0 = Gp.Fit(xs, ys);
         // 在跑、等结果、排着的：按预计值当成已经知道（免得再建议差不多的一组）
-        foreach (var t in d.Trials.Where(t => t.Status is "Planned" or "Starting" or "Running" or "AwaitResult"))
+        foreach (var t in d.Trials.Where(t => pending && t.Status is "Planned" or "Starting" or "Running" or "AwaitResult"))
         {
             var v = Vec(vars, t.Params);
             xs.Add(v);
@@ -312,9 +312,9 @@ public static class DoeModel
     private static double Dist(double[] a, double[] b) { var s = 0.0; for (var i = 0; i < a.Length; i++) s += (a[i] - b[i]) * (a[i] - b[i]); return Math.Sqrt(s); }
 
     /// <summary>模型预计某一组的结果（没有模型返回 null）。</summary>
-    public static (double Mean, double Std)? Predict(DoeDto d, IReadOnlyDictionary<string, double> p)
+    public static (double Mean, double Std)? Predict(DoeDto d, IReadOnlyDictionary<string, double> p, bool pending = true)
     {
-        var fit = Fit(d);
+        var fit = Fit(d, pending);
         if (fit == null) return null;
         var (m, s) = fit.Objective.Predict(Vec(d.Variables, p));
         return (fit.Sign * m, s);
@@ -357,6 +357,88 @@ public static class DoeModel
         }
         return (v.Min ?? v.Current) + u * ((v.Max ?? v.Current) - (v.Min ?? v.Current));
     }
+
+    // ================= 总结 =================
+
+    /// <summary>模型算的最好点：预计结果最好的一组（有下限的，达到下限的概率要过半）。</summary>
+    public static (Dictionary<string, double> Params, double Mean, double Std)? ModelBest(DoeDto d, int seed)
+    {
+        var fit = Fit(d, pending: false);
+        if (fit == null) return null;
+        var vars = d.Variables;
+        var rng = new Random(seed);
+        var cands = new List<double[]>();
+        for (var i = 0; i < 3000; i++) cands.Add(vars.Select(_ => rng.NextDouble()).ToArray());
+        foreach (var t in Counted(d).OrderByDescending(t => fit.Sign * t.Result!.Value).Take(3))
+        {
+            var c = Vec(vars, t.Params);
+            cands.Add(c);
+            for (var i = 0; i < 300; i++) cands.Add(c.Select(x => Math.Clamp(x + (rng.NextDouble() - 0.5) * 0.1, 0, 1)).ToArray());
+        }
+        (Dictionary<string, double> P, double M, double S)? best = null;
+        foreach (var c in cands)
+        {
+            var p = new Dictionary<string, double>();
+            for (var j = 0; j < vars.Count; j++) p[vars[j].Key] = FromUnit(vars[j], c[j]);
+            if (!Allowed(d.Constraints, p)) continue;
+            var u = Vec(vars, p);
+            if (fit.Limits.Any(l => Phi((l.Gp.Predict(u).Mean - l.Metric.AtLeast!.Value) / Math.Max(l.Gp.Predict(u).Std, 1e-9)) < 0.5)) continue;
+            var (m, s) = fit.Objective.Predict(u);
+            if (best == null || m > best.Value.M) best = (p, m, s);
+        }
+        return best is { } b ? (b.P, fit.Sign * b.M, b.S) : null;
+    }
+
+    /// <summary>只动一个变量（其他放在 at）时预计结果怎么变。</summary>
+    public static List<DoeCurveDto> Curves(DoeDto d, IReadOnlyDictionary<string, double> at, int n = 40)
+    {
+        var fit = Fit(d, pending: false);
+        var list = new List<DoeCurveDto>();
+        if (fit == null) return list;
+        foreach (var v in d.Variables)
+        {
+            var xs = Enumerable.Range(0, n).Select(i => FromUnitRaw(v, i / (double)(n - 1))).ToList();
+            var means = new List<double>();
+            var stds = new List<double>();
+            foreach (var x in xs)
+            {
+                var p = new Dictionary<string, double>(at) { [v.Key] = x };
+                var (m, s) = fit.Objective.Predict(Vec(d.Variables, p));
+                means.Add(fit.Sign * m);
+                stds.Add(s);
+            }
+            list.Add(new DoeCurveDto(v.Key, xs, means, stds));
+        }
+        return list;
+    }
+
+    /// <summary>每个变量影响多大：它那条曲线的起伏占所有变量起伏之和的几成（按模型算，不是方差分解）。</summary>
+    public static List<DoeInfluenceDto> Influence(IReadOnlyList<DoeCurveDto> curves)
+    {
+        var spans = curves.Select(c => (c.Key, Span: c.Mean.Count == 0 ? 0 : c.Mean.Max() - c.Mean.Min())).ToList();
+        var sum = spans.Sum(x => x.Span);
+        return spans.Select(x => new DoeInfluenceDto(x.Key, sum > 1e-12 ? x.Span / sum : 0, x.Span)).OrderByDescending(x => x.Share).ToList();
+    }
+
+    /// <summary>留一法：每次拿掉一个点、用别的点拟合，猜它的结果（最多看最后 40 次；少于 4 次不算）。</summary>
+    public static List<DoeLooPointDto> LeaveOneOut(DoeDto d)
+    {
+        var done = Counted(d).OrderBy(t => t.No).TakeLast(40).ToList();
+        var list = new List<DoeLooPointDto>();
+        if (done.Count < 4) return list;
+        var sign = d.Objective.Direction == "min" ? -1.0 : 1.0;
+        foreach (var t in done)
+        {
+            var rest = done.Where(x => x.No != t.No).ToList();
+            var gp = Gp.Fit(rest.Select(x => Vec(d.Variables, x.Params)).ToList(), rest.Select(x => sign * x.Result!.Value).ToList());
+            list.Add(new DoeLooPointDto(t.No, t.Result!.Value, sign * gp.Predict(Vec(d.Variables, t.Params)).Mean));
+        }
+        return list;
+    }
+
+    /// <summary>两组参数算不算同一组（按每个变量的小数位）。</summary>
+    public static bool Same(IReadOnlyList<DoeVariableDto> vars, IReadOnlyDictionary<string, double> a, IReadOnlyDictionary<string, double> b) =>
+        vars.All(v => a.TryGetValue(v.Key, out var x) && b.TryGetValue(v.Key, out var y) && Math.Abs(x - y) <= Math.Pow(10, -Math.Clamp(v.Decimals, 0, 6)) / 2 + 1e-9);
 
     public static string Fmt(double v, int decimals) => v.ToString("F" + Math.Clamp(decimals, 0, 6), CultureInfo.InvariantCulture);
 }

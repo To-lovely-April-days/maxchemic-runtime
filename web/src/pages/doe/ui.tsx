@@ -16,7 +16,7 @@ export function rangeText(v: DoeVariableDto): string {
   return v.kind === "choice" ? v.choices.map((c) => fmt(c, v.decimals)).join(" / ") : `${fmt(v.min, v.decimals)}–${fmt(v.max, v.decimals)}`;
 }
 
-export const SOURCE_NAMES: Record<string, string> = { init: "铺点", model: "模型", manual: "自己加", prior: "上一轮" };
+export const SOURCE_NAMES: Record<string, string> = { init: "铺点", model: "模型", manual: "自己加", prior: "上一轮", confirm: "复现" };
 
 export function statusLook(d: Pick<DoeSummaryDto, "status" | "held" | "runningNo" | "awaitCount">): { text: string; color: string; dot: string } {
   switch (d.status as DoeStatus) {

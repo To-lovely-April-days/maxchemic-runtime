@@ -145,9 +145,9 @@ public sealed class DoeService : BackgroundService
 
     // ================= 新建时挑变量 =================
 
-    public DoeCandidatesDto Candidates(string projectId)
+    public DoeCandidatesDto Candidates(string projectId, string? archiveJson = null)
     {
-        var json = _reviews.Latest(projectId)?.Json ?? _projects.Read(projectId) ?? throw FlowRuntimeException.NotFound($"没有项目「{projectId}」");
+        var json = archiveJson ?? _reviews.Latest(projectId)?.Json ?? _projects.Read(projectId) ?? throw FlowRuntimeException.NotFound($"没有项目「{projectId}」");
         ProjectArchive a;
         try { a = ProjectArchive.Parse(json); }
         catch (Exception ex) when (ex is JsonException or FormatException) { throw FlowRuntimeException.BadRequest("项目存档读不了：" + ex.Message); }
@@ -637,34 +637,273 @@ public sealed class DoeService : BackgroundService
             d = Find(id);
             if (d.Status == "Running" && d.Trials.Any(t => t.Status is "Starting" or "Running")) throw FlowRuntimeException.Conflict("这一次还在跑：等它跑完（或者先停止 DOE）");
             var vars = Authoritative(d with { Variables = r.Variables ?? d.Variables }).Variables.ToList();
+            // 固定的变量：要是这个项目里真有的数、在设备上下限里
+            var fixedIn = r.Fixed ?? d.Fixed ?? new Dictionary<string, double>();
+            var all = Candidates(d.ProjectId).Candidates.ToDictionary(c => c.Key);
+            var fixedVals = new Dictionary<string, double>();
+            foreach (var (k, x) in fixedIn)
+            {
+                if (vars.Any(v => v.Key == k)) continue;
+                if (!all.TryGetValue(k, out var c)) throw FlowRuntimeException.BadRequest($"「{k}」不是这个流程里能改的数");
+                if (!double.IsFinite(x) || (c.HardMin is { } lo && x < lo) || (c.HardMax is { } hi && x > hi)) throw FlowRuntimeException.BadRequest($"「{c.Label}」固定的值超过了设备的范围");
+                fixedVals[k] = x;
+            }
             var prior = 0;
             var trials = new List<DoeTrialDto>();
             foreach (var t in DoeModel.Counted(d))
             {
                 var p = new Dictionary<string, double>();
-                foreach (var v in vars) p[v.Key] = t.Params.TryGetValue(v.Key, out var x) ? x : v.Current;
+                foreach (var v in vars) p[v.Key] = t.Params.TryGetValue(v.Key, out var x) ? x : d.Fixed?.GetValueOrDefault(v.Key, v.Current) ?? v.Current;
+                // 缩小范围：只带落在新范围里、固定的变量也对得上的几次
+                if (r.Narrow && !vars.All(v => DoeModel.InRange(v, p[v.Key]))) continue;
+                // 固定的变量：这一次当时用的值（参数里的，或者上一轮固定的）要和新固定的值对得上（按小数位）；对不上的不带（不然前后几次不好比）
+                if (fixedVals.Any(f =>
+                {
+                    var used = t.Params.TryGetValue(f.Key, out var x) ? x : d.Fixed != null && d.Fixed.TryGetValue(f.Key, out var y) ? y : all.GetValueOrDefault(f.Key)?.Current ?? f.Value;
+                    return Math.Abs(used - f.Value) > Math.Pow(10, -Math.Clamp(all.GetValueOrDefault(f.Key)?.Decimals ?? 4, 0, 6)) / 2 + 1e-12;
+                })) continue;
                 trials.Add(t with { No = ++prior, Source = "prior", Params = p, RunId = t.RunId, Problem = $"上一轮第 {t.No} 次" });
             }
             var name = string.IsNullOrWhiteSpace(r.Name) ? d.Name + " · 下一轮" : r.Name.Trim();
-            round = Validate(d with { Name = name, Variables = vars, Constraints = d.Constraints.Where(c => vars.Any(v => v.Key == c.IfKey) && vars.Any(v => v.Key == c.ThenKey)).ToList() });
+            round = Validate(d with
+            {
+                Name = name, Variables = vars, Constraints = d.Constraints.Where(c => vars.Any(v => v.Key == c.IfKey) && vars.Any(v => v.Key == c.ThenKey)).ToList(),
+                MaxTrials = r.MaxTrials ?? d.MaxTrials, InitialCount = Math.Max(1, Math.Min(r.InitialCount ?? d.InitialCount, r.MaxTrials ?? d.MaxTrials)),
+            });
             round = round with
             {
                 Id = NewId(), Status = "Draft", CreatedBy = by, CreatedAt = _time.GetLocalNow(), StartedAt = null, EndedAt = null, Trials = trials,
-                Changes = Array.Empty<DoeChangeDto>(), PauseAfterCurrent = false, ParentId = d.Id, Held = null,
+                Changes = Array.Empty<DoeChangeDto>(), PauseAfterCurrent = false, ParentId = d.Id, Held = null, WrittenBack = null,
                 // 最多做几次只数这一轮新做的；「连着几次没变好」从这一轮开始数
-                InitialCount = Math.Max(1, Math.Min(round.InitialCount, round.MaxTrials)), NoImproveSince = prior,
+                NoImproveSince = prior, Fixed = fixedVals.Count > 0 ? fixedVals : null,
             };
             Commit(round);
             if (d.Status is "Running" or "Paused")
             {
                 var planned = d.Trials.Select(t => t.Status == "Planned" ? t with { Status = "Skipped", Problem = "另开了一轮" } : t).ToList();
                 d = d with { Status = "Stopped", EndedAt = _time.GetLocalNow(), Held = $"另开了一轮「{round.Name}」", Trials = planned,
-                    Changes = d.Changes.Append(new DoeChangeDto(_time.GetLocalNow(), by, $"另开一轮「{round.Name}」", "加或去掉变量", NextNo(d))).ToList() };
+                    Changes = d.Changes.Append(new DoeChangeDto(_time.GetLocalNow(), by, $"另开一轮「{round.Name}」", r.Narrow ? "缩小范围" : "加或去掉变量", NextNo(d))).ToList() };
                 Commit(d);
             }
         }
         Changed?.Invoke(this, EventArgs.Empty);
         return round;
+    }
+
+    // ================= 总结、再跑几次确认、写回流程 =================
+
+    public DoeSummaryReportDto Summary(string id)
+    {
+        DoeDto d;
+        lock (_gate) { EnsureLoaded(); d = Find(id); }
+        var best = DoeModel.Best(d);
+        var original = d.Variables.ToDictionary(v => v.Key, v => v.Current);
+        var origTrial = d.Trials.Where(t => t.Status == "Done" && t.Counted && t.Result != null && DoeModel.Same(d.Variables, t.Params, original)).OrderBy(t => t.No).FirstOrDefault();
+        var mb = DoeModel.ModelBest(d, Seed(d));
+        var at = best?.Params ?? (IReadOnlyDictionary<string, double>?)mb?.Params ?? original;
+        var curves = DoeModel.Curves(d, at);
+        var loo = DoeModel.LeaveOneOut(d);
+        var sign = d.Objective.Direction == "min" ? -1 : 1;
+        var counted = DoeModel.Counted(d).Where(t => DoeModel.Feasible(d, t)).OrderBy(t => t.No).ToList();
+        var notImproved = 0;
+        if (counted.Count > 0)
+        {
+            var bestSoFar = double.NegativeInfinity;
+            var since = 0;
+            foreach (var t in counted)
+            {
+                if (sign * t.Result!.Value > bestSoFar) { bestSoFar = sign * t.Result.Value; since = 0; }
+                else since++;
+            }
+            notImproved = since;
+        }
+        var repeats = best == null ? new List<DoeTrialDto>() : Repeats(d, best);
+        return new DoeSummaryReportDto(best, original, origTrial, DoeModel.Predict(d, original, pending: false)?.Mean, mb?.Params, mb?.Mean, mb?.Std,
+            DoeModel.Influence(curves), curves, loo, loo.Count > 0 ? loo.Average(p => Math.Abs(p.Actual - p.Predicted)) : null,
+            loo.Count > 0 ? loo.MaxBy(p => Math.Abs(p.Actual - p.Predicted)) : null, notImproved, repeats);
+    }
+
+    /// <summary>在某一组参数再跑几次确认能复现：排在最前面，次数不够就加；做完了 / 停了的接着跑这几次（记进修改记录）。</summary>
+    public DoeDto Confirm(string id, IReadOnlyDictionary<string, double> p, int count, string by)
+    {
+        if (count is < 1 or > 5) throw FlowRuntimeException.BadRequest("再跑 1–5 次");
+        DoeDto d;
+        lock (_gate)
+        {
+            EnsureLoaded();
+            d = Find(id);
+            if (d.Status == "Draft") throw FlowRuntimeException.Conflict("还没开始");
+            var vals = new Dictionary<string, double>();
+            foreach (var v in d.Variables)
+            {
+                if (!p.TryGetValue(v.Key, out var x) || !double.IsFinite(x) || !DoeModel.InRange(v, x)) throw FlowRuntimeException.BadRequest($"「{v.Label}」不在范围里");
+                vals[v.Key] = x;
+            }
+            if (!DoeModel.Allowed(d.Constraints, vals)) throw FlowRuntimeException.BadRequest("这一组违反了限制");
+            if (d.Status != "Running")
+            {
+                if (RunningName() is { } other) throw FlowRuntimeException.Conflict($"DOE「{other}」在跑，同一时间只能跑一个 DOE");
+                if (_queue.Get().On) throw FlowRuntimeException.Conflict("队列开着：先停下队列");
+            }
+            var pred = DoeModel.Predict(d, vals);
+            var trials = d.Trials.ToList();
+            var at = trials.FindIndex(t => t.Status == "Planned");
+            var add = Enumerable.Range(0, count).Select(_ => NewTrial(0, "confirm", vals, pred?.Mean, pred?.Std)).ToList();
+            var insertAt = at < 0 ? trials.Count : at;
+            trials.InsertRange(insertAt, add);
+            var wasEnded = d.Status is "Done" or "Stopped";
+            d = Renumber(d with { Trials = trials });
+            var firstNo = d.Trials[insertAt].No;
+            var planned = d.Trials.Count(t => t.Status is "Planned" or "Starting" or "Running");
+            d = d with
+            {
+                // 做完 / 停了的：只跑这几次就结束（排着的模型建议不跑、做满就停），不会接着往下优化
+                MaxTrials = wasEnded ? Made(d) + count : Math.Max(d.MaxTrials, Made(d) + planned),
+                Trials = wasEnded ? d.Trials.Select(t => t.Status == "Planned" && t.Source != "confirm" ? t with { Status = "Skipped", Problem = "只跑确认的几次" } : t).ToList() : d.Trials,
+                Status = d.Status == "Paused" ? "Paused" : "Running", Held = d.Status == "Paused" ? d.Held : null, EndedAt = wasEnded ? null : d.EndedAt,
+                NoImproveSince = d.Trials.Where(t => t.Status != "Planned").Select(t => t.No).DefaultIfEmpty(0).Max(),
+                Changes = d.Changes.Append(new DoeChangeDto(_time.GetLocalNow(), by, $"在 {string.Join(" · ", d.Variables.Select(v => DoeModel.Fmt(vals[v.Key], v.Decimals)))} 再跑 {count} 次确认能复现",
+                    "写回流程之前确认", firstNo)).ToList(),
+            };
+            Commit(d);
+        }
+        _alarms.ReturnSystem(AlarmKey);
+        Changed?.Invoke(this, EventArgs.Empty);
+        _ = Task.Run(() => TickAsync(CancellationToken.None));
+        return d;
+    }
+
+    /// <summary>写回会改哪几个数；Blocked 是现在写不了的原因（在等审核、草稿里有别的改动……）。</summary>
+    public WriteBackPreviewDto WriteBackPreview(string id, string source, int? trialNo)
+    {
+        DoeDto d;
+        lock (_gate) { EnsureLoaded(); d = Find(id); }
+        var p = PickParams(d, source, trialNo);
+        var latest = _reviews.Latest(d.ProjectId);
+        var json = latest?.Json ?? _projects.Read(d.ProjectId) ?? throw FlowRuntimeException.NotFound($"没有项目「{d.ProjectId}」");
+        var cur = Candidates(d.ProjectId, json).Candidates.ToDictionary(c => c.Key);
+        var changes = new List<WriteBackChangeDto>();
+        foreach (var (k, x) in p)
+        {
+            var c = cur.GetValueOrDefault(k);
+            var v = d.Variables.FirstOrDefault(v => v.Key == k);
+            changes.Add(new WriteBackChangeDto(k, c?.Label ?? v?.Label ?? k, c?.Step ?? v?.Step, c?.Unit ?? v?.Unit, c?.Current, x, v?.Decimals ?? c?.Decimals ?? 2));
+        }
+        string? blocked = null;
+        if (_reviews.Review(d.ProjectId) is { Status: "Pending" } rv) blocked = $"v{rv.Version} 在等{rv.Reviewer ?? "人"}审核：审核完再写回";
+        else if (latest != null)
+        {
+            // 发布过的：草稿里有别的没提交的改动就不写（没发布过的，草稿本身就是底稿）
+            var pending = _reviews.DraftChanges(d.ProjectId);
+            if (pending.Count > 0) blocked = $"草稿里还有 {pending.Count} 处没提交的改动：先提交或放弃，免得混在一起";
+        }
+        var note = latest == null ? "这个流程还没发布过：草稿里现在的内容（包括别人没提交的改动）会和这几个数一起提交" : null;
+        return new WriteBackPreviewDto(latest is { } l ? $"v{l.Version}" : null, (latest?.Version ?? 0) + 1, changes, blocked, latest?.Version, note);
+    }
+
+    private static IReadOnlyDictionary<string, double> PickParams(DoeDto d, string source, int? trialNo)
+    {
+        IReadOnlyDictionary<string, double> p;
+        if (source == "trial")
+        {
+            var t = d.Trials.FirstOrDefault(t => t.No == trialNo) ?? throw FlowRuntimeException.NotFound($"没有第 {trialNo} 次");
+            if (t.Status != "Done" || t.Result == null) throw FlowRuntimeException.Conflict($"第 {t.No} 次还没有结果");
+            p = t.Params;
+        }
+        else if (source == "model") p = DoeModel.ModelBest(d, Seed(d))?.Params ?? throw FlowRuntimeException.Conflict("结果还不够，模型算不出最好点");
+        else throw FlowRuntimeException.BadRequest("用哪一组：实测的一次或模型最好点");
+        var all = new Dictionary<string, double>(d.Fixed ?? new Dictionary<string, double>());
+        foreach (var v in d.Variables) all[v.Key] = p.TryGetValue(v.Key, out var x) ? x : v.Current;
+        return all;
+    }
+
+    /// <summary>
+    /// 写回流程：在最新发布的版本（没发布过就是草稿）上改这几个数，存成草稿，按「我执行」提交审核（签名由接口核对）。
+    /// 每处改动的为什么自动写好（来自哪个 DOE 第几次、复现了几次）。草稿里有别的没提交的改动、在等审核时不写。
+    /// </summary>
+    public FlowReviewDto WriteBack(string id, WriteBackRequest r, FlowReviewStore.Who by, FlowReviewStore.Who? reviewer, Func<string, FlowValidationDto> validate)
+    {
+        DoeDto d;
+        lock (_gate) { EnsureLoaded(); d = Find(id); }
+        var p = PickParams(d, r.Source, r.TrialNo);
+        // 看的时候的值和现在算的要一样（模型最好点会随结果变）
+        if (r.Params != null && (r.Params.Count != p.Count || p.Any(kv => !r.Params.TryGetValue(kv.Key, out var x) || Math.Abs(x - kv.Value) > 1e-9 * Math.Max(1, Math.Abs(x)))))
+            throw FlowRuntimeException.Conflict("要写的值变了（又有新的结果），重新打开看一下再写回");
+        var unit = d.Objective.Unit ?? "";
+        string origin;
+        if (r.Source == "trial")
+        {
+            var t = d.Trials.First(t => t.No == r.TrialNo);
+            var reps = Repeats(d, t);
+            origin = $"来自 DOE「{d.Name}」第 {t.No} 次（实测 {Num(t.Result!.Value)}{unit}），复现 {reps.Count} 次" + (reps.Count > 0 ? $"（{string.Join("、", reps.Select(x => Num(x.Result!.Value)))}{unit}）" : "");
+        }
+        else origin = $"来自 DOE「{d.Name}」的模型最好点（预计 {Num(DoeModel.ModelBest(d, Seed(d))?.Mean ?? 0)}{unit}，没真跑过）";
+        if (r.AttachSummary) origin += $" · 总结：#/doe/{d.Id}";
+        var cands = Candidates(d.ProjectId);
+        var review = _reviews.PatchAndSubmit(d.ProjectId, r.ExpectedVersion,
+            baseJson => (Apply(baseJson, p, d, Candidates(d.ProjectId, baseJson).Candidates.ToDictionary(c => c.Key)), origin),
+            reviewer?.Id, by, reviewer, validate);
+        lock (_gate)
+        {
+            if (_all.TryGetValue(id, out var cur))
+                CommitOrKeep(cur with
+                {
+                    WrittenBack = $"v{review.Version} · {by.Name} {_time.GetLocalNow():MM-dd HH:mm} 提交审核",
+                    Changes = cur.Changes.Append(new DoeChangeDto(_time.GetLocalNow(), by.Name, $"把最好的参数写回流程，提交 v{review.Version} 审核", origin, NextNo(cur))).ToList(),
+                });
+        }
+        Changed?.Invoke(this, EventArgs.Empty);
+        return review;
+    }
+
+    private static string Num(double v) => v.ToString("0.##", CultureInfo.InvariantCulture);
+
+    /// <summary>某一次又跑过的几次：参数一样、做完了、算进模型的。</summary>
+    public static List<DoeTrialDto> Repeats(DoeDto d, DoeTrialDto t) =>
+        d.Trials.Where(x => x.No != t.No && x.Status == "Done" && x.Counted && x.Result != null && DoeModel.Same(d.Variables, x.Params, t.Params)).ToList();
+
+    private static System.Text.Json.Nodes.JsonNode? Prop(System.Text.Json.Nodes.JsonObject? o, string name) =>
+        o == null ? null : o.TryGetPropertyValue(name, out var v) ? v : o.FirstOrDefault(kv => string.Equals(kv.Key, name, StringComparison.OrdinalIgnoreCase)).Value;
+
+    /// <summary>
+    /// 把参数改进存档：只改和现在不一样的（按这个数的小数位比）；设备命令写进 ParameterOverrides（字符串），逻辑属性写进 LogicCommandProperties（原来是字符串的还写字符串）。
+    /// 属性名大小写不敏感（旧存档有小写的）。
+    /// </summary>
+    private static string Apply(string json, IReadOnlyDictionary<string, double> p, DoeDto d, IReadOnlyDictionary<string, DoeVariableDto> cands)
+    {
+        var doc = System.Text.Json.Nodes.JsonNode.Parse(json) as System.Text.Json.Nodes.JsonObject ?? throw FlowRuntimeException.BadRequest("存档读不了");
+        var nodes = new Dictionary<string, System.Text.Json.Nodes.JsonObject>();
+        void Walk(System.Text.Json.Nodes.JsonNode? arr)
+        {
+            if (arr is not System.Text.Json.Nodes.JsonArray a) return;
+            foreach (var n in a.OfType<System.Text.Json.Nodes.JsonObject>())
+            {
+                if (Prop(n, "NodeId") is System.Text.Json.Nodes.JsonValue idv) nodes[idv.ToString()] = n;
+                Walk(Prop(n, "Children"));
+            }
+        }
+        Walk(Prop(Prop(doc, "FlowDesign") as System.Text.Json.Nodes.JsonObject, "CommandNodes"));
+        foreach (var (key, x) in p)
+        {
+            var c = cands.GetValueOrDefault(key);
+            var dec = d.Variables.FirstOrDefault(v => v.Key == key)?.Decimals ?? c?.Decimals ?? 4;
+            if (c != null && Math.Abs(c.Current - x) <= Math.Pow(10, -Math.Clamp(dec, 0, 6)) / 2 + 1e-12) continue;   // 没变：不动
+            var dot = key.IndexOf('.');
+            var nid = key[..dot];
+            var param = key[(dot + 1)..];
+            if (!nodes.TryGetValue(nid, out var node)) throw FlowRuntimeException.Conflict($"流程里没有这一步了（{nid}）：流程改过，写不回去");
+            var text = DoeModel.Fmt(x, dec);
+            if (Prop(node, "LogicCommandProperties") is System.Text.Json.Nodes.JsonObject lp && lp.FirstOrDefault(kv => string.Equals(kv.Key, param, StringComparison.OrdinalIgnoreCase)).Key is { } lk)
+                lp[lk] = lp[lk] is System.Text.Json.Nodes.JsonValue jv && jv.TryGetValue<string>(out _) ? text : System.Text.Json.Nodes.JsonValue.Create(Math.Round(x, Math.Clamp(dec, 0, 6)));
+            else
+            {
+                var po = Prop(node, "ParameterOverrides") as System.Text.Json.Nodes.JsonObject;
+                if (po == null) node["ParameterOverrides"] = po = new System.Text.Json.Nodes.JsonObject();
+                var pk = po.FirstOrDefault(kv => string.Equals(kv.Key, param, StringComparison.OrdinalIgnoreCase)).Key ?? param;
+                po[pk] = text;
+            }
+        }
+        return doc.ToJsonString(new JsonSerializerOptions { WriteIndented = true, Encoder = System.Text.Encodings.Web.JavaScriptEncoder.UnsafeRelaxedJsonEscaping });
     }
 
     // ================= 每秒 =================
@@ -916,6 +1155,7 @@ public sealed class DoeService : BackgroundService
             lock (_gate)
                 if (!_all.TryGetValue(d.Id, out var now) || now.Status != "Running") throw new OperationCanceledException("DOE 停了");
             var overrides = d.Variables.ToDictionary(v => v.Key, v => DoeModel.Fmt(t.Params.TryGetValue(v.Key, out var x) ? x : v.Current, v.Decimals));
+            foreach (var (k, x) in d.Fixed ?? new Dictionary<string, double>()) overrides.TryAdd(k, DoeModel.Fmt(x, 4).TrimEnd('0').TrimEnd('.'));
             var run = await _flows.StartAsync(new StartRunRequest(ParameterOverrides: overrides), ct).ConfigureAwait(false);
             runId = run.RunId;
             try { _recorder.NoteStarter(run.RunId, $"DOE「{d.Name}」第 {t.No} 次", "Runtime"); }

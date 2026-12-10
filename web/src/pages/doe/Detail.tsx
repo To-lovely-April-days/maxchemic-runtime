@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { api } from "../../api/rest";
 import { useLive } from "../../api/live";
-import type { DoeDto, DoeSuggestionDto, DoeSurfaceDto, DoeTrialDto } from "../../api/types";
+import type { DoeDto, DoeSuggestionDto, DoeSummaryReportDto, DoeSurfaceDto, DoeTrialDto } from "../../api/types";
 import { duration, whenAt } from "../../app/format";
 import { useControl } from "../../app/control";
 import { P } from "../../app/permissions";
@@ -10,6 +10,8 @@ import { saveBlob } from "../history/model";
 import { css } from "../../design/css";
 import { t as tt } from "../../i18n";
 import { AddTrialDialog, EditDialog, FillDialog, StopDialog } from "./Dialogs";
+import { NarrowDialog, WriteBackDialog } from "./Finish";
+import { DoeSummaryView, usedTime } from "./Summary";
 import { bestOf, fmt, madeOf, ResultChart, SOURCE_NAMES, statusLook, SurfaceMap, TRIAL_LOOK } from "./ui";
 
 /** DOE 详情（#/doe/<ID>，画板 Helm-DoeEdit 的底页）：每一次、下一组建议、结果曲线、模型觉得哪里好。 */
@@ -21,7 +23,11 @@ export function DoeDetail({ id }: { id: string }) {
   const [next, setNext] = useState<DoeSuggestionDto | null>(null);
   const [pair, setPair] = useState(0);
   const [surface, setSurface] = useState<DoeSurfaceDto | null>(null);
-  const [dlg, setDlg] = useState<null | "edit" | "stop" | "add" | { fill: number }>(null);
+  const [dlg, setDlg] = useState<null | "edit" | "stop" | "add" | "narrow" | "writeback" | { fill: number }>(null);
+  const [showAll, setShowAll] = useState(false);
+  const [summary, setSummary] = useState<DoeSummaryReportDto | null>(null);
+  const [quick, setQuick] = useState<Record<number, string>>({});
+  const [notice, setNotice] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [actErr, setActErr] = useState<string | null>(null);
 
@@ -47,7 +53,7 @@ export function DoeDetail({ id }: { id: string }) {
   const act = async (f: () => Promise<DoeDto>) => {
     setBusy(true);
     setActErr(null);
-    try { setD(await f()); api.doeNext(id).then(setNext, () => setNext(null)); } catch (e) { setActErr((e as Error).message); } finally { setBusy(false); }
+    try { setD(await f()); api.doeNext(id).then(setNext, () => setNext(null)); return true; } catch (e) { setActErr((e as Error).message); return false; } finally { setBusy(false); }
   };
 
   const best = bestOf(d);
@@ -65,6 +71,21 @@ export function DoeDetail({ id }: { id: string }) {
   const maxNo = Math.max(d.maxTrials, ...d.trials.map((t) => t.no));
   for (let no = (d.trials.length ? Math.max(...d.trials.map((t) => t.no)) : 0) + (shownNext ? 2 : 1); no <= Math.min(maxNo, (d.trials.length ? Math.max(...d.trials.map((t) => t.no)) : 0) + 3); no++) rows.push({ no, empty: true });
 
+  const ended = d.status === "Done" || d.status === "Stopped";
+  const openWith = (which: "narrow" | "writeback") => {
+    setActErr(null);
+    api.doeSummary(id).then((x) => { setSummary(x); setDlg(which); }, (e: Error) => setActErr(e.message));
+  };
+  const quickFill = (t: DoeTrialDto) => {
+    // 框里显示的是先存着的结果：没动过就提交它；「不算进模型」照之前选的
+    const raw = (quick[t.no] ?? (t.result != null ? String(t.result) : "")).trim();
+    const v = Number(raw);
+    if (raw === "" || !Number.isFinite(v)) { setDlg({ fill: t.no }); return; }
+    void act(() => api.doeFill(id, t.no, { result: v, metrics: Object.fromEntries(d.metrics.map((m) => [m.name, t.metrics[m.name] ?? null])), note: t.note, counted: t.counted, submit: true }))
+      .then((ok) => { if (ok) setQuick((q) => { const n = { ...q }; delete n[t.no]; return n; }); });
+  };
+  const results = d.trials.filter((t) => t.result != null).map((t) => t.result!);
+  const rLo = results.length ? Math.min(...results) : 0, rHi = results.length ? Math.max(...results) : 1;
   const exportCsv = () => {
     const head = ["次", "怎么来", "状态", ...d.variables.map((v) => `${v.label}${v.unit ? `(${v.unit})` : ""}`), `${d.objective.name}${d.objective.unit ? `(${d.objective.unit})` : ""}`, ...d.metrics.map((m) => `${m.name}${m.unit ? `(${m.unit})` : ""}`), "算进模型", "运行编号", "备注"];
     const q = (s: string) => (/[",\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s);
@@ -89,11 +110,13 @@ export function DoeDetail({ id }: { id: string }) {
           <div style={css("display: flex; align-items: baseline; gap: 10px")}>
             <span style={css("font-size: 20px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis")}>{d.name}</span>
             <span style={{ ...css("font-size: 13px; font-weight: 600; white-space: nowrap"), color: look.color }}>{tt(look.text.split(" · ")[0])}</span>
-            <span className="muted" style={css("font-size: 12px; white-space: nowrap")}>{tt(`第 ${Math.min(made + (running ? 1 : 0), d.maxTrials)} / ${d.maxTrials} 次${d.startedAt ? ` · ${whenAt(d.startedAt)} 开始` : ""}`)}</span>
+            <span className="muted" style={css("font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis")}>
+              {tt(ended ? `${made} / ${d.maxTrials} 次${d.held ? ` · ${d.held}` : ""} · 用了 ${usedTime(d)}${d.writtenBack ? ` · 写回：${d.writtenBack}` : ""}` : `第 ${Math.min(made + (running ? 1 : 0), d.maxTrials)} / ${d.maxTrials} 次${d.startedAt ? ` · ${whenAt(d.startedAt)} 开始` : ""}`)}
+            </span>
           </div>
         </div>
         <span style={css("flex: 1")}></span>
-        <div style={css("font-size: 12px; line-height: 1.75")}>
+        {!ended ? <div style={css("font-size: 12px; line-height: 1.75")}>
           <div style={css("display: flex; align-items: center; gap: 6px")}>
             <span className="ms line" aria-hidden="true" style={css("font-size: 16px; color: var(--muted)")}>{"star"}</span>
             <span className="muted">{tt("最好")}</span>
@@ -105,11 +128,23 @@ export function DoeDetail({ id }: { id: string }) {
             <span className="muted">{tt("还剩最多")}</span>
             <b className="mono">{tt(`${left} 次${d.minutesPerRun != null ? ` · 约 ${duration(left * d.minutesPerRun * 60000)}` : ""}`)}</b>
           </div>
-        </div>
+        </div> : null}
         <span style={css("width: 1px; height: 28px; background: var(--line)")}></span>
-        <button type="button" className="orig" disabled={busy || !!whyEdit || d.status === "Done" || d.status === "Stopped"} title={whyEdit ? tt(whyEdit) : undefined} onClick={() => setDlg("edit")}>
+        {ended ? (
+          <>
+            <button type="button" className="btn line" onClick={exportCsv}><span className="ms" aria-hidden="true" style={css("font-size: 17px;")}>{"description"}</span>{tt("导出")}</button>
+            {showAll ? <button type="button" className="btn line" onClick={() => setShowAll(false)}><span className="ms" aria-hidden="true" style={css("font-size: 17px;")}>{"insights"}</span>{tt("看总结")}</button> : null}
+            <button type="button" className="btn line" disabled={busy || !!whyEdit} title={whyEdit ? tt(whyEdit) : undefined} onClick={() => openWith("narrow")}>
+              <span className="ms" aria-hidden="true" style={css("font-size: 17px;")}>{"zoom_in"}</span>{tt("缩小范围再做一轮")}
+            </button>
+            <button type="button" className="btn primary" style={css("background: var(--text)")} disabled={busy || !!control.whyFor(P.FlowSubmit)} title={control.whyFor(P.FlowSubmit) ? tt(control.whyFor(P.FlowSubmit)!) : undefined} onClick={() => openWith("writeback")}>
+              <span className="ms" aria-hidden="true" style={css("font-size: 17px;")}>{"edit_note"}</span>{tt("把最好的参数写回流程")}
+            </button>
+          </>
+        ) : null}
+        {!ended ? <button type="button" className="orig" disabled={busy || !!whyEdit} title={whyEdit ? tt(whyEdit) : undefined} onClick={() => setDlg("edit")}>
           <span className="od" style={css("background: var(--slate)")}><span className="ms" aria-hidden="true" style={css("font-size: 15px; color: #fff;")}>{"tune"}</span></span>{tt("改这个 DOE")}
-        </button>
+        </button> : null}
         {d.status === "Running" ? (
           <button type="button" className="orig" disabled={busy || !!whyOp} title={whyOp ? tt(whyOp) : undefined} onClick={() => void act(() => api.doePauseAfter(id, !d.pauseAfterCurrent))}>
             <span className="od" style={css(d.pauseAfterCurrent ? "background: var(--text)" : "background: var(--amber)")}><span className="ms" aria-hidden="true" style={css("font-size: 15px; color: #fff;")}>{d.pauseAfterCurrent ? "undo" : "pause"}</span></span>
@@ -126,13 +161,23 @@ export function DoeDetail({ id }: { id: string }) {
           </button>
         ) : null}
       </section>
-      {d.held || d.waiting || actErr ? (
+      {notice ? (
+        <div className="check info" style={css("flex: none; align-items: center")}>
+          <span className="ms" aria-hidden="true">{"check_circle"}</span><span style={css("flex: 1")}>{tt(notice)}</span>
+          <button type="button" className="link" style={css("color: var(--text)")} onClick={() => setNotice(null)}>{tt("知道了")}</button>
+        </div>
+      ) : null}
+      {(d.held && !ended) || d.waiting || actErr ? (
         <div className={actErr ? "check err" : "check warn"} style={css("flex: none; align-items: center")}>
           <span className="ms" aria-hidden="true">{actErr ? "error" : "info"}</span>
           <span style={css("flex: 1")}>{actErr ?? (d.held ? tt((d.status === "Done" ? "做完了：" : d.status === "Stopped" ? "停了：" : "暂停了：") + d.held) : tt(d.waiting!))}</span>
           {actErr ? <button type="button" className="link" style={css("color: var(--text)")} onClick={() => setActErr(null)}>{tt("知道了")}</button> : null}
         </div>
       ) : null}
+      {ended && !showAll ? (
+        <DoeSummaryView d={d} busy={busy} whyOp={whyOp} onShowAll={() => setShowAll(true)}
+          onConfirm={(params) => void act(() => api.doeConfirm(id, params, 2)).then((ok) => { if (ok) setNotice("排好了：在最好的那组再跑 2 次，跑完填结果"); })} />
+      ) : (
       <div className="row" style={css("flex: 1 1 auto; min-height: 0; align-items: stretch")}>
         <section className="card" style={css("flex: 1; min-width: 0; display: flex; flex-direction: column; min-height: 0")}>
           <div style={css("display: flex; align-items: baseline; gap: 10px; margin-bottom: 8px")}>
@@ -178,7 +223,11 @@ export function DoeDetail({ id }: { id: string }) {
                     {t.status === "AwaitResult" ? (
                       <>
                         <span>{tt(t.result != null ? "先存着" : "等填")}</span>
-                        <button type="button" className="btn line" style={css("height: 26px; font-size: 12px; padding: 0 10px")} disabled={!!whyFill} title={whyFill ? tt(whyFill) : undefined} onClick={() => setDlg({ fill: t.no })}>{tt("填好")}</button>
+                        <div className="pv" style={css("height: 26px; width: 64px")}>
+                          <input className="mono" value={quick[t.no] ?? (t.result != null ? String(t.result) : "")} onChange={(e) => setQuick({ ...quick, [t.no]: e.target.value })}
+                            onKeyDown={(e) => { if (e.key === "Enter") quickFill(t); }} aria-label={tt(`第 ${t.no} 次的${d.objective.name}`)} disabled={!!whyFill} />
+                        </div>
+                        <button type="button" className="link" style={css("font-size: 12px; color: var(--text)")} disabled={!!whyFill || busy} title={whyFill ? tt(whyFill) : tt("空着就打开详细的填结果")} onClick={() => quickFill(t)}>{tt("填好")}</button>
                       </>
                     ) : t.status === "Running" || t.status === "Starting" ? (
                       <span style={css("display: flex; align-items: center; gap: 6px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis")}>
@@ -187,7 +236,12 @@ export function DoeDetail({ id }: { id: string }) {
                     ) : t.status === "Planned" ? (
                       <span style={css("white-space: nowrap; overflow: hidden; text-overflow: ellipsis")}>{tt(t.predMean != null ? `预计 ${fmt(t.predMean, 1)} ± ${fmt(t.predStd, 1)} · 排着` : "排着")}</span>
                     ) : t.status === "Done" ? (
-                      <span style={css("color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis")}>
+                      <span style={css("color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; display: flex; align-items: center; gap: 8px; min-width: 0")}>
+                        {t.result != null ? (
+                          <span style={css("width: 56px; height: 4px; border-radius: 2px; background: #EEF0F3; position: relative; flex: none")}>
+                            <span style={{ ...css("position: absolute; left: 0; top: 0; bottom: 0; border-radius: 2px"), width: `${rHi > rLo ? Math.round(((d.objective.direction === "min" ? rHi - t.result : t.result - rLo) / (rHi - rLo)) * 100) : 100}%`, background: isBest ? "#16181D" : t.counted ? "#C9CDD3" : "#EEF0F3" }}></span>
+                          </span>
+                        ) : null}
                         {tt(t.counted ? (t.note ?? (t.filledBy ? `${t.filledBy}填的` : "")) : "不算进模型")}
                         <button type="button" className="link" style={css("color: var(--muted); margin-left: 6px; font-size: 11.5px")} disabled={!!whyFill} onClick={() => setDlg({ fill: t.no })}>{tt("改")}</button>
                       </span>
@@ -273,6 +327,13 @@ export function DoeDetail({ id }: { id: string }) {
           ) : null}
         </section>
       </div>
+      )}
+      {dlg === "narrow" && summary ? <NarrowDialog d={d} s={summary} onClose={() => setDlg(null)} onDone={(round, start) => {
+        setDlg(null);
+        if (start) api.doeStart(round.id).then(() => goDoe(round.id), (e: Error) => { setActErr("新一轮建好了，但没开始：" + e.message); goDoe(round.id); });
+        else goDoe(round.id);
+      }} /> : null}
+      {dlg === "writeback" && summary ? <WriteBackDialog d={d} s={summary} onClose={() => setDlg(null)} onDone={(text) => { setDlg(null); setNotice(text); load(); }} /> : null}
       {dlg === "edit" ? <EditDialog d={d} onClose={() => setDlg(null)} onDone={(x) => { setDlg(null); if (x.id !== d.id) goDoe(x.id); else { setD(x); load(); } }} /> : null}
       {dlg === "stop" ? <StopDialog d={d} onClose={() => setDlg(null)} onDone={(x) => { setDlg(null); setD(x); }} /> : null}
       {dlg === "add" ? <AddTrialDialog d={d} start={next?.params ?? null} onClose={() => setDlg(null)} onDone={(x) => { setDlg(null); setD(x); load(); }} /> : null}

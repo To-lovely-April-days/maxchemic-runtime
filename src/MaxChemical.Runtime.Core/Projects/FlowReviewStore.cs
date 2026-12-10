@@ -138,6 +138,42 @@ public sealed class FlowReviewStore
         }
     }
 
+    /// <summary>
+    /// 在最新发布的版本（没发布过就是草稿）上改一下、存成草稿、提交审核，一把锁里做完（DOE 写回用）：
+    /// 在等审核、发布过而草稿里有别的没提交的改动、最新版本不是 expectedVersion（看的时候以后又发布过）都不做；
+    /// 改完先检查，检查过了才存草稿，提交失败就把草稿换回去。patch 拿到底稿，返回改好的存档和每处改动的为什么。
+    /// </summary>
+    public FlowReviewDto PatchAndSubmit(string id, int? expectedVersion, Func<string, (string Json, string Reason)> patch, string? reviewerId, Who by, Who? reviewer,
+        Func<string, FlowValidationDto> validate)
+    {
+        lock (_gate)
+        {
+            if (reviewer != null && reviewer.Id == by.Id) throw FlowRuntimeException.BadRequest("不能交给自己审核");
+            var st = Load(id);
+            if (st.Review is { Status: "Pending" } r) throw FlowRuntimeException.Conflict($"v{r.Version} 在等{r.Reviewer ?? "人"}审核：审核完再写回");
+            var latest = Latest(id);
+            if (latest?.Version != expectedVersion)
+                throw FlowRuntimeException.Conflict($"流程刚发布了新版本（现在是 {(latest is { } l ? $"v{l.Version}" : "没发布过")}），重新打开看一下再写回");
+            var draft = _projects.Read(id) ?? throw FlowRuntimeException.NotFound($"没有项目「{id}」");
+            if (latest != null && Diff(latest.Value.Json, draft).Changes.Count > 0)
+                throw FlowRuntimeException.Conflict("草稿里有别的没提交的改动：先提交或放弃，免得混在一起");
+            var (json, reason) = patch(latest?.Json ?? draft);
+            if (!validate(json).CanRun) throw FlowRuntimeException.BadRequest("改完以后流程检查没通过，没写回");
+            var changes = Diff(latest?.Json, json).Changes;
+            if (latest != null && changes.Count == 0) throw FlowRuntimeException.Conflict($"这组参数和 v{latest.Value.Version} 里的一样，不用写回");
+            _projects.Save(id, json);
+            try
+            {
+                return Submit(id, new SubmitReviewRequest(changes.ToDictionary(c => c.Id, _ => reason), reviewerId), by, reviewer, validate);
+            }
+            catch
+            {
+                _projects.Save(id, draft);   // 没提交成：草稿换回原来的
+                throw;
+            }
+        }
+    }
+
     /// <summary>撤回（提交的人或者管理员）：草稿解锁，这次审核作废。</summary>
     public FlowReviewDto Withdraw(string id, Who by, bool admin)
     {
