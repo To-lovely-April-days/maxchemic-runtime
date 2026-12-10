@@ -21,6 +21,9 @@ internal interface IRunObserver
 public sealed class FlowRun : IExpressionScope
 {
     private readonly object _stateLock = new();
+
+    /// <summary>超时放弃、还在驱动里做的命令（设备 ID → 那条命令）：这台设备的下一条命令先等它。</summary>
+    internal ConcurrentDictionary<string, Task> BusyDevices { get; } = new(StringComparer.Ordinal);
     private readonly ConcurrentDictionary<string, object?> _variables = new(StringComparer.Ordinal);
     private readonly object _outputLock = new();
     private readonly Dictionary<(string Device, string Command), OutputCheckpoint> _outputs = new();

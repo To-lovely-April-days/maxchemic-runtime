@@ -177,9 +177,15 @@ const OP: Record<string, string> = {
   Equal: "=", NotEqual: "≠", GreaterThan: ">", GreaterThanOrEqual: "≥", LessThan: "<", LessThanOrEqual: "≤",
   Contains: "包含", NotContains: "不包含", StartsWith: "开头是", EndsWith: "结尾是", IsTrue: "是真", IsFalse: "是假", IsEmpty: "是空的", IsNotEmpty: "不是空的",
 };
-export function condText(c: { left: string; operator: string; right: string }): string {
+function oneCond(c: { left: string; operator: string; right: string }): string {
   const l = c.left.replace(/^\$/, "");
   return ["IsTrue", "IsFalse", "IsEmpty", "IsNotEmpty"].includes(c.operator) ? `${l} ${OP[c.operator]}` : `${l} ${OP[c.operator] ?? c.operator} ${c.right}`;
+}
+
+/** 条件写成一句话；再加的几条用「且 / 或」接上 */
+export function condText(c: { left: string; operator: string; right: string; more?: { left: string; operator: string; right: string }[] | null; anyOf?: boolean }): string {
+  const first = oneCond(c);
+  return c.more?.length ? [first, ...c.more.map(oneCond)].join(c.anyOf ? " 或 " : " 且 ") : first;
 }
 
 /** 设备命令要做的事：「设置流量 2」 */

@@ -45,7 +45,7 @@ internal sealed class ParallelExecutor : INodeExecutor
             ex.Time.GetLocalNow(), f => f.CompletedBranches.UnionWith(done));
 
         var timeoutCts = new CancellationTokenSource();
-        var branchCtx = x.Ctx with { Background = x.Ctx.Background || background, ResumeInBackground = false };
+        var branchCtx = (background ? x.Ctx.Unlimited() : x.Ctx) with { Background = x.Ctx.Background || background, ResumeInBackground = false };
         var hardCts = CancellationTokenSource.CreateLinkedTokenSource(branchCtx.Hard, timeoutCts.Token);
         var softCts = CancellationTokenSource.CreateLinkedTokenSource(branchCtx.Soft, timeoutCts.Token);
         branchCtx = branchCtx with { Hard = hardCts.Token, Soft = softCts.Token };

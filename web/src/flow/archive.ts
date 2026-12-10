@@ -330,3 +330,30 @@ export function countNodes(nodes: EditNode[]): number {
   walk(nodes, () => n++);
   return n;
 }
+
+// ---- 最多做多久（新设计器加的，存在 ExecutionProperties.TimeLimitSeconds；空 = 不限） ----
+
+export function timeLimitOf(n: EditNode): number | null {
+  const v = Number(exec(n.raw).TimeLimitSeconds);
+  return Number.isFinite(v) && v > 0 ? v : null;
+}
+
+export function setTimeLimit(n: EditNode, seconds: number | null): EditNode {
+  const e = { ...exec(n.raw) };
+  if (seconds == null || !(seconds > 0)) delete e.TimeLimitSeconds;
+  else e.TimeLimitSeconds = seconds;
+  return { ...n, raw: { ...n.raw, ExecutionProperties: e } };
+}
+
+// ---- 再加的条件（且 / 或），存在逻辑属性 MoreConditions / Combine ----
+
+export type MoreCond = { Left: string; Operator: string; Right: string };
+
+export function moreConds(n: EditNode): MoreCond[] {
+  const v = props(n).MoreConditions;
+  return Array.isArray(v) ? v.map((x) => { const o = (x ?? {}) as Raw; return { Left: str(o.Left), Operator: str(o.Operator, "Equal"), Right: str(o.Right) }; }) : [];
+}
+
+export function combineOf(n: EditNode): "And" | "Or" {
+  return str(props(n).Combine).toLowerCase() === "or" ? "Or" : "And";
+}

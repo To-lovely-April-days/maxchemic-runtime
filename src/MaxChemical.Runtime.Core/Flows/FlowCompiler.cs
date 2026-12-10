@@ -111,6 +111,33 @@ public sealed class FlowCompiler
 
     private FlowNode? CompileNode(ArchiveNode a, Ctx ctx, string path)
     {
+        var node = CompileNodeCore(a, ctx, path);
+        if (node == null) return null;
+        // 这一步最多做多久（新设计器加的；旧存档没有）
+        if (!a.ExecutionProperties.TryGetValue("TimeLimitSeconds", out var tl) || tl == null || (tl is string ts && ts.Trim().Length == 0)) return node;
+        var limit = Values.ToDouble(tl, double.NaN);
+        if (!double.IsFinite(limit) || limit <= 0)
+        {
+            ctx.Warning(node.NodeId, node.DisplayName, "「最多做多久」不是大于 0 的数，不限时");
+            return node;
+        }
+        if (node is LoopNode { RunInBackground: true } or ParallelNode { Wait: ParallelWaitStrategy.NoWait })
+        {
+            ctx.Warning(node.NodeId, node.DisplayName, "这一步在后台跑、马上就往下走，「最多做多久」不起作用");
+            return node;
+        }
+        if (node is EndNode or SetVariableNode or LogNode)
+        {
+            ctx.Warning(node.NodeId, node.DisplayName, "这一步是立刻做完的，「最多做多久」不起作用");
+            return node;
+        }
+        if (limit > 7 * 86400) { ctx.Warning(node.NodeId, node.DisplayName, "「最多做多久」超过 7 天，按 7 天"); limit = 7 * 86400; }
+        if (limit < 1) { ctx.Warning(node.NodeId, node.DisplayName, "「最多做多久」不到 1 s，按 1 s"); limit = 1; }
+        return node with { TimeLimitSeconds = limit };
+    }
+
+    private FlowNode? CompileNodeCore(ArchiveNode a, Ctx ctx, string path)
+    {
         var id = string.IsNullOrWhiteSpace(a.NodeId) ? "node-" + path.Replace('/', '-') : a.NodeId;
         var name = string.IsNullOrWhiteSpace(a.DisplayName) ? (a.DeviceCommandName ?? a.LogicCommandName ?? a.LogicCommandType ?? id) : a.DisplayName;
         var policy = ReadPolicy(a.ExecutionProperties.TryGetValue("ErrorPolicy", out var ep) ? ep : null, ctx, id, name);
@@ -219,10 +246,10 @@ public sealed class FlowCompiler
 
     private IfNode CompileIf(ArchiveNode a, Dictionary<string, object?> props, Ctx ctx, string id, string name, ErrorPolicy? policy, string path)
     {
-        var condition = new FlowCondition(
+        var condition = More(new FlowCondition(
             Values.Str(props, "LeftOperand", "") ?? "",
             ReadOperator(props.TryGetValue("Operator", out var op) ? op : "Equal", ctx, id, name),
-            Values.Str(props, "RightOperand", "") ?? "");
+            Values.Str(props, "RightOperand", "") ?? ""), props, ctx, id, name);
 
         if (string.IsNullOrWhiteSpace(condition.Left))
             ctx.Warning(id, name, "条件判断还没写条件（左边是空的），执行时按「不成立」走");
@@ -284,9 +311,9 @@ public sealed class FlowCompiler
                 if (string.IsNullOrWhiteSpace(left) || string.IsNullOrWhiteSpace(right))
                     ctx.Warning(id, name, "条件循环的左值或右值是空的");
                 Values.TryEnum<ToleranceMode>(props.TryGetValue("ToleranceMode", out var tm) ? tm : null, out var tolMode);
-                condition = new FlowCondition(left,
+                condition = More(new FlowCondition(left,
                     ReadOperator(props.TryGetValue("Operator", out var op) ? op : "Equal", ctx, id, name),
-                    right, tolMode, Values.ToDouble(props.TryGetValue("ToleranceValue", out var tv) ? tv : null, 0));
+                    right, tolMode, Values.ToDouble(props.TryGetValue("ToleranceValue", out var tv) ? tv : null, 0)), props, ctx, id, name);
                 doWhile = Values.ToBool(props.TryGetValue("IsDoWhile", out var dw) ? dw : null, false);
                 break;
 
@@ -351,9 +378,9 @@ public sealed class FlowCompiler
         var checkInterval = 1.0;
         if (mode == WaitMode.Condition)
         {
-            until = new FlowCondition(leftVariable,
+            until = More(new FlowCondition(leftVariable,
                 ReadOperator(props.TryGetValue("ConditionOperator", out var op) ? op : "Equals", ctx, id, name),
-                Values.Str(props, "ConditionRightValue", "") ?? "");
+                Values.Str(props, "ConditionRightValue", "") ?? ""), props, ctx, id, name);
             var infinite = Values.ToBool(props.TryGetValue("IsInfiniteTimeout", out var inf) ? inf : null, false);
             conditionTimeout = infinite ? null : Values.ToDouble(props.TryGetValue("TimeoutSeconds", out var to) ? to : null, 30);
             checkInterval = Values.ToDouble(props.TryGetValue("CheckIntervalSeconds", out var ci) ? ci : null, 1);
@@ -451,6 +478,28 @@ public sealed class FlowCompiler
             _ => string.Equals(Convert.ToString(val, CultureInfo.InvariantCulture)?.Trim(), "Asynchronous", StringComparison.OrdinalIgnoreCase)
                  || Convert.ToString(val, CultureInfo.InvariantCulture)?.Trim() == "1",
         };
+
+    /// <summary>
+    /// 再加的几条条件（新设计器加的）：MoreConditions = [{ Left, Operator, Right }]，Combine = And（且，默认）/ Or（或）。
+    /// 左边空着的那条不算；最多 10 条。
+    /// </summary>
+    private static FlowCondition More(FlowCondition first, Dictionary<string, object?> props, Ctx ctx, string id, string name)
+    {
+        if (!props.TryGetValue("MoreConditions", out var raw) || raw is not IEnumerable<object?> list || raw is string) return first;
+        var more = new List<FlowCondition>();
+        foreach (var item in list)
+        {
+            if (item is not IReadOnlyDictionary<string, object?> d) continue;
+            var left = Values.Str(d, "Left", "")?.Trim() ?? "";
+            if (left.Length == 0) continue;
+            more.Add(new FlowCondition(left, ReadOperator(d.TryGetValue("Operator", out var o) ? o : "Equal", ctx, id, name), Values.Str(d, "Right", "") ?? ""));
+        }
+        if (more.Count == 0) return first;
+        if (more.Count > 10) { ctx.Warning(id, name, "再加的条件最多 10 条，后面的不算"); more = more.Take(10).ToList(); }
+        if (string.IsNullOrWhiteSpace(first.Left)) ctx.Warning(id, name, "第一条条件的左边是空的：按空值去比");
+        var any = string.Equals(Values.Str(props, "Combine", "And"), "Or", StringComparison.OrdinalIgnoreCase);
+        return first with { More = more, AnyOf = any };
+    }
 
     private static ConditionOperator ReadOperator(object? raw, Ctx ctx, string? id, string? name)
     {

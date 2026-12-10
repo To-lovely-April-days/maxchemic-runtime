@@ -32,6 +32,15 @@ internal sealed class DeviceCommandExecutor : INodeExecutor
         ex.Logger.LogInformation("执行设备命令开始：节点「{Node}」设备 {Device} 命令 {Command} 参数 {Params}",
             node.DisplayName, label, command.Name, CommandParameters.Format(input));
 
+        // 这台设备上一条超时放弃的命令还没回：先等它（不然重试会和它叠在一起，比如加了两次料）
+        if (x.Run.BusyDevices.TryGetValue(node.DeviceId, out var busy) && !busy.IsCompleted)
+        {
+            ex.Logger.LogWarning("设备 {Device} 上一条超时的命令还没回，等它做完再发 {Command}", label, command.Name);
+            using var busyCts = x.Ctx.Limit.CanBeCanceled ? CancellationTokenSource.CreateLinkedTokenSource(x.Ctx.Soft, x.Ctx.Limit) : null;
+            try { await busy.WaitAsync(busyCts?.Token ?? x.Ctx.Soft).ConfigureAwait(false); }
+            catch (Exception e) when (e is not OperationCanceledException) { }   // 那条命令自己出错：不管，接着发这条
+        }
+
         ex.Control.SaveCheckpointNow(x.Run);   // 命令发出前落盘：断电后知道这条命令可能已经发出去了
         var sw = Stopwatch.StartNew();
         // 驱动的 AsyncAction 在第一个 await 之前可能做同步的通讯，放到线程池里，不占执行器的线程
@@ -40,9 +49,26 @@ internal sealed class DeviceCommandExecutor : INodeExecutor
             : Task.Run(() => command.Action!(input));
 
         DeviceParameters output;
+        // 有「最多做多久」时到点也不再等（驱动里的命令停不下来：和流程停止一样记成没等完的命令）
+        using var waitCts = x.Ctx.Limit.CanBeCanceled ? CancellationTokenSource.CreateLinkedTokenSource(x.Ctx.Hard, x.Ctx.Limit) : null;
         try
         {
-            output = await work.WaitAsync(x.Ctx.Hard).ConfigureAwait(false);
+            output = await work.WaitAsync(waitCts?.Token ?? x.Ctx.Hard).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException) when (!x.Ctx.Hard.IsCancellationRequested && x.Ctx.Limit.IsCancellationRequested)
+        {
+            if (work.IsCompletedSuccessfully)
+            {
+                // 正好在到点的时候做完了：算做完（记下来，重试、续跑都不会再发一遍）
+                output = work.Result;
+            }
+            else
+            {
+                ex.Logger.LogWarning("设备 {Device} 的命令 {Command} 超过这一步的「最多做多久」还没回，不再等它（命令仍在驱动里执行；这台设备的下一条命令会先等它）", label, command.Name);
+                x.Run.BusyDevices[node.DeviceId] = work;
+                ex.TrackAbandoned(x.Run, work, $"{label} {command.Name}", waitAtEnd: false);
+                throw;
+            }
         }
         catch (OperationCanceledException) when (x.Ctx.Hard.IsCancellationRequested && !work.IsCompleted)
         {

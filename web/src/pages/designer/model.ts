@@ -1,5 +1,5 @@
 import type { CommandParameterDto, DeviceCommandDto, FlowDiagnosticDto, FlowValidationDto } from "../../api/types";
-import { props, str, waitMode, walk, type EditNode, type Raw } from "../../flow/archive";
+import { combineOf, moreConds, props, str, timeLimitOf, waitMode, walk, type EditNode, type Raw } from "../../flow/archive";
 
 /**
  * 流程设计器里「怎么说一步」的小工具：图标、谁来做、参数摘要、什么时候算做完。
@@ -266,7 +266,7 @@ export function summary(ctx: Ctx, n: EditNode): Part[] {
       return deviceParts(ctx, n);
     case "wait": {
       const mode = waitMode(n);
-      if (mode === "Condition") return [{ text: `等 ${condText(ctx, str(p.ConditionLeftVariable), str(p.ConditionOperator), str(p.ConditionRightValue))}`, muted: false }];
+      if (mode === "Condition") return [{ text: `等 ${condAll(ctx, n, str(p.ConditionLeftVariable), str(p.ConditionOperator), str(p.ConditionRightValue))}`, muted: false }];
       if (mode === "Stability") {
         const ids = (Array.isArray(p.StabilityDeviceIds) ? p.StabilityDeviceIds : []) as string[];
         return [{ text: `等 ${ids.length} 台设备稳定后停 ${waitDuration(n)}`, muted: false }];
@@ -280,7 +280,7 @@ export function summary(ctx: Ctx, n: EditNode): Part[] {
     case "if": {
       const yes = n.slots[0]?.nodes.length ?? 0;
       const no = n.slots[1]?.nodes.length ?? 0;
-      return [{ text: `${condText(ctx, str(p.LeftOperand), str(p.Operator), str(p.RightOperand))} → 是 ${yes} 步 / 否 ${no ? no + " 步" : "跳过"}`, muted: false }];
+      return [{ text: `${condAll(ctx, n, str(p.LeftOperand), str(p.Operator), str(p.RightOperand))} → 是 ${yes} 步 / 否 ${no ? no + " 步" : "跳过"}`, muted: false }];
     }
     case "parallel":
       return [{ text: parallelText(n), muted: false }];
@@ -312,7 +312,7 @@ export function loopText(ctx: Ctx, n: EditNode): string {
   const bg = str(p.ExecutionMode) === "Asynchronous" ? " · 后台跑" : "";
   switch (str(p.LoopType, "FixedCount")) {
     case "Conditional":
-      return `${p.IsDoWhile === true ? "先做一遍，" : ""}${condText(ctx, str(p.LeftOperand), str(p.Operator), str(p.RightOperand))} 就再做 · ${gap}${bg}`;
+      return `${p.IsDoWhile === true ? "先做一遍，" : ""}${condAll(ctx, n, str(p.LeftOperand), str(p.Operator), str(p.RightOperand))} 就再做 · ${gap}${bg}`;
     case "Infinite":
       return `一直重复 · ${gap}${bg}`;
     default: {
@@ -331,8 +331,22 @@ export function parallelText(n: EditNode): string {
   return `${who}都做完再往下`;
 }
 
-/** 列表视图「什么时候算做完」 */
+/** 条件连同再加的几条（且 / 或） */
+export function condAll(ctx: Ctx, n: EditNode, left: string, op: string, right: string): string {
+  const first = condText(ctx, left, op, right);
+  const more = moreConds(n).filter((c) => c.Left.trim());
+  if (!more.length) return first;
+  return [first, ...more.map((c) => condText(ctx, c.Left, c.Operator, c.Right))].join(combineOf(n) === "Or" ? " 或 " : " 且 ");
+}
+
+/** 列表视图「什么时候算做完」（设了「最多做多久」的后面带上） */
 export function doneWhen(ctx: Ctx, n: EditNode): string {
+  const base = doneWhenBase(ctx, n);
+  const limit = timeLimitOf(n);
+  return limit ? `${base}${base ? " · " : ""}最多 ${humanSeconds(limit)}` : base;
+}
+
+function doneWhenBase(ctx: Ctx, n: EditNode): string {
   const p = props(n);
   switch (n.kind) {
     case "device": return "命令返回就算做完";
@@ -340,7 +354,7 @@ export function doneWhen(ctx: Ctx, n: EditNode): string {
       const mode = waitMode(n);
       if (mode === "Condition") {
         const to = p.IsInfiniteTimeout === true ? "一直等" : `最多等 ${humanSeconds(Number(p.TimeoutSeconds ?? 30) || 0)}`;
-        return `${condText(ctx, str(p.ConditionLeftVariable), str(p.ConditionOperator), str(p.ConditionRightValue))} · ${to}`;
+        return `${condAll(ctx, n, str(p.ConditionLeftVariable), str(p.ConditionOperator), str(p.ConditionRightValue))} · ${to}`;
       }
       if (mode === "Stability") return `稳定后再过 ${waitDuration(n)}`;
       return `过了 ${waitDuration(n)}`;
@@ -374,6 +388,7 @@ export function mentions(n: EditNode, name: string): boolean {
   Object.values(overrides(n)).forEach((v) => vals.push(String(v)));
   const p = props(n);
   for (const k of ["LeftOperand", "RightOperand", "ConditionLeftVariable", "ConditionRightValue", "LoopCount", "WaitTime", "VariableValue", "Note", "Title", "Text"]) vals.push(str(p[k]));
+  moreConds(n).forEach((c) => vals.push(c.Left, c.Right));
   if (n.kind === "log") logItems(n).forEach((x) => vals.push(x));
   return vals.some((v) => re.test(v));
 }

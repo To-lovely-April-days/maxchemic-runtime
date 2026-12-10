@@ -54,8 +54,8 @@ export type ErrorPolicy = { kind: "Abort" | "Retry" | "Continue" | "PauseForOper
 export type ConditionOperator =
   | "Equal" | "NotEqual" | "GreaterThan" | "GreaterThanOrEqual" | "LessThan" | "LessThanOrEqual"
   | "Contains" | "NotContains" | "StartsWith" | "EndsWith" | "IsTrue" | "IsFalse" | "IsEmpty" | "IsNotEmpty";
-export type FlowCondition = { left: string; operator: ConditionOperator; right: string; tolerance: "None" | "Absolute" | "Relative"; toleranceValue: number };
-type NodeBase = { nodeId: string; displayName: string; onError: ErrorPolicy | null };
+export type FlowCondition = { left: string; operator: ConditionOperator; right: string; tolerance: "None" | "Absolute" | "Relative"; toleranceValue: number; more?: FlowCondition[] | null; anyOf?: boolean };
+type NodeBase = { nodeId: string; displayName: string; onError: ErrorPolicy | null; timeLimitSeconds?: number | null };
 export type DeviceCommandNode = NodeBase & { kind: "deviceCommand"; deviceId: string; deviceName: string | null; commandName: string; parameters: Record<string, string> };
 export type IfNode = NodeBase & { kind: "if"; condition: FlowCondition; then: FlowNode[]; else: FlowNode[] };
 export type LoopNode = NodeBase & {

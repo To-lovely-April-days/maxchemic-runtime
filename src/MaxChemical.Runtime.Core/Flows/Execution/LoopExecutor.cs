@@ -65,7 +65,8 @@ internal sealed class LoopExecutor : INodeExecutor
         if (node.RunInBackground)
         {
             ex.Logger.LogInformation("循环「{Node}」在后台执行", node.DisplayName);
-            var bgCtx = x.Ctx with { Background = true, ExemptFromWaitBlocks = true, ResumeInBackground = false };
+            // 后台跑的不受外面那一步「最多做多久」的限（那一步马上就返回了）
+            var bgCtx = x.Ctx.Unlimited() with { Background = true, ExemptFromWaitBlocks = true, ResumeInBackground = false };
             var plan = x.Plan;
             // 循环帧在返回之前就登记：检查点里不会出现「主流程越过了它、后台还没开始」的空档
             var bgFrame = BeginFrame(x, bgCtx, start);

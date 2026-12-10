@@ -12,7 +12,14 @@ namespace MaxChemical.Runtime.Core.Flows.Execution;
 /// ExemptFromWaitBlocks —— 别的分支在等待时自己不停（旧引擎的后台循环就是这样）。
 /// ResumeInBackground —— 续跑时，这个节点只是把上次在后台跑的东西重新拉起来（主流程早就越过它了）。
 /// </summary>
-internal sealed record NodeContext(CancellationToken Hard, CancellationToken Soft, bool Background, bool ExemptFromWaitBlocks, bool ResumeInBackground = false);
+/// <param name="Limit">这一步（或它外面那一步）「最多做多久」到点：设备命令也不再等（驱动里的命令停不下来，只是不等了）。</param>
+/// <param name="RunSoft">不带「最多做多久」的停止令牌：后台跑的循环 / 分支、等人决定的对话框用它（它们不该被外面那一步的时限掐掉）。</param>
+internal sealed record NodeContext(CancellationToken Hard, CancellationToken Soft, bool Background, bool ExemptFromWaitBlocks, bool ResumeInBackground = false,
+    CancellationToken Limit = default, CancellationToken RunSoft = default)
+{
+    /// <summary>去掉外面那几步的时限（后台工作、等人决定）。</summary>
+    public NodeContext Unlimited() => RunSoft.CanBeCanceled ? this with { Soft = RunSoft, Limit = default } : this;
+}
 
 /// <summary>交给每个节点执行器的东西。Plan 不为 null 表示这个节点是续跑进来的。</summary>
 internal sealed record NodeExecution(FlowRun Run, FlowNode Node, string Path, NodeContext Ctx, ResumePlan? Plan, RunFrame Frame, FlowExecutor Executor);
@@ -223,9 +230,22 @@ internal sealed class FlowExecutor
             {
                 attempt++;
                 Report(run, node, path, NodeRunStatus.Running, attempt, null, null);
+                // 「最多做多久」：到点把这一步（连同里面的步骤）停下，当成出错，下面按出错策略走（重试 / 跳过 / 停下等人 / 中止）
+                using var limitTimer = node.TimeLimitSeconds is { } limit ? new CancellationTokenSource(TimeSpan.FromSeconds(limit), Time) : null;
+                using var limitCts = limitTimer != null ? CancellationTokenSource.CreateLinkedTokenSource(ctx.Soft, limitTimer.Token) : null;
+                using var limitAll = limitTimer != null ? CancellationTokenSource.CreateLinkedTokenSource(ctx.Limit, limitTimer.Token) : null;
+                var stepCtx = limitCts == null ? ctx : ctx with { Soft = limitCts.Token, Limit = limitAll!.Token, RunSoft = ctx.RunSoft.CanBeCanceled ? ctx.RunSoft : ctx.Soft };
                 try
                 {
-                    var outputs = await executor.ExecuteAsync(new NodeExecution(run, node, path, ctx, plan, frame, this)).ConfigureAwait(false);
+                    IReadOnlyDictionary<string, object?>? outputs;
+                    try
+                    {
+                        outputs = await executor.ExecuteAsync(new NodeExecution(run, node, path, stepCtx, plan, frame, this)).ConfigureAwait(false);
+                    }
+                    catch (Exception ex) when (limitTimer is { IsCancellationRequested: true } && !ctx.Soft.IsCancellationRequested && (ex is OperationCanceledException || Unwrap(ex) is OperationCanceledException))
+                    {
+                        throw new TimeoutException($"超过 {LimitText(node.TimeLimitSeconds!.Value)} 还没做完（这一步设了最多做多久）");
+                    }
                     Report(run, node, path, NodeRunStatus.Succeeded, attempt, null, outputs);
                     succeeded = true;
                     break;
@@ -253,6 +273,7 @@ internal sealed class FlowExecutor
                             await Task.Delay(TimeSpan.FromSeconds(policy.RetryIntervalSeconds), Time, ctx.Soft).ConfigureAwait(false);
                         await WaitGatesAsync(run, ctx).ConfigureAwait(false);   // 暂停中不重试
                         plan = null;   // 重试就是从头执行这个节点
+                        run.Frames.Update(frame, f => { f.WaitDeadline = null; f.Phase = null; });   // 等待重新计时
                         continue;
                     }
 
@@ -268,12 +289,14 @@ internal sealed class FlowExecutor
                     if (policy.Kind == ErrorPolicyKind.PauseForOperator)
                     {
                         Report(run, node, path, NodeRunStatus.Failed, attempt, reason, null);
-                        var choice = await AskOperatorAsync(run, node, path, reason, ctx).ConfigureAwait(false);
+                        // 等人决定的时候不被外面那一步的时限打断（人正在看）
+                        var choice = await AskOperatorAsync(run, node, path, reason, ctx.Unlimited()).ConfigureAwait(false);
                         if (choice == "retry")
                         {
                             await WaitGatesAsync(run, ctx).ConfigureAwait(false);   // 流程原本就被人暂停着：等继续了再重试
                             attempt = 0;
                             plan = null;
+                            run.Frames.Update(frame, f => { f.WaitDeadline = null; f.Phase = null; });
                             continue;
                         }
                         if (choice == "skip")
@@ -304,6 +327,8 @@ internal sealed class FlowExecutor
 
         if (!ctx.ResumeInBackground) run.NodeCompleted();
     }
+
+    private static string LimitText(double s) => s >= 3600 && s % 3600 == 0 ? $"{s / 3600:0} h" : s >= 60 && s % 60 == 0 ? $"{s / 60:0} min" : $"{s:0.#} s";
 
     private static Exception Unwrap(Exception ex) => ex is FlowNodeFailedException f && f.InnerException != null ? Unwrap(f.InnerException) : ex;
 
@@ -375,13 +400,15 @@ internal sealed class FlowExecutor
     }
 
     /// <summary>已经不需要结果的任务（比如超时后被取消的并行分支）：只等它结束，出的错记日志。</summary>
-    public void TrackAbandoned(FlowRun run, Task task, string what)
+    /// <param name="waitAtEnd">流程结束前等它做完；false：不等（「最多做多久」到点放弃的命令可能永远不回，不能让流程一直结束不了），只记日志。</param>
+    public void TrackAbandoned(FlowRun run, Task task, string what, bool waitAtEnd = true)
     {
         var observed = task.ContinueWith(t =>
         {
             if (t.IsFaulted) Logger.LogWarning(t.Exception?.GetBaseException(), "已放弃的「{What}」结束时出错", what);
+            else if (!waitAtEnd) Logger.LogInformation("超时放弃的「{What}」后来做完了", what);
         }, TaskScheduler.Default);
-        run.TrackBackground(observed);
+        if (waitAtEnd) run.TrackBackground(observed);
     }
 
     /// <summary>可取消的延时（Runtime 计时，测试时可以快进）。</summary>

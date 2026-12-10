@@ -119,6 +119,16 @@ public static class ExpressionEvaluator
 
     public static bool Evaluate(FlowCondition condition, IExpressionScope scope, out object? left, out object? right)
     {
+        var first = One(condition, scope, out left, out right);
+        if (condition.More is not { Count: > 0 } more) return first;
+        // 且 / 或：都算一遍（日志里的 left / right 是第一条的）
+        var all = new List<bool> { first };
+        foreach (var c in more) all.Add(One(c, scope, out _, out _));
+        return condition.AnyOf ? all.Any(x => x) : all.All(x => x);
+    }
+
+    private static bool One(FlowCondition condition, IExpressionScope scope, out object? left, out object? right)
+    {
         left = Resolve(condition.Left, scope);
         right = Resolve(condition.Right, scope);
 
@@ -199,6 +209,13 @@ public static class ExpressionEvaluator
 
     /// <summary>显示用：「温度 >= 80」。</summary>
     public static string Describe(FlowCondition c)
+    {
+        var first = DescribeOne(c);
+        if (c.More is not { Count: > 0 } more) return first;
+        return string.Join(c.AnyOf ? " 或 " : " 且 ", new[] { first }.Concat(more.Select(DescribeOne)));
+    }
+
+    private static string DescribeOne(FlowCondition c)
     {
         var op = c.Operator switch
         {

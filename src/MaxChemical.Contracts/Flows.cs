@@ -41,7 +41,11 @@ public sealed record VariableDefinition(string Name, string Type, string Defined
 [JsonDerivedType(typeof(EndNode), "end")]
 [JsonDerivedType(typeof(LogNode), "log")]
 [JsonDerivedType(typeof(NotifyNode), "notify")]
-public abstract record FlowNode(string NodeId, string DisplayName, ErrorPolicy? OnError);
+public abstract record FlowNode(string NodeId, string DisplayName, ErrorPolicy? OnError)
+{
+    /// <summary>这一步最多做多久（秒，暂停的时间也算）；到了还没做完就当这一步出错，按出错策略处理。null = 不限。新设计器加的。</summary>
+    public double? TimeLimitSeconds { get; init; }
+}
 
 /// <summary>
 /// 执行一条设备命令。Parameters 是存档里的参数覆盖（字符串原样保留），执行时和驱动命令的参数模板合并，
@@ -177,7 +181,10 @@ public sealed record FlowCondition(
     ConditionOperator Operator,
     string Right,
     ToleranceMode Tolerance = ToleranceMode.None,
-    double ToleranceValue = 0);
+    double ToleranceValue = 0,
+    // 再加的几条（新设计器加的，旧程序打不开）：AnyOf=false 全都成立才算（且），true 有一条成立就算（或）
+    IReadOnlyList<FlowCondition>? More = null,
+    bool AnyOf = false);
 
 public enum ErrorPolicyKind
 {

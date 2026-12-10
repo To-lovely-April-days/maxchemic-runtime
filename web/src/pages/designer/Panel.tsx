@@ -4,7 +4,7 @@ import { css } from "../../design/css";
 import { t as tt } from "../../i18n";
 import { deviceIcon, deviceImage } from "../../app/deviceImages";
 import type { CommandParameterDto, NotifyChannelBriefDto } from "../../api/types";
-import { policyOf, props, setParam, setPolicy, setProps, str, walk, waitMode, type EditNode, type Policy, type Raw } from "../../flow/archive";
+import { combineOf, moreConds, policyOf, props, setParam, setPolicy, setProps, setTimeLimit, str, timeLimitOf, walk, waitMode, type EditNode, type MoreCond, type Policy, type Raw } from "../../flow/archive";
 import {
   cleanVar, commandOf, deviceName, deviceOf, isExpr, mentions, nodeId, OPS, overrides, suggestions, symbolOf, TIME_UNITS, title, whoDoes, type Ctx,
   logItems, notifyChannels,
@@ -80,6 +80,7 @@ function PolicyBox({ node, change }: { node: EditNode; change: Change }) {
   const retryN = p.kind === "Retry" ? p.retryCount : 2;
   return (
     <Section title={tt("跑的时候")} sub={tt("调度按这几条处理这一步")}>
+      {!["setVariable", "log", "end"].includes(node.kind) ? <LimitBox node={node} change={change} /> : null}
       <Label>{tt("出错了")}</Label>
       <Seg
         value={p.kind}
@@ -113,6 +114,41 @@ function PolicyBox({ node, change }: { node: EditNode; change: Change }) {
   );
 }
 
+const LIMIT_UNITS = [{ value: "1", label: "s" }, { value: "60", label: "min" }, { value: "3600", label: "h" }];
+
+/** 最多做多久：到点还没做完就当出错，按「出错了」处理（新设计器加的） */
+function LimitBox({ node, change }: { node: EditNode; change: Change }) {
+  const limit = timeLimitOf(node);
+  const pickUnit = (l: number | null) => (!l ? "60" : l % 3600 === 0 ? "3600" : l % 60 === 0 ? "60" : "1");
+  const [unit, setUnit] = useState(() => pickUnit(limit));
+  const [text, setText] = useState(() => (limit ? String(limit / Number(pickUnit(limit))) : ""));
+  const f = Number(unit);
+  // 撤销 / 重做改了存档里的值：输入框跟着变
+  useEffect(() => {
+    const shown = text.trim() === "" ? null : Number(text) * f;
+    if ((limit ?? null) !== (shown != null && Number.isFinite(shown) && shown > 0 ? Math.round(shown * 1000) / 1000 : null)) {
+      const u = pickUnit(limit);
+      setUnit(u);
+      setText(limit ? String(limit / Number(u)) : "");
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [limit]);
+  const apply = (t: string, u: number) => {
+    const v = t.trim() === "" ? null : Number(t);
+    change((n) => setTimeLimit(n, v != null && Number.isFinite(v) && v > 0 ? Math.round(v * u * 1000) / 1000 : null), "limit");
+  };
+  const bad = text.trim() !== "" && !(Number(text) > 0);
+  return (
+    <>
+      <Label hint={tt("· 空着就是不限")}>{tt("最多做多久")}</Label>
+      <NumBox value={text} bad={bad} placeholder={tt("不限")}
+        onChange={(v) => { setText(v); apply(v, f); }}
+        suffix={<UnitSelect value={unit} options={LIMIT_UNITS} onChange={(u) => { setUnit(u); apply(text, Number(u)); }} />} />
+      {limit ? <Hint>{tt("到点还没做完，就当这一步出错，按下面「出错了」处理（停下等人 / 重试 / 跳过 / 中止）。暂停的时间也算。设备命令到点不再等它，但命令还在设备里做。")}</Hint> : null}
+    </>
+  );
+}
+
 // ---- 条件（如果 / 等到条件成立 / 按条件重复） ----
 
 function CondRow({ ctx, left, op, right, onLeft, onOp, onRight }: { ctx: Ctx; left: string; op: string; right: string; onLeft: (v: string) => void; onOp: (v: string) => void; onRight: (v: string) => void }) {
@@ -124,10 +160,43 @@ function CondRow({ ctx, left, op, right, onLeft, onOp, onRight }: { ctx: Ctx; le
         <Select value={op === "Equals" ? "Equal" : op} onChange={onOp} mono width="64px" options={OPS} />
         <Box value={right} onChange={onRight} width="110px" unit={unit} list="fd-sugg" placeholder={tt("值")} />
       </div>
-      <button type="button" className="link" disabled title={NOT_YET} style={css("color: var(--text); font-size: 12.5px")}>
+    </>
+  );
+}
+
+/** 再加的几条条件（且 / 或）：存在 MoreConditions / Combine（新设计器加的，旧程序打不开） */
+function MoreConds({ ctx, node, change }: { ctx: Ctx; node: EditNode; change: Change }) {
+  const list = moreConds(node);
+  const setList = (l: MoreCond[], key?: string) => change((n) => setProps(n, { MoreConditions: l }), key);
+  const upd = (i: number, q: Partial<MoreCond>, key?: string) => setList(list.map((c, k) => (k === i ? { ...c, ...q } : c)), key ? `mc${i}${key}` : undefined);
+  return (
+    <>
+      {list.length ? (
+        <div style={css("margin: 2px 0 6px")}>
+          <Seg value={combineOf(node)} onChange={(v) => change((n) => setProps(n, { Combine: v }))}
+            options={[{ value: "And", label: "且 · 都成立才算" }, { value: "Or", label: "或 · 有一条成立就算" }]} />
+        </div>
+      ) : null}
+      {list.map((c, i) => {
+        const unit = c.Left ? unitHint(ctx, c.Left) : "";
+        return (
+          <div key={i} style={css("display: flex; align-items: center; gap: 6px; margin-bottom: 6px")}>
+            <span style={css("font-size: 12px; color: var(--muted); width: 14px; flex: none")}>{combineOf(node) === "Or" ? tt("或") : tt("且")}</span>
+            <Box value={c.Left} onChange={(v) => upd(i, { Left: v }, "l")} mono={false} list="fd-sugg" placeholder={tt("$变量 或 设备.命令.输出")} width="auto" bad={!c.Left.trim()} />
+            <Select value={c.Operator === "Equals" ? "Equal" : c.Operator} onChange={(v) => upd(i, { Operator: v })} mono width="64px" options={OPS} />
+            <Box value={c.Right} onChange={(v) => upd(i, { Right: v }, "r")} width="90px" unit={unit} list="fd-sugg" placeholder={tt("值")} />
+            <button type="button" className="link" aria-label={tt("去掉这一条")} style={css("color: var(--muted)")} onClick={() => setList(list.filter((_, k) => k !== i))}>
+              <span className="ms" aria-hidden="true" style={css("font-size: 16px")}>{"close"}</span>
+            </button>
+          </div>
+        );
+      })}
+      <button type="button" className="link" disabled={list.length >= 10} style={css("color: var(--text); font-size: 12.5px")}
+        onClick={() => setList([...list, { Left: "", Operator: "GreaterThan", Right: "" }])}>
         <span className="ms" aria-hidden="true" style={css("font-size: 15px;")}>{"add"}</span>
         {tt("再加一条（且 / 或）")}
       </button>
+      {list.length ? <Hint>{tt("再加的条件是新设计器才有的，旧程序打不开这个流程。")}</Hint> : null}
     </>
   );
 }
@@ -382,6 +451,7 @@ function UntilPanel({ ctx, node, change }: { ctx: Ctx; node: EditNode; change: C
         onOp={(v) => set({ ConditionOperator: v })}
         onRight={(v) => set({ ConditionRightValue: v }, "cr")}
       />
+      <MoreConds ctx={ctx} node={node} change={change} />
       <div style={css("display: grid; grid-template-columns: 1fr 1fr; gap: 10px")}>
         <div>
           <Label>{tt("多久看一次")}</Label>
@@ -423,6 +493,7 @@ function IfPanel({ ctx, node, change, slotTarget, onSlot }: { ctx: Ctx; node: Ed
         onOp={(v) => set({ Operator: v })}
         onRight={(v) => set({ RightOperand: v }, "r")}
       />
+      <MoreConds ctx={ctx} node={node} change={change} />
       <Label>{tt("读数旧了怎么办")}</Label>
       <Seg value="" onChange={() => {}} options={[{ value: "a", label: "当成不成立", disabled: true }, { value: "b", label: "停下等人", disabled: true }, { value: "c", label: "等它更新", disabled: true }]} />
       <Label>{tt("成立 / 不成立时做什么")}</Label>
@@ -474,6 +545,7 @@ function LoopPanel({ ctx, node, change, slotTarget, onSlot }: { ctx: Ctx; node: 
             onOp={(v) => set({ Operator: v })}
             onRight={(v) => set({ RightOperand: v }, "r")}
           />
+          <MoreConds ctx={ctx} node={node} change={change} />
           <div style={css("margin-top: 8px")}>
             <Check on={p.IsDoWhile === true} onChange={(v) => set({ IsDoWhile: v })}>{tt("先做一遍再判断")}</Check>
           </div>
