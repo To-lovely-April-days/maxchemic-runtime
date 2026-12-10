@@ -1,7 +1,7 @@
 import { settingsNow } from "./settings";
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { api, session } from "../api/rest";
-import { useLive, useRuntimeLost } from "../api/live";
+import { useLive, useRuntimeLost, useShownRun } from "../api/live";
 import { TERMINAL } from "../api/types";
 import { css } from "../design/css";
 import { t as tt } from "../i18n";
@@ -107,7 +107,7 @@ function useClock(): Date {
 /** 锁屏那层：盖在页面上面（下面照常刷新），左边是现在的运行和报警，右边解锁 */
 export function LockScreen({ lock }: { lock: LockInfo }) {
   const me = useMe();
-  const run = useLive((s) => s.run);
+  const run = useShownRun();
   const alarms = useLive((s) => s.alarms);
   const lost = useRuntimeLost();
   const now = useClock();

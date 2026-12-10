@@ -278,7 +278,14 @@ public sealed record FlowRunDto(
     // 暂停着（Pausing / Paused / Resuming）的时候：谁、什么时候、为什么停的，设备怎么样了
     PauseInfoDto? Pause = null,
     // 这次运行停过的几段（曲线上画出来）；正在停的那段 To 是空的
-    IReadOnlyList<PauseSpanDto>? Pauses = null);
+    IReadOnlyList<PauseSpanDto>? Pauses = null,
+    // 这次运行用到的设备（开始时整个分给它，做完才放：ISA-88 的单元分配）
+    IReadOnlyList<string>? DeviceIds = null,
+    // 哪个项目（存档里的项目 Id，和 ProjectSummaryDto.ArchiveId 对得上）
+    string? ProjectId = null);
+
+/// <summary>一台设备分给了哪次运行（ISA-88 的单元分配，unit allocation）。Since：从什么时候开始占着。</summary>
+public sealed record UnitAllocationDto(string DeviceId, string? DeviceName, string RunId, string FlowName, FlowRunState State, DateTimeOffset Since);
 
 /// <summary>停过的一段：从几点到几点、谁停的、为什么；Manual=false 是出错以后自动停下等人处理的。To 空着是还在停。</summary>
 public sealed record PauseSpanDto(DateTimeOffset From, DateTimeOffset? To, string? By, string? Reason, bool Manual);
@@ -333,7 +340,9 @@ public sealed record StartRunRequest(
     // DOE 等的参数覆盖：键是 "{节点ID}.{参数名}"，设备命令节点覆盖命令参数，逻辑节点覆盖属性（如等待时长 WaitTime）
     Dictionary<string, string>? ParameterOverrides = null,
     // 初始变量（旧程序从 MySQL 读的自定义变量；Runtime 还没接数据库，先由调用方或配置 Flows:Variables 给）
-    Dictionary<string, object?>? Variables = null);
+    Dictionary<string, object?>? Variables = null,
+    // 界面上看到的部署版本：开始前被别人换了部署就不开始（几个人同时在部署、开始时不会跑错项目）
+    string? DeploymentVersion = null);
 
 // ---- 交互请求（取代对话框，架构 4.4.4） ----
 

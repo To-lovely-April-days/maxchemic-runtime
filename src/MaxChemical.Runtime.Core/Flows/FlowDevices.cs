@@ -15,6 +15,9 @@ public interface IFlowDevices : IFlowDeviceCatalog
     Task<IReadOnlyList<SafeStateResultDto>> EnterSafeStateAsync(SafeStateRequestReason reason, IReadOnlyList<string>? deviceIds, CancellationToken ct);
     /// <summary>运行期间持有：不能重新部署 / 卸载设备。</summary>
     IDisposable AcquireRunLease(string owner);
+
+    /// <summary>这台设备部署时的设置（写进检查点）。</summary>
+    DeviceInstanceConfig? ConfigOf(string deviceId) => null;
 }
 
 public sealed class RegistryFlowDevices : IFlowDevices
@@ -45,4 +48,6 @@ public sealed class RegistryFlowDevices : IFlowDevices
         => _safeState.EnterSafeStateAsync(reason, deviceIds, ct);
 
     public IDisposable AcquireRunLease(string owner) => _registry.AcquireRunLease(owner);
+
+    public DeviceInstanceConfig? ConfigOf(string deviceId) => _registry.ConfigOf(deviceId);
 }

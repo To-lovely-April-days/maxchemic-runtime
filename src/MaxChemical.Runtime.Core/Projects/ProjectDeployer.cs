@@ -34,6 +34,22 @@ public sealed class ProjectDeployer
     /// <returns>部署结果和一句话（给审计）。</returns>
     public async Task<(DeploymentDto Deployment, string Change)> DeployAsync(string id, bool draft, CancellationToken ct)
     {
+        var (archive, json, label, change) = Prepare(id, draft);
+        return (await _flows.DeployAsync(archive, loadDevices: LoadDevices, ct, json, label).ConfigureAwait(false), change);
+    }
+
+    /// <summary>
+    /// 部署这个项目最新发布的版本，马上开始（队列、DOE 用）：中间不让别人换部署。
+    /// 现在部署的已经是这一版就不重新部署（不重连设备）。用到的设备被别的实验占着时抛 UnitBusyException。
+    /// </summary>
+    public async Task<(DeploymentDto Deployment, FlowRunDto Run)> DeployAndStartAsync(string id, StartRunRequest request, CancellationToken ct)
+    {
+        var (archive, json, label, _) = Prepare(id, draft: false);
+        return await _flows.DeployAndStartAsync(archive, LoadDevices, request, ct, json, label, reuse: true).ConfigureAwait(false);
+    }
+
+    private (ProjectArchive Archive, string Json, string? Label, string Change) Prepare(string id, bool draft)
+    {
         if (_store.Read(id) is not { } json) throw FlowRuntimeException.NotFound($"没有项目「{id}」");
         string? label = null;
         var latest = _reviews.Latest(id);
@@ -57,6 +73,6 @@ public sealed class ProjectDeployer
         {
             throw FlowRuntimeException.BadRequest("存档读不了：" + ex.Message);
         }
-        return (await _flows.DeployAsync(archive, loadDevices: LoadDevices, ct, json, label).ConfigureAwait(false), change);
+        return (archive, json, label, change);
     }
 }

@@ -837,8 +837,9 @@ public sealed class NotificationService : BackgroundService
     /// </summary>
     private void PausedTooLong()
     {
-        // 「暂停中」（在等这一步做完）也算：停的时间从点暂停那一刻算
-        if (_flows.Current is not { State: FlowRunState.Paused or FlowRunState.Pausing, Pause: { } p } r) return;
+        // 「暂停中」（在等这一步做完）也算：停的时间从点暂停那一刻算；几个实验同时跑时每个单独算
+        var paused = _flows.Active().Where(x => x.State is FlowRunState.Paused or FlowRunState.Pausing && x.Pause != null).ToList();
+        if (paused.Count == 0) return;
         var now = _time.GetLocalNow();
         int minutes;
         lock (_gate)
@@ -852,6 +853,11 @@ public sealed class NotificationService : BackgroundService
                 || (rule?.ToDuty == true && OnDuty(d.Duty, now).Count > 0);
             if (!any) return;
         }
+        foreach (var r in paused) PausedTooLong(r, r.Pause!, now, minutes);
+    }
+
+    private void PausedTooLong(FlowRunDto r, PauseInfoDto p, DateTimeOffset now, int minutes)
+    {
         var since = p.At > _bornAt ? p.At : _bornAt;
         if (now - since < TimeSpan.FromMinutes(minutes)) return;
         var key = $"pause:{r.RunId}:{p.At.UtcTicks}";

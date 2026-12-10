@@ -43,6 +43,10 @@ public sealed class RunQueueService : BackgroundService
     private Data _data = new();
     private bool _loaded;
     private string? _waiting;
+    // 上次要开始时设备被别的实验占着：等着（不算没做成），下次再试
+    private string? _busy;
+    // 上次「等设备」时设备分配是第几版：没变就不再试（不用每秒部署、改状态、写文件）
+    private int _busyVersion = -1;
     // 停止队列时有一个正在部署 / 开始：它开始前不开始，已经开始了就马上停
     private string? _abortStart;
     private Dictionary<string, (double Avg, int N)> _estimates = new();
@@ -444,18 +448,16 @@ public sealed class RunQueueService : BackgroundService
                 string? waiting = null;
                 if (_data.On)
                 {
-                    var cur = _flows.Current;
+                    // 别的实验（不是队列开始的）在跑不用等：设备不冲突就一起跑，冲突了开始时会等着
                     if (_data.Items.Any(i => i.Status is "Starting" or "Running")) waiting = null;
                     else if (BusyElsewhere?.Invoke() is { } busy) waiting = busy;
-                    else if (cur != null && !Ended(cur.State))
-                        waiting = cur.State is FlowRunState.Paused or FlowRunState.Pausing ? "流程暂停着，接着跑或停止以后才接下一个"
-                            : cur.State == FlowRunState.Recovering ? "上次没跑完的流程在等人选续跑还是停止"
-                            : $"「{cur.FlowName}」在跑（不是队列开始的），它结束以后接下一个";
+                    else if (_busy != null && _busyVersion == _flows.Arbiter.Version) waiting = _busy;
                     else if (_data.Items.FirstOrDefault(i => i.Status == "Waiting") is { } n)
                     {
+                        waiting = _busy;
                         // 换下一个之前冲洗管路：队列里跑过流程、还没冲洗（冲洗没做完的也算）就先冲洗
                         var idx = _data.Items.IndexOf(n);
-                        if (_data.RinseProjectId != null && _data.NeedsRinse)
+                        if (_data.RinseProjectId != null && _data.NeedsRinse && n.Kind != "rinse")
                         {
                             var r = new Item
                             {
@@ -563,14 +565,11 @@ public sealed class RunQueueService : BackgroundService
             }
             else
             {
-            var (deployment, _) = await _deployer.DeployAsync(i.ProjectId, draft: false, ct).ConfigureAwait(false);
             lock (_gate) aborted = _abortStart;
             if (aborted == null)
             {
-                // 部署和开始之间别人换了部署：不开始别的项目
-                if (_flows.GetDeployment() is not { } d || d.ProjectId != deployment.ProjectId || d.DeployedAt != deployment.DeployedAt)
-                    throw FlowRuntimeException.Conflict("刚部署完就被别人换成了别的项目，没开始");
-                var run = await _flows.StartAsync(new StartRunRequest(), ct).ConfigureAwait(false);
+                // 部署和开始一起做：中间不会被别人换成别的项目
+                var (_, run) = await _deployer.DeployAndStartAsync(i.ProjectId, new StartRunRequest(), ct).ConfigureAwait(false);
                 runId = run.RunId;
                 _recorder.NoteStarter(run.RunId, i.Kind == "rinse" ? "队列（换下一个之前冲洗管路）" : $"队列（{i.AddedBy} 排的）", "Runtime");
                 lock (_gate) aborted = _abortStart;
@@ -582,6 +581,21 @@ public sealed class RunQueueService : BackgroundService
         catch (OperationCanceledException) when (ct.IsCancellationRequested)
         {
             throw;
+        }
+        catch (UnitBusyException ex) when (aborted == null)
+        {
+            // 要用的设备被别的实验占着：放回去等着，不算没做成
+            lock (_gate)
+            {
+                _abortStart = null;
+                i.Status = "Waiting";
+                i.StartedAt = null;
+                _busy = _waiting = "等设备：" + ex.Message;
+                _busyVersion = _flows.Arbiter.Version;
+                Save();
+            }
+            Changed?.Invoke(this, EventArgs.Empty);
+            return;
         }
         catch (FlowRuntimeException ex)
         {
@@ -596,6 +610,7 @@ public sealed class RunQueueService : BackgroundService
         lock (_gate)
         {
             _abortStart = null;
+            _busy = null;
             if (error == null && aborted == null)
             {
                 i.Status = "Running";

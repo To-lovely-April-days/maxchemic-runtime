@@ -93,14 +93,15 @@ public static class DeviceEndpoints
             return Results.Ok(results[0]);
         });
 
-        // 急停：先让正在运行的流程停下（不再发新命令），所有设备进入安全态，再等流程收尾。
+        // 急停：先让所有在跑的流程停下（不再发新命令；几个实验同时跑时全部停，不分哪一路），所有设备进入安全态，再等流程收尾。
         // 任何登录的人都能按，不要签名、不要控制权；现场工作站上没登录也能按（ApiGate）。
         api.MapPost("/emergency-stop", async (HttpContext http, SafeStateService safeState, FlowRuntime flows, CancellationToken ct) =>
         {
-            var run = flows.CancelForEmergency();
-            if (run != null) http.Target(flows.GetRun(run.RunId) is { } r ? $"{r.FlowName} · {r.RunId}" : run.RunId);
+            var runs = flows.CancelForEmergency();
+            if (runs.Count > 0)
+                http.Target(string.Join("；", runs.Select(run => flows.GetRun(run.RunId) is { } r ? $"{r.FlowName} · {r.RunId}" : run.RunId)));
             var results = await safeState.EnterSafeStateAsync(SafeStateRequestReason.Manual, null, ct);
-            if (run != null) await flows.WaitFinishedAsync(run);
+            await Task.WhenAll(runs.Select(flows.WaitFinishedAsync));
             return results;
         });
 

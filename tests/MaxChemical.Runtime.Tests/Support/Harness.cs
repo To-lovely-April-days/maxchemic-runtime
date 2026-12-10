@@ -98,6 +98,9 @@ public sealed class Harness : IAsyncDisposable
     public FlowRuntime Runtime { get; }
     public ConcurrentQueue<NodeStatusChangedDto> NodeEvents { get; } = new();
 
+    /// <summary>还有没有检查点文件（每次运行一个）。</summary>
+    public bool HasCheckpoint => Store.Files().Count > 0;
+
     public async Task<DeploymentDto> DeployAsync(string json)
         => await Runtime.DeployAsync(ProjectArchive.Parse(json), loadDevices: false, CancellationToken.None);
 

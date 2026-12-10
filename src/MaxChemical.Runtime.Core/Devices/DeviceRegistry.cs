@@ -33,6 +33,20 @@ public interface IDeviceRegistry
     /// <summary>流程运行期间持有：持有期间不能重新部署或卸载设备（否则运行中的流程引用的设备会被换掉）。</summary>
     IDisposable AcquireRunLease(string owner);
 
+    /// <summary>
+    /// 有实验在跑时部署：已有的设备都留着不动（正被实验占着的、没变的、这次没提到的——冷水机、环境读数这些别的实验可能在看），
+    /// 只把设置变了而且没被占着的换掉、把新的加上。keep 里（被占着的）设置不一样的也照旧，写进返回的错误里。不看运行租约。
+    /// </summary>
+    Task<IReadOnlyList<string>> LoadKeepingAsync(IReadOnlyList<DeviceInstanceConfig> configs, IReadOnlyCollection<string> keep, CancellationToken ct)
+        => throw new NotSupportedException("这个设备注册表不支持边跑边部署");
+
+    /// <summary>只补上还没有的设备（Runtime 重启后恢复几个实验：它们的设备不一定都在最后部署的项目里）。已有的不动。</summary>
+    Task<IReadOnlyList<string>> AddMissingAsync(IReadOnlyList<DeviceInstanceConfig> configs, CancellationToken ct)
+        => Task.FromResult<IReadOnlyList<string>>(Array.Empty<string>());
+
+    /// <summary>这台设备部署时的设置（存进检查点，重启后按它补回来）。</summary>
+    DeviceInstanceConfig? ConfigOf(string deviceId) => null;
+
     /// <summary>设备集合变了（部署 / 卸载）。</summary>
     event EventHandler? Changed;
 
@@ -108,6 +122,90 @@ public sealed class DeviceRegistry : IDeviceRegistry, IDisposable
 
             var errors = new List<string>();
             var slots = new Dictionary<string, DeviceSlot>(StringComparer.Ordinal);
+            Create(configs, slots, errors);
+            _slots = slots;
+            Changed?.Invoke(this, EventArgs.Empty);
+            return errors;
+        }
+        finally
+        {
+            _deployLock.Release();
+        }
+    }
+
+    public async Task<IReadOnlyList<string>> LoadKeepingAsync(IReadOnlyList<DeviceInstanceConfig> configs, IReadOnlyCollection<string> keep, CancellationToken ct)
+    {
+        await _deployLock.WaitAsync(ct).ConfigureAwait(false);
+        try
+        {
+            var current = _slots;
+            var busy = keep.ToHashSet(StringComparer.Ordinal);
+            var errors = new List<string>();
+            var replace = new List<DeviceInstanceConfig>();
+            var add = new List<DeviceInstanceConfig>();
+            foreach (var c in configs.Where(c => !string.IsNullOrWhiteSpace(c.Id)).GroupBy(c => c.Id).Select(g => g.First()))
+            {
+                if (!current.TryGetValue(c.Id, out var slot)) add.Add(c);
+                else if (SameConfig(c, slot.Config)) continue;
+                else if (busy.Contains(c.Id)) errors.Add($"设备「{c.Name ?? c.Id}」正被别的实验用着，这次部署里它的设置不一样，先照旧；那个实验做完以后再部署一次");
+                else replace.Add(c);
+            }
+            if (replace.Count == 0 && add.Count == 0) return errors;
+
+            var old = replace.Select(c => current[c.Id]).ToList();
+            var slots = new Dictionary<string, DeviceSlot>(current, StringComparer.Ordinal);
+            foreach (var c in replace) slots.Remove(c.Id);
+            _slots = new Dictionary<string, DeviceSlot>(slots, StringComparer.Ordinal);   // 先摘下要换掉的，监督器不再碰它们
+            await UnloadSlotsAsync(old, ct).ConfigureAwait(false);
+
+            Create(replace.Concat(add), slots, errors);
+            _slots = slots;
+            _logger.LogInformation("有实验在跑时部署设备：换了 {Replaced} 台、加了 {Added} 台，别的不动", replace.Count, add.Count);
+            Changed?.Invoke(this, EventArgs.Empty);
+            return errors;
+        }
+        finally
+        {
+            _deployLock.Release();
+        }
+    }
+
+    public async Task<IReadOnlyList<string>> AddMissingAsync(IReadOnlyList<DeviceInstanceConfig> configs, CancellationToken ct)
+    {
+        await _deployLock.WaitAsync(ct).ConfigureAwait(false);
+        try
+        {
+            var current = _slots;
+            var missing = configs.Where(c => !string.IsNullOrWhiteSpace(c.Id) && !current.ContainsKey(c.Id)).ToList();
+            if (missing.Count == 0) return Array.Empty<string>();
+            var errors = new List<string>();
+            var slots = new Dictionary<string, DeviceSlot>(current, StringComparer.Ordinal);
+            Create(missing, slots, errors);
+            _slots = slots;
+            Changed?.Invoke(this, EventArgs.Empty);
+            return errors;
+        }
+        finally
+        {
+            _deployLock.Release();
+        }
+    }
+
+    public DeviceInstanceConfig? ConfigOf(string deviceId) => _slots.TryGetValue(deviceId, out var s) ? s.Config : null;
+
+    /// <summary>两份设备设置连的是不是同一台、同样的连法（参数字典按内容比；显示名、自动连接不算）。</summary>
+    internal static bool SameConfig(DeviceInstanceConfig a, DeviceInstanceConfig b)
+        => System.Text.Json.JsonSerializer.Serialize(Normalize(a)) == System.Text.Json.JsonSerializer.Serialize(Normalize(b));
+
+    private static object Normalize(DeviceInstanceConfig c) => new
+    {
+        c.Id, c.TypeName, c.Simulation,
+        Parameters = c.Parameters?.OrderBy(p => p.Key, StringComparer.Ordinal).Select(p => new[] { p.Key, p.Value }).ToList(),
+    };
+
+    // 在部署锁里调：按设置创建设备，放进 slots（已有的 ID 跳过）
+    private void Create(IEnumerable<DeviceInstanceConfig> configs, Dictionary<string, DeviceSlot> slots, List<string> errors)
+    {
             var globalSimulation = _options.CurrentValue.Simulation;
 
             foreach (var config in configs)
@@ -136,15 +234,6 @@ public sealed class DeviceRegistry : IDeviceRegistry, IDisposable
                     _logger.LogError(ex, "设备 {Id}（{Type}）创建失败", config.Id, config.TypeName);
                 }
             }
-
-            _slots = slots;
-            Changed?.Invoke(this, EventArgs.Empty);
-            return errors;
-        }
-        finally
-        {
-            _deployLock.Release();
-        }
     }
 
     public async Task UnloadAsync(CancellationToken ct)
@@ -182,6 +271,12 @@ public sealed class DeviceRegistry : IDeviceRegistry, IDisposable
         var old = _slots.Values.ToList();
         if (old.Count == 0) return;
         _slots = new Dictionary<string, DeviceSlot>();
+        await UnloadSlotsAsync(old, ct).ConfigureAwait(false);
+    }
+
+    private async Task UnloadSlotsAsync(IReadOnlyList<DeviceSlot> old, CancellationToken ct)
+    {
+        if (old.Count == 0) return;
 
         var timeout = TimeSpan.FromSeconds(Math.Max(1, _options.CurrentValue.Supervisor.OperationTimeoutSeconds));
         await Task.WhenAll(old.Select(async slot =>

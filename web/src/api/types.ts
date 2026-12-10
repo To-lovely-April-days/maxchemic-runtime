@@ -47,6 +47,8 @@ export type ProjectSummaryDto = {
   publishedVersion?: number | null;
   /** 在审核中的那次：「v8 等张伟审核」「v8 被退回」 */
   reviewText?: string | null;
+  /** 存档里的项目 Id（运行记着的是它：FlowRunDto.projectId） */
+  archiveId?: string | null;
 };
 
 // ---- 流程 ----
@@ -98,7 +100,13 @@ export type FlowRunDto = {
   pause?: PauseInfoDto | null;
   /** 这次运行停过的几段（正在停的那段 to 是空的） */
   pauses?: PauseSpanDto[] | null;
+  /** 这次运行用到的设备（开始时整个分给它，做完才放） */
+  deviceIds?: string[] | null;
+  /** 哪个项目（存档里的项目 Id，对 ProjectSummaryDto.archiveId） */
+  projectId?: string | null;
 };
+/** 一台设备分给了哪次运行（ISA-88 单元分配） */
+export type UnitAllocationDto = { deviceId: string; deviceName: string | null; runId: string; flowName: string; state: FlowRunState; since: string };
 /** 停过的一段：manual=false 是出错以后自动停下等人处理的 */
 export type PauseSpanDto = { from: string; to: string | null; by: string | null; reason: string | null; manual: boolean };
 /** manual=false 是出错后自动停下等人处理的 */
@@ -110,7 +118,11 @@ export type NodeStatusChangedDto = {
 };
 export type RunProgressDto = { runId: string; completedNodes: number; totalNodes: number; percentage: number };
 export type VariableChangedDto = { runId: string; name: string; value: unknown; at: string; nodeId: string | null };
-export type StartRunRequest = { simulation?: boolean; parameterOverrides?: Record<string, string>; variables?: Record<string, unknown> };
+export type StartRunRequest = {
+  simulation?: boolean; parameterOverrides?: Record<string, string>; variables?: Record<string, unknown>;
+  /** 界面上看到的部署版本：开始前被别人换了部署就不开始 */
+  deploymentVersion?: string;
+};
 
 export type InteractionKind = "Countdown" | "StabilityWait" | "ConditionMet" | "ErrorDecision" | "Recovery";
 export type InteractionOptionDto = { id: string; label: string; isDefault: boolean };

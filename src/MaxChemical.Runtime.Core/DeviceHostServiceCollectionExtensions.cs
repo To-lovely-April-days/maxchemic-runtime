@@ -43,6 +43,7 @@ public static class DeviceHostServiceCollectionExtensions
         services.AddSingleton<IFlowDevices, RegistryFlowDevices>();
         services.AddSingleton<InteractionManager>();
         services.AddSingleton<CheckpointStore>();
+        services.AddSingleton<ResourceArbiter>();
         services.AddSingleton<FlowRuntime>();
         services.AddSingleton<FlowValidator>();
         services.AddSingleton<ManualCommandService>();

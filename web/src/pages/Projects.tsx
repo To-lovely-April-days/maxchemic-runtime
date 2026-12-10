@@ -3,7 +3,7 @@ import { css } from "../design/css";
 import { t as tt } from "../i18n";
 import { api } from "../api/rest";
 import { TERMINAL, type ProjectSummaryDto } from "../api/types";
-import { useLive } from "../api/live";
+import { useActiveRuns, useLive } from "../api/live";
 import { when } from "../app/format";
 import { go, goCanvas, goFlow } from "../app/router";
 import { Thumb } from "./projects/Thumb";
@@ -51,6 +51,9 @@ export function Projects() {
   const whyEdit = control.whyEdit;
   const run = useLive((s) => s.run);
   const running = run && !TERMINAL.includes(run.state) ? run : null;
+  // 几个实验同时跑：每个项目卡片看它自己的那次
+  const activeRuns = useActiveRuns();
+  const runOf = (p: ProjectSummaryDto) => activeRuns.find((a) => !!p.archiveId && a.projectId === p.archiveId) ?? null;
 
   const load = useCallback(() => {
     api.projects().then(
@@ -178,7 +181,7 @@ export function Projects() {
   const menuProject = menu ? list?.find((p) => p.id === menu.id) ?? null : null;
   const count = list?.length ?? 0;
   const subtitle = list
-    ? `${count} 个 · ${running ? `「${running.flowName}」在跑` : "现在没有流程在跑"}`
+    ? `${count} 个 · ${activeRuns.length > 1 ? `${activeRuns.length} 个实验在跑` : activeRuns.length === 1 ? `「${activeRuns[0].flowName}」在跑` : running ? `「${running.flowName}」在跑` : "现在没有流程在跑"}`
     : loadError ? "" : "正在读项目…";
 
   return (
@@ -287,8 +290,8 @@ export function Projects() {
                   key={p.id}
                   p={p}
                   menuOpen={menu?.id === p.id}
-                  isRunning={p.deployed && !!running}
-                  runText={running ? `第 ${running.completedNodes}/${running.totalNodes} 步` : ""}
+                  isRunning={!!runOf(p)}
+                  runText={runOf(p) ? `第 ${runOf(p)!.completedNodes}/${runOf(p)!.totalNodes} 步` : ""}
                   notice={notice?.id === p.id ? notice : null}
                   onOpen={() => open(p, "canvas")}
                   onMore={(el) => openMenu(p, el)}

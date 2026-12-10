@@ -23,6 +23,12 @@ const OPEN = ["Waiting", "Starting", "Running"];
 export function Queue() {
   const control = useControl();
   const live = useLive((s) => s.run);
+  const activeRuns = useLive((s) => s.active);
+  // 队列里在跑的那个的进度（几个实验同时跑时，看的不一定是它）
+  const progressOf = (runId: string | null | undefined) => {
+    const r = activeRuns.find((a) => a.runId === runId) ?? (live && live.runId === runId ? live : null);
+    return r && r.totalNodes > 0 ? r.completedNodes / r.totalNodes : null;
+  };
   const now = useNow(1000);
   const [q, setQ] = useState<RunQueueDto | null>(null);
   const [err, setErr] = useState<string | null>(null);
@@ -201,7 +207,7 @@ export function Queue() {
                 ) : null}
                 {i.kind === "rinse" ? <RinseRow i={i} now={now} canEdit={!why && !busy} onRemove={() => void act(() => api.queueRemove(i.id))} />
                   : <Row i={i} n={items.slice(0, k + 1).filter((x) => x.kind !== "rinse").length} plan={plan.get(i.id) ?? null} now={now}
-                    progress={live && i.runId === live.runId && live.totalNodes > 0 ? live.completedNodes / live.totalNodes : null}
+                    progress={progressOf(i.runId)}
                     canEdit={!why && !busy} dragging={drag === i.id}
                     onDragStart={() => setDrag(i.id)} onDrop={() => dropOn(i.id)} onDragEnd={() => setDrag(null)}
                     onRemove={() => void act(() => api.queueRemove(i.id))} />}

@@ -40,8 +40,7 @@ public sealed class ManualCommandService
     public string? Blocked(string deviceId)
     {
         if (!_registry.TryGetSlot(deviceId, out var slot)) return "没有这台设备";
-        if (_flows.Current is { } run && run.State is not (FlowRunState.Completed or FlowRunState.Stopped or FlowRunState.Error)
-            && _flows.GetRunDeviceIds(run.RunId).Contains(deviceId))
+        if (_flows.RunUsing(deviceId) is { } run && run.State is not (FlowRunState.Completed or FlowRunState.Stopped or FlowRunState.Error))
             return $"流程「{run.FlowName}」正在用这台设备，调试要等流程结束或停止以后再做";
         if (slot.State != DeviceRuntimeState.Connected) return "设备没连上，命令发不出去";
         return null;

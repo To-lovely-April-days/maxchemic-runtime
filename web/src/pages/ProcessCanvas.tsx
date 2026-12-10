@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } fro
 import { css } from "../design/css";
 import { t as tt } from "../i18n";
 import { api, ApiError } from "../api/rest";
-import { setRun, useLive } from "../api/live";
+import { setRun, useActiveRuns, useLive } from "../api/live";
 import { TERMINAL, type DeploymentDto, type DeviceTypeDto, type FlowRunState, type ProjectSummaryDto } from "../api/types";
 import { go, goCanvas, useRouteParam } from "../app/router";
 import { clock, when } from "../app/format";
@@ -174,7 +174,11 @@ function Editor({ id }: { id: string }) {
   const savedThisSession = useRef(false);
   const discard = useRef(false);
   const stage = useRef<StageHandle | null>(null);
-  const run = useLive((s) => s.run);
+  // 这个项目在跑的那次（几个实验同时跑时，别的项目在跑不影响这一页）
+  const activeRuns = useActiveRuns();
+  const focused = useLive((s) => s.run);
+  const archiveId = info?.summary?.archiveId ?? null;
+  const run = archiveId ? (activeRuns.find((a) => a.projectId === archiveId) ?? (focused?.projectId === archiveId ? focused : null)) : null;
   const liveDevices = useLive((s) => s.devices);
   const [now, setNow] = useState(() => Date.now());
 
@@ -434,7 +438,7 @@ function Editor({ id }: { id: string }) {
         else setActionError(tt("部署以后还是不能运行"));
         return;
       }
-      const r = await api.startRun();
+      const r = await api.startRun({ deploymentVersion: d.flowVersion ?? undefined });
       setRun(r);
       go("run");
     } catch (e) {
@@ -534,12 +538,12 @@ function Editor({ id }: { id: string }) {
   const flowDevices = deployment ? liveDevices.filter((d) => deployment.flowDeviceIds.includes(d.id)) : [];
   const modeDevices = !isDeployed ? [] : flowDevices.length ? flowDevices : liveDevices.filter((d) => devicesView.some((c) => c.id === d.id));
   const allSim = modeDevices.length > 0 && modeDevices.every((d) => d.simulation);
-  const myRun = isDeployed && active;
+  const myRun = active;
   const whyStart = control.why();
   const whyPause = control.why("PauseResume");
   const whyStop = control.why("Stop");
   const canStart = !active && busy == null && !whyStart;
-  const startWhy = whyStart ? tt(whyStart) : active ? (isDeployed ? tt("流程正在运行") : tt("别的项目的流程正在运行，停了才能开这个")) : needDeploy ? tt("要先部署：设备会重新连一遍，然后开始运行") : undefined;
+  const startWhy = whyStart ? tt(whyStart) : active ? tt("流程正在运行") : needDeploy ? tt(activeRuns.length ? "要先部署：别的实验正在用的设备不动，其余的重新连一遍，然后开始运行" : "要先部署：设备会重新连一遍，然后开始运行") : undefined;
   const problems = isDeployed && deployment && !changedSinceDeploy
     ? [...deployment.diagnostics.filter((d) => d.severity === "Error").map((d) => (d.nodeName ? `「${d.nodeName}」${d.message}` : d.message)), ...deployment.deviceErrors]
     : [];

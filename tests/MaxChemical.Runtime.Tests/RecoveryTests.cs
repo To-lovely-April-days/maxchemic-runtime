@@ -29,7 +29,7 @@ public class RecoveryTests
         await waitFor(h);
         await h.Runtime.ShutdownAsync();
         await h.DisposeAsync();
-        Assert.True(File.Exists(h.Options.CheckpointFile), "关闭时检查点要留着");
+        Assert.True(h.HasCheckpoint, "关闭时检查点要留着");
         return (h.Dir, h.Devices, h.Time);
     }
 
@@ -58,7 +58,7 @@ public class RecoveryTests
         Assert.True(run.Recovered);
         Assert.Equal(new[] { "Stop()" }, Calls(h));   // Feed 不重复，等待跳过
         Assert.Equal(0, devices.Leases);
-        Assert.False(File.Exists(h.Options.CheckpointFile));
+        Assert.False(h.HasCheckpoint);
     }
 
     [Fact]
@@ -134,7 +134,7 @@ public class RecoveryTests
         Assert.Equal(FlowRunState.Stopped, run.State);
         Assert.Empty(Calls(h));
         Assert.Equal(0, devices.Leases);
-        Assert.False(File.Exists(h.Options.CheckpointFile));
+        Assert.False(h.HasCheckpoint);
     }
 
     [Fact]

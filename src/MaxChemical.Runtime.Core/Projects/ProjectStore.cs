@@ -109,7 +109,7 @@ public sealed class ProjectStore
             {
                 var a = ProjectArchive.Load(file);
                 result.Add(new ProjectSummaryDto(id, a.ProjectName ?? id, a.Description, modified, a.FlowName, CountArchiveNodes(a.Nodes),
-                    a.Canvas, deployedProjectId != null && a.ProjectId == deployedProjectId, null));
+                    a.Canvas, deployedProjectId != null && a.ProjectId == deployedProjectId, null, ArchiveId: a.ProjectId));
             }
             catch (Exception ex) when (ex is IOException or JsonException or FormatException or UnauthorizedAccessException)
             {

@@ -22,7 +22,8 @@ export function useCommandGate(id: string, live: DeviceDto | undefined, deployed
   const [blocked, setBlocked] = useState<string | null>(null);
   const [history, setHistory] = useState<ManualCommandResultDto[]>([]);
   const [error, setError] = useState<string | null>(null);
-  const runKey = useLive((s) => (s.run ? `${s.run.runId}:${s.run.state}` : ""));
+  // 哪个实验占着这台设备会变：几个实验同时跑时看全部在跑的
+  const runKey = useLive((s) => [s.run ? `${s.run.runId}:${s.run.state}` : "", ...s.active.map((r) => `${r.runId}:${r.state}`)].join("|"));
   const whyControl = useControl().why(undefined, P.DeviceOperate); // 给设备发命令：操作员以上 + 控制权
   const liveId = live?.id ?? null;
   const state = live?.state ?? null;

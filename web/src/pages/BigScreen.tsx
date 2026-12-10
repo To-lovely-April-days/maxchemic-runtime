@@ -1,7 +1,8 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { api } from "../api/rest";
-import { useLive, useRuntimeLost, useTagSubscription } from "../api/live";
+import { focusRun, useActiveRuns, useLive, useRuntimeLost, useTagSubscription } from "../api/live";
 import type { AlarmDto, DeploymentDto, FlowDefinition, TagHistoryDto } from "../api/types";
+import { TERMINAL } from "../api/types";
 import { readCanvas, type Canvas, type Raw } from "../canvas/archive";
 import { duration, num } from "../app/format";
 import { remoteName } from "../app/control";
@@ -48,18 +49,26 @@ export function BigScreen() {
   const now = useNow(1000);
   const stage = useRef<StageHandle | null>(null);
 
-  // 部署的流程和它的工艺画布（重新部署了再读）
+  // 正在看的那次已经结束、别的实验还在跑：换过去看它
+  const activeRuns = useActiveRuns();
+  useEffect(() => {
+    if (activeRuns.length && (!run || TERMINAL.includes(run.state))) void focusRun(activeRuns[activeRuns.length - 1].runId);
+  }, [activeRuns, run]);
+
+  // 看的那次运行的流程和它的工艺画布（几个实验同时跑时不一定是部署着的那个；换了再读）
   const version = run?.flowVersion ?? null;
+  const shownId = run?.runId ?? null;
+  const shownProject = run?.projectId ?? null;
   useEffect(() => {
     let off = false;
     (async () => {
       try {
-        const [f, d, list] = await Promise.all([api.flow(), api.deployment(), api.projects()]);
+        const [f, d, list] = await Promise.all([shownId ? api.runFlow(shownId).then((x) => x ?? api.flow()) : api.flow(), api.deployment(), api.projects()]);
         if (off) return;
         setFlow(f);
         setDep(d);
-        // 部署着的项目（和工艺画布页一样按项目列表里的「已部署」找）
-        const id = list.find((p) => p.deployed)?.id;
+        // 这次运行的项目；没有就是部署着的（和工艺画布页一样按项目列表里的「已部署」找）
+        const id = (shownProject ? list.find((p) => p.archiveId === shownProject)?.id : undefined) ?? list.find((p) => p.deployed)?.id;
         if (id) {
           const raw = await api.project(id);
           if (!off) setCanvas(readCanvas((typeof raw === "string" ? JSON.parse(raw) : raw) as Raw));
@@ -72,7 +81,7 @@ export function BigScreen() {
       }
     })();
     return () => { off = true; };
-  }, [version]);
+  }, [version, shownId, shownProject]);
   useTagSubscription(flow?.deviceIds ?? []);
 
   const info = useMemo(() => (flow ? indexFlow(flow) : {}), [flow]);

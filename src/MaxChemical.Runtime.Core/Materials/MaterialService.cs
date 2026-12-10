@@ -40,8 +40,8 @@ public sealed class MaterialService : BackgroundService
     private DateTimeOffset _lastTick;
     private DateTimeOffset _lastSave;
     // 这次运行每种原料按流量扣了多少
-    private string? _runId;
-    private readonly Dictionary<string, double> _used = new();
+    // 每次运行每种原料用了多少（按泵流量算的，运行结束时记一笔）
+    private readonly Dictionary<(string RunId, string MaterialId), double> _used = new();
     private readonly Dictionary<string, string> _problems = new();
     private readonly HashSet<string> _low = new();
 
@@ -165,7 +165,7 @@ public sealed class MaterialService : BackgroundService
                 _data.Items.Add(gone);
                 throw;
             }
-            _used.Remove(id);
+            foreach (var k in _used.Keys.Where(k => k.MaterialId == id).ToList()) _used.Remove(k);
             AppendLog(new MaterialLogDto(_time.GetLocalNow(), id, "delete", null, gone.Amount, null, gone.Batch, by, null, gone.Name));
         }
         CheckLow(id);
@@ -309,9 +309,9 @@ public sealed class MaterialService : BackgroundService
             // 两次之间最多算 30 s（读数本身 5 s 不更新就算旧了，不会扣）
             var dt = _lastTick == default ? 0 : Math.Clamp((now - _lastTick).TotalSeconds, 0, 30);
             _lastTick = now;
-            // 运行换了：上一次的用量记下来
-            var cur = _flows.Current;
-            var runId = cur != null && cur.State is not (FlowRunState.Completed or FlowRunState.Stopped or FlowRunState.Error) ? cur.RunId : null;
+            // 用量记到哪次运行：泵分给了哪个实验就是哪个，没分给谁就是最近开始的那个
+            var active = _flows.Active();
+            string? RunFor(TagDto? t) => (t?.DeviceId is { } dev ? _flows.Arbiter.OwnerOf(dev) : null) ?? active.LastOrDefault()?.RunId;
             for (var k = 0; k < _data.Items.Count; k++)
             {
                 var m = _data.Items[k];
@@ -333,13 +333,12 @@ public sealed class MaterialService : BackgroundService
                 var used = Math.Min(m.Amount, perSec.Value * dt);
                 if (used <= 0) continue;
                 _data.Items[k] = m = m with { Amount = m.Amount - used, AmountAt = now };
-                if (_runId != null) _used[m.Id] = _used.GetValueOrDefault(m.Id) + used;
+                if (RunFor(tag) is { } rid) _used[(rid, m.Id)] = _used.GetValueOrDefault((rid, m.Id)) + used;
                 _dirty = true;
                 changed.Add(m);
             }
-            // 运行换了：这一段算上一次的，然后把上一次用了多少记下来
-            if (runId != _runId) FlushUsed(now);
-            _runId = runId;
+            // 结束了的运行：把它用了多少记下来
+            FlushUsed(now, active.Select(a => a.RunId).ToHashSet());
             if (_dirty && now - _lastSave > TimeSpan.FromSeconds(10))
             {
                 try { SaveData(); }
@@ -351,17 +350,16 @@ public sealed class MaterialService : BackgroundService
     }
 
     // 在锁里调
-    private void FlushUsed(DateTimeOffset now)
+    private void FlushUsed(DateTimeOffset now, IReadOnlySet<string> stillRunning)
     {
-        if (_runId == null) { _used.Clear(); return; }
-        foreach (var (id, used) in _used)
+        foreach (var ((runId, id), used) in _used.Where(p => !stillRunning.Contains(p.Key.RunId)).ToList())
         {
+            _used.Remove((runId, id));
             var m = _data.Items.FirstOrDefault(x => x.Id == id);
             if (m == null || used <= 0) continue;
             // 期间可能补过料，「用之前」不可靠，只记用了多少和现在剩多少
-            AppendLog(new MaterialLogDto(now, id, "used", -used, null, m.Amount, m.Batch, "按泵流量", _runId, null));
+            AppendLog(new MaterialLogDto(now, id, "used", -used, null, m.Amount, m.Batch, "按泵流量", runId, null));
         }
-        _used.Clear();
     }
 
     private static (double Value, string? Problem) Read(TagDto? tag)

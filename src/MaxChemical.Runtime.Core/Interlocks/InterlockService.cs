@@ -261,14 +261,39 @@ public sealed class InterlockService : BackgroundService
     }
 
     /// <summary>有触发着、要暂停流程、没旁路的联锁时，不让流程接着跑；返回原因。</summary>
-    public string? BlocksResume()
+    /// <param name="runId">要接着跑的那次运行：只看会暂停它的联锁（几个实验同时跑时，别的实验的联锁不拦它）。null 看全部。</param>
+    public string? BlocksResume(string? runId = null)
     {
+        var active = _flows.Active();
+        var target = runId == null ? null : active.FirstOrDefault(x => x.RunId == runId) ?? (_flows.GetRun(runId) is { } one ? one : null);
         lock (_gate)
         {
             EnsureLoaded();
-            var r = _table.Rules.OrderBy(x => x.Number).FirstOrDefault(x => x.Enabled && x.PauseFlow && StateOf(x.Number) is { Kind: "Tripped", Bypass: null });
+            var r = _table.Rules.OrderBy(x => x.Number).FirstOrDefault(x => x.Enabled && x.PauseFlow && StateOf(x.Number) is { Kind: "Tripped", Bypass: null }
+                && (target == null || Holds(x, target)));
             return r == null ? null : $"{r.Number} 号联锁（{r.Name}）还触发着，条件恢复以后才能接着跑";
         }
+    }
+
+    /// <summary>这条联锁拦着这次运行接着跑吗：它用到联锁里的设备，或者就是被这条联锁暂停的。</summary>
+    private static bool Holds(InterlockRuleDto r, FlowRunDto run)
+    {
+        if (run.Pause?.Reason is { } why && why.StartsWith($"{r.Number} 号联锁触发", StringComparison.Ordinal)) return true;
+        var devices = new HashSet<string>(r.SafeDevices, StringComparer.Ordinal);
+        if (!string.IsNullOrEmpty(r.Cause?.DeviceId)) devices.Add(r.Cause.DeviceId);
+        return run.DeviceIds?.Any(devices.Contains) == true;
+    }
+
+    /// <summary>
+    /// 联锁触发时要暂停哪几个实验：用到联锁里的设备（原因那台、要进安全状态的）的那几个；
+    /// 都没用到（比如整间实验室的气体报警）就全部暂停——宁可多停。
+    /// </summary>
+    internal static IReadOnlyList<FlowRunDto> AffectedRuns(InterlockRuleDto r, IReadOnlyList<FlowRunDto> active)
+    {
+        var devices = new HashSet<string>(r.SafeDevices, StringComparer.Ordinal);
+        if (!string.IsNullOrEmpty(r.Cause?.DeviceId)) devices.Add(r.Cause.DeviceId);
+        var hit = active.Where(x => x.DeviceIds?.Any(devices.Contains) == true).ToList();
+        return hit.Count > 0 ? hit : active;
     }
 
     /// <summary>试一下：不会真的发给设备。</summary>
@@ -466,31 +491,41 @@ public sealed class InterlockService : BackgroundService
     /// </summary>
     private async Task ActAsync(InterlockRuleDto r, DateTimeOffset? trippedAt, CancellationToken ct)
     {
-        var paused = false;
-        string? pauseError = null;
+        // 暂停用到这些设备的实验（几个实验同时跑时，别的照常）
+        var pausedRuns = new List<string>();
+        var pauseErrors = new List<(string Flow, string Error)>();
+        var untouched = new List<string>();
         var runningNow = false;
-        if (r.PauseFlow && _flows.Current is { } run)
+        if (r.PauseFlow)
         {
-            switch (run.State)
+            var active = _flows.Active().Where(x => x.State is not FlowRunState.Recovering).ToList();
+            var affected = AffectedRuns(r, active);
+            untouched.AddRange(active.Where(x => affected.All(a => a.RunId != x.RunId)).Select(x => x.FlowName));
+            foreach (var run in affected)
             {
-                case FlowRunState.Pausing or FlowRunState.Paused:
-                    paused = true;
-                    runningNow = true;
-                    break;
-                case FlowRunState.Running or FlowRunState.Starting or FlowRunState.Resuming:
-                    runningNow = true;
-                    try
-                    {
-                        await _flows.PauseAsync(run.RunId, new PauseRequest(KeepDevices: false, Reason: $"{r.Number} 号联锁触发：{r.Name}"), "联锁", "Runtime").ConfigureAwait(false);
-                        paused = true;
-                    }
-                    catch (FlowRuntimeException ex)
-                    {
-                        pauseError = ex.Message;
-                    }
-                    break;
+                switch (run.State)
+                {
+                    case FlowRunState.Pausing or FlowRunState.Paused:
+                        pausedRuns.Add(run.FlowName);
+                        runningNow = true;
+                        break;
+                    case FlowRunState.Running or FlowRunState.Starting or FlowRunState.Resuming:
+                        runningNow = true;
+                        try
+                        {
+                            await _flows.PauseAsync(run.RunId, new PauseRequest(KeepDevices: false, Reason: $"{r.Number} 号联锁触发：{r.Name}"), "联锁", "Runtime").ConfigureAwait(false);
+                            pausedRuns.Add(run.FlowName);
+                        }
+                        catch (FlowRuntimeException ex)
+                        {
+                            pauseErrors.Add((run.FlowName, ex.Message));
+                        }
+                        break;
+                }
             }
         }
+        var paused = pausedRuns.Count > 0 && pauseErrors.Count == 0;
+        var several = pausedRuns.Count + pauseErrors.Count + untouched.Count > 1;
         var results = r.SafeDevices.Count > 0
             ? await _safeState.EnterSafeStateAsync(SafeStateRequestReason.Interlock, r.SafeDevices, ct).ConfigureAwait(false)
             : Array.Empty<SafeStateResultDto>();
@@ -498,7 +533,16 @@ public sealed class InterlockService : BackgroundService
         foreach (var x in results)
             parts.Add(x.Succeeded ? $"{DeviceName(x.DeviceId)}进入安全状态" : $"{DeviceName(x.DeviceId)}没能进入安全状态（{x.Error}）");
         if (r.Alarm) parts.Add("报警");
-        if (r.PauseFlow) parts.Add(paused ? "流程暂停" : pauseError != null ? $"流程没暂停（{pauseError}）" : runningNow ? "流程没暂停" : "当时没有在跑的流程");
+        if (r.PauseFlow)
+        {
+            if (!several) parts.Add(paused ? "流程暂停" : pauseErrors.Count > 0 ? $"流程没暂停（{pauseErrors[0].Error}）" : runningNow ? "流程没暂停" : "当时没有在跑的流程");
+            else
+            {
+                if (pausedRuns.Count > 0) parts.Add($"暂停了{string.Join("、", pausedRuns.Select(n => $"「{n}」"))}");
+                parts.AddRange(pauseErrors.Select(e => $"「{e.Flow}」没暂停（{e.Error}）"));
+                if (untouched.Count > 0) parts.Add($"{string.Join("、", untouched.Select(n => $"「{n}」"))}没用到这些设备，照常跑");
+            }
+        }
         lock (_gate)
         {
             if (!_states.TryGetValue(r.Number, out var s) || s.TrippedAt != trippedAt || _table.Rules.All(x => x.Number != r.Number)) return;

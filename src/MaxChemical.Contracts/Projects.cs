@@ -29,7 +29,9 @@ public sealed record ProjectSummaryDto(
     // 最新发布的版本（没发布过是 null）
     int? PublishedVersion = null,
     // 在审核中的那次：「v8 等张伟审核」「v8 被退回」
-    string? ReviewText = null);
+    string? ReviewText = null,
+    // 存档里的项目 Id（运行记着的是它：FlowRunDto.ProjectId）
+    string? ArchiveId = null);
 
 public sealed record CreateProjectRequest(string Name);
 

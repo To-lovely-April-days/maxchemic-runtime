@@ -1,5 +1,5 @@
 import type {
-  NotifyPeopleDto, NotifyPersonDto, DutyShiftDto, NotifyEscalateDto, NotifyPauseBriefDto, RunEstimateDto, RetentionPreviewDto, FlowDraftDto, ResultFileDto, DoeFileReadDto, FillManyItem, NotifyChannelBriefDto, NotifyChannelDto, NotifyQuietDto, NotifyRuleDto, NotifySettingsDto, NotifyTestResultDto, SaveNotifyChannel,
+  UnitAllocationDto, NotifyPeopleDto, NotifyPersonDto, DutyShiftDto, NotifyEscalateDto, NotifyPauseBriefDto, RunEstimateDto, RetentionPreviewDto, FlowDraftDto, ResultFileDto, DoeFileReadDto, FillManyItem, NotifyChannelBriefDto, NotifyChannelDto, NotifyQuietDto, NotifyRuleDto, NotifySettingsDto, NotifyTestResultDto, SaveNotifyChannel,
   CanvasLayoutDto, DeploymentDto, DeviceDto, DeviceTypeDto, FlowDefinition, FlowRunDto, InteractionRequestDto,
   AlarmDto, AlarmRuleDto, AuditPageDto, AuditQuery, AuditVerifyDto, AuthStatusDto, CreateUserRequest, LoginResponse, MeDto, OneTimePasswordDto,
   PermissionMatrixDto, SetupRequest, SignatureRequest, UpdateUserRequest, UserDto, UserRole, DeviceCommandDto, FlowValidationDto, ManualCommandResultDto, SerialPortDto, CommandParameterDto, ControlMeDto, ControlScope, ControlStateDto, ProjectSummaryDto, RuntimeStatus, StartRunRequest, TagDto, TagHistoryDto,
@@ -374,6 +374,13 @@ export const api = {
 
   runs: () => call<FlowRunDto[]>("GET", "/runs"),
   currentRun: () => maybe(call<FlowRunDto>("GET", "/runs/current")),
+  /** 没结束的运行（几个实验同时跑时有几个） */
+  activeRuns: () => call<FlowRunDto[]>("GET", "/runs/active"),
+  run: (runId: string) => maybe(call<FlowRunDto>("GET", `/runs/${encodeURIComponent(runId)}`)),
+  /** 这次运行实际用的流程（部署可能已经换成了别的项目） */
+  runFlow: (runId: string) => maybe(call<FlowDefinition>("GET", `/runs/${encodeURIComponent(runId)}/flow`)),
+  /** 每台分出去的设备归哪次运行 */
+  allocations: () => call<UnitAllocationDto[]>("GET", "/allocations"),
   runVariables: (runId: string) => call<Record<string, unknown>>("GET", `/runs/${encodeURIComponent(runId)}/variables`),
   startRun: (req: StartRunRequest = {}) => call<FlowRunDto>("POST", "/runs", req),
   /** 暂停：keepDevices 设备保持现在的样子（否则让设备暂停正在做的）；reason 选填，记审计 */

@@ -26,8 +26,14 @@ public sealed class FlowOptions
     /// <summary>停止或出错后，还在执行的设备命令最多再等多久（驱动的命令不能中途取消）。</summary>
     public double CommandGraceSeconds { get; set; } = 10;
 
-    /// <summary>检查点文件。相对路径相对于 Runtime 程序目录。</summary>
+    /// <summary>
+    /// 检查点文件。相对路径相对于 Runtime 程序目录。几个实验同时跑时每个一份，放在它旁边的 runs 目录里
+    /// （「State/runs/运行ID.json」）；这个文件本身只在读旧版本留下的检查点时用。
+    /// </summary>
     public string CheckpointFile { get; set; } = "State/current-run.json";
+
+    /// <summary>同时最多跑几个实验（每个只占自己用到的设备）。</summary>
+    public int MaxConcurrentRuns { get; set; } = 4;
 
     /// <summary>两次写检查点之间至少隔多久（毫秒）。节点开始、结束都会触发写，太快的循环会被合并。</summary>
     public int CheckpointMinIntervalMs { get; set; } = 200;

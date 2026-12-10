@@ -368,7 +368,7 @@ public sealed class AlarmService : BackgroundService
                 var today = now.Date;
                 var times = 1 + _history.Count(h => h.Key == key && h.RaisedAt.Date == today);
                 alarm = new AlarmDto(Guid.NewGuid().ToString("N")[..12], key, source, priority, title, deviceId, deviceName, tag, unit, value, limit, rule,
-                    AlarmState.ActiveUnacked, false, now, null, null, null, null, null, null, null, context ?? RunContext(), times);
+                    AlarmState.ActiveUnacked, false, now, null, null, null, null, null, null, null, context ?? RunContext(deviceId), times);
             }
             Store(alarm);
         }
@@ -421,9 +421,10 @@ public sealed class AlarmService : BackgroundService
     private string? Name(string deviceId)
         => _flows.GetDeployedArchive()?.DeviceDisplayNames.TryGetValue(deviceId, out var n) == true ? n : _registry.Get(deviceId)?.Name;
 
-    private string? RunContext()
+    /// <summary>报警时在跑什么：这台设备分给了哪个实验就是哪个；没分给谁（或者不是设备的报警）就是最近开始的那个。</summary>
+    private string? RunContext(string? deviceId)
     {
-        var run = _flows.Current;
+        var run = (deviceId != null ? _flows.RunUsing(deviceId) : null) ?? _flows.Active().LastOrDefault();
         if (run == null || run.State is FlowRunState.Completed or FlowRunState.Stopped or FlowRunState.Error) return null;
         var node = run.ActiveNodes.LastOrDefault();
         return node == null ? run.FlowName : $"{run.FlowName} · {node.DisplayName}";

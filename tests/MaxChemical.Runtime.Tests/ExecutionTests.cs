@@ -36,7 +36,7 @@ public class ExecutionTests
         Assert.Equal(new[] { "Start(speed=1)" }, Calls(h, "pump2"));
         Assert.Equal(3, run.CompletedNodes);
         Assert.Equal(0, h.Devices.Leases);
-        Assert.False(File.Exists(h.Options.CheckpointFile));
+        Assert.False(h.HasCheckpoint);
     }
 
     [Fact]
@@ -358,12 +358,13 @@ public class ExecutionTests
     }
 
     [Fact]
-    public async Task Only_one_run_at_a_time()
+    public async Task Same_device_is_not_given_to_two_runs()
     {
         await using var h = await WithPumps();
-        await h.DeployAsync(Project(new[] { "pump1" }, Wait("w", 1, "Hours")));
+        await h.DeployAsync(Project(new[] { "pump1" }, Dev("s", "pump1", "Stop"), Wait("w", 1, "Hours")));
         await h.StartAsync();
-        var ex = await Assert.ThrowsAsync<FlowRuntimeException>(() => h.StartAsync());
+        var ex = await Assert.ThrowsAsync<UnitBusyException>(() => h.StartAsync());
         Assert.Equal(409, ex.Status);
+        Assert.Contains("测试流程", ex.Message);
     }
 }

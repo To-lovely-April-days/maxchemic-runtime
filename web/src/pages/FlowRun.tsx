@@ -3,6 +3,7 @@ import type { DeploymentDto, FlowDefinition, FlowNode } from "../api/types";
 import { TERMINAL } from "../api/types";
 import { api } from "../api/rest";
 import { setRun, useLive, useTagSubscription } from "../api/live";
+import { RunsStrip } from "./run/RunsStrip";
 import { clock, duration, NONE } from "../app/format";
 import { currentUser, go } from "../app/router";
 import { Lock, leftText, remoteName, scopesText, useControl } from "../app/control";
@@ -58,7 +59,7 @@ function Stat({ icon, name, value, color, title }: { icon: string; name: string;
 }
 
 export function FlowRun() {
-  const [flow, setFlow] = useState<FlowDefinition | null>(null);
+  const [deployedFlow, setFlow] = useState<FlowDefinition | null>(null);
   const [deployment, setDeployment] = useState<DeploymentDto | null>(null);
   const [loaded, setLoaded] = useState(false);
   const [loadErr, setLoadErr] = useState<string | null>(null);
@@ -70,15 +71,34 @@ export function FlowRun() {
   const latestRun = useRef(run);
   latestRun.current = run;
 
-  // 部署的流程（换了版本再读一次）
+  // 部署的流程（换了版本再读一次；几个实验同时跑时别处可能部署了别的项目：每 5 s 看一眼部署换没换）
   const runVersion = run?.flowVersion ?? null;
+  const [depKey, setDepKey] = useState<string | null>(null);
+  useEffect(() => {
+    let off = false;
+    const h = setInterval(() => {
+      api.deployment().then((d) => { if (!off) setDepKey(d ? `${d.projectId}:${d.flowVersion}:${d.deployedAt}` : null); }).catch(() => {});
+    }, 5000);
+    return () => { off = true; clearInterval(h); };
+  }, []);
   useEffect(() => {
     let off = false;
     Promise.all([api.flow(), api.deployment()])
       .then(([f, d]) => { if (!off) { setFlow(f); setDeployment(d); setLoaded(true); setLoadErr(null); } })
       .catch((e: Error) => { if (!off) { setLoadErr(e.message); setLoaded(true); } });
     return () => { off = true; };
-  }, [runVersion]);
+  }, [runVersion, depKey]);
+
+  // 看的这次运行自己的流程（几个实验同时跑时，部署可能已经换成了别的项目）
+  const [runFlow, setRunFlow] = useState<{ runId: string; flow: FlowDefinition | null } | null>(null);
+  const runId = run?.runId ?? null;
+  useEffect(() => {
+    if (!runId) return;
+    let off = false;
+    api.runFlow(runId).then((f) => { if (!off) setRunFlow({ runId, flow: f }); }).catch(() => { if (!off) setRunFlow({ runId, flow: null }); });
+    return () => { off = true; };
+  }, [runId]);
+  const flow = run && runFlow?.runId === run.runId && runFlow.flow ? runFlow.flow : deployedFlow;
 
   useTagSubscription(flow?.deviceIds ?? []);
 
@@ -290,7 +310,7 @@ export function FlowRun() {
               </button>
             ) : (
               <button type="button" className="orig" disabled={!canStart} title={whyStart ? tt(whyStart) : cantRunWhy || (active ? tt("正在运行") : undefined)}
-                style={css(whyStart ? "opacity: .6" : undefined)} onClick={() => void act(() => api.startRun())}>
+                style={css(whyStart ? "opacity: .6" : undefined)} onClick={() => void act(() => api.startRun({ deploymentVersion: deployment?.flowVersion ?? undefined }))}>
                 <span className="od" style={css("background: var(--green)")}>
                   <span className="ms" aria-hidden="true" style={css("font-size: 15px; color: #fff;")}>{"play_arrow"}</span>
                 </span>
@@ -366,6 +386,7 @@ export function FlowRun() {
           <button type="button" className="link" style={css("color: var(--red)")} onClick={() => setActErr(null)}>{tt("知道了")}</button>
         </div>
       ) : null}
+      <RunsStrip shown={r ?? run} deployment={deployment} deployedFlow={deployedFlow} onError={setActErr} />
       {run && !sameFlow ? (
         <div style={css("flex: none; margin-top: -6px; padding: 8px 14px; border-radius: 10px; background: var(--amber-wash); color: var(--amber-deep); font-size: 12.5px")}>
           {tt("上一次运行的是另一个流程（")}{run.flowName}{tt("），下面按现在部署的流程显示")}

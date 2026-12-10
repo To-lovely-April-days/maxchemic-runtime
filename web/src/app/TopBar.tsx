@@ -22,7 +22,8 @@ export function TopBar({ route }: { route: Route }) {
   const lost = useRuntimeLost();
   const online = devices.filter((d) => d.state === "Connected").length;
   const run = useLive((s) => s.run);
-  const running = !!run && !TERMINAL.includes(run.state);
+  const active = useLive((s) => s.active.length);
+  const running = active > 0 || (!!run && !TERMINAL.includes(run.state));
 
   return (
     <header className="top" style={css("flex: none")}>

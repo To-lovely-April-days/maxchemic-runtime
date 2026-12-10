@@ -65,6 +65,20 @@ public static class FlowEndpoints
         api.MapGet("/runs/current", (FlowRuntime flows) =>
             flows.Current is { } r ? Results.Ok(r) : Problem(404, "还没有运行过流程"));
 
+        // 没结束的运行（几个实验同时跑时有几个）
+        api.MapGet("/runs/active", (FlowRuntime flows) => flows.Active());
+
+        // 每台分出去的设备归哪次运行（ISA-88 单元分配）
+        api.MapGet("/allocations", (FlowRuntime flows) => flows.Allocations());
+
+        // 这次运行实际用的流程定义（部署可能已经换成了别的项目）
+        api.MapGet("/runs/{id}/flow", (string id, FlowRuntime flows) =>
+            flows.GetRunFlow(id) is { } f ? Results.Ok(f) : Problem(404, $"没有运行 {id}"));
+
+        // 这次运行开始时的画布布局
+        api.MapGet("/runs/{id}/canvas", (string id, FlowRuntime flows) =>
+            flows.GetRunArchive(id) is { } a ? Results.Ok(a.Canvas) : Problem(404, $"运行 {id} 没有画布（Runtime 重启后恢复的运行看部署的画布）"));
+
         api.MapGet("/runs/{id}", (string id, FlowRuntime flows) =>
             flows.GetRun(id) is { } r ? Results.Ok(r) : Problem(404, $"没有运行 {id}"));
 
@@ -118,7 +132,7 @@ public static class FlowEndpoints
         api.MapPost("/runs/{id}/resume", (string id, HttpContext http, FlowRuntime flows, MaxChemical.Runtime.Core.Interlocks.InterlockService interlocks) =>
         {
             NoteRun(http, flows, id);
-            if (interlocks.BlocksResume() is { } no) return Task.FromResult(Results.Problem(no, statusCode: 409));
+            if (interlocks.BlocksResume(id == "current" ? flows.Current?.RunId : id) is { } no) return Task.FromResult(Results.Problem(no, statusCode: 409));
             return Guard(() => flows.ResumeAsync(id));
         });
         // 停止整个流程：正文 { "reason": "…", "signature": { "password": "…", "meaning": "Execute" } }（ApiGate 核对签名）

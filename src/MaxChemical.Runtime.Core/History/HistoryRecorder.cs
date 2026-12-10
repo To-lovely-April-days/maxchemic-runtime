@@ -34,8 +34,8 @@ public sealed class HistoryRecorder : BackgroundService
     private readonly object _lock = new();
     private readonly LinkedList<RunTrack> _runs = new();   // 新的在前
     private readonly Dictionary<string, string> _alarmRuns = new(StringComparer.Ordinal);   // 报警 ID → 运行 ID
-    private readonly Dictionary<string, (double V, DateTimeOffset At)> _lastSample = new(StringComparer.Ordinal);
-    private string? _sampleRunId;
+    // 每次运行：每个读数上次采的值和时间
+    private readonly Dictionary<string, Dictionary<string, (double V, DateTimeOffset At)>> _lastSample = new(StringComparer.Ordinal);
 
     public HistoryRecorder(FlowRuntime flows, TagStore tags, AlarmService alarms, HistoryWriter writer, TimeProvider time,
         IOptions<HistoryOptions> options, ILogger<HistoryRecorder> logger)
@@ -138,7 +138,7 @@ public sealed class HistoryRecorder : BackgroundService
     public ExperimentDto Fix(ExperimentDto e)
     {
         if (e.State is nameof(FlowRunState.Completed) or nameof(FlowRunState.Stopped) or nameof(FlowRunState.Error) or "Unknown") return e;
-        if (_flows.Current is { } c && c.RunId == e.RunId) return e;
+        if (_flows.Active().Any(c => c.RunId == e.RunId)) return e;
         return e with { State = "Interrupted" };
     }
 
@@ -279,8 +279,11 @@ public sealed class HistoryRecorder : BackgroundService
         {
             if (!_alarmRuns.TryGetValue(a.Id, out runId))
             {
+                // 设备的报警记到占着这台设备的实验；别的（没分给谁的设备、系统报警）记到最近开始的那个
+                var owner = a.DeviceId != null ? _flows.RunUsing(a.DeviceId) : null;
+                var c = owner is { } o && !IsTerminal(o.State) ? o : _flows.Active().LastOrDefault();
                 runId = a.Key.StartsWith("flow:", StringComparison.Ordinal) ? a.Key[5..]
-                    : _flows.Current is { } c && !IsTerminal(c.State) && a.RaisedAt >= c.StartedAt ? c.RunId
+                    : c != null && !IsTerminal(c.State) && a.RaisedAt >= c.StartedAt ? c.RunId
                     : null;
                 if (runId == null) return;
                 _alarmRuns[a.Id] = runId;
@@ -320,40 +323,44 @@ public sealed class HistoryRecorder : BackgroundService
     /// <summary>采样一轮（测试里直接调）。</summary>
     internal void Sample()
     {
-        var run = _flows.Current;
-        if (run == null || IsTerminal(run.State) || run.State == FlowRunState.Recovering)
-        {
-            _sampleRunId = null;
-            _lastSample.Clear();
-            return;
-        }
-        if (_sampleRunId != run.RunId)
-        {
-            _sampleRunId = run.RunId;
-            _lastSample.Clear();
-        }
-        FlowDefinition? flow;
-        lock (_lock)
-        {
-            // 这次运行的记录还没进队列（刚开始的那一下）：先不采，免得读数比运行记录先写（MySQL 外键会拒）
-            if (Find(run.RunId) is not { Last: not null } t) return;
-            flow = t.Flow;
-        }
+        var runs = _flows.Active().Where(r => !IsTerminal(r.State) && r.State != FlowRunState.Recovering).ToList();
+        // 不在跑了的运行：上次采到哪儿忘掉
+        foreach (var id in _lastSample.Keys.Where(id => runs.All(r => r.RunId != id)).ToList()) _lastSample.Remove(id);
+        if (runs.Count == 0) return;
 
         var now = _time.GetLocalNow();
+        var tags = _tags.Snapshot();
+        foreach (var run in runs)
+        {
+            FlowDefinition? flow;
+            lock (_lock)
+            {
+                // 这次运行的记录还没进队列（刚开始的那一下）：先不采，免得读数比运行记录先写（MySQL 外键会拒）
+                if (Find(run.RunId) is not { Last: not null } t) continue;
+                flow = t.Flow;
+            }
+            if (!_lastSample.TryGetValue(run.RunId, out var seen)) _lastSample[run.RunId] = seen = new Dictionary<string, (double V, DateTimeOffset At)>();
+            SampleRun(run, flow, tags, seen, now);
+        }
+    }
+
+    // 一次运行采哪些设备：它自己用的，加上没分给任何实验的（冷水机、环境读数……）；分给别的实验的不采
+    private void SampleRun(FlowRunDto run, FlowDefinition? flow, IReadOnlyList<TagDto> tags, Dictionary<string, (double V, DateTimeOffset At)> seen, DateTimeOffset now)
+    {
         var min = TimeSpan.FromSeconds(Math.Max(0.5, _options.SampleMinSeconds));
         var max = TimeSpan.FromSeconds(Math.Max(_options.SampleMinSeconds, _options.SampleMaxSeconds));
-        foreach (var tag in _tags.Snapshot())
+        foreach (var tag in tags)
         {
             if (tag.DeviceId == null || tag.Value is not double v || !double.IsFinite(v)) continue;
             if (tag.Quality is not (TagQuality.Good or TagQuality.Simulated)) continue;
-            if (_lastSample.TryGetValue(tag.Tag, out var last))
+            if (_flows.Arbiter.OwnerOf(tag.DeviceId) is { } owner && owner != run.RunId) continue;
+            if (seen.TryGetValue(tag.Tag, out var last))
             {
                 var since = now - last.At;
                 var changed = Math.Abs(v - last.V) > _options.Deadband * Math.Max(Math.Abs(last.V), 1e-9);
                 if (!(changed && since >= min) && since < max) continue;
             }
-            _lastSample[tag.Tag] = (v, now);
+            seen[tag.Tag] = (v, now);
             var deviceName = flow != null && flow.DeviceDisplayNames.TryGetValue(tag.DeviceId, out var n) ? n : null;
             _writer.Enqueue(new SampleItem(run.RunId, tag.DeviceId, deviceName, tag.Name, tag.DisplayName, string.IsNullOrEmpty(tag.Unit) ? null : tag.Unit, v, now));
         }

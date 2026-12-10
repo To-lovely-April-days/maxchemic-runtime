@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 import type { ControlChangeDto, ControlRequestDto, ControlScope, RemoteControlDto } from "../api/types";
 import { api, terminalId } from "../api/rest";
-import { useLive } from "../api/live";
+import { useLive, useShownRun } from "../api/live";
 import { clock, duration } from "./format";
 import type { Route } from "./router";
 import { P } from "./permissions";
@@ -92,7 +92,7 @@ function reqLine(r: { scopes: ControlScope[]; minutes: number | null; untilRunEn
 export function ControlCard({ route }: { route: Route }) {
   const { state, me, isField } = useControl();
   const connection = useLive((s) => s.connection);
-  const run = useLive((s) => s.run);
+  const run = useShownRun();
   const open = useAskOpen();
   const now = useNow(1000);
   const mine = me?.terminalId ?? terminalId();

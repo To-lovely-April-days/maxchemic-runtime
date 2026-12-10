@@ -14,7 +14,13 @@ import type {
 export type LiveState = {
   connection: "connecting" | "online" | "offline";
   lastHeartbeat: number | null;
+  /**
+   * 正在看的那次运行（运行页、总览按它显示）。几个实验同时跑时，在运行页点哪个看哪个（focusRun）；
+   * 没点过的话跟着最新开始的那个走，看着的那个还在跑就不被别的实验打断。
+   */
   run: FlowRunDto | null;
+  /** 没结束的运行（几个实验同时跑时有几个），按开始时间排 */
+  active: FlowRunDto[];
   /** 当前运行里每个节点最近一次的状态（按节点 ID） */
   nodes: Record<string, NodeStatusChangedDto>;
   variables: Record<string, unknown>;
@@ -32,9 +38,11 @@ export type LiveState = {
 const HEARTBEAT_LOST_MS = 12000;
 
 let state: LiveState = {
-  connection: "connecting", lastHeartbeat: null, run: null, nodes: {}, variables: {}, interactions: [], devices: [], tags: {}, alarms: [], control: null, me: null,
+  connection: "connecting", lastHeartbeat: null, run: null, active: [], nodes: {}, variables: {}, interactions: [], devices: [], tags: {}, alarms: [], control: null, me: null,
 };
 const listeners = new Set<() => void>();
+// 人点过要看的那次运行（focusRun / setRun）：别的实验的变化不把它换掉
+let pinned: string | null = null;
 function set(patch: Partial<LiveState> | ((s: LiveState) => Partial<LiveState>)) {
   state = { ...state, ...(typeof patch === "function" ? patch(state) : patch) };
   listeners.forEach((l) => l());
@@ -57,9 +65,20 @@ function connection(): HubConnection {
 
   conn.on("RuntimeHeartbeat", (_: RuntimeHeartbeatDto) => set({ lastHeartbeat: Date.now() }));
   conn.on("RunStateChanged", (run: FlowRunDto) =>
-    set((s) => (s.run && s.run.runId !== run.runId ? { run, nodes: {}, variables: {} } : { run })));
+    set((s) => {
+      const active = upsertActive(s.active, run);
+      // 人点过要看的那次结束了：不再钉着它（之后新开始的实验照常换过去看）
+      if (pinned === run.runId && ended(run)) pinned = null;
+      if (!s.run || s.run.runId === run.runId) return { run, active };
+      // 只有新开始的实验（Starting）才把看的换过去，而且人点着在看、还没结束的那个不换；别的实验暂停、做完都不打扰
+      const keep = pinned === s.run.runId && !ended(s.run);
+      return run.state !== "Starting" || keep ? { active } : { run, active, nodes: {}, variables: {} };
+    }));
   conn.on("ProgressChanged", (p: RunProgressDto) =>
-    set((s) => (s.run && s.run.runId === p.runId ? { run: { ...s.run, completedNodes: p.completedNodes, totalNodes: p.totalNodes } } : {})));
+    set((s) => ({
+      active: s.active.map((r) => (r.runId === p.runId ? { ...r, completedNodes: p.completedNodes, totalNodes: p.totalNodes } : r)),
+      ...(s.run && s.run.runId === p.runId ? { run: { ...s.run, completedNodes: p.completedNodes, totalNodes: p.totalNodes } } : {}),
+    })));
   conn.on("NodeStatusChanged", (e: NodeStatusChangedDto) =>
     set((s) => (s.run && s.run.runId !== e.runId ? {} : { nodes: { ...s.nodes, [e.nodeId]: e } })));
   conn.on("VariableChanged", (e: VariableChangedDto) =>
@@ -135,8 +154,11 @@ async function afterConnect() {
     set({ control, me });
   } catch { /* 心跳会告诉我们连没连上 */ }
   try {
-    const [run, interactions, alarms] = await Promise.all([api.currentRun(), api.pendingInteractions(), api.activeAlarms()]);
-    set((s) => ({ run, interactions, alarms, ...(run && s.run?.runId !== run.runId ? { nodes: {}, variables: {} } : {}) }));
+    const [latest, active, interactions, alarms] = await Promise.all([api.currentRun(), api.activeRuns().catch(() => [] as FlowRunDto[]), api.pendingInteractions(), api.activeAlarms()]);
+    // 重连后接着看原来那个（人点过的、或者还在跑的）；不然看最新开始的
+    const keepId = pinned ?? (state.run && active.some((a) => a.runId === state.run!.runId) ? state.run.runId : null);
+    const run = keepId ? (active.find((a) => a.runId === keepId) ?? (await api.run(keepId).catch(() => null)) ?? latest) : latest;
+    set((s) => ({ run, active, interactions, alarms, ...(run && s.run?.runId !== run.runId ? { nodes: {}, variables: {} } : {}) }));
     if (run) {
       // 刷新 / 重连后：每一步最近一次的状态从运行记录里取（连上以后推来的更新，以推来的为准）
       const [variables, latest] = await Promise.all([api.runVariables(run.runId), api.runNodesLatest(run.runId).catch(() => ({}))]);
@@ -236,9 +258,41 @@ export function useTagSubscription(deviceIds: string[], tags: string[] = []) {
  * 同一次运行已经有了就不覆盖：推送比接口返回新（接口返回的是 Starting，推送可能已经是 Running）。
  */
 export function setRun(run: FlowRunDto | null) {
+  if (run) pinned = run.runId;
   set((s) => {
     if (!run) return { run: null };
-    if (s.run && s.run.runId === run.runId) return {};
-    return { run, nodes: {}, variables: {} };
+    const active = ended(run) || s.active.some((a) => a.runId === run.runId) ? s.active : upsertActive(s.active, run);
+    if (s.run && s.run.runId === run.runId) return { active };
+    return { run, active, nodes: {}, variables: {} };
   });
+}
+
+/** 换着看另一次运行（几个实验同时跑时，运行页上点哪个看哪个）。 */
+export async function focusRun(runId: string) {
+  pinned = runId;
+  if (state.run?.runId === runId) return;
+  const run = state.active.find((a) => a.runId === runId) ?? (await api.run(runId));
+  if (!run || pinned !== runId) return;   // 等的时候又点了别的
+  set({ run, nodes: {}, variables: {} });
+  try {
+    const [variables, latest] = await Promise.all([api.runVariables(runId), api.runNodesLatest(runId).catch(() => ({}))]);
+    set((s) => (s.run?.runId === runId ? { variables, nodes: { ...latest, ...s.nodes } } : {}));
+  } catch { /* 推送会补上 */ }
+}
+
+/** 要给人看的那次运行：正在看的还没结束就是它，不然是在跑的里面最新开始的，都没有就是正在看的（已经结束的那次）。 */
+export function useShownRun(): FlowRunDto | null {
+  return useLive((s) => (s.run && !ended(s.run) ? s.run : s.active.length ? s.active[s.active.length - 1] : s.run));
+}
+
+/** 没结束的运行（几个实验同时跑时有几个）。 */
+export function useActiveRuns(): FlowRunDto[] {
+  return useLive((s) => s.active);
+}
+
+const ENDED = ["Completed", "Stopped", "Error"];
+function ended(r: FlowRunDto) { return ENDED.includes(r.state); }
+function upsertActive(list: FlowRunDto[], run: FlowRunDto): FlowRunDto[] {
+  const rest = list.filter((x) => x.runId !== run.runId);
+  return ended(run) ? rest : [...rest, run].sort((a, b) => a.startedAt.localeCompare(b.startedAt));
 }

@@ -285,7 +285,7 @@ public sealed class ControlService : BackgroundService
         if (end is { } k) Return(k, null, k == ControlChangeKind.Lost ? "远程断线" : "到时间了");
     }
 
-    private bool RunActive() => _flows.Current is { } r && r.State is not (FlowRunState.Completed or FlowRunState.Stopped or FlowRunState.Error);
+    private bool RunActive() => _flows.Active().Count > 0;
 
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {

@@ -3,7 +3,7 @@ import { PublishDialog, ReplyDialog, ReturnedDialog, ReviewBar, SubmitDialog } f
 import { css } from "../design/css";
 import { t as tt } from "../i18n";
 import { api, ApiError } from "../api/rest";
-import { setRun, useLive } from "../api/live";
+import { setRun, useActiveRuns, useLive } from "../api/live";
 import { TERMINAL, type DeploymentDto, type FlowDiagnosticDto, type FlowValidationDto, type ProjectReviewDto } from "../api/types";
 import { go, goFlowDiff, useRouteParam } from "../app/router";
 import { clock } from "../app/format";
@@ -131,6 +131,7 @@ function Designer({ id }: { id: string }) {
   }, []);
   const savedThisSession = useRef(false);
   const run = useLive((s) => s.run);
+  const activeRuns = useActiveRuns();
   const liveDevices = useLive((s) => s.devices);
 
   // ---- 读 ----
@@ -349,7 +350,9 @@ function Designer({ id }: { id: string }) {
     if (ok) go(to);
   };
 
-  const runActive = run != null && !TERMINAL.includes(run.state);
+  // 这个项目在跑才拦着（几个实验同时跑时，别的项目在跑不影响试跑这个）
+  const archiveId = typeof ed?.doc.Id === "string" ? ed.doc.Id : null;
+  const runActive = activeRuns.some((a) => a.projectId != null && a.projectId === archiveId) || (run != null && !TERMINAL.includes(run.state) && !run.projectId);
   const errors = validation?.diagnostics.filter((d) => d.severity === "Error") ?? [];
   const warnings = validation?.diagnostics.filter((d) => d.severity === "Warning") ?? [];
 
@@ -376,7 +379,7 @@ function Designer({ id }: { id: string }) {
         else setActionError(tt("部署以后还是不能运行"));
         return;
       }
-      const r = await api.startRun();
+      const r = await api.startRun({ deploymentVersion: d.flowVersion ?? undefined });
       setRun(r);
       go("run");
     } catch (e) {
@@ -466,7 +469,7 @@ function Designer({ id }: { id: string }) {
   const allSim = flowDevs.length > 0 && flowDevs.every((d) => liveDevices.find((x) => x.id === d)?.simulation === true);
   const runLabel = allSim ? "模拟跑一遍" : "保存并跑一遍";
   const whyRun = control.why() ?? (dirty ? whyEdit : null);
-  const runWhy = whyRun ? tt(whyRun) : runActive ? tt("有流程正在运行，先在运行页把它停下来")
+  const runWhy = whyRun ? tt(whyRun) : runActive ? tt("这个项目的流程正在运行，先在运行页把它停下来")
     : errors.length ? `有 ${errors.length} 处要改，改好了才能跑`
       : review?.versions.length ? tt(`试跑草稿：保存、部署草稿（不是发布的 v${review.versions[review.versions.length - 1].version}），在运行页从头跑一遍；只有 Runtime 在模拟模式时能跑草稿`)
       : allSim ? tt("保存、部署这个项目，然后在运行页从头跑一遍（这些设备在 Runtime 里是模拟的）")

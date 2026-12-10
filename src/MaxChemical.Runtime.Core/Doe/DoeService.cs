@@ -56,6 +56,10 @@ public sealed class DoeService : BackgroundService
     private Dictionary<string, DoeDto> _all = new();
     private bool _loaded;
     private string? _waiting;
+    // 上次要开始时设备被别的实验占着：等着，下次再试
+    private string? _busy;
+    // 上次「等设备」时设备分配是第几版：没变就不再试
+    private int _busyVersion = -1;
     // 在跑的 DOE 的名字：不加锁就能读（队列在它自己的锁里问，免得两把锁交叉）
     private volatile string? _runningName;
     private Dictionary<string, double> _minutes = new();
@@ -1313,7 +1317,8 @@ public sealed class DoeService : BackgroundService
             lock (_gate)
             {
                 doe = _all.Values.FirstOrDefault(x => x.Status == "Running");
-                _waiting = null;
+                if (!_all.Values.Any(x => x.Status == "Running")) _busy = null;   // DOE 不跑了：不再说等设备
+                _waiting = _busy;
                 if (doe != null && doe.Trials.All(t => t.Status is not ("Starting" or "Running")))
                 {
                     var held = StopReason(doe);
@@ -1329,9 +1334,9 @@ public sealed class DoeService : BackgroundService
                     }
                     else
                     {
-                        var cur = _flows.Current;
-                        if (cur != null && !Ended(cur.State)) _waiting = cur.State is FlowRunState.Paused or FlowRunState.Pausing ? "流程暂停着，接着跑或停止以后才跑下一次" : $"「{cur.FlowName}」在跑，它结束以后才跑下一次";
-                        else if (_queue.Get().On) _waiting = "队列开着：停下队列以后才跑下一次";
+                        // 别的实验在跑不用等：设备不冲突就一起跑，冲突了开始时会等着
+                        if (_queue.Get().On) _waiting = "队列开着：停下队列以后才跑下一次";
+                        else if (_busy != null && _busyVersion == _flows.Arbiter.Version) { /* 设备还被占着：等分配变了再试 */ }
                         else
                         {
                             next = doe.Trials.FirstOrDefault(t => t.Status == "Planned");
@@ -1487,15 +1492,13 @@ public sealed class DoeService : BackgroundService
         string? runId = null;
         try
         {
-            var archiveId = ArchiveIdOf(d.ProjectId);
-            if (_flows.GetDeployment() is not { } dep || dep.ProjectId != archiveId || dep.FlowVersion?.StartsWith(_deployer.VersionOf(d.ProjectId) ?? "\0", StringComparison.Ordinal) != true)
-                await _deployer.DeployAsync(d.ProjectId, draft: false, ct).ConfigureAwait(false);
-            // 部署的这段时间里 DOE 被停了：不开始
+            // DOE 被停了：不开始
             lock (_gate)
                 if (!_all.TryGetValue(d.Id, out var now) || (byQueue ? now.Status is "Done" or "Stopped" : now.Status != "Running")) throw new OperationCanceledException("DOE 停了");
             var overrides = d.Variables.ToDictionary(v => v.Key, v => DoeModel.Fmt(t.Params.TryGetValue(v.Key, out var x) ? x : v.Current, v.Decimals));
             foreach (var (k, x) in d.Fixed ?? new Dictionary<string, double>()) overrides.TryAdd(k, DoeModel.Fmt(x, 4).TrimEnd('0').TrimEnd('.'));
-            var run = await _flows.StartAsync(new StartRunRequest(ParameterOverrides: overrides), ct).ConfigureAwait(false);
+            // 部署（已经是这一版就不重新部署）和开始一起做：中间不会被别人换成别的项目
+            var (_, run) = await _deployer.DeployAndStartAsync(d.ProjectId, new StartRunRequest(ParameterOverrides: overrides), ct).ConfigureAwait(false);
             runId = run.RunId;
             try { _recorder.NoteStarter(run.RunId, $"DOE「{d.Name}」第 {t.No} 次", "Runtime"); }
             catch (Exception ex) { _logger.LogWarning(ex, "记不下 DOE 这次是谁开始的"); }
@@ -1508,6 +1511,19 @@ public sealed class DoeService : BackgroundService
         {
             error = "stopped";
         }
+        catch (UnitBusyException ex)
+        {
+            // 要用的设备被别的实验占着：这一次放回去等着（不算没做成、不停下 DOE），下次再试；队列开始的交给队列等
+            lock (_gate)
+            {
+                if (!byQueue) { _busy = _waiting = "等设备：" + ex.Message; _busyVersion = _flows.Arbiter.Version; }
+                if (_all.TryGetValue(d.Id, out var cur0) && cur0.Trials.FirstOrDefault(x => x.No == t.No) is { Status: "Starting" } st0)
+                    CommitOrKeep(Replace(cur0, st0 with { Status = "Planned", StartedAt = null }));
+            }
+            Changed?.Invoke(this, EventArgs.Empty);
+            if (byQueue) throw;
+            return (null, null);
+        }
         catch (FlowRuntimeException ex)
         {
             error = ex.Message;
@@ -1519,6 +1535,7 @@ public sealed class DoeService : BackgroundService
         }
         lock (_gate)
         {
+            if (!byQueue) _busy = null;
             if (!_all.TryGetValue(d.Id, out var cur) || cur.Trials.FirstOrDefault(x => x.No == t.No) is not { Status: "Starting" } st) return (runId, error);
             if (error == "stopped")
             {
