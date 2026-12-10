@@ -11,6 +11,9 @@ public interface IExpressionScope
     /// <summary>最近一次执行过的命令输出里名叫 variable 的值。deviceIds 为 null 表示任何设备；有多条时取最近的。</summary>
     bool TryGetCommandOutput(IReadOnlyCollection<string>? deviceIds, string command, string variable, out object? value);
 
+    /// <summary>那个输出是什么时候读到的（判断读数旧没旧）。</summary>
+    bool TryGetCommandOutputTime(IReadOnlyCollection<string>? deviceIds, string command, string variable, out DateTimeOffset at) { at = default; return false; }
+
     /// <summary>画布显示名（「泵#1」）→ 设备 ID。</summary>
     string? DeviceIdByDisplayName(string displayName);
 
@@ -113,6 +116,84 @@ public static class ExpressionEvaluator
     }
 
     // ---- 条件 ----
+
+    /// <summary>
+    /// 这个操作数求值时读的是哪个设备输出（和 Resolve 走同一条路：$x / ${x} 先当变量，带点的先当设备输出，
+    /// 「设备名.命令.读回名」找不到就按基础名「泵」→「泵#1」…，两段「命令.读回名」是任何设备）。不是设备输出返回 null。
+    /// 返回几组候选的设备（按 Resolve 先试的先后），找第一组有输出的。
+    /// </summary>
+    internal static (List<IReadOnlyCollection<string>?> DeviceSets, string Command, string Variable, string Label)? OutputSource(string? operand, IExpressionScope scope)
+    {
+        if (string.IsNullOrWhiteSpace(operand)) return null;
+        var t = operand.Trim();
+        if (t.StartsWith("${", StringComparison.Ordinal) && t.EndsWith('}')) t = t[2..^1];
+        else if (t.StartsWith('$')) t = t[1..];
+        else if (!t.Contains('.')) return null;                       // 普通的变量名 / 常数
+        if (operand.Trim().StartsWith('$'))
+        {
+            // $x / ${x}：先当变量（有这个变量就不是设备读数）
+            var actual = ExtractActualVariableName(t);
+            if (scope.TryGetVariable(actual, out _) || (actual != t && scope.TryGetVariable(t, out _))) return null;
+        }
+        var parts = t.Split('.');
+        if (parts.Length < 2) return null;
+        if (parts.Length == 2) return (new List<IReadOnlyCollection<string>?> { null }, parts[0], parts[1], $"{parts[1]}（{parts[0]}）");
+        var display = parts[0];
+        var variable = string.Join(".", parts.Skip(2));
+        var sets = new List<IReadOnlyCollection<string>?>();
+        if (scope.DeviceIdByDisplayName(display) is { } id) sets.Add(new[] { id });
+        if (!display.Contains('#') && scope.DeviceIdsByBaseName(display) is { Count: > 0 } ids) sets.Add(ids);
+        if (sets.Count == 0) return null;                              // 不是设备（Resolve 也会当成别的）
+        return (sets, parts[1], variable, $"{variable}（{display}）");
+    }
+
+    /// <summary>一条条件（不算再加的）里旧了的读数：「T1（碳化硅#1）18 s 前读的」「…这次还没读过」。</summary>
+    private static List<string> StaleIn(FlowCondition c, StaleRule rule, IExpressionScope scope, DateTimeOffset now)
+    {
+        var list = new List<string>();
+        foreach (var operand in new[] { c.Left, c.Right })
+        {
+            if (OutputSource(operand, scope) is not { } src) continue;
+            DateTimeOffset? at = null;
+            foreach (var set in src.DeviceSets)
+                if (scope.TryGetCommandOutputTime(set, src.Command, src.Variable, out var t)) { at = t; break; }
+            if (at == null) list.Add($"{src.Label}这次还没读过");
+            else if ((now - at.Value).TotalSeconds > rule.Seconds) list.Add($"{src.Label}{Math.Round((now - at.Value).TotalSeconds):0} s 前读的");
+        }
+        return list;
+    }
+
+    /// <summary>条件里旧了的读数（每一条都算上）。没设「读数旧了怎么办」返回空。</summary>
+    public static List<string> StaleOperands(FlowCondition c, IExpressionScope scope, DateTimeOffset now)
+    {
+        if (c.Stale is not { } rule) return new List<string>();
+        return new[] { c }.Concat(c.More ?? Array.Empty<FlowCondition>()).SelectMany(x => StaleIn(x, rule, scope, now)).Distinct().ToList();
+    }
+
+    /// <summary>
+    /// 读数旧了按「不成立」算的求值：每一条单独看——用到旧读数的那条算不成立，别的照常算，再按且 / 或合起来
+    /// （「或」里一条读数旧了、另一条成立，整个照样成立）。
+    /// </summary>
+    public static bool EvaluateStaleAsFalse(FlowCondition c, IExpressionScope scope, DateTimeOffset now)
+    {
+        var rule = c.Stale!;
+        bool Clause(FlowCondition x) => StaleIn(x, rule, scope, now).Count == 0 && One(x, scope, out _, out _);
+        var first = Clause(c);
+        if (c.More is not { Count: > 0 } more) return first;
+        var all = new List<bool> { first };
+        all.AddRange(more.Select(Clause));
+        return c.AnyOf ? all.Any(x => x) : all.All(x => x);
+    }
+
+    /// <summary>编译时看：这个操作数写的像不像设备读数（只看写法，不知道运行时有没有同名变量）。</summary>
+    public static bool LooksLikeDeviceReading(string? operand)
+    {
+        if (string.IsNullOrWhiteSpace(operand)) return false;
+        var t = operand.Trim();
+        if (t.StartsWith("${", StringComparison.Ordinal) && t.EndsWith('}')) t = t[2..^1];
+        else if (t.StartsWith('$')) return false;
+        return t.Contains('.') && !t.StartsWith("custom.", StringComparison.OrdinalIgnoreCase);
+    }
 
     public static bool Evaluate(FlowCondition condition, IExpressionScope scope)
         => Evaluate(condition, scope, out _, out _);

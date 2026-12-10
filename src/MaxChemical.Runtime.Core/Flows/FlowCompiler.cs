@@ -113,6 +113,9 @@ public sealed class FlowCompiler
     {
         var node = CompileNodeCore(a, ctx, path);
         if (node == null) return null;
+        var hasLimit = a.ExecutionProperties.TryGetValue("TimeLimitSeconds", out var tl0) && Values.ToDouble(tl0, 0) > 0;
+        if (!hasLimit && node is IfNode { Condition.Stale.Action: StaleAction.Wait })
+            ctx.Warning(node.NodeId, node.DisplayName, "「读数旧了 → 等它更新」没设「最多做多久」：要是一直没有别的步骤去读，会一直等下去");
         // 这一步最多做多久（新设计器加的；旧存档没有）
         if (!a.ExecutionProperties.TryGetValue("TimeLimitSeconds", out var tl) || tl == null || (tl is string ts && ts.Trim().Length == 0)) return node;
         var limit = Values.ToDouble(tl, double.NaN);
@@ -246,10 +249,10 @@ public sealed class FlowCompiler
 
     private IfNode CompileIf(ArchiveNode a, Dictionary<string, object?> props, Ctx ctx, string id, string name, ErrorPolicy? policy, string path)
     {
-        var condition = More(new FlowCondition(
+        var condition = Stale(More(new FlowCondition(
             Values.Str(props, "LeftOperand", "") ?? "",
             ReadOperator(props.TryGetValue("Operator", out var op) ? op : "Equal", ctx, id, name),
-            Values.Str(props, "RightOperand", "") ?? ""), props, ctx, id, name);
+            Values.Str(props, "RightOperand", "") ?? ""), props, ctx, id, name), props, ctx, id, name);
 
         if (string.IsNullOrWhiteSpace(condition.Left))
             ctx.Warning(id, name, "条件判断还没写条件（左边是空的），执行时按「不成立」走");
@@ -378,9 +381,9 @@ public sealed class FlowCompiler
         var checkInterval = 1.0;
         if (mode == WaitMode.Condition)
         {
-            until = More(new FlowCondition(leftVariable,
+            until = Stale(More(new FlowCondition(leftVariable,
                 ReadOperator(props.TryGetValue("ConditionOperator", out var op) ? op : "Equals", ctx, id, name),
-                Values.Str(props, "ConditionRightValue", "") ?? ""), props, ctx, id, name);
+                Values.Str(props, "ConditionRightValue", "") ?? ""), props, ctx, id, name), props, ctx, id, name);
             var infinite = Values.ToBool(props.TryGetValue("IsInfiniteTimeout", out var inf) ? inf : null, false);
             conditionTimeout = infinite ? null : Values.ToDouble(props.TryGetValue("TimeoutSeconds", out var to) ? to : null, 30);
             checkInterval = Values.ToDouble(props.TryGetValue("CheckIntervalSeconds", out var ci) ? ci : null, 1);
@@ -500,6 +503,23 @@ public sealed class FlowCompiler
         if (string.IsNullOrWhiteSpace(first.Left)) ctx.Warning(id, name, "第一条条件的左边是空的：按空值去比");
         var any = string.Equals(Values.Str(props, "Combine", "And"), "Or", StringComparison.OrdinalIgnoreCase);
         return first with { More = more, AnyOf = any };
+    }
+
+    /// <summary>
+    /// 读数旧了怎么办（新设计器加的）：StaleSeconds = 超过多少秒没更新算旧，OnStale = False（当成不成立，默认）/ Error（当成出错）/ Wait（等它更新）。
+    /// 条件里没有设备读数时不起作用（提醒）。
+    /// </summary>
+    private static FlowCondition Stale(FlowCondition c, Dictionary<string, object?> props, Ctx ctx, string id, string name)
+    {
+        if (!props.TryGetValue("StaleSeconds", out var raw) || raw == null || (raw is string rs && rs.Trim().Length == 0)) return c;
+        var sec = Values.ToDouble(raw, double.NaN);
+        if (!double.IsFinite(sec) || sec <= 0) { ctx.Warning(id, name, "「读数超过多久算旧」不是大于 0 的数，不管旧不旧"); return c; }
+        if (sec > 86400) { ctx.Warning(id, name, "「读数超过多久算旧」超过 1 天，按 1 天"); sec = 86400; }
+        if (!Values.TryEnum<StaleAction>(props.TryGetValue("OnStale", out var a) ? a : "False", out var action)) { ctx.Warning(id, name, "不认识「读数旧了怎么办」，按当成不成立"); action = StaleAction.False; }
+        var operands = new[] { c.Left, c.Right }.Concat((c.More ?? Array.Empty<FlowCondition>()).SelectMany(m => new[] { m.Left, m.Right }));
+        if (!operands.Any(ExpressionEvaluator.LooksLikeDeviceReading))
+            ctx.Warning(id, name, "条件里没有设备读数（设备名.命令.读回名），「读数旧了怎么办」不起作用");
+        return c with { Stale = new StaleRule(sec, action) };
     }
 
     private static ConditionOperator ReadOperator(object? raw, Ctx ctx, string? id, string? name)

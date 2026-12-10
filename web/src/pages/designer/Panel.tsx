@@ -114,6 +114,34 @@ function PolicyBox({ node, change }: { node: EditNode; change: Change }) {
   );
 }
 
+/**
+ * 读数旧了怎么办（新设计器加的）：条件里的设备读数超过 N 秒没更新（或者这次还没读过）算旧。
+ * 如果：当成不成立 / 当成出错（按「出错了」处理）/ 等它更新；等到条件成立：接着等 / 当成出错。
+ */
+function StaleBox({ node, change, wait }: { node: EditNode; change: Change; wait: boolean }) {
+  const p = props(node);
+  const sec = str(p.StaleSeconds);
+  const on = sec.trim() !== "";
+  const set = (q: Raw, key?: string) => change((n) => setProps(n, q), key);
+  const bad = on && !(Number(sec) > 0);
+  return (
+    <>
+      <Label hint={tt("· 空着就是不管旧不旧")}>{tt("读数旧了怎么办")}</Label>
+      <NumBox value={sec} bad={bad} placeholder={tt("不管")} unit="s" onChange={(v) => set({ StaleSeconds: v.trim() === "" ? "" : Number(v) || v }, "stale")} />
+      <Hint>{tt("条件里的设备读数超过这么久没更新（或者这次还没读过）就算旧了，比如设备掉线了。")}</Hint>
+      {on ? (
+        <div style={css("margin-top: 6px")}>
+          <Seg value={str(p.OnStale, wait ? "Wait" : "False")} onChange={(v) => set({ OnStale: v })}
+            options={wait
+              ? [{ value: "Wait", label: "接着等它更新" }, { value: "Error", label: "当成出错" }]
+              : [{ value: "False", label: "当成不成立" }, { value: "Error", label: "当成出错" }, { value: "Wait", label: "等它更新" }]} />
+          <Hint>{tt(str(p.OnStale, wait ? "Wait" : "False") === "Error" ? "按下面「出错了」处理（停下等人 / 重试 / 跳过 / 中止）；这次还没读过的也算旧，前面要有一步先读它" : str(p.OnStale) === "Wait" || wait ? "等到读数更新了再判断（要有别的步骤在读它；可以配合「最多做多久」）" : "走「不成立」那一支，运行页上写明是读数旧了")}</Hint>
+        </div>
+      ) : null}
+    </>
+  );
+}
+
 const LIMIT_UNITS = [{ value: "1", label: "s" }, { value: "60", label: "min" }, { value: "3600", label: "h" }];
 
 /** 最多做多久：到点还没做完就当出错，按「出错了」处理（新设计器加的） */
@@ -465,6 +493,7 @@ function UntilPanel({ ctx, node, change }: { ctx: Ctx; node: EditNode; change: C
       <div style={css("margin-top: 8px")}>
         <Check on={infinite} onChange={(v) => set({ IsInfiniteTimeout: v })}>{tt("一直等，等到条件成立为止")}</Check>
       </div>
+      <StaleBox node={node} change={change} wait />
       <Label>{tt("等不到")}</Label>
       <Seg
         value="go"
@@ -494,8 +523,7 @@ function IfPanel({ ctx, node, change, slotTarget, onSlot }: { ctx: Ctx; node: Ed
         onRight={(v) => set({ RightOperand: v }, "r")}
       />
       <MoreConds ctx={ctx} node={node} change={change} />
-      <Label>{tt("读数旧了怎么办")}</Label>
-      <Seg value="" onChange={() => {}} options={[{ value: "a", label: "当成不成立", disabled: true }, { value: "b", label: "停下等人", disabled: true }, { value: "c", label: "等它更新", disabled: true }]} />
+      <StaleBox node={node} change={change} wait={false} />
       <Label>{tt("成立 / 不成立时做什么")}</Label>
       <Slots node={node} slotTarget={slotTarget} onSlot={onSlot} />
       <Hint>{tt("「否」里没有步骤就是跳过，接着往下走。")}</Hint>

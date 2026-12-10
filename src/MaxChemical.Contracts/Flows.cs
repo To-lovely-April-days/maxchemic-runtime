@@ -186,7 +186,14 @@ public sealed record FlowCondition(
     double ToleranceValue = 0,
     // 再加的几条（新设计器加的，旧程序打不开）：AnyOf=false 全都成立才算（且），true 有一条成立就算（或）
     IReadOnlyList<FlowCondition>? More = null,
-    bool AnyOf = false);
+    bool AnyOf = false,
+    // 读数旧了怎么办（新设计器加的）：条件里用到的设备读数超过 Seconds 秒没更新（或者从没读过）就算旧了
+    StaleRule? Stale = null);
+
+/// <summary>False：当成不成立；Error：当成这一步出错（按出错策略）；Wait：等它更新（别的分支在读的时候用）。</summary>
+public enum StaleAction { False, Error, Wait }
+
+public sealed record StaleRule(double Seconds, StaleAction Action);
 
 public enum ErrorPolicyKind
 {

@@ -220,6 +220,20 @@ public sealed class FlowRun : IExpressionScope
         return false;
     }
 
+    public bool TryGetCommandOutputTime(IReadOnlyCollection<string>? deviceIds, string command, string variable, out DateTimeOffset at)
+    {
+        lock (_outputLock)
+        {
+            foreach (var o in _outputs.Values.Where(o => o.Command == command).OrderByDescending(o => o.Seq))
+            {
+                if (deviceIds != null && !deviceIds.Contains(o.DeviceId, StringComparer.OrdinalIgnoreCase)) continue;
+                if (o.Values.ContainsKey(variable)) { at = o.At; return true; }
+            }
+        }
+        at = default;
+        return false;
+    }
+
     public string? DeviceIdByDisplayName(string displayName)
     {
         if (_displayToId.TryGetValue(displayName, out var id)) return id;

@@ -77,4 +77,79 @@ public class ConditionLimitTests
         Assert.Contains(dep.Diagnostics, d => d.Message.Contains("不起作用"));
         Assert.Contains(dep.Diagnostics, d => d.Message.Contains("不限时"));
     }
+
+    // 读数旧了怎么办：「泵#1.Read.flow」读了以后等 60 s 再判断；超过 30 s 算旧
+    [Theory]
+    [InlineData("False", true, "否")]      // 当成不成立
+    [InlineData("Error", true, null)]      // 当成出错（出错了：跳过）
+    [InlineData("False", false, "是")]     // 不设：照常判断
+    public async Task Stale_readings(string onStale, bool withRule, string? expected)
+    {
+        await using var h = new Harness();
+        h.Devices.Add("pump1").Command("Start").Command("Read", _ => Task.FromResult(FakeDevice.Output(("flow", 2.5))));
+        var props = new Dictionary<string, object?> { ["LeftOperand"] = "泵#1.Read.flow", ["Operator"] = "GreaterThan", ["RightOperand"] = "1" };
+        if (withRule) { props["StaleSeconds"] = 30; props["OnStale"] = onStale; }
+        await h.DeployAsync(Project(new[] { "pump1" },
+            Dev("read", "pump1", "Read"),
+            Wait("w", 60),
+            Logic("if", "If", props, SetVar("yes", "r", "是").Exec("BranchType", "True"), SetVar("no", "r", "否").Exec("BranchType", "False")).Exec("ErrorPolicy", "Continue")));
+        string? r = null;
+        var status = new List<NodeStatusChangedDto>();
+        h.Runtime.VariableChanged += (_, e) => { if (e.Name == "r") r = e.Value?.ToString(); };
+        h.Runtime.NodeStatusChanged += (_, e) => { lock (status) status.Add(e); };
+        await h.StartAsync();
+        await Harness.Until(() => { lock (status) return status.Any(x => x.NodeId == "w" && x.Status == NodeRunStatus.Running); }, "等待开始");
+        await Task.Delay(50);
+        h.Time.Advance(TimeSpan.FromSeconds(61));
+        Assert.Equal(FlowRunState.Completed, (await h.WaitEndAsync()).State);
+        Assert.Equal(expected, r);
+        if (onStale == "Error" && withRule) lock (status) Assert.Contains(status, x => x.NodeId == "if" && x.Status == NodeRunStatus.Skipped && x.Error!.Contains("读数旧了"));
+    }
+
+    [Fact]
+    public async Task Stale_wait_for_update()
+    {
+        await using var h = new Harness();
+        h.Devices.Add("pump1").Command("Start").Command("Read", _ => Task.FromResult(FakeDevice.Output(("flow", 2.5))));
+        // 一路一直没读过：等它更新；另一路过一会儿读一次
+        await h.DeployAsync(Project(new[] { "pump1" },
+            Logic("p", "Parallel", new() { ["WaitStrategy"] = "WaitAll" },
+                Logic("if", "If", new() { ["LeftOperand"] = "泵#1.Read.flow", ["Operator"] = "GreaterThan", ["RightOperand"] = "1", ["StaleSeconds"] = 30, ["OnStale"] = "Wait" },
+                    SetVar("yes", "r", "是").Exec("BranchType", "True")).Exec("BranchIndex", 0),
+                Wait("w", 5).Exec("BranchIndex", 1),
+                Dev("read", "pump1", "Read").Exec("BranchIndex", 1))));
+        string? r = null;
+        h.Runtime.VariableChanged += (_, e) => { if (e.Name == "r") r = e.Value?.ToString(); };
+        await h.StartAsync();
+        for (var i = 0; i < 20 && h.Runtime.Current?.State is not (FlowRunState.Completed or FlowRunState.Error); i++) { await Task.Delay(30); h.Time.Advance(TimeSpan.FromSeconds(1)); }
+        Assert.Equal(FlowRunState.Completed, (await h.WaitEndAsync()).State);
+        Assert.Equal("是", r);
+    }
+
+    // 基础名「泵」也认（和求值一样找「泵#1」）；「或」里另一条是新的、成立，照样走「是」
+    [Theory]
+    [InlineData("泵.Read.flow", false, "否")]
+    [InlineData("泵#1.Read.flow", true, "是")]
+    public async Task Stale_base_name_and_or(string left, bool withFreshOr, string expected)
+    {
+        await using var h = new Harness();
+        h.Devices.Add("pump1").Command("Start").Command("Read", _ => Task.FromResult(FakeDevice.Output(("flow", 2.5))));
+        var props = new Dictionary<string, object?> { ["LeftOperand"] = left, ["Operator"] = "GreaterThan", ["RightOperand"] = "1", ["StaleSeconds"] = 30, ["OnStale"] = "False" };
+        if (withFreshOr) { props["MoreConditions"] = new[] { Cond("$x", "Equal", "1") }; props["Combine"] = "Or"; }
+        await h.DeployAsync(Project(new[] { "pump1" },
+            Logic("x", "SetVariable", new() { ["VariableName"] = "x", ["VariableValue"] = "1", ["VariableType"] = "Number" }),
+            Dev("read", "pump1", "Read"),
+            Wait("w", 60),
+            Logic("if", "If", props, SetVar("yes", "r", "是").Exec("BranchType", "True"), SetVar("no", "r", "否").Exec("BranchType", "False"))));
+        string? r = null;
+        var status = new List<NodeStatusChangedDto>();
+        h.Runtime.VariableChanged += (_, e) => { if (e.Name == "r") r = e.Value?.ToString(); };
+        h.Runtime.NodeStatusChanged += (_, e) => { lock (status) status.Add(e); };
+        await h.StartAsync();
+        await Harness.Until(() => { lock (status) return status.Any(x => x.NodeId == "w" && x.Status == NodeRunStatus.Running); }, "等待开始");
+        await Task.Delay(50);
+        h.Time.Advance(TimeSpan.FromSeconds(61));
+        Assert.Equal(FlowRunState.Completed, (await h.WaitEndAsync()).State);
+        Assert.Equal(expected, r);
+    }
 }

@@ -23,9 +23,34 @@ internal sealed class IfExecutor : INodeExecutor
         }
         else
         {
-            result = ExpressionEvaluator.Evaluate(node.Condition, x.Run, out var left, out var right);
-            x.Executor.Logger.LogInformation("条件判断「{Node}」：{Expr}（左 = {Left}，右 = {Right}）→ {Result}",
-                node.DisplayName, ExpressionEvaluator.Describe(node.Condition), Values.Format(left), Values.Format(right), result);
+            // 读数旧了怎么办：等它更新 / 当成出错 / 当成不成立
+            var stale = ExpressionEvaluator.StaleOperands(node.Condition, x.Run, x.Executor.Time.GetLocalNow());
+            if (stale.Count > 0 && node.Condition.Stale!.Action == StaleAction.Wait)
+            {
+                // 只在开始等的时候说一声（不每秒记一条）
+                x.Executor.Logger.LogInformation("条件判断「{Node}」：读数旧了（{Stale}），等它更新", node.DisplayName, string.Join("，", stale));
+                x.Run.SetMessage($"「{node.DisplayName}」在等读数更新（{string.Join("，", stale)}）");
+                while (stale.Count > 0)
+                {
+                    await x.Executor.DelayAsync(TimeSpan.FromSeconds(1), x.Ctx.Soft).ConfigureAwait(false);
+                    stale = ExpressionEvaluator.StaleOperands(node.Condition, x.Run, x.Executor.Time.GetLocalNow());
+                }
+            }
+            if (stale.Count > 0 && node.Condition.Stale!.Action == StaleAction.Error)
+                throw new InvalidOperationException($"读数旧了：{string.Join("，", stale)}（超过 {node.Condition.Stale.Seconds:0.#} s 没更新）");
+            if (stale.Count > 0)
+            {
+                // 每一条单独看：「或」里另一条读数是新的、成立，照样走「是」
+                result = ExpressionEvaluator.EvaluateStaleAsFalse(node.Condition, x.Run, x.Executor.Time.GetLocalNow());
+                x.Executor.Logger.LogWarning("条件判断「{Node}」：读数旧了（{Stale}），用到它的那条按「不成立」算 → {Result}", node.DisplayName, string.Join("，", stale), result);
+                x.Run.SetMessage($"「{node.DisplayName}」读数旧了（{string.Join("，", stale)}），用到它的条件按不成立算");
+            }
+            else
+            {
+                result = ExpressionEvaluator.Evaluate(node.Condition, x.Run, out var left, out var right);
+                x.Executor.Logger.LogInformation("条件判断「{Node}」：{Expr}（左 = {Left}，右 = {Right}）→ {Result}",
+                    node.DisplayName, ExpressionEvaluator.Describe(node.Condition), Values.Format(left), Values.Format(right), result);
+            }
         }
 
         // 没走的分支不算进总节点数，进度才能到 100%

@@ -189,6 +189,7 @@ internal sealed class WaitExecutor : INodeExecutor
         var expr = ExpressionEvaluator.Describe(cond);
         var start = ex.Time.GetLocalNow();
         var interval = TimeSpan.FromSeconds(Math.Max(0.05, node.CheckIntervalSeconds));
+        var lastStale = "";
 
         while (true)
         {
@@ -196,13 +197,30 @@ internal sealed class WaitExecutor : INodeExecutor
             if (node.ConditionTimeoutSeconds is { } limit && (ex.Time.GetLocalNow() - start).TotalSeconds >= limit)
             {
                 // 超时 = 条件没满足，节点正常结束（不算失败），和旧引擎一样
-                ex.Logger.LogInformation("条件等待「{Node}」超时（{Limit} 秒），条件 {Expr} 没满足，节点结束", node.DisplayName, limit, expr);
+                ex.Logger.LogInformation("条件等待「{Node}」超时（{Limit} 秒），条件 {Expr} 没满足，节点结束{Why}", node.DisplayName, limit, expr, lastStale.Length > 0 ? $"（读数旧了：{lastStale}）" : "");
+                if (lastStale.Length > 0) x.Run.SetMessage($"「{node.DisplayName}」等到超时，条件没满足：读数旧了（{lastStale}）");
                 return;
             }
 
             object? left = null, right = null;
             bool met;
-            try
+            // 读数旧了：当成出错就停在这里；当成不成立 / 等它更新都是接着等
+            var stale = ExpressionEvaluator.StaleOperands(cond, x.Run, ex.Time.GetLocalNow());
+            if (stale.Count > 0 && cond.Stale!.Action == StaleAction.Error)
+                throw new InvalidOperationException($"读数旧了：{string.Join("，", stale)}（超过 {cond.Stale.Seconds:0.#} s 没更新）");
+            var staleKey = string.Join("，", stale);
+            if (staleKey != lastStale)
+            {
+                // 旧没旧变了才说一声（等的时候到底是条件不成立还是读数旧了，运行页上看得出来）
+                if (stale.Count > 0)
+                {
+                    ex.Logger.LogInformation("条件等待「{Node}」：读数旧了（{Stale}），用到它的条件按不成立算", node.DisplayName, staleKey);
+                    x.Run.SetMessage($"「{node.DisplayName}」读数旧了（{staleKey}），接着等");
+                }
+                lastStale = staleKey;
+            }
+            if (stale.Count > 0) { try { met = ExpressionEvaluator.EvaluateStaleAsFalse(cond, x.Run, ex.Time.GetLocalNow()); } catch (Exception) { met = false; } }
+            else try
             {
                 met = ExpressionEvaluator.Evaluate(cond, x.Run, out left, out right);
             }
