@@ -131,6 +131,7 @@ public sealed class FlowDrafter
             {"do":"waitStable","devices":["设备名"],"hold":1,"unit":"min","timeoutMin":40}   等这几台设备读数稳住，再停 hold；timeoutMin 最多等多久（到了还没稳住流程出错停下），不写按 60
             {"do":"waitUntil","left":"…","op":">=","right":"…","timeoutMin":30}     每秒看一次条件，成立就往下（只看最近一次读到的值，不会自己去读）
             {"do":"if","left":"…","op":">","right":"…","then":[步骤…],"else":[步骤…]}
+            只有 if 和 waitUntil 可以再加几条条件（最多 10 条）："more":[{"left":"…","op":"<","right":"…"}],"combine":"and"（都成立）或 "or"（有一条成立），combine 只能写 and 或 or
             {"do":"loop","count":6,"gapSec":300,"body":[步骤…]}                    count 可以是数或 "$变量"
             {"do":"parallel","branches":[[步骤…],[步骤…]]}                         几路同时开始，都做完再往下
             {"do":"set","name":"变量名","value":"值"}
@@ -145,6 +146,7 @@ public sealed class FlowDrafter
             - 不会算式子：不能写「$流速 - 0.2」「=目标炉温+5」。要改一个数就直接写算好的数，或者写进 cannot。
             - 标题、备注、几句话里可以写 ${变量名} 或 ${设备名.命令名.读回名}，到时候换成当时的值。
             - 要定期读数，用 loop 套「读的命令 + wait」。
+            - 每一步都可以再写 "limitMin": 10（这一步最多做多久，分钟，至少 1 秒；到点当这一步出错；要比这一步本来要等的时间长）和 "onError": "pause"（停下等人）/ "retry"（重试，"retries": 2；最好只给设备命令和等待用，给重复 / 如果用会把里面从头再做）/ "skip"（跳过接着做）/ "stop"（中止整个流程，不写就是这个）。用户说了「超过多久就…」「出错了就…」才写；写了 limitMin 一般也写 onError。
             - 用户接着说要改哪里，就在上一份草稿上改，回完整的新草稿。
             - 最多 {{{MaxSteps}}} 步。
 
@@ -223,9 +225,80 @@ public sealed class FlowDrafter
 
     private static DraftStepDto Empty(string kind, string text) => new(kind, null, null, null, new Dictionary<string, string>(), null, null, Array.Empty<string>(),
         null, null, null, null, null, null, null, null, null, Array.Empty<IReadOnlyList<DraftStepDto>>(),
-        Array.Empty<string>(), null, null, null, null, Array.Empty<string>(), text, null);
+        Array.Empty<string>(), null, null, null, null, Array.Empty<string>(), Array.Empty<DraftCondDto>(), false, null, null, null, text, null);
 
+    private static readonly Dictionary<string, string> OnErrorText = new() { ["pause"] = "出错停下等人", ["retry"] = "出错重试", ["skip"] = "出错跳过", ["stop"] = "出错中止" };
+
+    /// <summary>一步：先按种类查，再看「最多做多久」「出错了怎么办」（每种步骤都能写）。</summary>
     private static DraftStepDto Step(JsonObject o, Ctx c, int depth)
+    {
+        var s = StepCore(o, c, depth);
+        if (s.Problem != null) return s;
+        var extra = new List<string>();
+        if (Num(o["limitMin"]) is { } lm)
+        {
+            if (s.Do is "set" or "log" or "end") c.Warnings.Add($"「{Cut(s.Text, 20)}」是立刻做完的，「最多做多久」不用写");
+            else if (lm * 60 < 1 || lm > 7 * 24 * 60) { c.Problems++; return s with { Problem = "「最多做多久」要在 1 s–7 天之间" }; }
+            else
+            {
+                s = s with { TimeLimitSeconds = Math.Round(lm * 60, 1) };
+                extra.Add($"最多 {N(lm)} min");
+                // 这一步本来就要做这么久：到点一定超时
+                var own = s.Do switch
+                {
+                    "wait" => s.WaitValue is { } wv ? wv * (s.WaitUnit switch { "Minutes" => 60, "Hours" => 3600, "Milliseconds" => 0.001, _ => 1 }) : (double?)null,
+                    "waitUntil" or "waitStable" => s.TimeoutSeconds,
+                    _ => null,
+                };
+                if (own is { } ow && ow >= lm * 60) c.Warnings.Add($"「{Cut(s.Text, 20)}」本来就要等 {N(ow / 60)} min，比「最多做多久」{N(lm)} min 还长：一定会超时");
+            }
+        }
+        if (Str(o["onError"]) is { } oe)
+        {
+            var k = oe.Trim().ToLowerInvariant();
+            if (!OnErrorText.ContainsKey(k)) { c.Problems++; return s with { Problem = $"出错了怎么办「{Cut(oe, 10)}」不认识（pause / retry / skip / stop）" }; }
+            int? retries = null;
+            if (k == "retry")
+            {
+                var n = Num(o["retries"]) ?? 2;
+                if (n < 1 || n > 20 || n != Math.Floor(n)) { c.Problems++; return s with { Problem = "重试次数要是 1–20" }; }
+                retries = (int)n;
+                if (s.Do is "loop" or "if" or "parallel") c.Warnings.Add($"「{Cut(s.Text, 20)}」出错重试会把里面的步骤从头再做一遍（做过的设备命令也会再发）");
+            }
+            s = s with { OnError = k, Retries = retries };
+            extra.Add(k == "retry" ? $"出错重试 {retries} 次" : OnErrorText[k]);
+        }
+        if (s.TimeLimitSeconds != null && s.OnError == null) c.Warnings.Add($"「{Cut(s.Text, 20)}」设了最多做多久，但没说到点怎么办：按流程默认的出错处理（一般是中止整个流程）");
+        if (o["more"] != null && s.Do is not ("if" or "waitUntil")) c.Warnings.Add($"「{Cut(s.Text, 20)}」不是「如果」「等到条件成立」，再加的条件不算");
+        return extra.Count > 0 ? s with { Text = s.Text + " · " + string.Join(" · ", extra) } : s;
+    }
+
+    /// <summary>再加的几条条件（more: [{left, op, right}]，combine: and / or）。</summary>
+    private static (List<DraftCondDto> More, bool Any, string Text, string? Why) MoreConds(JsonObject o, Ctx c)
+    {
+        var list = new List<DraftCondDto>();
+        var texts = new List<string>();
+        if (o["more"] != null && o["more"] is not JsonArray) return (list, false, "", "再加的条件要是一串 [{left, op, right}]");
+        if (o["more"] is JsonArray arr)
+        {
+            if (arr.Any(x => x is not JsonObject)) return (list, false, "", "再加的条件要写成 {left, op, right}");
+            if (arr.Count > 10) c.Warnings.Add("再加的条件最多 10 条，后面的没要");
+            foreach (var item in arr.OfType<JsonObject>().Take(10))
+            {
+                var cond = Condition(item, c, out var why);
+                if (why != null) return (list, false, "", "再加的条件：" + why);
+                list.Add(new DraftCondDto(cond.L, cond.Op, cond.R));
+                texts.Add(cond.Text);
+            }
+        }
+        // 只认 and / or（且 / 或）：写错了不能悄悄当成「且」
+        var comb = Str(o["combine"])?.Trim().ToLowerInvariant();
+        if (comb is not (null or "" or "and" or "or" or "且" or "或")) return (list, false, "", $"「{Cut(comb!, 10)}」不认识：combine 只能是 and 或 or");
+        var any = comb is "or" or "或";
+        return (list, any, texts.Count > 0 ? (any ? " 或 " : " 且 ") + string.Join(any ? " 或 " : " 且 ", texts) : "", null);
+    }
+
+    private static DraftStepDto StepCore(JsonObject o, Ctx c, int depth)
     {
         var kind = Str(o["do"]) ?? "";
         DraftStepDto Bad(string text, string why) { c.Problems++; return Empty(kind.Length > 0 ? kind : "unknown", text) with { Problem = why }; }
@@ -290,17 +363,21 @@ public sealed class FlowDrafter
             {
                 var cond = Condition(o, c, out var why);
                 if (why != null) return Bad("等到条件成立", why);
+                var (wm, wany, wtext, wwhy) = MoreConds(o, c);
+                if (wwhy != null) return Bad("等到条件成立", wwhy);
                 var to = Num(o["timeoutMin"]) is { } tm && tm > 0 ? Math.Min(tm, 7 * 24 * 60) * 60 : (double?)null;
                 c.Warnings.Add("「等到条件成立」只看最近一次读到的值，不会自己去读：要定期读，用「重复」套读数的那一步");
-                return Empty("waitUntil", $"等到 {cond.Text}{(to is { } t ? $" · 最多等 {N(t / 60)} min" : " · 一直等")}") with { Left = cond.L, Op = cond.Op, Right = cond.R, TimeoutSeconds = to };
+                return Empty("waitUntil", $"等到 {cond.Text}{wtext}{(to is { } t ? $" · 最多等 {N(t / 60)} min" : " · 一直等")}") with { Left = cond.L, Op = cond.Op, Right = cond.R, TimeoutSeconds = to, More = wm, AnyOf = wany };
             }
             case "if":
             {
                 var cond = Condition(o, c, out var why);
                 if (why != null) return Bad("如果", why);
+                var (im, iany, itext, iwhy) = MoreConds(o, c);
+                if (iwhy != null) return Bad("如果", iwhy);
                 var yes = Steps(o["then"], c, depth + 1);
                 var no = Steps(o["else"], c, depth + 1);
-                return Empty("if", $"如果 {cond.Text}") with { Left = cond.L, Op = cond.Op, Right = cond.R, Branches = new IReadOnlyList<DraftStepDto>[] { yes, no } };
+                return Empty("if", $"如果 {cond.Text}{itext}") with { Left = cond.L, Op = cond.Op, Right = cond.R, More = im, AnyOf = iany, Branches = new IReadOnlyList<DraftStepDto>[] { yes, no } };
             }
             case "loop":
             {

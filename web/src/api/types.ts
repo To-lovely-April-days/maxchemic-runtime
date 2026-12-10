@@ -409,6 +409,7 @@ export type DraftStepDto = {
   left: string | null; op: string | null; right: string | null; timeoutSeconds: number | null;
   count: string | null; gapMs: number | null; varName: string | null; varValue: string | null; varType: string | null;
   branches: DraftStepDto[][]; items: string[]; note: string | null; title: string | null; body: string | null; level: string | null; channelIds: string[];
+  more: { left: string; op: string; right: string }[]; anyOf: boolean; timeLimitSeconds: number | null; onError: string | null; retries: number | null;
   text: string; problem: string | null;
 };
 export type FlowDraftDto = {

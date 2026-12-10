@@ -89,9 +89,18 @@ public sealed record DraftStepDto(
     string? Body,
     string? Level,
     IReadOnlyList<string> ChannelIds,
+    // if / waitUntil 再加的几条条件；AnyOf = 或（false = 且）
+    IReadOnlyList<DraftCondDto> More,
+    bool AnyOf,
+    // 这一步最多做多久（秒）、出错了怎么办（pause 停下等人 / retry 重试 Retries 次 / skip 跳过 / stop 中止；null = 默认中止）
+    double? TimeLimitSeconds,
+    string? OnError,
+    int? Retries,
     // 给人看的一句话（「升温到 330 ℃」）
     string Text,
     string? Problem);
+
+public sealed record DraftCondDto(string Left, string Op, string Right);
 
 /// <param name="Say">模型说的一句话。</param>
 /// <param name="Assumptions">「我替你定了这几样」：话里没说、模型自己定的。</param>

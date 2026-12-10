@@ -3,7 +3,7 @@ import { api } from "../../api/rest";
 import type { DraftStepDto, FlowDraftDto } from "../../api/types";
 import { XiaotongAvatar } from "../../app/XiaotongAvatar";
 import { css } from "../../design/css";
-import { newDeviceCommand, newLogic, setParam, setProps, type EditNode } from "../../flow/archive";
+import { newDeviceCommand, newLogic, setParam, setPolicy, setProps, setTimeLimit, type EditNode, type Policy } from "../../flow/archive";
 import { t as tt } from "../../i18n";
 import { commandIcon } from "./model";
 
@@ -188,7 +188,24 @@ function StepList({ steps, depth }: { steps: DraftStepDto[]; depth: number }) {
 
 /** 草稿 → 设计器里的步骤（默认值和左边点出来的一样，再填上草稿里的数）。 */
 export function toNodes(steps: DraftStepDto[]): EditNode[] {
-  return steps.map(toNode);
+  return steps.map(toNodeAll);
+}
+
+/** 再加上每种步骤都能有的：再加的条件、最多做多久、出错了怎么办 */
+function toNodeAll(s: DraftStepDto): EditNode {
+  let n = toNode(s);
+  if (s.more?.length && (s.do === "if" || s.do === "waitUntil"))
+    n = setProps(n, { MoreConditions: s.more.map((c) => ({ Left: c.left, Operator: c.op, Right: c.right })), Combine: s.anyOf ? "Or" : "And" });
+  if (s.timeLimitSeconds) n = setTimeLimit(n, s.timeLimitSeconds);
+  const kind: Record<string, Policy["kind"]> = { pause: "PauseForOperator", retry: "Retry", skip: "Continue", stop: "Abort" };
+  if (s.onError === "stop") {
+    // 说了「出错就中止」：明写出来（不写会按流程默认的出错处理走，可能是跳过或重试）
+    n = { ...n, raw: { ...n.raw, ExecutionProperties: { ...((n.raw.ExecutionProperties ?? {}) as Record<string, unknown>), ErrorPolicy: "Abort" } } };
+  } else if (s.onError && kind[s.onError]) {
+    // 重试之间隔 5 s（设备读不到马上再读多半还是读不到）
+    n = setPolicy(n, { kind: kind[s.onError], retryCount: s.retries ?? 2, retryIntervalSeconds: 5 });
+  }
+  return n;
 }
 
 function toNode(s: DraftStepDto): EditNode {

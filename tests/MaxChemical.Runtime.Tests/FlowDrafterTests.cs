@@ -180,6 +180,28 @@ public class FlowDrafterTests
         Assert.NotNull(r.Steps[4].Problem);
         Assert.Equal(2, r.Problems);
 
+        // 再加的条件（或）、最多做多久、出错了怎么办
+        fake.Reply = () => new ChatResult("""
+            {"title":"条件和时限","steps":[
+              {"do":"device","device":"furnace","command":"读温度","limitMin":2,"onError":"retry","retries":3},
+              {"do":"if","left":"furnace.读温度.T1","op":">","right":"80","more":[{"left":"furnace.读温度.T1","op":"<","right":"10"}],"combine":"or","then":[{"do":"end"}],"else":[]},
+              {"do":"wait","value":30,"unit":"min","limitMin":20,"onError":"pause"},
+              {"do":"device","device":"泵#1","command":"设流速","params":{"Flow":"1"},"onError":"jump"},
+              {"do":"set","name":"a","value":"1","limitMin":5}
+            ]}
+            """, null);
+        r = await d.DraftAsync(new FlowDraftRequest("p", new[] { new AssistantMessageDto("user", "超过 2 分钟没读到就重试 3 次") }), "王磊", CancellationToken.None);
+        Assert.Equal(120, r.Steps[0].TimeLimitSeconds);
+        Assert.Equal(("retry", 3), (r.Steps[0].OnError, r.Steps[0].Retries));
+        Assert.True(r.Steps[1].AnyOf);
+        Assert.Equal("LessThan", r.Steps[1].More.Single().Op);
+        Assert.Contains(" 或 ", r.Steps[1].Text);
+        Assert.NotNull(r.Steps[1].Branches[0][0].Problem);                     // 套在里面的结束
+        Assert.Equal("pause", r.Steps[2].OnError);
+        Assert.Contains("不认识", r.Steps[3].Problem);
+        Assert.Null(r.Steps[4].TimeLimitSeconds);
+        Assert.Contains(r.Warnings, w => w.Contains("不用写"));
+
         // 回的不是 JSON
         fake.Reply = () => new ChatResult("我不太明白你的意思。", null);
         var ex = await Assert.ThrowsAsync<FlowRuntimeException>(() => d.DraftAsync(new FlowDraftRequest("p", new[] { new AssistantMessageDto("user", "随便写点") }), "王磊", CancellationToken.None));
