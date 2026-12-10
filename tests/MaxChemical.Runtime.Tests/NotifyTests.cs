@@ -447,6 +447,100 @@ public class NotifyTests
         }
     }
 
+    /// <summary>465：一连上就加密的 SMTP。本机起一个假的邮件服务器（自签证书），看登录、正文、密码不对。</summary>
+    [Fact]
+    public async Task Smtp_over_ssl_logs_in_and_sends()
+    {
+        using var rsa = System.Security.Cryptography.RSA.Create(2048);
+        var req = new System.Security.Cryptography.X509Certificates.CertificateRequest("CN=localhost", rsa, System.Security.Cryptography.HashAlgorithmName.SHA256, System.Security.Cryptography.RSASignaturePadding.Pkcs1);
+        using var tmp = req.CreateSelfSigned(DateTimeOffset.UtcNow.AddDays(-1), DateTimeOffset.UtcNow.AddDays(1));
+        using var cert = new System.Security.Cryptography.X509Certificates.X509Certificate2(tmp.Export(System.Security.Cryptography.X509Certificates.X509ContentType.Pfx, "t"), "t");
+        var listener = new System.Net.Sockets.TcpListener(System.Net.IPAddress.Loopback, 0);
+        listener.Start();
+        var port = ((System.Net.IPEndPoint)listener.LocalEndpoint).Port;
+        var got = new List<string>();
+        async Task Serve(string goodPassword)
+        {
+            using var tcp = await listener.AcceptTcpClientAsync();
+            await using var ssl = new System.Net.Security.SslStream(tcp.GetStream());
+            await ssl.AuthenticateAsServerAsync(cert);
+            var r = new StreamReader(ssl);
+            var w = new StreamWriter(ssl) { NewLine = "\r\n", AutoFlush = true };
+            await w.WriteLineAsync("220 fake");
+            while (await r.ReadLineAsync() is { } line)
+            {
+                got.Add(line);
+                if (line.StartsWith("EHLO")) { await w.WriteLineAsync("250-fake"); await w.WriteLineAsync("250 AUTH LOGIN PLAIN"); }
+                else if (line.StartsWith("AUTH PLAIN "))
+                    await w.WriteLineAsync(System.Text.Encoding.UTF8.GetString(Convert.FromBase64String(line[11..])) == "\0robot@example.com\0" + goodPassword ? "235 ok" : "535 bad");
+                else if (line == "DATA")
+                {
+                    await w.WriteLineAsync("354 go");
+                    while (await r.ReadLineAsync() is { } d && d != ".") got.Add(d);
+                    await w.WriteLineAsync("250 queued");
+                }
+                else if (line == "QUIT") { await w.WriteLineAsync("221 bye"); break; }
+                else await w.WriteLineAsync("250 ok");
+                if (got.Count > 0 && got[^1].StartsWith("535")) break;
+            }
+        }
+        SslSmtp.Validate = (_, _, _, _) => true;
+        try
+        {
+            var server = Serve("pw");
+            await SslSmtp.SendAsync("localhost", port, "robot@example.com", "pw", "robot@example.com", new[] { "duty@example.com" }, "【1 号工作站】严重报警：T1 超温", "T1 超温\n读数 85", DateTimeOffset.Now, CancellationToken.None);
+            await server;
+            Assert.Contains("MAIL FROM:<robot@example.com>", got);
+            Assert.Contains("RCPT TO:<duty@example.com>", got);
+            // 标题分几段编码（续行以空格开头）
+            var at = got.FindIndex(l => l.StartsWith("Subject:"));
+            var parts = got.Skip(at).TakeWhile((l, i) => i == 0 || l.StartsWith(" ")).Select(l => l.Trim().Replace("Subject:", "").Trim()).ToList();
+            Assert.Equal("【1 号工作站】严重报警：T1 超温", string.Concat(parts.Select(p => System.Text.Encoding.UTF8.GetString(Convert.FromBase64String(p[10..^2])))));
+            // 很长的标题：拆成好几段，每行都不长
+            var longMsg = SslSmtp.Message("a@example.com", new[] { "b@example.com" }, new string('温', 400), "x", DateTimeOffset.Now);
+            Assert.All(longMsg.Split("\r\n"), l => Assert.True(l.Length <= 100));
+            Assert.True(longMsg.Split("\r\n").Count(l => l.StartsWith(" =?UTF-8?B?")) > 20);
+            var body = string.Concat(got.SkipWhile(l => l != "").Skip(1).TakeWhile(l => l != "QUIT"));
+            Assert.Contains("读数 85", System.Text.Encoding.UTF8.GetString(Convert.FromBase64String(body)));
+
+            // 密码不对：不再试，说可能要授权码
+            got.Clear();
+            server = Serve("right");
+            var ex = await Assert.ThrowsAsync<NotifySendException>(() => SslSmtp.SendAsync("localhost", port, "robot@example.com", "wrong", "robot@example.com", new[] { "duty@example.com" }, "x", "y", DateTimeOffset.Now, CancellationToken.None));
+            Assert.False(ex.Retry);
+            Assert.Contains("授权码", ex.Message);
+            Assert.DoesNotContain("wrong", ex.Message);
+            await server.WaitAsync(TimeSpan.FromSeconds(5)).ContinueWith(_ => { });
+        }
+        finally
+        {
+            SslSmtp.Validate = null;
+            listener.Stop();
+        }
+
+        // 设置：465 要选 SSL；SSL 和 STARTTLS 二选一；SSL 登录公网服务器可以
+        await using var h = new Harness();
+        var alarms = new AlarmService(h.Tags, new NoDevices(), h.Runtime, h.Time,
+            new TestOptions<AlarmOptions>(new AlarmOptions { File = Path.Combine(h.Dir, "alarms.json"), RulesFile = Path.Combine(h.Dir, "rules.json") }), NullLogger<AlarmService>.Instance);
+        var projects = new ProjectStore(new TestOptions<ProjectOptions>(new ProjectOptions { Folder = Path.Combine(h.Dir, "projects") }), NullLogger<ProjectStore>.Instance);
+        var s = new NotificationService(alarms, h.Interactions, h.Runtime, null, new FlowReviewStore(projects, h.Time, NullLogger<FlowReviewStore>.Instance), projects, () => "1 号工作站", new Fake(), new Rot(), h.Time,
+            new TestOptions<NotifyOptions>(new NotifyOptions { File = Path.Combine(h.Dir, "notify.json") }), NullLogger<NotificationService>.Instance);
+        SaveNotifyChannelRequest Mail(int port, bool tls, bool ssl) => new(null, "email", "邮箱" + port + tls + ssl, true, null, null, null, "smtp.qq.com", port, tls, "robot@example.com", "pw", "robot@example.com", new[] { "duty@example.com" }, ssl);
+        Assert.Throws<FlowRuntimeException>(() => s.SaveChannel(Mail(465, true, false), "管理员"));
+        Assert.Throws<FlowRuntimeException>(() => s.SaveChannel(Mail(465, true, true), "管理员"));
+        Assert.Throws<FlowRuntimeException>(() => s.SaveChannel(Mail(25, false, false), "管理员"));     // 登录公网服务器不加密
+        var ok = s.SaveChannel(Mail(465, false, true), "管理员");
+        Assert.True(ok.SmtpSsl);
+        Assert.False(ok.SmtpStartTls);
+        Assert.True(ok.HasSecret);
+        // 只换端口和加密方式（同一个服务器）：密码留着；改成不加密：密码不带过去
+        SaveNotifyChannelRequest Edit(int port, bool tls, bool ssl, string host) => new(ok.Id, "email", ok.Name, true, null, null, null, host, port, tls, "robot@example.com", null, "robot@example.com", new[] { "duty@example.com" }, ssl);
+        Assert.True(s.SaveChannel(Edit(587, true, false, "smtp.qq.com"), "管理员").HasSecret);
+        Assert.True(s.SaveChannel(Edit(465, false, true, "192.168.1.20"), "管理员").HasSecret is false);   // 换了服务器
+        s.SaveChannel(new(ok.Id, "email", ok.Name, true, null, null, null, "192.168.1.20", 465, false, "robot@example.com", "pw2", "robot@example.com", new[] { "duty@example.com" }, true), "管理员");
+        Assert.False(s.SaveChannel(Edit(25, false, false, "192.168.1.20"), "管理员").HasSecret);           // 局域网里改成不加密
+    }
+
     // 周三（2026-12-02）
     [Theory]
     [InlineData(new[] { 3 }, "08:00", "20:00", 12, true)]

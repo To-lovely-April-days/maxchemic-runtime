@@ -170,7 +170,7 @@ export function Notify() {
                     <div className="muted" style={css("font-size: 11.5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis")}>
                       {tt(k.name)}{" · "}
                       {c.kind === "email"
-                        ? <span className="mono">{`${c.smtpHost}:${c.smtpPort} → ${c.to.join(", ")}`}</span>
+                        ? <span className="mono">{`${c.smtpHost}:${c.smtpPort}${c.smtpSsl ? " SSL" : c.smtpStartTls ? "" : " 不加密"} → ${c.to.join(", ")}`}</span>
                         : c.hint ? <span className="mono">{c.hint}</span> : <span style={css("color: var(--amber)")}>{tt("没有地址")}</span>}
                     </div>
                   </div>
@@ -478,7 +478,14 @@ function EditChannel({ c, onClose, onDone }: { c: NotifyChannelDto | null; onClo
   const [mention, setMention] = useState(c?.mention ?? "");
   const [host, setHost] = useState(c?.smtpHost ?? "");
   const [port, setPort] = useState(String(c?.smtpPort ?? 587));
-  const [tls, setTls] = useState(c?.smtpStartTls ?? true);
+  // 加密：STARTTLS（587）、一连上就加密 SSL（465）、不加密（只给本机、局域网不用登录的）
+  const [enc, setEnc] = useState<"starttls" | "ssl" | "none">(c?.smtpSsl ? "ssl" : c ? (c.smtpStartTls ? "starttls" : "none") : "starttls");
+  const pickEnc = (v: "starttls" | "ssl" | "none") => {
+    setEnc(v);
+    // 端口还是默认的就跟着换
+    if (v === "ssl" && (port === "587" || port === "25")) setPort("465");
+    if (v === "starttls" && (port === "465" || port === "25")) setPort("587");
+  };
   const [user, setUser] = useState(c?.smtpUser ?? "");
   const [pw, setPw] = useState("");
   const [from, setFrom] = useState(c?.from ?? "");
@@ -498,7 +505,7 @@ function EditChannel({ c, onClose, onDone }: { c: NotifyChannelDto | null; onClo
         url: kind === "email" ? null : url.trim() || null,
         signSecret: kind === "dingtalk" || kind === "feishu" ? (clearSign ? "" : sign.trim() || null) : null,
         mention: kind === "wecom" || kind === "dingtalk" || kind === "feishu" ? mention.trim() || null : null,
-        smtpHost: kind === "email" ? host.trim() : null, smtpPort: kind === "email" ? Number(port) : null, smtpStartTls: tls,
+        smtpHost: kind === "email" ? host.trim() : null, smtpPort: kind === "email" ? Number(port) : null, smtpStartTls: kind === "email" && enc === "starttls", smtpSsl: kind === "email" && enc === "ssl",
         smtpUser: kind === "email" ? user.trim() || null : null, password: kind === "email" ? (clearPw ? "" : pw || null) : null,
         from: kind === "email" ? from.trim() : null, to: kind === "email" ? toList : null,
       });
@@ -554,12 +561,11 @@ function EditChannel({ c, onClose, onDone }: { c: NotifyChannelDto | null; onClo
               <div><Label text="邮件服务器" /><TextBox value={host} onChange={setHost} label="邮件服务器" mono placeholder="smtp.example.com" /></div>
               <div><Label text="端口" /><TextBox value={port} onChange={setPort} label="端口" mono placeholder="587" /></div>
             </div>
-            <label style={css("display: flex; align-items: center; gap: 6px; font-size: 12.5px; margin-top: 8px")}>
-              <input type="checkbox" checked={tls} onChange={(e) => setTls(e.target.checked)} style={css("accent-color: var(--text)")} />{tt("STARTTLS 加密（587 端口一般要开；465 端口还没做）")}
-            </label>
+            <Label text="加密" note={enc === "none" ? "只给本机、局域网里不用登录的服务器" : enc === "ssl" ? "一连上就加密，一般是 465 端口" : "连上以后再加密，一般是 587 端口"} />
+            <Seg width={360} value={enc} onPick={pickEnc} options={[{ id: "starttls", label: "STARTTLS · 587" }, { id: "ssl", label: "SSL · 465" }, { id: "none", label: "不加密" }]} />
             <div style={css("display: grid; grid-template-columns: 1fr 1fr; gap: 0 14px")}>
               <div><Label text="登录名" note="不用登录就空着" /><TextBox value={user} onChange={setUser} label="登录名" mono autoComplete="off" /></div>
-              <div><Label text="密码" note={sameKind && c?.hasSecret ? "现在有 · 空着不改（换了服务器或登录名要重新填）" : "有的邮箱叫「授权码」"} /><TextBox value={pw} onChange={(v) => { setPw(v); setClearPw(false); }} label="密码" type="password" autoComplete="new-password" placeholder={sameKind && c?.hasSecret ? "填了就换成新的" : ""} /></div>
+              <div><Label text="密码" note={sameKind && c?.hasSecret ? "现在有 · 空着不改（换了服务器、登录名，或者改成不加密，要重新填）" : "有的邮箱叫「授权码」"} /><TextBox value={pw} onChange={(v) => { setPw(v); setClearPw(false); }} label="密码" type="password" autoComplete="new-password" placeholder={sameKind && c?.hasSecret ? "填了就换成新的" : ""} /></div>
             </div>
             {sameKind && c?.hasSecret ? (
               <label style={css("display: flex; align-items: center; gap: 6px; font-size: 12px; margin-top: 6px; color: var(--muted)")}>

@@ -129,6 +129,7 @@ public sealed class NotificationService : BackgroundService
         public string? SmtpHost { get; set; }
         public int? SmtpPort { get; set; }
         public bool SmtpStartTls { get; set; }
+        public bool SmtpSsl { get; set; }
         public string? SmtpUser { get; set; }
         public string? Password { get; set; }     // 加密
         public string? From { get; set; }
@@ -179,7 +180,7 @@ public sealed class NotificationService : BackgroundService
 
     private static NotifyChannelDto ToDto(Ch c) => new(c.Id, c.Kind, c.Name, c.Enabled,
         c.Kind == "email" ? c.Password != null : c.Url != null, c.Kind == "email" ? null : c.UrlHint, c.Mention,
-        c.SignSecret != null, c.SmtpHost, c.SmtpPort, c.SmtpStartTls, c.SmtpUser, c.From, c.To, c.UpdatedBy, c.UpdatedAt);
+        c.SignSecret != null, c.SmtpHost, c.SmtpPort, c.SmtpStartTls, c.SmtpUser, c.From, c.To, c.UpdatedBy, c.UpdatedAt, c.SmtpSsl);
 
     public NotifyChannelDto SaveChannel(SaveNotifyChannelRequest r, string by)
     {
@@ -199,9 +200,10 @@ public sealed class NotificationService : BackgroundService
         {
             host = (r.SmtpHost ?? "").Trim();
             if (host.Length == 0 || host.Length > 200 || host.Contains(' ') || host.Contains('/')) throw FlowRuntimeException.BadRequest("填邮件服务器（比如 smtp.example.com）");
-            port = r.SmtpPort ?? 587;
+            port = r.SmtpPort ?? (r.SmtpSsl ? 465 : 587);
             if (port is < 1 or > 65535) throw FlowRuntimeException.BadRequest("端口是 1–65535");
-            if (port == 465) throw FlowRuntimeException.BadRequest("465 端口（一连上就加密）还没做：用 587 并打开 STARTTLS");
+            if (r.SmtpSsl && r.SmtpStartTls) throw FlowRuntimeException.BadRequest("加密选一种：STARTTLS 或者一连上就加密（SSL）");
+            if (port == 465 && !r.SmtpSsl) throw FlowRuntimeException.BadRequest("465 端口一般是一连上就加密：加密选「SSL」");
             from = (r.From ?? "").Trim();
             if (!IsMail(from)) throw FlowRuntimeException.BadRequest("发件人不像邮箱地址");
             to = (r.To ?? Array.Empty<string>()).Select(x => x.Trim()).Where(x => x.Length > 0).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
@@ -209,7 +211,7 @@ public sealed class NotificationService : BackgroundService
             if (to.Count > 20) throw FlowRuntimeException.BadRequest("收件人最多 20 个");
             if (to.FirstOrDefault(x => !IsMail(x)) is { } bad) throw FlowRuntimeException.BadRequest($"「{Cut(bad, 40)}」不像邮箱地址");
             user = string.IsNullOrWhiteSpace(r.SmtpUser) ? null : r.SmtpUser.Trim();
-            if (!r.SmtpStartTls && user != null && !IsLocalHost(host)) throw FlowRuntimeException.BadRequest("要登录的公网邮件服务器得打开 STARTTLS（密码不能明文走公网）");
+            if (!r.SmtpStartTls && !r.SmtpSsl && user != null && !IsLocalHost(host)) throw FlowRuntimeException.BadRequest("要登录的公网邮件服务器得加密（STARTTLS 或 SSL，密码不能明文走公网）");
         }
 
         lock (_gate)
@@ -227,13 +229,15 @@ public sealed class NotificationService : BackgroundService
                 Name = name,
                 Enabled = r.Enabled,
                 Mention = r.Kind is "wecom" or "dingtalk" or "feishu" ? mention : null,
-                SmtpHost = host, SmtpPort = port, SmtpStartTls = r.Kind == "email" && r.SmtpStartTls, SmtpUser = user, From = from, To = to,
+                SmtpHost = host, SmtpPort = port, SmtpStartTls = r.Kind == "email" && r.SmtpStartTls, SmtpSsl = r.Kind == "email" && r.SmtpSsl, SmtpUser = user, From = from, To = to,
                 UpdatedBy = by, UpdatedAt = _time.GetLocalNow(),
             };
             if (r.Kind == "email")
             {
-                // 换了服务器、端口、登录名又没填新密码：原来的密码不带过去（免得发给别的服务器）
-                var sameServer = same && string.Equals(old!.SmtpHost, host, StringComparison.OrdinalIgnoreCase) && old.SmtpPort == port && old.SmtpUser == user;
+                // 换了服务器、登录名，或者从加密改成不加密，又没填新密码：原来的密码不带过去（免得发给别的服务器、明文发出去）。
+                // 只换端口（比如 587 换 465）还是同一个服务器，密码留着
+                var weaker = (old?.SmtpStartTls == true || old?.SmtpSsl == true) && !c.SmtpStartTls && !c.SmtpSsl;
+                var sameServer = same && string.Equals(old!.SmtpHost, host, StringComparison.OrdinalIgnoreCase) && old.SmtpUser == user && !weaker;
                 c.Password = r.Password == null ? (sameServer ? old!.Password : null) : r.Password.Length == 0 ? null : _secrets.Protect(r.Password);
                 if (user == null) c.Password = null;
             }
@@ -732,7 +736,7 @@ public sealed class NotificationService : BackgroundService
 
     private ChannelSend Unpack(Ch c) => new(c.Kind, c.Name,
         c.Url == null ? null : _secrets.Unprotect(c.Url), c.SignSecret == null ? null : _secrets.Unprotect(c.SignSecret), c.Mention,
-        c.SmtpHost, c.SmtpPort, c.SmtpStartTls, c.SmtpUser, c.Password == null ? null : _secrets.Unprotect(c.Password), c.From, c.To);
+        c.SmtpHost, c.SmtpPort, c.SmtpStartTls, c.SmtpUser, c.Password == null ? null : _secrets.Unprotect(c.Password), c.From, c.To, c.SmtpSsl);
 
     /// <summary>夜里过去了：攒着的按地方各发一条汇总。后台每 TickSeconds 看一次；测试里直接调。</summary>
     public void Tick()

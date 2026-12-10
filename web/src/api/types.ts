@@ -404,11 +404,14 @@ export type NotifyKind = "wecom" | "dingtalk" | "feishu" | "webhook" | "email";
 export type NotifyChannelDto = {
   id: string; kind: NotifyKind; name: string; enabled: boolean; hasSecret: boolean; hint: string | null; mention: string | null; hasSign: boolean;
   smtpHost: string | null; smtpPort: number | null; smtpStartTls: boolean; smtpUser: string | null; from: string | null; to: string[];
+  /** 邮件：465 那种一连上就加密 */
+  smtpSsl?: boolean;
   updatedBy: string | null; updatedAt: string | null;
 };
 export type SaveNotifyChannel = {
   id: string | null; kind: NotifyKind; name: string; enabled: boolean; url: string | null; signSecret: string | null; mention: string | null;
   smtpHost: string | null; smtpPort: number | null; smtpStartTls: boolean; smtpUser: string | null; password: string | null; from: string | null; to: string[] | null;
+  smtpSsl?: boolean;
 };
 export type NotifyRuleDto = { event: string; channelIds: string[]; toPeople?: boolean; toDuty?: boolean };
 /** 值班表的一班：days 0 = 周日 … 6 = 周六；start 比 end 晚就是跨半夜；一样是全天。 */

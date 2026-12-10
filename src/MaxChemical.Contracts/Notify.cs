@@ -26,7 +26,9 @@ public sealed record NotifyChannelDto(
     string? From,
     IReadOnlyList<string> To,
     string? UpdatedBy,
-    DateTimeOffset? UpdatedAt);
+    DateTimeOffset? UpdatedAt,
+    // 邮件：465 那种一连上就加密（SSL）；和 STARTTLS 二选一
+    bool SmtpSsl = false);
 
 /// <summary>
 /// 加 / 改一个。Url：机器人或 webhook 的地址（含密钥）；SignSecret：钉钉 / 飞书「加签」的密钥；Password：SMTP 密码。
@@ -46,7 +48,9 @@ public sealed record SaveNotifyChannelRequest(
     string? SmtpUser,
     string? Password,
     string? From,
-    IReadOnlyList<string>? To);
+    IReadOnlyList<string>? To,
+    // 邮件：一连上就加密（SSL，一般是 465 端口）；和 SmtpStartTls 二选一
+    bool SmtpSsl = false);
 
 /// <summary>
 /// 一种事发到哪几个地方。Event：alarm.critical 严重报警（含联锁触发）/ alarm.warning 警告 / interaction 等人确认 /

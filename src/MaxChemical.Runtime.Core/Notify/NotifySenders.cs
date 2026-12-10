@@ -12,7 +12,7 @@ public sealed record NotifyMessage(string Event, string Title, IReadOnlyList<str
 
 /// <summary>发的时候用的设置（密钥已经解开）。</summary>
 public sealed record ChannelSend(string Kind, string Name, string? Url, string? SignSecret, string? Mention,
-    string? SmtpHost, int? SmtpPort, bool SmtpStartTls, string? SmtpUser, string? Password, string? From, IReadOnlyList<string> To);
+    string? SmtpHost, int? SmtpPort, bool SmtpStartTls, string? SmtpUser, string? Password, string? From, IReadOnlyList<string> To, bool SmtpSsl = false);
 
 public sealed class NotifySendException : Exception
 {
@@ -27,7 +27,7 @@ public interface INotifySender
 }
 
 /// <summary>
-/// 几种发法：企业微信 / 钉钉 / 飞书群机器人（各家的 JSON 不一样，钉钉、飞书可以「加签」）、通用 webhook（JSON）、邮件（SMTP，STARTTLS）。
+/// 几种发法：企业微信 / 钉钉 / 飞书群机器人（各家的 JSON 不一样，钉钉、飞书可以「加签」）、通用 webhook（JSON）、邮件（SMTP，STARTTLS 或 465 的 SSL）。
 /// 机器人回 200 但 errcode / code 不是 0 也算没发出去（比如关键词不对、加签不对）。
 /// </summary>
 public sealed class NotifySender : INotifySender
@@ -157,6 +157,12 @@ public sealed class NotifySender : INotifySender
     {
         if (string.IsNullOrWhiteSpace(ch.SmtpHost) || ch.To.Count == 0 || string.IsNullOrWhiteSpace(ch.From))
             throw new NotifySendException("邮件设置不全（服务器、发件人、收件人）", retry: false);
+        if (ch.SmtpSsl)
+        {
+            // 465：一连上就加密（自带的 SmtpClient 不会）
+            await SslSmtp.SendAsync(ch.SmtpHost, ch.SmtpPort ?? 465, ch.SmtpUser, ch.Password, ch.From, ch.To, $"【{msg.Station}】{msg.Title}", Text(msg), msg.At, ct).ConfigureAwait(false);
+            return;
+        }
         using var client = new SmtpClient(ch.SmtpHost, ch.SmtpPort ?? 587) { EnableSsl = ch.SmtpStartTls, DeliveryMethod = SmtpDeliveryMethod.Network, Timeout = 30000 };
         if (!string.IsNullOrEmpty(ch.SmtpUser)) client.Credentials = new System.Net.NetworkCredential(ch.SmtpUser, ch.Password ?? "");
         using var mail = new MailMessage { From = new MailAddress(ch.From), Subject = $"【{msg.Station}】{msg.Title}", Body = Text(msg), BodyEncoding = Encoding.UTF8, SubjectEncoding = Encoding.UTF8 };
