@@ -135,24 +135,24 @@ export function Interlocks() {
       {err ? <div className="check err" style={css("flex: none; align-items: center")}><span className="ms" aria-hidden="true">{"error"}</span><span>{tt("联锁读不到：") + err}</span></div> : null}
       <div className="row" style={css("flex: 1 1 auto; min-height: 0; align-items: stretch")}>
         <div style={css("flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 16px; min-height: 0")}>
-          <div style={css("display: flex; gap: 16px; flex: none; height: 280px")}>
-            <section className="card" style={css("flex: 1; min-width: 0; display: flex; flex-direction: column; padding: 0; overflow: hidden")}>
-              <div style={css("flex: 1; min-height: 0; display: flex; pointer-events: none")}>
+          <section className="card" style={css("flex: none; display: flex; gap: 18px; align-items: stretch")}>
+            <div style={css("position: relative; width: 640px; height: 300px; flex: none; overflow: hidden; border-radius: 12px; background: #fff; box-shadow: inset 0 0 0 1px var(--line-soft)")}>
+              <div style={css("position: absolute; inset: 0; display: flex; pointer-events: none")}>
                 {canvas ? (
-                  <Stage canvas={canvas} fitKey={0} zoom={1} setZoom={() => {}} sel={null} onSelect={() => {}} onDrag={() => {}} onDragEnd={() => {}}
-                    onDropDevice={() => {}} onDropPipe={() => {}} onRename={() => null} onOpenPanel={() => {}} liveOn={false} handle={stage} overlay={null} readOnly minFit={0.2}
-                    badges={(id) => {
-                      const ns = rules.filter((r) => r.cause.deviceId === id || r.safeDevices.includes(id)).map((r) => r.number);
-                      return ns.length ? ns.map((n) => (
-                        <span key={n} style={{ ...css("min-width: 18px; height: 18px; padding: 0 4px; border-radius: 5px; color: #fff; font-size: 11px; font-weight: 700; display: inline-flex; align-items: center; justify-content: center; font-family: var(--mono)"), background: tripped.includes(n) ? "#C42626" : states.get(n)?.bypass ? "#BA7517" : "#16181D" }}>{n}</span>
-                      )) : null;
-                    }} />
-                ) : <div style={css("margin: auto; color: var(--faint); font-size: 12.5px")}>{tt("没有部署着的项目，画不出工艺画布")}</div>}
+                    <Stage canvas={canvas} fitKey={0} zoom={1} setZoom={() => {}} sel={null} onSelect={() => {}} onDrag={() => {}} onDragEnd={() => {}}
+                      onDropDevice={() => {}} onDropPipe={() => {}} onRename={() => null} onOpenPanel={() => {}} liveOn handle={stage} overlay={null} readOnly minFit={0.5} dim={0.55} background="#fff"
+                      badges={(id) => {
+                        const ns = rules.filter((r) => r.cause.deviceId === id || r.safeDevices.includes(id)).map((r) => r.number);
+                        return ns.length ? ns.map((n) => (
+                          <span key={n} style={{ ...css("min-width: 18px; height: 18px; padding: 0 4px; border-radius: 5px; color: #fff; font-size: 11px; font-weight: 700; display: inline-flex; align-items: center; justify-content: center; font-family: var(--mono)"), background: tripped.includes(n) ? "#C42626" : states.get(n)?.bypass ? "#BA7517" : "#16181D" }}>{n}</span>
+                        )) : null;
+                      }} />
+                  ) : <div style={css("margin: auto; color: var(--faint); font-size: 12.5px")}>{tt("没有部署着的项目，画不出工艺画布")}</div>}
               </div>
-              <div style={css("font-size: 11.5px; color: var(--muted); padding: 6px 14px 8px")}>{tt("设备上的数字是它参与的联锁 · 红色是已触发 · 琥珀色是旁路中")}</div>
-            </section>
-            <section className="card" style={css("width: 300px; flex: none; font-size: 12.5px")}>
-              <h3 style={css("margin: 0 0 6px")}>{tt("现在")}</h3>
+              <div style={css("position: absolute; left: 10px; bottom: 8px; font-size: 11px; color: var(--muted); z-index: 4; background: rgba(255,255,255,.9); padding: 2px 6px; border-radius: 6px")}>{tt("设备上的数字是它参与的联锁 · 红色是已触发 · 琥珀色是旁路中")}</div>
+            </div>
+            <div style={css("flex: 1; min-width: 0; display: flex; flex-direction: column; font-size: 12.5px")}>
+              <div style={css("font-size: 13px; font-weight: 600; margin-bottom: 4px")}>{tt("现在")}</div>
               {[
                 ["联锁", `${rules.length} 条${rules.some((r) => !r.enabled) ? `（${rules.filter((r) => !r.enabled).length} 条停用）` : ""}`, null],
                 ["已触发", tripped.length ? `${tripped.length} 条 · ${tripped.map((n) => n + " 号").join("、")}` : "没有", tripped.length ? "#C42626" : null],
@@ -167,8 +167,8 @@ export function Interlocks() {
                   <span style={{ ...css("text-align: right; font-weight: 500"), color: (c as string | null) ?? "var(--text)" }}>{tt(v as string)}</span>
                 </div>
               ))}
-            </section>
-          </div>
+            </div>
+          </section>
           <section className="card" style={css("flex: 1; min-height: 0; display: flex; flex-direction: column")}>
             <div style={css("display: flex; align-items: baseline; gap: 10px; margin-bottom: 8px")}>
               <h3 style={css("margin: 0")}>{tt("因果表")}</h3>
