@@ -12,6 +12,7 @@ import { css } from "../design/css";
 import { t as tt } from "../i18n";
 import { activeOf, indexFlow, isActive, runLook, stepLook, type StepCtx } from "./run/model";
 import { StepStrip } from "./run/StepStrip";
+import { LaneLegend, RunLanes } from "./run/RunLanes";
 import { Curves } from "./run/Curves";
 import { SidePanel } from "./run/SidePanel";
 import { StopRunDialog } from "./run/StopDialog";
@@ -131,6 +132,9 @@ export function FlowRun() {
   const [busy, setBusy] = useState(false);
   const [actErr, setActErr] = useState<string | null>(null);
   const [confirmStop, setConfirmStop] = useState(false);
+  // 步骤怎么看：步骤条（横着一排）还是泳道（一台设备一列，照 Lane-steps 那一页）。记在这台电脑上
+  const [stepView, setStepView] = useState<"strip" | "lanes">(() => { try { return localStorage.getItem("mc.run.steps") === "lanes" ? "lanes" : "strip"; } catch { return "strip"; } });
+  const pickStepView = (v: "strip" | "lanes") => { setStepView(v); try { localStorage.setItem("mc.run.steps", v); } catch { /* 存不了就算了 */ } };
   const [askPause, setAskPause] = useState(false);
   const act = async (f: () => Promise<unknown>) => {
     setBusy(true);
@@ -419,13 +423,13 @@ export function FlowRun() {
               <h3 style={css("margin: 0")}>{tt("步骤")}</h3>
               <span className="muted" style={css("font-size: 12px")}>{tt(stepLine)}</span>
               <span style={css("flex: 1")}></span>
-              <span className="muted" style={css("font-size: 11.5px; margin-right: 6px")}>{tt("设计时定好的，跑起来不能改")}</span>
+              {stepView === "lanes" ? <LaneLegend /> : <span className="muted" style={css("font-size: 11.5px; margin-right: 6px")}>{tt("设计时定好的，跑起来不能改")}</span>}
               <div className="seg" style={css("font-size: 12px")}>
-                <button type="button" className="on" style={css("background: var(--text); color: #fff; box-shadow: none")}>{tt("步骤条")}</button>
-                <button type="button" disabled title={tt("还没做")} style={css("opacity: .5; cursor: default")}>{tt("泳道")}</button>
+                <button type="button" className={stepView === "strip" ? "on" : ""} onClick={() => pickStepView("strip")}>{tt("步骤条")}</button>
+                <button type="button" className={stepView === "lanes" ? "on" : ""} onClick={() => pickStepView("lanes")}>{tt("泳道")}</button>
               </div>
             </div>
-            <StepStrip flow={flow} ctx={ctx} now={now} pausedAt={pausedAt} />
+            {stepView === "lanes" ? <RunLanes flow={flow} ctx={ctx} now={now} pausedAt={pausedAt} /> : <StepStrip flow={flow} ctx={ctx} now={now} pausedAt={pausedAt} />}
           </section>
           <Curves flow={flow} ctx={ctx} now={now} />
         </div>
