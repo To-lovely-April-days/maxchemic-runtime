@@ -29,6 +29,23 @@ public static class DoeEndpoints
         api.MapGet("/{id}/write-back", (string id, string source, int? trial, DoeService s) => Guard(() => s.WriteBackPreview(id, source, trial)));
         api.MapGet("/{id}/surface", (string id, string x, string y, DoeService s) => Guard(() => s.Surface(id, x, y)));
 
+        // 报告内容（界面排版、浏览器打印成 PDF）：登录了就能导，带校验码、记审计
+        api.MapPost("/{id}/report", (string id, HttpContext http, DoeService s, TimeProvider time, MaxChemical.Runtime.Core.Settings.SystemSettingsStore settings) => Guard(() =>
+        {
+            var d = s.Get(id);
+            DoeSummaryReportDto? sum = null;
+            string? why = null;
+            try { sum = s.Summary(id); }
+            catch (FlowRuntimeException ex) { why = ex.Message; }
+            var r = new DoeReportDto(d, sum, why, Who(http), time.GetLocalNow(), settings.StationName, "");
+            var json = System.Text.Json.JsonSerializer.Serialize(r, new System.Text.Json.JsonSerializerOptions(System.Text.Json.JsonSerializerDefaults.Web));
+            var hex = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(json)))[..12];
+            r = r with { Fingerprint = $"{hex[..4]}-{hex[4..8]}-{hex[8..12]}" };
+            http.Target($"DOE「{d.Name}」");
+            http.Change($"PDF · {d.Trials.Count} 次 · 校验码 {r.Fingerprint}");
+            return r;
+        }));
+
         api.MapPost("", (SaveDoeRequest body, HttpContext http, DoeService s) => Guard(() =>
         {
             Need(http, Permissions.DoeEdit);

@@ -1,9 +1,10 @@
 import { useCallback, useEffect, useState, useRef } from "react";
 import { api } from "../../api/rest";
 import { useLive } from "../../api/live";
-import type { DoeDto, DoeSuggestionDto, DoeSummaryReportDto, DoeSurfaceDto, DoeTrialDto } from "../../api/types";
+import type { DoeDto, DoeReportDto, DoeSuggestionDto, DoeSummaryReportDto, DoeSurfaceDto, DoeTrialDto } from "../../api/types";
 import { duration, whenAt } from "../../app/format";
 import { useControl } from "../../app/control";
+import { PrintPortal } from "../../app/print";
 import { P } from "../../app/permissions";
 import { goData, goDoe, goFlow } from "../../app/router";
 import { saveBlob } from "../history/model";
@@ -11,6 +12,7 @@ import { css } from "../../design/css";
 import { t as tt } from "../../i18n";
 import { AddTrialDialog, EditDialog, FillDialog, StopDialog } from "./Dialogs";
 import { NarrowDialog, WriteBackDialog } from "./Finish";
+import { DoePrintReport } from "./Report";
 import { FillManyDialog } from "./FillMany";
 import { DoeSummaryView, usedTime } from "./Summary";
 import { bestOf, fmt, madeOf, ResultChart, SOURCE_NAMES, statusLook, SurfaceMap, TRIAL_LOOK, stopAtText, EngineLine } from "./ui";
@@ -55,6 +57,7 @@ export function DoeDetail({ id }: { id: string }) {
   const [notice, setNotice] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [actErr, setActErr] = useState<string | null>(null);
+  const [printing, setPrinting] = useState<DoeReportDto | null>(null);
 
   const load = useCallback(() => {
     api.doe(id).then((x) => { setD(x); setErr(null); }, (e: Error) => setErr(e.message));
@@ -121,6 +124,11 @@ export function DoeDetail({ id }: { id: string }) {
     saveBlob(new Blob(["﻿" + [head.map(q).join(","), ...lines].join("\n")], { type: "text/csv;charset=utf-8" }), `${d.name}.csv`);
   };
 
+  const exportPdf = () => {
+    setActErr(null);
+    api.doeReport(id).then(setPrinting, (e: Error) => setActErr(e.message));
+  };
+
   const cols = `40px 60px repeat(${d.variables.length}, minmax(64px, 1fr)) 120px minmax(150px, 1.4fr)`;
 
   return (
@@ -159,7 +167,7 @@ export function DoeDetail({ id }: { id: string }) {
         <span style={css("width: 1px; height: 28px; background: var(--line)")}></span>
         {ended ? (
           <>
-            <button type="button" className="btn line" onClick={exportCsv}><span className="ms" aria-hidden="true" style={css("font-size: 17px;")}>{"description"}</span>{tt("导出")}</button>
+            <button type="button" className="btn line" disabled={!!printing} title={tt("排成 A4，交给浏览器打印成 PDF")} onClick={exportPdf}><span className="ms" aria-hidden="true" style={css("font-size: 17px;")}>{"description"}</span>{tt("导出报告")}</button>
             {showAll ? <button type="button" className="btn line" onClick={() => setShowAll(false)}><span className="ms" aria-hidden="true" style={css("font-size: 17px;")}>{"insights"}</span>{tt("看总结")}</button> : null}
             <button type="button" className="btn line" disabled={busy || !!whyEdit} title={whyEdit ? tt(whyEdit) : undefined} onClick={() => openWith("narrow")}>
               <span className="ms" aria-hidden="true" style={css("font-size: 17px;")}>{"zoom_in"}</span>{tt("缩小范围再做一轮")}
@@ -221,8 +229,11 @@ export function DoeDetail({ id }: { id: string }) {
               title={whyFill ? tt(whyFill) : tt("HPLC 导出的表里有好几个样品：一次填好几次")} onClick={() => setDlg("fillMany")}>
               <span className="ms" aria-hidden="true" style={css("font-size: 15px;")}>{"upload_file"}</span>{tt("拖结果文件")}
             </button>
-            <button type="button" className="link" style={css("color: var(--text); font-size: 12.5px; margin-left: 12px")} onClick={exportCsv}>
-              <span className="ms" aria-hidden="true" style={css("font-size: 15px;")}>{"download"}</span>{tt("导出")}
+            <button type="button" className="link" style={css("color: var(--text); font-size: 12.5px; margin-left: 12px")} onClick={exportCsv} title={tt("每一次一行的表格（CSV）")}>
+              <span className="ms" aria-hidden="true" style={css("font-size: 15px;")}>{"download"}</span>{tt("导出表格")}
+            </button>
+            <button type="button" className="link" style={css("color: var(--text); font-size: 12.5px; margin-left: 12px")} disabled={!!printing} onClick={exportPdf} title={tt("排成 A4，交给浏览器打印成 PDF")}>
+              <span className="ms" aria-hidden="true" style={css("font-size: 15px;")}>{"description"}</span>{tt("导出报告")}
             </button>
           </div>
           <div style={{ ...css("display: grid; gap: 10px; padding: 0 10px 8px; font-size: 12px; color: var(--muted); border-bottom: 1px solid var(--line)"), gridTemplateColumns: cols }}>
@@ -375,6 +386,7 @@ export function DoeDetail({ id }: { id: string }) {
       {dlg === "stop" ? <StopDialog d={d} onClose={() => setDlg(null)} onDone={(x) => { setDlg(null); setD(x); }} /> : null}
       {dlg === "fillMany" ? <FillManyDialog d={d} onClose={() => setDlg(null)} onDone={(x) => { setDlg(null); setD(x); load(); }} /> : null}
       {dlg === "add" ? <AddTrialDialog d={d} start={next?.params ?? null} onClose={() => setDlg(null)} onDone={(x) => { setDlg(null); setD(x); load(); }} /> : null}
+      {printing ? <PrintPortal onDone={() => { setNotice(tt(`报告已经交给打印 · 校验码 ${printing.fingerprint}`)); setPrinting(null); }}><DoePrintReport r={printing} /></PrintPortal> : null}
       {dlg && typeof dlg === "object" ? (
         <FillDialog d={d} t={d.trials.find((t) => t.no === dlg.fill)!} best={best} onClose={() => setDlg(null)} onDone={(x) => { setDlg(null); setD(x); load(); }}
           onCurve={(runId) => goData({ run: runId })} />

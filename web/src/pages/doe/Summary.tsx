@@ -166,7 +166,7 @@ function Row3({ label, value, unit, orig }: { label: string; value: string; unit
   );
 }
 
-function Curve({ c, v, best, orig }: { c: DoeCurveDto; v: DoeVariableDto; best: number | null; orig: number | null }) {
+export function Curve({ c, v, best, orig }: { c: DoeCurveDto; v: DoeVariableDto; best: number | null; orig: number | null }) {
   const W = 260, H = 130, L = 30, R = 6, T = 18, B = 20;
   const lo = Math.min(...c.mean.map((m, i) => m - 1.96 * c.std[i])), hi = Math.max(...c.mean.map((m, i) => m + 1.96 * c.std[i]));
   const x0 = c.xs[0], x1 = c.xs[c.xs.length - 1];
@@ -181,7 +181,7 @@ function Curve({ c, v, best, orig }: { c: DoeCurveDto; v: DoeVariableDto; best: 
         <span style={css("flex: 1")}></span>
         {best != null ? <span className="muted">{tt(`最好 ${vfmt(v, best)}`)}</span> : null}
       </div>
-      <svg width="100%" viewBox={`0 0 ${W} ${H}`} role="img" aria-label={tt(`只动${v.label}`)} style={css("display: block")}>
+      <svg width="100%" viewBox={`0 0 ${W} ${H}`} role="img" aria-label={tt(`只动${v.label}`)} style={css("display: block; overflow: visible")}>
         <polygon points={band} fill="#EEF0F3" />
         <path d={line} fill="none" stroke="#16181D" strokeWidth="1.5" />
         {[lo, (lo + hi) / 2, hi].map((y, i) => <text key={i} x={L - 4} y={py(y) + 3} fontSize="9" textAnchor="end" fill="#8A909A">{fmt(y, 0)}</text>)}
@@ -193,7 +193,7 @@ function Curve({ c, v, best, orig }: { c: DoeCurveDto; v: DoeVariableDto; best: 
   );
 }
 
-function Loo({ s }: { s: DoeSummaryReportDto }) {
+export function Loo({ s }: { s: DoeSummaryReportDto }) {
   const W = 320, H = 200, L = 34, R = 8, T = 8, B = 24;
   const all = s.loo.flatMap((p) => [p.actual, p.predicted]);
   let lo = Math.min(...all), hi = Math.max(...all);

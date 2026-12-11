@@ -600,3 +600,4 @@ export type KinReportDto = {
   title: string; note: string | null; datasets: KinDatasetDto[]; fit: KinFitDto | null; safety: KinSafetyDto | null; fitStale: boolean;
   generatedBy: string; generatedAt: string; station: string; fingerprint: string;
 };
+export type DoeReportDto = { doe: DoeDto; summary: DoeSummaryReportDto | null; summaryWhy: string | null; generatedBy: string; generatedAt: string; station: string; fingerprint: string };

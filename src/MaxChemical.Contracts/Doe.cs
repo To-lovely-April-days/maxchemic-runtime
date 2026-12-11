@@ -274,3 +274,9 @@ public sealed record FillManyItem(int No, double? Result, Dictionary<string, dou
 
 /// <summary>一次填好几次：Submit=true 都提交（模型重算），false 先存着。</summary>
 public sealed record FillManyRequest(IReadOnlyList<FillManyItem> Items, bool Submit);
+
+/// <summary>
+/// DOE 报告（界面排版、浏览器打印成 PDF，和实验报告一样）：这个 DOE 的设置、每一次、总结（还没有能算总结的数据时 Summary 为空）。
+/// Fingerprint 是内容的校验码，导出这件事连同校验码记在审计里。
+/// </summary>
+public sealed record DoeReportDto(DoeDto Doe, DoeSummaryReportDto? Summary, string? SummaryWhy, string GeneratedBy, DateTimeOffset GeneratedAt, string Station, string Fingerprint);

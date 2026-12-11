@@ -375,6 +375,7 @@ public static class ApiGate
                 if (parts.Length == 3 && parts[2] == "fill-many") return R(Permissions.DoeFill, WriteKind.None, "一次填好几次 DOE 结果");
                 if (parts.Length == 5 && parts[2] == "trials" && parts[4] == "read-file") return R(Permissions.DoeFill, WriteKind.None, "读 DOE 结果文件", audit: false);
                 if (parts.Length == 3 && parts[2] == "write-back") return R(Permissions.FlowSubmit, WriteKind.Edit, "DOE 写回流程并提交审核");
+                if (parts.Length == 3 && parts[2] == "report") return R(Permissions.View, WriteKind.None, "导出 DOE 报告");
                 if (parts.Length == 3)
                     switch (parts[2])
                     {

@@ -10,7 +10,7 @@ import type {
   MaterialsDto, MaterialDto, MaterialLogDto, RefillMaterialRequest, RunQueueDto,
   AssistantModelDto, AssistantSettingsDto, AssistantStatusDto, AssistantReplyDto, AssistantTestResultDto,
   DoeDto, DoeEngineStatusDto, DoeSummaryDto, DoeCandidatesDto, DoeSuggestionDto, DoeSurfaceDto, EditDoeRequest, DoePreviewDto, DoeVariableDto, DoeSummaryReportDto, WriteBackPreviewDto, SamplesDto, SampleScanDto, SampleMoveDto, SampleDto, SampleLocationDto, RegisterSampleRequest,
-  KineticsDto, KinSeriesDto, KinPreviewDto, KinImportRequest, KinDatasetDto, KinFitDto, KinModel, KinSafetyInputDto, KinSafetyDto, KinReportDto, InterlockTestRunDto } from "./types";
+  KineticsDto, KinSeriesDto, KinPreviewDto, KinImportRequest, KinDatasetDto, KinFitDto, KinModel, KinSafetyInputDto, KinSafetyDto, KinReportDto, InterlockTestRunDto, DoeReportDto } from "./types";
 
 /**
  * Runtime 返回的错误：message 是给人看的一句话（Runtime 里已经写成人话），code 给界面分辨要做什么：
@@ -301,6 +301,7 @@ export const api = {
   doeNextRound: (id: string, name: string | null, variables: DoeVariableDto[] | null, more: { fixed?: Record<string, number>; initialCount?: number; maxTrials?: number; narrow?: boolean } = {}) =>
     call<DoeDto>("POST", `/doe/${encodeURIComponent(id)}/next-round`, { name, variables, ...more }),
   doeSummary: (id: string) => call<DoeSummaryReportDto>("GET", `/doe/${encodeURIComponent(id)}/summary`),
+  doeReport: (id: string) => call<DoeReportDto>("POST", `/doe/${encodeURIComponent(id)}/report`),
   doeConfirm: (id: string, params: Record<string, number>, count: number) => call<DoeDto>("POST", `/doe/${encodeURIComponent(id)}/confirm`, { params, count }),
   doeWriteBackPreview: (id: string, source: "trial" | "model", trial: number | null) =>
     call<WriteBackPreviewDto>("GET", `/doe/${encodeURIComponent(id)}/write-back?source=${source}${trial != null ? `&trial=${trial}` : ""}`),

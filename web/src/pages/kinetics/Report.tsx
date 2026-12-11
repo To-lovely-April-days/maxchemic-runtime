@@ -1,5 +1,5 @@
-import { useEffect, useState, type ReactNode } from "react";
-import { createPortal } from "react-dom";
+import { useState, type ReactNode } from "react";
+import { PrintPortal } from "../../app/print";
 import { api } from "../../api/rest";
 import type { KinReportDto } from "../../api/types";
 import { Body, ErrLine, Foot, Head, Label, Modal, stamp, TextArea, TextBox } from "../../app/dialog";
@@ -41,41 +41,9 @@ export function ReportDialog({ onClose }: { onClose: () => void }) {
           <span className="ms" aria-hidden="true" style={css("font-size: 18px;")}>{"picture_as_pdf"}</span>{tt(busy ? "正在准备…" : "导出")}
         </button>
       </Foot>
-      {printing ? <PrintPortal r={printing} onDone={() => { setDone(tt(`已经交给打印 · 校验码 ${printing.fingerprint}`)); setPrinting(null); }} /> : null}
+      {printing ? <PrintPortal onDone={() => { setDone(tt(`已经交给打印 · 校验码 ${printing.fingerprint}`)); setPrinting(null); }}><PrintReport r={printing} /></PrintPortal> : null}
     </Modal>
   );
-}
-
-const PRINT_CSS = `
-#mc-print { display: none; }
-@media print {
-  body.mc-printing > *:not(#mc-print) { display: none !important; }
-  body.mc-printing #mc-print { display: block; }
-  @page { size: A4; margin: 14mm 14mm 16mm; }
-}
-`;
-
-function PrintPortal({ r, onDone }: { r: KinReportDto; onDone: () => void }) {
-  const [host] = useState(() => { const el = document.createElement("div"); el.id = "mc-print"; return el; });
-  useEffect(() => {
-    const style = document.createElement("style");
-    style.textContent = PRINT_CSS;
-    document.head.appendChild(style);
-    document.body.appendChild(host);
-    document.body.classList.add("mc-printing");
-    const after = () => { document.body.classList.remove("mc-printing"); onDone(); };
-    window.addEventListener("afterprint", after, { once: true });
-    const t = setTimeout(() => window.print(), 600);   // 等曲线量好宽度、画好
-    return () => {
-      clearTimeout(t);
-      window.removeEventListener("afterprint", after);
-      document.body.classList.remove("mc-printing");
-      host.remove();
-      style.remove();
-    };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
-  return createPortal(<PrintReport r={r} />, host);
 }
 
 const BASELINE: Record<string, string> = { end: "末段水平线", linear: "两端连直线", none: "不扣" };
