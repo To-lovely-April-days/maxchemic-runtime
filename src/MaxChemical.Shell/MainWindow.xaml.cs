@@ -329,7 +329,9 @@ public partial class MainWindow : Window
     /// <summary>Windows 10：把窗口裁成圆角矩形（on = false 时取消）。Windows 11 由系统画圆角，这里什么都不做。</summary>
     private void ClipCorners(IntPtr hwnd, bool on)
     {
-        if (_systemRounds || hwnd == IntPtr.Zero) return;
+        // 三条边交还给系统以后，窗口的矩形里包着系统那圈看不见的边，按它裁圆角会裁在看不见的地方：Windows 10 上先不裁（直角）
+        if (_systemRounds || hwnd == IntPtr.Zero || true) return;
+#pragma warning disable CS0162
         try
         {
             if (!on) { SetWindowRgn(hwnd, IntPtr.Zero, true); return; }
@@ -341,6 +343,7 @@ public partial class MainWindow : Window
             if (SetWindowRgn(hwnd, rgn, true) == 0) DeleteObject(rgn);
         }
         catch (Exception ex) when (ex is System.ComponentModel.Win32Exception or EntryPointNotFoundException or DllNotFoundException) { }
+#pragma warning restore CS0162
     }
 
     [System.Runtime.InteropServices.StructLayout(System.Runtime.InteropServices.LayoutKind.Sequential)]
@@ -358,12 +361,13 @@ public partial class MainWindow : Window
         if (_paddedForMax == max && _paddedTitle == titleShown) return;
         _paddedForMax = max;
         _paddedTitle = titleShown;
-        // 最大化时窗口会比屏幕大出一圈边框：用内边距收回来，不然顶栏和右边的按钮被切掉一点。
-        // 没最大化、界面出来以后：四周留 5 像素给系统拉大小（WebView2 是一块单独的窗口，贴到边上的话边就拉不动了）。
+        // 左、右、下三条边是系统管的（WindowChrome.NonClientFrameEdges）：拉大小、最大化时该收多少都是系统算，这三边不用留空，界面一直铺到边。
+        // 只有上面那条边是我们自己的：最大化时窗口上面会比屏幕多出一截边框，用内边距收回来，不然顶栏被切掉一点；
+        // 没最大化、界面出来以后，上面留 4 像素给系统拉大小（WebView2 是一块单独的窗口，贴到边上的话上边就拉不动了）。
         var b = SystemParameters.WindowResizeBorderThickness;
         const double pad = 4;   // 系统在拉大小的边外面另加的一圈（100 % 缩放时 4）
-        var grip = titleShown || _compact ? 0 : 5;
-        Root.Padding = max ? new Thickness(b.Left + pad, b.Top + pad, b.Right + pad, b.Bottom + pad) : new Thickness(grip);
+        var grip = titleShown || _compact ? 0 : 4;
+        Root.Padding = max ? new Thickness(0, b.Top + pad, 0, 0) : new Thickness(0, grip, 0, 0);
     }
 
     private bool _paddedTitle;

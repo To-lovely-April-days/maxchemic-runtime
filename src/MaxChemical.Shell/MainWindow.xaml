@@ -10,7 +10,10 @@
          最小化 / 最大化 / 关闭也画在网页顶栏的最右边（web/src/app/shell.tsx）。
          下面这一条原生的标题栏只在启动中、出问题时出现（那时候还没有网页），不然窗口挪不了也关不掉。 -->
     <WindowChrome.WindowChrome>
-        <WindowChrome x:Name="Chrome" CaptionHeight="36" ResizeBorderThickness="6" GlassFrameThickness="0" CornerRadius="0" UseAeroCaptionButtons="False" />
+        <!-- 左、右、下三条边交还给系统（NonClientFrameEdges）：系统自己在窗口外面留一圈看不见的边给人拉大小，
+             界面就能一直铺到窗口的边上，不用在四周留一圈空（2026-12-12 用户指出界面没有贴到窗口的边）。
+             上面那条边系统不管（标题栏是我们自己的），所以上面还留几像素给拉大小，见 MainWindow.ApplyPadding。 -->
+        <WindowChrome x:Name="Chrome" CaptionHeight="36" ResizeBorderThickness="6" GlassFrameThickness="0" CornerRadius="0" UseAeroCaptionButtons="False" NonClientFrameEdges="Left,Right,Bottom" />
     </WindowChrome.WindowChrome>
 
     <!-- 刚打开和登录时是一个小窗口（960 × 600，和登录卡片一样大），登录进去以后才放大（MainWindow.SetCompact）。 -->

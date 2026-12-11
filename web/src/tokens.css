@@ -166,3 +166,7 @@ header.top { margin: 0 !important; }
 .mc-pipes .psym { width: 100%; padding: 8px 4px 6px; gap: 4px; }
 .mc-pipes .pc { width: 64px; height: 64px; }
 .mc-pipes .pc svg { width: 64px; height: 64px; }
+
+/* 2026-12-12 用户在客户电脑上指出：顶栏那张卡片没有贴到窗口的边（四周一圈白）。
+   顶栏不再是一张单独的圆角卡片：不要边、不要圆角，直接铺满窗口最上面一条，下面一条细线（窗口自己的圆角就是它的圆角）。 */
+header.top { border: 0 !important; border-bottom: 1px solid var(--line) !important; border-radius: 0 !important; }
