@@ -1,0 +1,191 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>工艺设计 · Fluent UI 2（Windows 11）</title>
+<!-- 试样（不是软件里的代码）：用微软 Fluent UI 2 的真组件拼的工艺设计页，给用户比三套组件库用。2026-12-12。
+     组件库从 esm.sh 现拿，要联网；设备图用开发服务器上的 /design/*.png，所以要通过 web 的开发服务器打开（见同目录 README）。 -->
+<script type="importmap">
+{ "imports": {
+  "react": "https://esm.sh/react@18.3.1",
+  "react/jsx-runtime": "https://esm.sh/react@18.3.1/jsx-runtime",
+  "react-dom": "https://esm.sh/react-dom@18.3.1",
+  "react-dom/client": "https://esm.sh/react-dom@18.3.1/client"
+} }
+</script>
+<style>
+  html, body { height: 100%; margin: 0; overflow: hidden; }
+  body { font-family: "Segoe UI Variable Text", "Segoe UI", "Microsoft YaHei UI", "PingFang SC", sans-serif; }
+  #root:empty::before { content: "正在从网上拿 Fluent UI 的组件…"; display: block; padding: 24px; color: #666; }
+  .stage { position: relative; flex: 1; min-height: 0; overflow: hidden; background: #fff; }
+  .vl { position: absolute; top: 0; bottom: 0; border-left: 1px dashed #c8c8c8; }
+  .zl { position: absolute; top: 12px; font-size: 12px; color: #616161; } .zl b { color: #242424; font-weight: 600; margin-right: 8px; }
+  .dev { position: absolute; transform: translate(-50%, -50%); display: flex; flex-direction: column; align-items: center; gap: 6px; font-size: 12px; color: #424242; white-space: nowrap; }
+  .dev img { width: 108px; height: 108px; object-fit: contain; }
+  .dev.sel { outline: 1.5px solid #0f6cbd; outline-offset: 8px; border-radius: 4px; }
+  .pipe { position: absolute; height: 10px; border-radius: 2px; background: linear-gradient(#6D7679, #30B0D8 30%, #22BEEE 50%, #30B0D8 70%, #6D7679); transform: translateY(-50%); }
+</style>
+</head>
+<body>
+<div id="root"></div>
+<script type="module">
+import React from "react";
+import { createRoot } from "react-dom/client";
+import htm from "https://esm.sh/htm@3.1.1";
+import * as F from "https://esm.sh/@fluentui/react-components@9?external=react,react-dom";
+import * as I from "https://esm.sh/@fluentui/react-icons@2?external=react&exports=Play20Filled,Pause20Regular,Stop20Regular,ArrowUndo20Regular,ArrowRedo20Regular,Delete20Regular,Grid20Regular,Shield20Regular,Add20Regular,FolderOpen20Regular,Save20Regular,Search20Regular,ZoomIn20Regular,ZoomOut20Regular,ZoomFit20Regular,Alert20Regular,Bot20Regular,Options20Regular,Flowchart20Regular,ChevronDown20Regular";
+
+const html = htm.bind(React.createElement);
+const t = F.tokens;
+const Ic = (name) => (I[name] ? React.createElement(I[name]) : undefined);
+const GROUPS = [
+  ["泵设备", [["精睿柱塞泵", "d-JingRuiPump.png"], ["平流泵", "d-Pistonpumps.png"], ["注射泵", "d-SyringePumpC3000.png"], ["LC 蠕动泵", "peristaltic.png"]]],
+  ["反应设备", [["微型反应釜", "highpreactor.png"], ["动态管式反应釜", "dyn-tube-reactor.png"], ["微反应器", "d-MicroReactor.png"], ["全温振荡培养箱", "d-ShakingIncubator.png"]]],
+  ["公用工具", [["磁力搅拌器", "stirrer.png"], ["冷水机", "d-ChilLer.png"]]],
+];
+const thumb = (f) => html`<img src=${"/design/" + f} alt="" style=${{ width: 22, height: 22, objectFit: "contain" }} />`;
+
+function App() {
+  const [tab, setTab] = React.useState("canvas");
+  const [zones, setZones] = React.useState(true);
+  return html`
+  <${F.FluentProvider} theme=${F.webLightTheme} style=${{ height: "100%", display: "flex", flexDirection: "column", background: t.colorNeutralBackground2 }}>
+    <div style=${{ display: "flex", alignItems: "center", gap: 12, padding: "0 12px 0 16px", height: 48, flex: "none" }}>
+      <img src="/design/logo-htlab.svg" alt="" style=${{ height: 20 }} />
+      <${F.Text} weight="semibold">智能流程控制系统<//>
+      <${F.TabList} selectedValue=${tab} onTabSelect=${(_, d) => setTab(d.value)} size="small" style=${{ marginLeft: 8 }}>
+        <${F.Tab} value="canvas">工艺设计<//><${F.Tab} value="flow">流程设计<//><${F.Tab} value="doe">DOE<//><${F.Tab} value="queue">排队<//>
+        <${F.Tab} value="history">历史实验<//><${F.Tab} value="data">数据<//><${F.Tab} value="kin">动力学<//>
+      <//>
+      <div style=${{ flex: 1 }}></div>
+      <${F.Badge} appearance="tint" color="success">设备在线 6/6<//>
+      <${F.Badge} appearance="tint" color="danger" icon=${Ic("Alert20Regular")}>1 条报警没确认<//>
+      <${F.Button} appearance="subtle" icon=${Ic("Bot20Regular")} aria-label="小桐" />
+      <${F.Avatar} name="测试工艺员" size=${28} color="colorful" />
+    </div>
+
+    <div style=${{ display: "flex", alignItems: "center", gap: 4, padding: "0 12px", height: 48, flex: "none" }}>
+      <div style=${{ display: "flex", flexDirection: "column", marginRight: 12, lineHeight: 1.2 }}>
+        <${F.Text} weight="semibold" size=${400}>两段加氢<//>
+        <${F.Caption1} style=${{ color: t.colorNeutralForeground3 }}>已保存 · 今天 03:20 · 没部署<//>
+      </div>
+      <${F.Toolbar} size="small">
+        <${F.Tooltip} content="新建" relationship="label"><${F.ToolbarButton} icon=${Ic("Add20Regular")} /><//>
+        <${F.Tooltip} content="打开" relationship="label"><${F.ToolbarButton} icon=${Ic("FolderOpen20Regular")} /><//>
+        <${F.Tooltip} content="保存" relationship="label"><${F.ToolbarButton} icon=${Ic("Save20Regular")} disabled /><//>
+        <${F.ToolbarDivider} />
+        <${F.Tooltip} content="撤销" relationship="label"><${F.ToolbarButton} icon=${Ic("ArrowUndo20Regular")} /><//>
+        <${F.Tooltip} content="重做" relationship="label"><${F.ToolbarButton} icon=${Ic("ArrowRedo20Regular")} disabled /><//>
+        <${F.Tooltip} content="删除" relationship="label"><${F.ToolbarButton} icon=${Ic("Delete20Regular")} /><//>
+        <${F.ToolbarDivider} />
+        <${F.ToggleButton} size="small" appearance="subtle" checked=${zones} onClick=${() => setZones(!zones)} icon=${Ic("Grid20Regular")}>工艺区<//>
+        <${F.ToolbarButton} icon=${Ic("Flowchart20Regular")}>管道<//>
+        <${F.ToolbarButton} icon=${Ic("Shield20Regular")}>联锁<//>
+      <//>
+      <div style=${{ flex: 1 }}></div>
+      <${F.Text} size=${200} style=${{ color: t.colorNeutralForeground3, marginRight: 8 }}>没在运行<//>
+      <${F.Button} appearance="primary" icon=${Ic("Play20Filled")}>开始<//>
+      <${F.Button} icon=${Ic("Pause20Regular")} disabled>暂停<//>
+      <${F.Button} icon=${Ic("Stop20Regular")} disabled>停止<//>
+    </div>
+
+    <div style=${{ flex: 1, minHeight: 0, display: "flex", gap: 8, padding: "0 8px" }}>
+      <div style=${{ width: 264, flex: "none", display: "flex", flexDirection: "column", background: t.colorNeutralBackground1, border: `1px solid ${t.colorNeutralStroke2}`, borderRadius: t.borderRadiusLarge, overflow: "hidden" }}>
+        <div style=${{ padding: "12px 12px 8px", display: "flex", alignItems: "baseline", gap: 8 }}>
+          <${F.Subtitle2}>设备库<//><${F.Caption1} style=${{ color: t.colorNeutralForeground3 }}>35 种<//>
+        </div>
+        <div style=${{ padding: "0 12px 8px" }}><${F.Input} placeholder="搜设备" contentAfter=${Ic("Search20Regular")} style=${{ width: "100%" }} /></div>
+        <div style=${{ flex: 1, overflow: "auto", padding: "0 4px 8px" }}>
+          <${F.Tree} aria-label="设备库" defaultOpenItems=${GROUPS.map((g) => g[0])} size="small">
+            ${GROUPS.map(([g, items]) => html`
+              <${F.TreeItem} key=${g} itemType="branch" value=${g}>
+                <${F.TreeItemLayout} aside=${html`<${F.Caption1}>${items.length}<//>`}>${g}<//>
+                <${F.Tree}>
+                  ${items.map(([n, f]) => html`<${F.TreeItem} key=${n} itemType="leaf" value=${g + n}><${F.TreeItemLayout} iconBefore=${thumb(f)}>${n}<//><//>`)}
+                <//>
+              <//>`)}
+            <${F.TreeItem} itemType="branch" value="阀门"><${F.TreeItemLayout} aside=${html`<${F.Caption1}>4<//>`}>阀门<//><${F.Tree}><//><//>
+            <${F.TreeItem} itemType="branch" value="在线检测"><${F.TreeItemLayout} aside=${html`<${F.Caption1}>3<//>`}>在线检测<//><${F.Tree}><//><//>
+          <//>
+        </div>
+      </div>
+
+      <div style=${{ flex: 1, minWidth: 0, display: "flex", flexDirection: "column", background: t.colorNeutralBackground1, border: `1px solid ${t.colorNeutralStroke2}`, borderRadius: t.borderRadiusLarge, overflow: "hidden" }}>
+        <div className="stage">
+          ${zones ? html`<div className="vl" style=${{ left: "36%" }}></div><div className="vl" style=${{ left: "68%" }}></div>
+            <span className="zl" style=${{ left: 14 }}><b>进料</b>1 台</span><span className="zl" style=${{ left: "calc(36% + 14px)" }}><b>反应</b>1 台</span><span className="zl" style=${{ left: "calc(68% + 14px)" }}><b>后处理</b>0 台</span>` : null}
+          <div className="dev sel" style=${{ left: "22%", top: "48%" }}><img src="/design/stirrer.png" alt="" />磁力搅拌器#1</div>
+          <div className="pipe" style=${{ left: "calc(22% + 64px)", width: "calc(30% - 128px)", top: "calc(48% - 12px)" }}></div>
+          <div className="dev" style=${{ left: "52%", top: "48%" }}><img src="/design/highpreactor.png" alt="" />模拟反应器#1</div>
+          <div style=${{ position: "absolute", left: 12, bottom: 12, display: "flex", alignItems: "center", gap: 2, background: t.colorNeutralBackground1, border: `1px solid ${t.colorNeutralStroke2}`, borderRadius: t.borderRadiusMedium, padding: 2 }}>
+            <${F.Button} size="small" appearance="subtle" icon=${Ic("ZoomOut20Regular")} aria-label="缩小" />
+            <${F.Text} size=${200} style=${{ padding: "0 4px" }}>100%<//>
+            <${F.Button} size="small" appearance="subtle" icon=${Ic("ZoomIn20Regular")} aria-label="放大" />
+            <${F.Button} size="small" appearance="subtle" icon=${Ic("ZoomFit20Regular")} aria-label="适应窗口" />
+          </div>
+        </div>
+      </div>
+
+      <div style=${{ width: 312, flex: "none", display: "flex", flexDirection: "column", background: t.colorNeutralBackground1, border: `1px solid ${t.colorNeutralStroke2}`, borderRadius: t.borderRadiusLarge, overflow: "hidden" }}>
+        <div style=${{ padding: 12, display: "flex", alignItems: "center", gap: 12 }}>
+          <img src="/design/stirrer.png" alt="" style=${{ width: 40, height: 40, objectFit: "contain" }} />
+          <div style=${{ display: "flex", flexDirection: "column" }}><${F.Subtitle2}>磁力搅拌器#1<//><${F.Caption1} style=${{ color: t.colorNeutralForeground3 }}>磁力搅拌器 · 在「进料」区<//></div>
+        </div>
+        <${F.Divider} style=${{ flexGrow: 0 }} />
+        <div style=${{ flex: 1, overflow: "auto" }}>
+          <${F.Accordion} multiple collapsible defaultOpenItems=${["a", "b"]}>
+            <${F.AccordionItem} value="a">
+              <${F.AccordionHeader} size="small">名字和位置<//>
+              <${F.AccordionPanel}>
+                <div style=${{ display: "flex", flexDirection: "column", gap: 8, paddingBottom: 8 }}>
+                  <${F.Field} label="名字" orientation="horizontal"><${F.Input} defaultValue="磁力搅拌器#1" /><//>
+                  <${F.Field} label="位置" orientation="horizontal"><div style=${{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 6 }}><${F.SpinButton} defaultValue=${140} /><${F.SpinButton} defaultValue=${180} /></div><//>
+                  <${F.Field} label="大小" orientation="horizontal"><div style=${{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 6 }}><${F.SpinButton} defaultValue=${140} /><${F.SpinButton} defaultValue=${110} /></div><//>
+                </div>
+              <//>
+            <//>
+            <${F.AccordionItem} value="b">
+              <${F.AccordionHeader} size="small">画布上显示的读数<//>
+              <${F.AccordionPanel}>
+                <div style=${{ display: "flex", flexDirection: "column" }}>
+                  <${F.Switch} label="实际转速（rpm）" defaultChecked />
+                  <${F.Switch} label="实际温度（℃）" defaultChecked />
+                  <${F.Switch} label="设定温度（℃）" />
+                </div>
+              <//>
+            <//>
+            <${F.AccordionItem} value="c"><${F.AccordionHeader} size="small">连接设置<//><${F.AccordionPanel}><${F.Caption1}>COM3 · 站号 1 · 模拟<//><//><//>
+          <//>
+        </div>
+        <${F.Divider} style=${{ flexGrow: 0 }} />
+        <div style=${{ padding: 12, display: "flex", gap: 8 }}>
+          <${F.Button} icon=${Ic("Options20Regular")} style=${{ flex: 1 }}>打开设备面板<//>
+          <${F.Button} icon=${Ic("Delete20Regular")} aria-label="删除" />
+        </div>
+      </div>
+    </div>
+
+    <div style=${{ height: 32, flex: "none", display: "flex", alignItems: "center", gap: 20, padding: "0 16px" }}>
+      <${F.Caption1} style=${{ color: t.colorNeutralForeground3 }}>这个项目还没部署，读数要部署以后才有<//>
+      <${F.Caption1} style=${{ color: t.colorNeutralForeground3 }}>2 台设备 · 1 段管道 · 3 个工艺区<//>
+      <div style=${{ flex: 1 }}></div>
+      <${F.Caption1} style=${{ color: t.colorNeutralForeground3 }}>X 140 · Y 180<//>
+    </div>
+  <//>`;
+}
+createRoot(document.getElementById("root")).render(html`<${App} />`);
+</script>
+<script>
+// 地方比 1280 窄就整个缩小（不让它被挤变形）；够宽就是原样大小
+(function () {
+  var r = document.getElementById("root");
+  function fit() {
+    var k = Math.min(1, innerWidth / 1280);
+    r.style.zoom = k; r.style.width = innerWidth / k + "px"; r.style.height = innerHeight / k + "px";
+  }
+  fit(); addEventListener("resize", fit);
+})();
+</script>
+</body>
+</html>

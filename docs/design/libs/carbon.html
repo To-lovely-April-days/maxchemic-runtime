@@ -1,0 +1,165 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>工艺设计 · Carbon</title>
+<!-- 试样（不是软件里的代码）：用 IBM Carbon 的真组件拼的工艺设计页，给用户比三套组件库用。2026-12-12。
+     组件库从 esm.sh / unpkg 现拿，要联网；设备图用开发服务器上的 /design/*.png，所以要通过 web 的开发服务器打开（见同目录 README）。 -->
+<link rel="stylesheet" href="https://unpkg.com/@carbon/styles@1/css/styles.min.css">
+<script type="importmap">
+{ "imports": {
+  "react": "https://esm.sh/react@18.3.1",
+  "react/jsx-runtime": "https://esm.sh/react@18.3.1/jsx-runtime",
+  "react-dom": "https://esm.sh/react-dom@18.3.1",
+  "react-dom/client": "https://esm.sh/react-dom@18.3.1/client"
+} }
+</script>
+<style>
+  html, body { height: 100%; margin: 0; overflow: hidden; }
+  #root:empty::before { content: "正在从网上拿 Carbon 的组件…"; display: block; padding: 24px; color: #666; }
+  .app { height: 100%; display: flex; flex-direction: column; background: #f4f4f4; }
+  .top { height: 48px; flex: none; display: flex; align-items: center; background: #161616; color: #f4f4f4; padding-left: 16px; }
+  .top img { height: 18px; margin-right: 12px; filter: brightness(0) invert(1); }
+  .top .name { font-weight: 600; font-size: 14px; margin-right: 24px; }
+  .top a { height: 48px; padding: 0 16px; display: inline-flex; align-items: center; color: #c6c6c6; font-size: 14px; text-decoration: none; border-bottom: 3px solid transparent; box-sizing: border-box; }
+  .top a.on { color: #fff; border-bottom-color: #4589ff; }
+  .bar2 { height: 48px; flex: none; display: flex; align-items: center; background: #fff; border-bottom: 1px solid #e0e0e0; padding-left: 16px; }
+  .bar2 .sep { width: 1px; height: 24px; background: #e0e0e0; margin: 0 8px; }
+  .cols { flex: 1; min-height: 0; display: flex; }
+  .side { flex: none; background: #fff; display: flex; flex-direction: column; overflow: hidden; }
+  .side.l { width: 272px; border-right: 1px solid #e0e0e0; } .side.r { width: 320px; border-left: 1px solid #e0e0e0; }
+  .sh { height: 48px; flex: none; display: flex; align-items: center; gap: 8px; padding: 0 16px; font-weight: 600; font-size: 14px; border-bottom: 1px solid #e0e0e0; }
+  .sh small { font-weight: 400; color: #6f6f6f; font-size: 12px; }
+  .stage { position: relative; flex: 1; min-width: 0; overflow: hidden; background: #fff; }
+  .vl { position: absolute; top: 0; bottom: 0; border-left: 1px dashed #c6c6c6; }
+  .zl { position: absolute; top: 12px; font-size: 12px; color: #6f6f6f; } .zl b { color: #161616; font-weight: 600; margin-right: 8px; }
+  .dev { position: absolute; transform: translate(-50%, -50%); display: flex; flex-direction: column; align-items: center; gap: 6px; font-size: 12px; color: #393939; white-space: nowrap; }
+  .dev img { width: 108px; height: 108px; object-fit: contain; }
+  .dev.sel { outline: 2px solid #0f62fe; outline-offset: 8px; }
+  .pipe { position: absolute; height: 10px; border-radius: 2px; background: linear-gradient(#6D7679, #30B0D8 30%, #22BEEE 50%, #30B0D8 70%, #6D7679); transform: translateY(-50%); }
+  .status { height: 32px; flex: none; display: flex; align-items: center; gap: 24px; padding: 0 16px; background: #fff; border-top: 1px solid #e0e0e0; font-size: 12px; color: #525252; }
+  .tn { display: inline-flex; align-items: center; gap: 8px; } .tn img { width: 20px; height: 20px; object-fit: contain; }
+  .form { display: flex; flex-direction: column; gap: 12px; padding-bottom: 8px; } .two { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 8px; } .two .cds--number, .two .cds--number input { min-inline-size: 0; inline-size: 100%; }
+  .rd { display: grid; grid-template-columns: 1fr auto 40px; align-items: center; height: 40px; border-bottom: 1px solid #e0e0e0; font-size: 14px; } .rd span:last-child { color: #6f6f6f; padding-left: 8px; font-size: 12px; }
+</style>
+</head>
+<body>
+<div id="root"></div>
+<script type="module">
+import React from "react";
+import { createRoot } from "react-dom/client";
+import htm from "https://esm.sh/htm@3.1.1";
+import * as C from "https://esm.sh/@carbon/react@1?external=react,react-dom";
+import * as I from "https://esm.sh/@carbon/icons-react@11?external=react&exports=Play,Pause,Stop,Undo,Redo,TrashCan,Grid,Security,Add,FolderOpen,Save,ZoomIn,ZoomOut,FitToScreen,Settings,Notification,UserAvatar,Flow,Chat,SettingsAdjust";
+
+const html = htm.bind(React.createElement);
+const GROUPS = [
+  ["泵设备", [["精睿柱塞泵", "d-JingRuiPump.png"], ["平流泵", "d-Pistonpumps.png"], ["注射泵", "d-SyringePumpC3000.png"], ["LC 蠕动泵", "peristaltic.png"]]],
+  ["反应设备", [["微型反应釜", "highpreactor.png"], ["动态管式反应釜", "dyn-tube-reactor.png"], ["微反应器", "d-MicroReactor.png"], ["全温振荡培养箱", "d-ShakingIncubator.png"]]],
+  ["公用工具", [["磁力搅拌器", "stirrer.png"], ["冷水机", "d-ChilLer.png"]]],
+];
+const ib = (label, icon, extra = {}) => html`<${C.IconButton} label=${label} kind="ghost" size="md" align="bottom" ...${extra}>${I[icon] ? html`<${I[icon]} />` : label}<//>`;
+const TABS = [["canvas", "工艺设计"], ["flow", "流程设计"], ["doe", "DOE"], ["queue", "排队"], ["history", "历史实验"], ["data", "数据"], ["kin", "动力学"]];
+
+function App() {
+  const [tab, setTab] = React.useState("canvas");
+  const [zones, setZones] = React.useState(true);
+  return html`
+  <div className="app">
+    <div className="top">
+      <img src="/design/logo-htlab.svg" alt="" /><span className="name">智能流程控制系统</span>
+      ${TABS.map(([id, name]) => html`<a key=${id} href="#" className=${tab === id ? "on" : ""} onClick=${(e) => { e.preventDefault(); setTab(id); }}>${name}</a>`)}
+      <div style=${{ flex: 1 }}></div>
+      <${C.Theme} theme="g100" style=${{ display: "flex", alignItems: "center", background: "transparent" }}>
+        <${C.Tag} type="green" size="sm">设备在线 6/6<//><${C.Tag} type="red" size="sm">1 条报警没确认<//>
+        ${ib("小桐", "Chat")}${ib("设置", "Settings")}${ib("测试工艺员", "UserAvatar", { align: "bottom-right" })}
+      <//>
+    </div>
+
+    <div className="bar2">
+      <div style=${{ marginRight: 16, lineHeight: 1.25 }}><div style=${{ fontWeight: 600, fontSize: 14 }}>两段加氢</div><div style=${{ fontSize: 12, color: "#6f6f6f" }}>已保存 03:20 · 没部署</div></div>
+      ${ib("新建", "Add")}${ib("打开", "FolderOpen")}${ib("保存", "Save", { disabled: true })}
+      <span className="sep"></span>
+      ${ib("撤销", "Undo")}${ib("重做", "Redo", { disabled: true })}${ib("删除", "TrashCan")}
+      <span className="sep"></span>
+      <${C.Button} kind="ghost" size="md" renderIcon=${I.Grid} isSelected=${zones} onClick=${() => setZones(!zones)}>工艺区<//>
+      <${C.Button} kind="ghost" size="md" renderIcon=${I.Flow}>管道<//>
+      <${C.Button} kind="ghost" size="md" renderIcon=${I.Security}>联锁<//>
+      <div style=${{ flex: 1 }}></div>
+      ${ib("缩小", "ZoomOut")}<span style=${{ fontSize: 12, padding: "0 4px" }}>100%</span>${ib("放大", "ZoomIn")}${ib("适应窗口", "FitToScreen")}
+      <span className="sep"></span>
+      <span style=${{ fontSize: 12, color: "#6f6f6f", marginRight: 12 }}>没在运行</span>
+      <${C.Button} kind="tertiary" size="md" renderIcon=${I.Pause} disabled>暂停<//>
+      <${C.Button} kind="tertiary" size="md" renderIcon=${I.Stop} disabled>停止<//>
+      <${C.Button} kind="primary" size="md" renderIcon=${I.Play}>开始<//>
+    </div>
+
+    <div className="cols">
+      <div className="side l">
+        <div className="sh">设备库<small>35 种</small></div>
+        <${C.Search} size="md" labelText="搜设备" placeholder="搜设备" closeButtonLabelText="清掉" />
+        <div style=${{ flex: 1, overflow: "auto" }}>
+          <${C.TreeView} label="设备库" hideLabel selected=${["公用工具磁力搅拌器"]}>
+            ${GROUPS.map(([g, items]) => html`
+              <${C.TreeNode} key=${g} id=${g} label=${g + "　" + items.length} isExpanded>
+                ${items.map(([n, f]) => html`<${C.TreeNode} key=${n} id=${g + n} label=${html`<span className="tn"><img src=${"/design/" + f} alt="" />${n}</span>`} />`)}
+              <//>`)}
+            <${C.TreeNode} id="阀门" label="阀门　4"><${C.TreeNode} id="v1" label="电磁阀" /><//>
+            <${C.TreeNode} id="在线检测" label="在线检测　3"><${C.TreeNode} id="d1" label="酸度计" /><//>
+          <//>
+        </div>
+      </div>
+
+      <div className="stage">
+        ${zones ? html`<div className="vl" style=${{ left: "36%" }}></div><div className="vl" style=${{ left: "68%" }}></div>
+          <span className="zl" style=${{ left: 16 }}><b>进料</b>1 台</span><span className="zl" style=${{ left: "calc(36% + 16px)" }}><b>反应</b>1 台</span><span className="zl" style=${{ left: "calc(68% + 16px)" }}><b>后处理</b>0 台</span>` : null}
+        <div className="dev sel" style=${{ left: "22%", top: "48%" }}><img src="/design/stirrer.png" alt="" />磁力搅拌器#1</div>
+        <div className="pipe" style=${{ left: "calc(22% + 64px)", width: "calc(30% - 128px)", top: "calc(48% - 12px)" }}></div>
+        <div className="dev" style=${{ left: "52%", top: "48%" }}><img src="/design/highpreactor.png" alt="" />模拟反应器#1</div>
+      </div>
+
+      <div className="side r">
+        <div className="sh"><img src="/design/stirrer.png" alt="" style=${{ width: 28, height: 28, objectFit: "contain" }} />磁力搅拌器#1<small>在「进料」区</small></div>
+        <div style=${{ flex: 1, overflow: "auto" }}>
+          <${C.Accordion} size="md">
+            <${C.AccordionItem} title="名字和位置" open>
+              <div className="form">
+                <${C.TextInput} id="n" labelText="名字" defaultValue="磁力搅拌器#1" size="sm" />
+                <div className="two"><${C.NumberInput} id="x" label="X" value=${140} size="sm" hideSteppers /><${C.NumberInput} id="y" label="Y" value=${180} size="sm" hideSteppers /></div>
+                <div className="two"><${C.NumberInput} id="w" label="宽" value=${140} size="sm" hideSteppers /><${C.NumberInput} id="h" label="高" value=${110} size="sm" hideSteppers /></div>
+              </div>
+            <//>
+            <${C.AccordionItem} title="读数（勾上的显示在画布上）" open>
+              <div className="rd"><${C.Checkbox} id="c1" labelText="实际转速" defaultChecked /><span>—</span><span>rpm</span></div>
+              <div className="rd"><${C.Checkbox} id="c2" labelText="实际温度" defaultChecked /><span>—</span><span>℃</span></div>
+              <div className="rd"><${C.Checkbox} id="c3" labelText="设定温度" /><span>—</span><span>℃</span></div>
+            <//>
+            <${C.AccordionItem} title="连接设置"><span style=${{ fontSize: 14 }}>COM3 · 站号 1 · 模拟</span><//>
+          <//>
+        </div>
+        <div style=${{ display: "flex", borderTop: "1px solid #e0e0e0" }}>
+          <${C.Button} kind="secondary" size="lg" renderIcon=${I.SettingsAdjust} style=${{ flex: 1, maxInlineSize: "none" }}>打开设备面板<//>
+          <${C.Button} kind="danger--ghost" size="lg" hasIconOnly renderIcon=${I.TrashCan} iconDescription="删除" tooltipAlignment="end" />
+        </div>
+      </div>
+    </div>
+
+    <div className="status"><span>这个项目还没部署，读数要部署以后才有</span><span>2 台设备 · 1 段管道 · 3 个工艺区</span><span style=${{ marginLeft: "auto" }}>X 140 · Y 180</span></div>
+  </div>`;
+}
+createRoot(document.getElementById("root")).render(html`<${App} />`);
+</script>
+<script>
+// 地方比 1280 窄就整个缩小（不让它被挤变形）；够宽就是原样大小
+(function () {
+  var r = document.getElementById("root");
+  function fit() {
+    var k = Math.min(1, innerWidth / 1280);
+    r.style.zoom = k; r.style.width = innerWidth / k + "px"; r.style.height = innerHeight / k + "px";
+  }
+  fit(); addEventListener("resize", fit);
+})();
+</script>
+</body>
+</html>

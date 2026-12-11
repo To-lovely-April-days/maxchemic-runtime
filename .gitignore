@@ -389,3 +389,6 @@ __pycache__/
 src/MaxChemical.Runtime/wwwroot/
 # 本机的预览启动配置（里面是本机的 node 路径）
 .claude/launch.json
+
+# 组件库试样拷到这里用开发服务器看（源文件在 docs/design/libs）
+web/public/_libs/
