@@ -31,6 +31,17 @@ public static class AlarmEndpoints
             http.Target($"{acked.Count} 条");
             return acked;
         }));
+        api.MapPost("/{id}/silence", (string id, HttpContext http, AlarmService alarms) =>
+        {
+            Note(http, alarms, id);
+            return Guard(() => alarms.Silence(id, Who(http)));
+        });
+        api.MapPost("/silence-all", (HttpContext http, AlarmService alarms) => Guard(() =>
+        {
+            var done = alarms.SilenceAll(Who(http));
+            http.Target($"{done.Count} 条");
+            return done;
+        }));
         api.MapPost("/{id}/shelve", (string id, HttpContext http, AlarmShelveRequest body, AlarmService alarms) =>
         {
             Note(http, alarms, id);

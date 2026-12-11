@@ -429,10 +429,12 @@ public static class ApiGate
             case "alarms":
                 if (p == "alarms/rules") return R(Permissions.AlarmRules, WriteKind.Edit, "改报警规则");
                 if (p == "alarms/ack-all") return R(Permissions.AlarmAck, WriteKind.Operate, "确认全部报警");
+                if (p == "alarms/silence-all") return R(Permissions.AlarmAck, WriteKind.Operate, "全部消音");
                 if (parts.Length == 3)
                     switch (parts[2])
                     {
                         case "ack": return R(Permissions.AlarmAck, WriteKind.Operate, "确认报警");
+                        case "silence": return R(Permissions.AlarmAck, WriteKind.Operate, "报警消音");
                         case "shelve": return R(Permissions.AlarmShelve, WriteKind.Operate, "屏蔽报警");
                         case "unshelve": return R(Permissions.AlarmShelve, WriteKind.Operate, "取消屏蔽报警");
                     }

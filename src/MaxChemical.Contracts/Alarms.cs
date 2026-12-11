@@ -50,7 +50,14 @@ public sealed record AlarmDto(
     // 报出来时流程在做什么（「升温后连续反应 · 第 3 遍 · 读温度」）、出错原因等
     string? Context,
     // 同一个 Key 今天第几次
-    int TimesToday);
+    int TimesToday,
+    // 消音了（现场蜂鸣器不再为这条响；确认是另一回事）。同一条又报出来会再响
+    DateTimeOffset? SilencedAt = null,
+    string? SilencedBy = null)
+{
+    /// <summary>现场蜂鸣器要不要为这条响：没确认（在报着的、恢复了还没人确认的都算，比如「流程出错停下了」）、没屏蔽、没消音，提示级的不响。</summary>
+    public bool Sounding => State is AlarmState.ActiveUnacked or AlarmState.ReturnedUnacked && !Shelved && SilencedAt == null && Priority != AlarmPriority.Info;
+}
 
 /// <summary>读数报警规则：Direction High = 超过上限报，Low = 低于下限报。HH / H / L / LL 就是同一个 Tag 上的几条规则。</summary>
 public sealed record AlarmRuleDto(

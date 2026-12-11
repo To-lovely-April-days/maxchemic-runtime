@@ -410,6 +410,8 @@ export const api = {
   // operator 不再用（署名是登录的人），留着参数只是为了不改调用的地方
   ackAlarm: (id: string, operator?: string) => call<AlarmDto>("POST", `/alarms/${encodeURIComponent(id)}/ack`, { operator }),
   ackAllAlarms: (operator?: string) => call<AlarmDto[]>("POST", "/alarms/ack-all", { operator }),
+  silenceAlarm: (id: string) => call<AlarmDto>("POST", `/alarms/${encodeURIComponent(id)}/silence`),
+  silenceAllAlarms: () => call<AlarmDto[]>("POST", "/alarms/silence-all"),
   /** 屏蔽：要写原因，时长 1 分钟到 24 小时 */
   shelveAlarm: (id: string, reason: string, minutes: number, operator?: string) => call<AlarmDto>("POST", `/alarms/${encodeURIComponent(id)}/shelve`, { reason, minutes, operator }),
   unshelveAlarm: (id: string, operator?: string) => call<AlarmDto>("POST", `/alarms/${encodeURIComponent(id)}/unshelve`, { operator }),

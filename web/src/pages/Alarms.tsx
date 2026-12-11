@@ -86,6 +86,8 @@ export function Alarms() {
     }
   };
   const user = currentUser() ?? undefined;
+  const sounding = alarms.filter((a) => a.sounding).length;
+  const silencedN = alarms.filter((a) => a.silencedAt && !a.shelved && (a.state === "ActiveUnacked" || a.state === "ReturnedUnacked")).length;
   const whyOp = useControl().why(undefined, P.AlarmAck); // 确认全部：操作员以上 + 控制权
   const ack = (a: AlarmDto) => void run(() => api.ackAlarm(a.id, user));
   const shelve = async (a: AlarmDto, reason: string, minutes: number) => {
@@ -106,18 +108,27 @@ export function Alarms() {
           </div>
         </div>
         <span style={css("flex: 1")}></span>
+        {sounding ? (
+          <span style={css("display: inline-flex; align-items: center; gap: 6px; font-size: 12.5px; color: #C42626")} title={tt("现场工作站的喇叭在响（现场工作站开着这个软件时）")}>
+            <span className="ms" aria-hidden="true" style={css("font-size: 18px; color: #C42626;")}>{"volume_up"}</span>
+            {tt("现场蜂鸣器响着")}
+          </span>
+        ) : silencedN ? (
+          <span style={css("display: inline-flex; align-items: center; gap: 6px; font-size: 12.5px; color: var(--muted)")}>
+            <span className="ms" aria-hidden="true" style={css("font-size: 18px;")}>{"volume_off"}</span>
+            {tt(`消音了 ${silencedN} 条`)}
+          </span>
+        ) : null}
+        <button type="button" className="btn line" disabled={busy || !sounding || !!whyOp} title={whyOp ? tt(whyOp) : !sounding ? tt("现场蜂鸣器没在响") : tt("蜂鸣器不再为现在这几条响；报警还在，还要确认。又报出来会再响")}
+          style={css(whyOp || !sounding ? "opacity: .6" : undefined)} onClick={() => void run(() => api.silenceAllAlarms())}>
+          <span className="ms" aria-hidden="true" style={css("font-size: 18px;")}>{"volume_off"}</span>
+          {tt("全部消音")}
+          <Lock on={!!whyOp} />
+        </button>
         <button type="button" className="btn line" onClick={() => setRulesOpen(true)}>
           <span className="ms" aria-hidden="true" style={css("font-size: 18px;")}>{"tune"}</span>
           {tt("报警规则")}
         </button>
-        {unacked ? (
-          <button type="button" className="btn line" disabled={busy || !!whyOp} title={whyOp ? tt(whyOp) : undefined} style={css(whyOp ? "opacity: .6" : undefined)}
-            onClick={() => void run(() => api.ackAllAlarms(user))}>
-            <span className="ms" aria-hidden="true" style={css("font-size: 18px;")}>{"done_all"}</span>
-            {tt("全部确认")}
-            <Lock on={!!whyOp} />
-          </button>
-        ) : null}
       </section>
 
       <div className="row" style={css("flex: 1 1 auto; min-height: 0; align-items: stretch")}>
@@ -139,6 +150,13 @@ export function Alarms() {
               ))}
             </div>
             <span style={css("flex: 1")}></span>
+            {tab === "now" && unacked ? (
+              <button type="button" className="link" disabled={busy || !!whyOp} title={whyOp ? tt(whyOp) : undefined} style={css(`color: var(--text); font-size: 12.5px; ${whyOp ? "opacity: .6" : ""}`)}
+                onClick={() => void run(() => api.ackAllAlarms(user))}>
+                <span className="ms" aria-hidden="true" style={css("font-size: 15px;")}>{whyOp ? "lock" : "done_all"}</span>
+                {tt("把看过的都确认")}
+              </button>
+            ) : null}
             {tab === "history" ? (
               <button type="button" className="link" style={css("color: var(--text); font-size: 12.5px")} onClick={loadHistory}>
                 <span className="ms" aria-hidden="true" style={css("font-size: 15px;")}>{"refresh"}</span>
@@ -184,7 +202,8 @@ export function Alarms() {
         {selected ? (
           <Detail key={selected.id} a={selected} tag={selected.tag ? tags[selected.tag] : undefined} lost={lost} now={now} busy={busy} error={error}
             shelveOpen={shelveOpen} setShelveOpen={setShelveOpen}
-            onAck={() => ack(selected)} onShelve={(r, m) => void shelve(selected, r, m)} onUnshelve={() => unshelve(selected)} />
+            onAck={() => ack(selected)} onShelve={(r, m) => void shelve(selected, r, m)} onUnshelve={() => unshelve(selected)}
+            onSilence={() => void run(() => api.silenceAlarm(selected.id))} />
         ) : (
           <section className="card" style={css("width: 420px; flex: none; display: flex; align-items: center; justify-content: center; color: var(--muted); font-size: 12.5px")}>
             {error ? <span className="perr">{error}</span> : tt("没有选中的报警")}

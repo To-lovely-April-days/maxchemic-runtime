@@ -26,10 +26,10 @@ const SHELVE_CHOICES = [
   { label: "8 h", minutes: 480 },
 ];
 
-export function Detail({ a, tag, lost, now, busy, error, shelveOpen, setShelveOpen, onAck, onShelve, onUnshelve }: {
+export function Detail({ a, tag, lost, now, busy, error, shelveOpen, setShelveOpen, onAck, onShelve, onUnshelve, onSilence }: {
   a: AlarmDto; tag: TagDto | undefined; lost: boolean; now: number; busy: boolean; error: string | null;
   shelveOpen: boolean; setShelveOpen: (v: boolean) => void;
-  onAck: () => void; onShelve: (reason: string, minutes: number) => void; onUnshelve: () => void;
+  onAck: () => void; onShelve: (reason: string, minutes: number) => void; onUnshelve: () => void; onSilence: () => void;
 }) {
   const p = PRIO[a.priority];
   const live = a.state !== "Ended";
@@ -87,6 +87,13 @@ export function Detail({ a, tag, lost, now, busy, error, shelveOpen, setShelveOp
         )}
         <Row k="今天第几次">{`第 ${a.timesToday} 次`}</Row>
         <Row k="确认">{a.ackedAt ? `${a.ackedBy ?? tt("没署名")} ${clock(a.ackedAt)}` : <span style={{ color: unacked ? p.color : "var(--muted)" }}>{tt("还没人确认")}</span>}</Row>
+        {live ? (
+          <Row k="现场蜂鸣器">
+            {a.sounding ? <span style={css("color: #C42626")}>{tt("响着")}</span>
+              : a.silencedAt ? `${tt("消音了")} · ${a.silencedBy ?? tt("没署名")} ${clock(a.silencedAt)}`
+                : <span style={css("color: var(--muted)")}>{tt(a.priority === "Info" ? "提示级的不响" : a.shelved ? "屏蔽中，不响" : "不响")}</span>}
+          </Row>
+        ) : null}
         {a.shelved ? (
           <Row k="屏蔽">{`${a.shelvedBy ?? tt("没署名")} · 到 ${clock(a.shelvedUntil)} · 「${a.shelveReason ?? ""}」`}</Row>
         ) : null}
@@ -109,6 +116,12 @@ export function Detail({ a, tag, lost, now, busy, error, shelveOpen, setShelveOp
                   : tt("确认 = 我看到了。")}
           </div>
           <div style={css("display: flex; align-items: center; gap: 10px")}>
+            <button type="button" className="btn line" disabled={busy || !a.sounding || !!whyOp} title={whyOp ? tt(whyOp) : !a.sounding ? tt("现场蜂鸣器没在为这条响") : tt("蜂鸣器不再为这条响；报警还在，还要确认")}
+              style={css(whyOp || !a.sounding ? "opacity: .5" : undefined)} onClick={onSilence}>
+              <span className="ms" aria-hidden="true" style={css("font-size: 18px;")}>{"volume_off"}</span>
+              {tt("消音")}
+              <Lock on={!!whyOp} />
+            </button>
             {a.shelved ? (
               <button type="button" className="btn line" disabled={busy || !!whyShelve} title={whyShelve ? tt(whyShelve) : undefined} style={css(whyShelve ? "opacity: .6" : undefined)} onClick={onUnshelve}>
                 <span className="ms" aria-hidden="true" style={css("font-size: 18px;")}>{"notifications_active"}</span>

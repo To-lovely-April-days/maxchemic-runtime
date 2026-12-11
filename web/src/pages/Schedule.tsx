@@ -1,5 +1,8 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import type { FlowRunDto, ScheduleBarDto, ScheduleDto, ScheduleJobDto } from "../api/types";
+import { TERMINAL } from "../api/types";
+import { Lock, useControl } from "../app/control";
+import { StopRunDialog } from "./run/StopDialog";
 import { api } from "../api/rest";
 import { focusRun, useActiveRuns } from "../api/live";
 import { clock, duration } from "../app/format";
@@ -26,8 +29,18 @@ export function Schedule() {
   const [s, setS] = useState<ScheduleDto | null>(null);
   const [err, setErr] = useState<string | null>(null);
   const [span, setSpan] = useState<"6h" | "today" | "all">("all");
-  // 在跑的做到第几步（进度条用）
+  // 在跑的做到第几步（进度条用）；全部暂停、停止…（画板 Helm-Sched 页头）
   const active = useActiveRuns();
+  const control = useControl();
+  const whyPause = control.why("PauseResume");
+  const whyStop = control.why("Stop");
+  const running = active.filter((r) => r.state === "Running");
+  const stoppable = active.filter((r) => !TERMINAL.includes(r.state) && r.state !== "Stopping");
+  const [askAll, setAskAll] = useState(false);
+  const [pickStop, setPickStop] = useState(false);
+  const [stopping, setStopping] = useState<FlowRunDto | null>(null);
+  // 没有在跑的了（都停下了）：「全部暂停」那张卡收起来
+  useEffect(() => { if (!running.length) setAskAll(false); }, [running.length]);
   useEffect(() => {
     let off = false;
     const load = () => api.schedule().then((x) => { if (!off) { setS(x); setErr(null); } }, (e: Error) => { if (!off) setErr(e.message); });
@@ -136,7 +149,41 @@ export function Schedule() {
           <span className="ms" aria-hidden="true" style={css("font-size: 15px;")}>{"add"}</span>
           {tt("排一个实验")}
         </button>
+        <span style={css("position: relative; display: inline-flex")} onMouseDown={(e) => e.stopPropagation()}>
+          <button type="button" className="orig" disabled={!running.length || !!whyPause} title={whyPause ? tt(whyPause) : !running.length ? tt("现在没有在跑的") : undefined}
+            style={css(whyPause || !running.length ? "opacity: .6" : askAll ? "box-shadow: inset 0 0 0 1.5px var(--text)" : undefined)} aria-expanded={askAll}
+            onClick={() => { setAskAll((v) => !v); setPickStop(false); }}>
+            <span className="od" style={css("background: var(--amber)")}><span className="ms" aria-hidden="true" style={css("font-size: 15px; color: #fff;")}>{"pause"}</span></span>
+            {tt("全部暂停")}
+            <Lock on={!!whyPause} />
+          </button>
+          {askAll ? <PauseAllCard runs={running} onClose={() => setAskAll(false)} /> : null}
+        </span>
+        <span style={css("position: relative; display: inline-flex")} onMouseDown={(e) => e.stopPropagation()}>
+          <button type="button" className="orig" disabled={!stoppable.length || !!whyStop} title={whyStop ? tt(whyStop) : !stoppable.length ? tt("现在没有在跑的") : undefined}
+            style={css(whyStop || !stoppable.length ? "opacity: .6" : pickStop ? "box-shadow: inset 0 0 0 1.5px var(--text)" : undefined)} aria-expanded={pickStop}
+            onClick={() => { setPickStop((v) => !v); setAskAll(false); }}>
+            <span className="od" style={css("background: var(--red)")}><span className="ms" aria-hidden="true" style={css("font-size: 15px; color: #fff;")}>{"stop"}</span></span>
+            {tt("停止…")}
+            <Lock on={!!whyStop} />
+          </button>
+          {pickStop ? (
+            <Popover onClose={() => setPickStop(false)}>
+              <div style={css("font-size: 12px; color: var(--muted); padding: 4px 10px 6px")}>{tt("停哪一个？停止要签名，停了不能接着跑")}</div>
+              {stoppable.map((r) => (
+                <button key={r.runId} type="button" onClick={() => { setPickStop(false); setStopping(r); }}>
+                  <span className="ms" aria-hidden="true" style={css("font-size: 18px; color: var(--red)")}>{"stop_circle"}</span>
+                  <span style={css("min-width: 0; flex: 1")}>
+                    <span style={css("display: block; font-size: 13px; font-weight: 600")}>{r.flowName}</span>
+                    <span style={css("display: block; font-size: 11.5px; color: var(--muted)")}>{tt(`${clock(r.startedAt)} 开始 · 做完 ${r.completedNodes} / ${r.totalNodes} 步`)}</span>
+                  </span>
+                </button>
+              ))}
+            </Popover>
+          ) : null}
+        </span>
       </section>
+      {stopping ? <StopRunDialog run={stopping} onClose={() => setStopping(null)} onDone={() => setStopping(null)} /> : null}
       {err ? <div className="check err" style={css("flex: none")}><span className="ms" aria-hidden="true">{"error"}</span><span>{`排程取不到：${err}`}</span></div> : null}
       {s?.changes.length ? (
         <div className="check warn" style={css("flex: none")}>
@@ -265,5 +312,76 @@ function JobRow({ j, color, now, run }: { j: ScheduleJobDto; color: string; now:
         </span>
       </span>
     </button>
+  );
+}
+
+/** 按钮下面弹出来的小卡：点外面、按 Esc 关掉 */
+function Popover({ children, onClose, width = 340 }: { children: ReactNode; onClose: () => void; width?: number }) {
+  const box = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const click = (e: MouseEvent) => { if (box.current && !box.current.contains(e.target as Node)) onClose(); };
+    const key = (e: KeyboardEvent) => { if (e.key === "Escape") onClose(); };
+    document.addEventListener("mousedown", click);
+    document.addEventListener("keydown", key);
+    return () => { document.removeEventListener("mousedown", click); document.removeEventListener("keydown", key); };
+  }, [onClose]);
+  return (
+    <div ref={box} className="menu" style={css(`position: absolute; right: 0; top: calc(100% + 8px); width: ${width}px; z-index: 30`)}>
+      {children}
+    </div>
+  );
+}
+
+/**
+ * 「全部暂停」：在跑的每一个都在做完正在做的这一步后停下（和运行页的暂停一样）。
+ * 设备保持现在的样子还是也暂停，一起选；写了原因就记进每一次运行。
+ */
+function PauseAllCard({ runs, onClose }: { runs: FlowRunDto[]; onClose: () => void }) {
+  const [keep, setKeep] = useState(true);
+  const [reason, setReason] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState<string | null>(null);
+  const go = async () => {
+    setBusy(true);
+    setErr(null);
+    const bad: string[] = [];
+    for (const r of runs) {
+      try { await api.pauseRun(r.runId, { keepDevices: keep, reason: reason.trim() || undefined }); }
+      catch (e) { bad.push(`「${r.flowName}」${(e as Error).message}`); }
+    }
+    setBusy(false);
+    if (bad.length) setErr(bad.join("\n"));
+    else onClose();
+  };
+  const opt = (on: boolean, title: string, sub: string, pick: () => void) => (
+    <label style={css(`display: flex; gap: 10px; padding: 8px 10px; border-radius: 10px; cursor: pointer; ${on ? "background: #F2F3F6" : ""}`)}>
+      <input type="radio" checked={on} onChange={pick} aria-label={tt(title)} style={css("position: absolute; opacity: 0; width: 0; height: 0")} />
+      <span style={css(on ? "width: 18px; height: 18px; border-radius: 50%; box-shadow: inset 0 0 0 5.5px var(--text); flex: none; margin-top: 1px" : "width: 18px; height: 18px; border-radius: 50%; box-shadow: inset 0 0 0 1.5px #BFC4CC; flex: none; margin-top: 1px")}></span>
+      <span>
+        <span style={css(`display: block; font-size: 13px; font-weight: ${on ? 600 : 500}`)}>{tt(title)}</span>
+        <span style={css("display: block; font-size: 11.5px; color: var(--muted)")}>{tt(sub)}</span>
+      </span>
+    </label>
+  );
+  return (
+    <Popover onClose={onClose} width={360}>
+      <div style={css("padding: 4px 10px 2px; font-size: 14px; font-weight: 600")}>{tt(`暂停在跑的 ${runs.length} 个`)}</div>
+      <div style={css("padding: 0 10px 6px; font-size: 11.5px; color: var(--muted)")}>{runs.map((r) => r.flowName).join("、")} · {tt("各自做完正在做的这一步再停")}</div>
+      <div style={css("font-size: 12px; color: var(--text-2); padding: 6px 10px 2px")}>{tt("停着的时候，设备")}</div>
+      {opt(keep, "保持现在的样子", "设备照常，只是流程不往下走", () => setKeep(true))}
+      {opt(!keep, "都停下来", "暂停正在做的（泵停、停止加热……）· 接着跑时恢复", () => setKeep(false))}
+      <div style={css("padding: 8px 10px 0")}>
+        <div className="pv" style={css("height: 34px")}>
+          <input value={reason} onChange={(e) => setReason(e.target.value)} placeholder={tt("为什么停（可以不写）")} aria-label={tt("为什么停")} style={css("font-family: inherit; font-weight: 400")} />
+        </div>
+      </div>
+      {err ? <div className="perr" style={css("padding: 6px 10px 0; white-space: pre-line")}>{err}</div> : null}
+      <div style={css("display: flex; justify-content: flex-end; gap: 8px; padding: 10px")}>
+        <button type="button" className="btn line" onClick={onClose}>{tt("不停了")}</button>
+        <button type="button" className="btn primary" style={css("background: var(--amber)")} disabled={busy} onClick={() => void go()}>
+          <span className="ms" aria-hidden="true" style={css("font-size: 18px")}>{"pause"}</span>{busy ? tt("正在停…") : tt("全部暂停")}
+        </button>
+      </div>
+    </Popover>
   );
 }

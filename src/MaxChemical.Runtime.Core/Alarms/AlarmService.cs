@@ -126,6 +126,36 @@ public sealed class AlarmService : BackgroundService
         return ids.Select(id => Ack(id, who)).ToList();
     }
 
+    /// <summary>消音：现场蜂鸣器不再为这条响（报警还在，还要有人确认）。</summary>
+    public AlarmDto Silence(string id, string? who)
+    {
+        AlarmDto updated;
+        lock (_lock)
+        {
+            var a = _active.Values.FirstOrDefault(x => x.Id == id) ?? throw FlowRuntimeException.NotFound("这条报警不在了（已经结束）");
+            if (a.SilencedAt != null) return a;
+            updated = a with { SilencedAt = _time.GetLocalNow(), SilencedBy = who };
+            Store(updated);
+        }
+        _logger.LogInformation("报警消音：{Title}（{Id}）by {Who}", updated.Title, id, who ?? "（没署名）");
+        Raise(updated);
+        return updated;
+    }
+
+    /// <summary>全部消音：现在响着的都消音。</summary>
+    public IReadOnlyList<AlarmDto> SilenceAll(string? who)
+    {
+        var ids = Active().Where(a => a.Sounding).Select(a => a.Id).ToList();
+        var done = new List<AlarmDto>();
+        foreach (var id in ids)
+        {
+            // 中间结束了的跳过（别让一条没了把整个「全部消音」变成失败）
+            try { done.Add(Silence(id, who)); }
+            catch (FlowRuntimeException) { }
+        }
+        return done;
+    }
+
     public AlarmDto Shelve(string id, string reason, double minutes, string? who)
     {
         if (string.IsNullOrWhiteSpace(reason)) throw FlowRuntimeException.BadRequest("屏蔽要写原因");
@@ -366,7 +396,7 @@ public sealed class AlarmService : BackgroundService
             // 同一个 Key 恢复了还没人确认又来了：还是那一条，回到「没确认」
             if (_active.TryGetValue(key, out var old))
             {
-                alarm = old with { State = AlarmState.ActiveUnacked, ReturnedAt = null, Value = value ?? old.Value, AckedAt = null, AckedBy = null };
+                alarm = old with { State = AlarmState.ActiveUnacked, ReturnedAt = null, Value = value ?? old.Value, AckedAt = null, AckedBy = null, SilencedAt = null, SilencedBy = null };
             }
             else
             {

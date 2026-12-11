@@ -177,6 +177,10 @@ export type AlarmDto = {
   deviceId: string | null; deviceName: string | null; tag: string | null; unit: string | null; value: number | null; limit: number | null;
   rule: string; state: AlarmState; shelved: boolean; raisedAt: string; returnedAt: string | null; ackedAt: string | null; ackedBy: string | null;
   shelvedUntil: string | null; shelvedBy: string | null; shelveReason: string | null; endedAt: string | null; context: string | null; timesToday: number;
+  /** 消音了：现场蜂鸣器不再为这条响（旧的 Runtime 没有这两个） */
+  silencedAt?: string | null; silencedBy?: string | null;
+  /** 现场蜂鸣器要不要为这条响：没确认、在报着、没屏蔽、没消音，提示级的不响 */
+  sounding?: boolean;
 };
 export type AlarmRuleDto = {
   id: string; tag: string; direction: "High" | "Low"; limit: number; deadband: number; delaySeconds: number;

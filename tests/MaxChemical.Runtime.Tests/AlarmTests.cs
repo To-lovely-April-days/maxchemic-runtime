@@ -117,6 +117,43 @@ public class AlarmTests
     }
 
     [Fact]
+    public async Task Silencing_stops_the_horn_until_the_alarm_comes_back()
+    {
+        var (alarms, h, _, _) = New();
+        await using var _h = h;
+        alarms.SaveRules(new[] { new AlarmRuleDto("", "sic1.T1", "High", 80, 0, 0, AlarmPriority.Warning, null, true) });
+        Write(h, "sic1.T1", 90);
+        alarms.Evaluate();
+        var a = Assert.Single(alarms.Active());
+        Assert.True(a.Sounding);
+
+        var silenced = Assert.Single(alarms.SilenceAll("王工"));
+        Assert.False(silenced.Sounding);
+        Assert.Equal(("王工", AlarmState.ActiveUnacked), (silenced.SilencedBy, silenced.State));   // 消音不等于确认
+
+        Write(h, "sic1.T1", 70);                       // 恢复了还没确认：同一条，消音了还是不响
+        alarms.Evaluate();
+        Assert.False(alarms.Active()[0].Sounding);
+        Write(h, "sic1.T1", 91);                       // 又报出来：再响
+        alarms.Evaluate();
+        Assert.True(Assert.Single(alarms.Active()).Sounding);
+        alarms.Ack(a.Id, "王工");
+        Assert.False(alarms.Active()[0].Sounding);      // 确认了不响
+
+        // 恢复了还没人确认、也没消音的照样响（「流程出错停下了」就是一报出来就恢复的）
+        Write(h, "sic1.T1", 70);
+        alarms.Evaluate();
+        Assert.Empty(alarms.Active());                 // 确认过的恢复了就结束
+        Write(h, "sic1.T1", 95);
+        alarms.Evaluate();
+        Write(h, "sic1.T1", 70);
+        alarms.Evaluate();
+        var back = Assert.Single(alarms.Active());
+        Assert.Equal(AlarmState.ReturnedUnacked, back.State);
+        Assert.True(back.Sounding);
+    }
+
+    [Fact]
     public async Task Shelving_needs_a_reason_and_expires()
     {
         var (alarms, h, _, _) = New();

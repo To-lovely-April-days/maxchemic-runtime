@@ -1,4 +1,6 @@
+import { useEffect, useRef } from "react";
 import { css } from "../design/css";
+import { useControl } from "./control";
 import { t as tt } from "../i18n";
 import { useLive } from "../api/live";
 import { go, type Route } from "./router";
@@ -6,10 +8,15 @@ import { countsAsUnacked } from "../pages/alarms/model";
 
 /**
  * 每页右下角的报警铃铛（画板 Helm-Alarm 等右下角那个）：「N 条没确认」+ 圆铃铛带数字，点了去报警中心。
- * 数的是没确认、没屏蔽的。有严重的没确认时数字闪（减少动态效果时不闪）。不出声。
+ * 数的是没确认、没屏蔽的。有严重的没确认时数字闪（减少动态效果时不闪）。
+ * 现场蜂鸣器：现场工作站上、有报警在响（没确认、没屏蔽、没消音，提示级的不算）时，用这台电脑的喇叭每 2 s 响一下；
+ * 报警中心「全部消音」/ 详情「消音」或确认以后停。远程打开的不响。和 Runtime 断了时照旧按断之前的响（宁可多响）。
  */
 export function AlarmBell({ route }: { route: Route }) {
   const alarms = useLive((s) => s.alarms);
+  // 只在确定是现场工作站时响（me 还没读到、读不到都不响）
+  const field = useControl().me?.isField === true;
+  useHorn(route !== "login" && field && alarms.some((a) => a.sounding));
   if (route === "login") return null;
   const open = alarms.filter(countsAsUnacked);
   const n = open.length;
@@ -31,4 +38,40 @@ export function AlarmBell({ route }: { route: Route }) {
       </span>
     </button>
   );
+}
+
+/** 响的时候每 2 s 两声短的「嘀嘀」（严重和警告一样）。浏览器要先有人点过页面才肯出声：第一次点的时候再接上。 */
+function useHorn(on: boolean) {
+  const ctx = useRef<AudioContext | null>(null);
+  useEffect(() => {
+    if (!on) return;
+    const get = () => {
+      try {
+        if (!ctx.current) ctx.current = new AudioContext();
+        if (ctx.current.state === "suspended") void ctx.current.resume();
+        return ctx.current;
+      } catch { return null; }
+    };
+    const beep = () => {
+      const c = get();
+      if (!c || c.state !== "running") return;
+      [0, 0.22].forEach((t) => {
+        const o = c.createOscillator();
+        const g = c.createGain();
+        o.type = "square";
+        o.frequency.value = 2400;
+        g.gain.setValueAtTime(0.0001, c.currentTime + t);
+        g.gain.exponentialRampToValueAtTime(0.08, c.currentTime + t + 0.01);
+        g.gain.exponentialRampToValueAtTime(0.0001, c.currentTime + t + 0.15);
+        o.connect(g).connect(c.destination);
+        o.start(c.currentTime + t);
+        o.stop(c.currentTime + t + 0.16);
+      });
+    };
+    const wake = () => { get(); };
+    document.addEventListener("pointerdown", wake);
+    beep();
+    const h = setInterval(beep, 2000);
+    return () => { clearInterval(h); document.removeEventListener("pointerdown", wake); };
+  }, [on]);
 }
