@@ -301,19 +301,52 @@ public partial class MainWindow : Window
     protected override void OnSourceInitialized(EventArgs e)
     {
         base.OnSourceInitialized(e);
-        var source = System.Windows.Interop.HwndSource.FromHwnd(new System.Windows.Interop.WindowInteropHelper(this).Handle);
+        var handle = new System.Windows.Interop.WindowInteropHelper(this).Handle;
+        var source = System.Windows.Interop.HwndSource.FromHwnd(handle);
+        // 窗口的四个角是圆的（2026-12-12 用户在客户电脑上看到窗口是直角）：
+        // Windows 11 直接告诉系统「这个窗口要圆角」，系统自己画（带阴影、边是光滑的）；
+        // Windows 10 没有这个开关，没最大化时把窗口裁成圆角矩形（边没有 Windows 11 那么光滑），最大化时不裁。
+        var round = 2;   // DWMWCP_ROUND
+        _systemRounds = DwmSetWindowAttribute(handle, 33 /* DWMWA_WINDOW_CORNER_PREFERENCE */, ref round, sizeof(int)) == 0;
         source?.AddHook((IntPtr hwnd, int msg, IntPtr wParam, IntPtr lParam, ref bool handled) =>
         {
             const int WM_SIZE = 0x0005, SIZE_RESTORED = 0, SIZE_MAXIMIZED = 2;
             if (msg == WM_SIZE)
             {
                 var kind = wParam.ToInt32();
-                if (kind == SIZE_MAXIMIZED) ApplyPadding(true);
-                else if (kind == SIZE_RESTORED) ApplyPadding(false);
+                if (kind == SIZE_MAXIMIZED) { ApplyPadding(true); ClipCorners(hwnd, false); }
+                else if (kind == SIZE_RESTORED) { ApplyPadding(false); ClipCorners(hwnd, true); }
             }
             return IntPtr.Zero;
         });
+        ClipCorners(handle, WindowState == WindowState.Normal);
     }
+
+    private bool _systemRounds;
+
+    /// <summary>Windows 10：把窗口裁成圆角矩形（on = false 时取消）。Windows 11 由系统画圆角，这里什么都不做。</summary>
+    private void ClipCorners(IntPtr hwnd, bool on)
+    {
+        if (_systemRounds || hwnd == IntPtr.Zero) return;
+        try
+        {
+            if (!on) { SetWindowRgn(hwnd, IntPtr.Zero, true); return; }
+            if (!GetWindowRect(hwnd, out var r)) return;
+            var scale = System.Windows.Media.VisualTreeHelper.GetDpi(this).DpiScaleX;
+            var d = (int)Math.Round(20 * scale);   // 圆角直径：100 % 缩放时半径 10
+            var rgn = CreateRoundRectRgn(0, 0, r.Right - r.Left + 1, r.Bottom - r.Top + 1, d, d);
+            // 交给窗口以后这块区域归系统管，不用自己删
+            if (SetWindowRgn(hwnd, rgn, true) == 0) DeleteObject(rgn);
+        }
+        catch (Exception ex) when (ex is System.ComponentModel.Win32Exception or EntryPointNotFoundException or DllNotFoundException) { }
+    }
+
+    [System.Runtime.InteropServices.StructLayout(System.Runtime.InteropServices.LayoutKind.Sequential)]
+    private struct NativeRect { public int Left, Top, Right, Bottom; }
+    [System.Runtime.InteropServices.DllImport("user32.dll")] private static extern bool GetWindowRect(IntPtr hWnd, out NativeRect rect);
+    [System.Runtime.InteropServices.DllImport("user32.dll")] private static extern int SetWindowRgn(IntPtr hWnd, IntPtr hRgn, bool redraw);
+    [System.Runtime.InteropServices.DllImport("gdi32.dll")] private static extern IntPtr CreateRoundRectRgn(int x1, int y1, int x2, int y2, int w, int h);
+    [System.Runtime.InteropServices.DllImport("gdi32.dll")] private static extern bool DeleteObject(IntPtr obj);
 
     private bool? _paddedForMax;
 

@@ -63,7 +63,19 @@ var app = builder.Build();
 app.UseAudit();         // 每个写请求做完记一条审计（架构 4.10）
 app.UseApiGate();       // 先认人（登录）、再看权限、控制权、签名（架构 4.5、4.10）
 app.UseDefaultFiles();
-app.UseStaticFiles();   // wwwroot 放 web/ 打包出来的界面
+// wwwroot 放 web/ 打包出来的界面。
+// index.html 每次都要问一遍有没有变（no-cache）：不然更新以后浏览器 / 桌面外壳可能还拿着旧的首页，看到的是旧界面；
+// assets 下面的文件名里带内容的指纹，内容变了名字就变，可以一直缓存。
+app.UseStaticFiles(new StaticFileOptions
+{
+    OnPrepareResponse = ctx =>
+    {
+        var path = ctx.Context.Request.Path.Value ?? "";
+        ctx.Context.Response.Headers.CacheControl = path.StartsWith("/assets/", StringComparison.OrdinalIgnoreCase)
+            ? "public, max-age=31536000, immutable"
+            : "no-cache";
+    },
+});
 
 // 界面还没打包进来时，打开首页给一句提示（打包后 wwwroot/index.html 由上面的静态文件接管）
 if (!File.Exists(Path.Combine(app.Environment.WebRootPath ?? Path.Combine(AppContext.BaseDirectory, "wwwroot"), "index.html")))
