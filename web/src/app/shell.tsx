@@ -49,9 +49,9 @@ export function WindowControls({ dark }: { dark?: boolean }) {
   }, []);
   if (!inShell) return null;
   const color = dark ? "#fff" : "var(--text)";
-  const btn = "width: 46px; align-self: stretch; min-height: 36px; display: inline-flex; align-items: center; justify-content: center; border-radius: 0";
+  const btn = "width: 38px; height: 30px; display: inline-flex; align-items: center; justify-content: center; border-radius: 8px";
   return (
-    <div className="mc-winctl" style={css("display: flex; align-self: stretch; margin: -8px -24px -8px 4px; flex: none")}>
+    <div className="mc-winctl" style={css("display: flex; align-items: center; gap: 2px; margin: 0 -12px 0 4px; flex: none")}>
       <button type="button" className="mc-wb" aria-label={tt("最小化")} title={tt("最小化")} onClick={() => send("min")} style={{ ...css(btn), color }}>
         <span className="ms line" aria-hidden="true" style={css("font-size: 18px")}>{"remove"}</span>
       </button>

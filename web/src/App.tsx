@@ -95,7 +95,7 @@ export default function App() {
   }
 
   return (
-    <div style={css("height: 100vh; min-width: 1280px; overflow: hidden; background: var(--bg); color: var(--text); font-family: Poppins, 'Noto Sans SC', system-ui, sans-serif; font-size: 13px; line-height: 1.45; font-variant-numeric: tabular-nums; display: flex; flex-direction: column")}>
+    <div style={css("height: 100vh; min-width: 1100px; overflow: hidden; background: var(--bg); color: var(--text); font-family: Poppins, 'Noto Sans SC', system-ui, sans-serif; font-size: 13px; line-height: 1.45; font-variant-numeric: tabular-nums; display: flex; flex-direction: column")}>
       <TopBar route={route} />
       {lost ? (
         <div role="alert" style={css("flex: none; display: flex; align-items: center; gap: 8px; padding: 8px 24px; background: var(--amber-wash); color: var(--amber-deep); font-size: 12.5px; border-bottom: 1px solid var(--line)")}>

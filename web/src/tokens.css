@@ -71,3 +71,19 @@ button, .seg, .ms, nav, header { user-select: none; -webkit-user-select: none; }
 .mc-wb:not(:disabled):hover { background: var(--track); filter: none; }
 .mc-wb:not(:disabled):active { transform: none; background: var(--line); }
 .mc-wb.close:not(:disabled):hover { background: #C42626; color: #fff !important; }
+
+/* 整页不能自己滚：屏幕缩放 150 % 时窗口只有 1264 宽，比原来的最小宽度 1280 窄 16 像素，页面就能横着滚一点——
+   点右上角的头像、从任务栏点回来时浏览器会把页面滚过去，看着就是跳一下，关闭按钮也被切掉一半。 */
+html, body { overflow: hidden; width: 100%; height: 100%; }
+#root { width: 100%; height: 100%; overflow: auto; }
+/* 外壳里顶栏多了三个窗口按钮：间距收一点，窄屏也放得下 */
+.mc-shell .top { gap: 14px; padding-right: 20px; }
+.mc-shell .top > span { white-space: nowrap; flex: none; }
+/* 窄屏（比如 1920 的屏幕开 150 % 缩放，只有 1264 宽）：顶栏再收一点，三个窗口按钮才不会被挤出去 */
+@media (max-width: 1380px) {
+  .mc-shell .top { gap: 8px; padding-left: 16px; padding-right: 16px; }
+  .mc-shell .top .nav button { gap: 4px; padding: 0 6px 0 2px; }
+  .mc-shell .top .nav button .ic { width: 26px; height: 26px; }
+  .mc-shell .top .brand { gap: 8px; }
+  .mc-shell .top .brand img { width: 38px; }
+}

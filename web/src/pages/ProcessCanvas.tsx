@@ -781,7 +781,7 @@ function Editor({ id }: { id: string }) {
               <span className="tbtn-l">{tt("联锁")}</span>
             </button>
           </div>{" "}
-          <Stage canvas={canvas} fitKey={fitKey} zoom={zoom} setZoom={setZoom} sel={hasSel ? sel : null} onSelect={setSel}
+          <Stage key={archiveId ?? "new"} canvas={canvas} fitKey={fitKey} zoom={zoom} setZoom={setZoom} sel={hasSel ? sel : null} onSelect={setSel}
             onDrag={(c) => { draftRef.current = c; setDraft(c); }}
             onDragEnd={() => {
               const d = draftRef.current;

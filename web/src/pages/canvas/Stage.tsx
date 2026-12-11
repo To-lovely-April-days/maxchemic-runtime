@@ -63,7 +63,6 @@ export function Stage({ canvas, fitKey, zoom, setZoom, sel, onSelect, onDrag, on
   const scrollRef = useRef<HTMLDivElement>(null);
   const innerRef = useRef<HTMLDivElement>(null);
   const [box, setBox] = useState({ w: 0, h: 0 });
-  const [frozen, setFrozen] = useState<Bounds | null>(null);
   const [renaming, setRenaming] = useState<string | null>(null);
   const [dropping, setDropping] = useState(false);
   /** 点了哪个读数：弹它的曲线 */
@@ -97,7 +96,7 @@ export function Stage({ canvas, fitKey, zoom, setZoom, sel, onSelect, onDrag, on
   const tags = useLive((s) => s.tags);
   const lost = useRuntimeLost();
 
-  // 画布里实际有东西的范围（画布宽高常常比内容大很多）；拖动时冻住，免得边拖边缩放
+  // 画布里实际有东西的范围（画布宽高常常比内容大很多）
   const content = useMemo<Bounds>(() => {
     const boxes: number[][] = [
       ...devicesView.map((d) => [d.x, d.y, d.x + d.width, d.y + d.height]),
@@ -108,17 +107,6 @@ export function Stage({ canvas, fitKey, zoom, setZoom, sel, onSelect, onDrag, on
     const x1 = Math.max(...boxes.map((b) => b[2])), y1 = Math.max(...boxes.map((b) => b[3]));
     return { x0: x0 - MARGIN, y0: y0 - MARGIN, w: x1 - x0 + 2 * MARGIN, h: y1 - y0 + 2 * MARGIN };
   }, [devicesView, pipesView]);
-  // 编辑时画布范围只往大里变（往里挪东西不会让整张图跳一下）；点「适应窗口」时重新按内容算
-  const sticky = useRef<{ key: number; b: Bounds | null }>({ key: fitKey, b: null });
-  if (sticky.current.key !== fitKey) sticky.current = { key: fitKey, b: null };
-  const prev = sticky.current.b;
-  const grown: Bounds = !prev ? content : (() => {
-    const x0 = Math.min(prev.x0, content.x0), y0 = Math.min(prev.y0, content.y0);
-    const x1 = Math.max(prev.x0 + prev.w, content.x0 + content.w), y1 = Math.max(prev.y0 + prev.h, content.y0 + content.h);
-    return { x0, y0, w: x1 - x0, h: y1 - y0 };
-  })();
-  if (!frozen) sticky.current.b = grown;
-  const bounds = frozen ?? grown;
 
   // 读数默认挂在设备下面；下面紧挨着另一台设备（放不下读数）时挂到设备上面，免得压在别的设备上
   const placeWith = (scale: number) => {
@@ -132,18 +120,54 @@ export function Stage({ canvas, fitKey, zoom, setZoom, sel, onSelect, onDrag, on
     }
     return out;
   };
-  // 读数的字不跟着缩小：窗口太窄时不再往小里缩（读数会叠在一起），画布改成可以滚动
-  const fitWith = (top: number) => (box.w > 0 ? Math.max(minFit, Math.min((box.w - 2 * PAD - 2 * SIDE) / bounds.w, (box.h - 2 * PAD - READING_ROOM - top) / bounds.h, 1.6)) : 0);
-  let fit = fitWith(0);
-  let place = placeWith(Math.max(0.1, fit * zoom));
-  const topRoom = Object.values(place).includes("above") ? READING_ROOM : 0;
-  if (topRoom) {
-    fit = fitWith(topRoom);
-    place = placeWith(Math.max(0.1, fit * zoom));
+
+  // 视图：整张图的范围、缩到多少。能编辑的画布只在这几种时候重新算：点「适应窗口」、窗口大小变了、画布从空的变成有东西。
+  // 平时拖设备、加设备、读数挪到上面都不动它——设备放哪就在哪，整张图不会自己缩放、跳一下。
+  // 只看不改的地方（大屏、联锁小画布）没有人拖，照旧每次按内容算。
+  // 读数的字不跟着缩小：窗口太窄时不再往小里缩（读数会叠在一起），画布可以拖着看。
+  const isEmpty = devicesView.length === 0 && pipesView.length === 0;
+  // 窗口大小只有变得多（比如最大化 / 还原，差 12 % 以上）才重新算；页面上多出一条提示、少一行这种小变化不算，不然又是跳一下。
+  const fitBox = useRef({ w: 0, h: 0, n: 0 });
+  if (box.w > 0 && (fitBox.current.w === 0 || Math.abs(box.w - fitBox.current.w) / fitBox.current.w > 0.12 || Math.abs(box.h - fitBox.current.h) / Math.max(1, fitBox.current.h) > 0.12))
+    fitBox.current = { w: box.w, h: box.h, n: fitBox.current.n + 1 };
+  const viewKey = `${fitKey}|${fitBox.current.n}|${isEmpty ? 0 : 1}`;
+  const viewRef = useRef<{ key: string; bounds: Bounds; fit: number; topRoom: number } | null>(null);
+  if (box.w > 0 && (readOnly || !viewRef.current || viewRef.current.key !== viewKey)) {
+    const fitWith = (top: number) => Math.max(minFit, Math.min((box.w - 2 * PAD - 2 * SIDE) / content.w, (box.h - 2 * PAD - READING_ROOM - top) / content.h, 1.6));
+    let f = fitWith(0);
+    const top = Object.values(placeWith(Math.max(0.1, f * zoom))).includes("above") ? READING_ROOM : 0;
+    if (top) f = fitWith(top);
+    viewRef.current = { key: viewKey, bounds: content, fit: f, topRoom: top };
   }
+  const bounds = viewRef.current?.bounds ?? content;
+  const fit = viewRef.current?.fit ?? 0;
+  const topRoom = viewRef.current?.topRoom ?? 0;
   const s = Math.max(0.1, fit * zoom);
+  const place = placeWith(s);
   const stageW = bounds.w * s + 2 * SIDE;
   const stageH = bounds.h * s + READING_ROOM + topRoom;
+
+  // 拖空白的地方平移（滚轮也平移，Ctrl + 滚轮缩放）；重新「适应窗口」时回到中间
+  const [pan, setPan] = useState({ x: 0, y: 0 });
+  useEffect(() => { setPan({ x: 0, y: 0 }); }, [viewKey]);
+  const panDrag = useRef<{ startX: number; startY: number; x0: number; y0: number } | null>(null);
+  const [panning, setPanning] = useState(false);
+  const zoomRef = useRef(zoom);
+  zoomRef.current = zoom;
+  useEffect(() => {
+    const el = scrollRef.current;
+    if (!el || readOnly) return;
+    const wheel = (e: WheelEvent) => {
+      e.preventDefault();
+      if (e.ctrlKey || e.metaKey) {
+        const z = Math.min(3, Math.max(0.4, Math.round(zoomRef.current * (e.deltaY < 0 ? 1.1 : 1 / 1.1) * 100) / 100));
+        if (z !== zoomRef.current) setZoom(z);
+      } else setPan((p) => ({ x: p.x - (e.shiftKey ? e.deltaY : e.deltaX), y: p.y - (e.shiftKey ? 0 : e.deltaY) }));
+    };
+    el.addEventListener("wheel", wheel, { passive: false });
+    return () => el.removeEventListener("wheel", wheel);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [readOnly]);
   const ox = SIDE, oy = topRoom;
   // 左右离最近的设备有多远（像素，按中心算），读数排得太宽会和旁边的读数叠在一起
   const room = (d: CanvasDeviceDto) => {
@@ -161,6 +185,8 @@ export function Stage({ canvas, fitKey, zoom, setZoom, sel, onSelect, onDrag, on
   const modeOf = (id: string): NodeMode => (!liveOn ? "plain" : devices.length === 0 || byId.has(id) ? "live" : "new");
 
   // ---- 坐标换算（拖动用的值放 ref：拖动中的 window 事件拿到的总是最新的） ----
+  const panNow = useRef(pan);
+  panNow.current = pan;
   const geo = useRef({ s, ox, oy, bounds });
   geo.current = { s, ox, oy, bounds };
   const toCanvas = (clientX: number, clientY: number) => {
@@ -186,12 +212,13 @@ export function Stage({ canvas, fitKey, zoom, setZoom, sel, onSelect, onDrag, on
 
   useEffect(() => {
     const move = (e: PointerEvent) => {
+      const pd = panDrag.current;
+      if (pd) { setPan({ x: pd.x0 + e.clientX - pd.startX, y: pd.y0 + e.clientY - pd.startY }); return; }
       const d = drag.current;
       if (!d) return;
       if (!d.moved) {
         if (Math.hypot(e.clientX - d.startX, e.clientY - d.startY) < 3) return;
         d.moved = true;
-        setFrozen(geo.current.bounds);
       }
       const k = geo.current.s;
       const dx = (e.clientX - d.startX) / k, dy = (e.clientY - d.startY) / k;
@@ -209,13 +236,11 @@ export function Stage({ canvas, fitKey, zoom, setZoom, sel, onSelect, onDrag, on
       }
     };
     const up = () => {
+      if (panDrag.current) { panDrag.current = null; setPanning(false); }
       const d = drag.current;
       if (!d) return;
       drag.current = null;
-      if (d.moved) {
-        cb.current.onDragEnd();
-        setFrozen(null);
-      }
+      if (d.moved) cb.current.onDragEnd();
     };
     window.addEventListener("pointermove", move);
     window.addEventListener("pointerup", up);
@@ -271,15 +296,20 @@ export function Stage({ canvas, fitKey, zoom, setZoom, sel, onSelect, onDrag, on
   };
 
   const selPipe = sel?.kind === "pipe" ? pipesView.find((p) => p.id === sel.id) : undefined;
-  const empty = devicesView.length === 0 && pipesView.length === 0;
+  const empty = isEmpty;
 
   return (
     <div className="board" ref={ref} style={{ userSelect: "none", ...(dropping ? css("box-shadow: inset 0 0 0 1.5px var(--ind-line)") : {}) }}
       onDragOver={onDragOver} onDragLeave={(e) => { if (e.currentTarget === e.target) setDropping(false); }} onDrop={onDrop}>
-      <div ref={scrollRef} style={css("position: absolute; inset: 0; overflow: auto; display: flex")}
-        onPointerDown={(e) => { if (e.button === 0) { onSelect(null); setRenaming(null); } }}>
+      <div ref={scrollRef} style={{ ...css("position: absolute; inset: 0; display: flex"), overflow: readOnly ? "auto" : "hidden", cursor: readOnly ? undefined : panning ? "grabbing" : "grab" }}
+        onPointerDown={(e) => {
+          if (e.button !== 0) return;
+          onSelect(null);
+          setRenaming(null);
+          if (!readOnly) { panDrag.current = { startX: e.clientX, startY: e.clientY, x0: panNow.current.x, y0: panNow.current.y }; setPanning(true); }
+        }}>
         {fit > 0 ? (
-          <div style={{ position: "relative", flex: "none", margin: "auto", width: stageW, height: stageH, padding: PAD, boxSizing: "content-box" }}>
+          <div style={{ position: "relative", flex: "none", margin: "auto", width: stageW, height: stageH, padding: PAD, boxSizing: "content-box", transform: readOnly ? undefined : `translate(${pan.x}px, ${pan.y}px)` }}>
             <div ref={innerRef} style={{ position: "relative", width: stageW, height: stageH }}>
               <svg width={bounds.w * s} height={bounds.h * s} viewBox={`${bounds.x0} ${bounds.y0} ${bounds.w} ${bounds.h}`} style={{ ...css("position: absolute; overflow: visible; pointer-events: none"), left: ox, top: oy }} aria-hidden="true">
                 {pipesView.map((p) => (
