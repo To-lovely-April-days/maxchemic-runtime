@@ -1,0 +1,11 @@
+/* 字体放在程序里（public/fonts），不去网上拿：现场电脑不联网、或者连谷歌的服务器很慢时，页面不会卡着等字体，图标也不会变成一串英文。
+   中文不带字体文件（Noto Sans SC 有 17 MB）：电脑上装了就用，没装用系统的（Windows 微软雅黑、macOS 苹方）。 */
+@font-face { font-family: "Poppins"; src: url("/fonts/Poppins-Regular.ttf") format("truetype"); font-weight: 400; font-display: swap; }
+@font-face { font-family: "Poppins"; src: url("/fonts/Poppins-Medium.ttf") format("truetype"); font-weight: 500; font-display: swap; }
+@font-face { font-family: "Poppins"; src: url("/fonts/Poppins-SemiBold.ttf") format("truetype"); font-weight: 600; font-display: swap; }
+@font-face { font-family: "Poppins"; src: url("/fonts/Poppins-Bold.ttf") format("truetype"); font-weight: 700; font-display: swap; }
+@font-face { font-family: "JetBrains Mono"; src: url("/fonts/JetBrainsMono-VF.ttf") format("truetype"); font-weight: 100 800; font-display: swap; }
+@font-face { font-family: "Material Symbols Rounded"; src: url("/fonts/MaterialSymbolsRounded.woff2") format("woff2"); font-weight: 100 700; font-style: normal; font-display: block; }
+/* 到处写的是 "Noto Sans SC"：没装它时指到系统的中文字体上（不然不同地方会落到不同的字体） */
+@font-face { font-family: "Noto Sans SC"; src: local("Noto Sans SC"), local("Noto Sans CJK SC"), local("Microsoft YaHei UI"), local("Microsoft YaHei"), local("PingFang SC"); font-weight: 100 500; }
+@font-face { font-family: "Noto Sans SC"; src: local("Noto Sans SC Bold"), local("Noto Sans CJK SC Bold"), local("Microsoft YaHei UI Bold"), local("Microsoft YaHei Bold"), local("PingFang SC Semibold"); font-weight: 600 900; }

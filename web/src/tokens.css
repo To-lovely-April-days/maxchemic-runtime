@@ -23,7 +23,7 @@ body {
   margin: 0;
   background: var(--bg);
   color: var(--text);
-  font: 13px/1.45 Poppins, "Noto Sans SC", system-ui, sans-serif;
+  font: 13px/1.45 Poppins, "Noto Sans SC", "Microsoft YaHei UI", "Microsoft YaHei", "PingFang SC", system-ui, sans-serif;
   font-variant-numeric: tabular-nums;
 }
 .ms { font-family: "Material Symbols Rounded"; font-variation-settings: "FILL" 1, "wght" 500; }

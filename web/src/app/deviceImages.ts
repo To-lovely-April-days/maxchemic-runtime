@@ -1,5 +1,5 @@
 /**
- * 驱动类型 → 设备图（web/public/design 下，和设计稿 Helm-Brand 画板里用的同一批图）。
+ * 驱动类型 → 设备图（web/public/design 下）。d- 开头的是设备的原图（长边 800 像素，放大、高分屏上不糊）。
  * 同一种设备到处用同一张图。没有图的类型返回 null：界面上画一个带图标的占位，不随便找一张图冒充。
  */
 const BY_TYPE: Record<string, string> = {
@@ -20,6 +20,22 @@ const BY_TYPE: Record<string, string> = {
   Scales_ModbusTCP: "d-Scale.png",
   DigitalScale_ModbusTCP: "d-Scale.png",
   ConicalFlask_ModbusTCP: "d-ErlenmeyerFlasks.png",
+  ClimateChamber_ModbusRTU: "d-ClimateChamber.png",
+  ShakingIncubator_ModbusRTU: "d-ShakingIncubator.png",
+  HeatExchanger_ModbusTCP: "d-HeatExchanger.png",
+  PhMeter_TouchScreen: "d-PhMeter_TouchScreen.png",
+  PenMeter_BLE: "d-PenMeter_BLE.png",
+  WaterQualityMeter_UART: "d-WaterQualityMeter_UART.png",
+  Chiller_ModbusRTU: "d-ChilLer.png",
+  HighLowTemperature_ModbusTCP: "d-highLowtemperature.png",
+  TemperatureCirculator_ModbusTCP: "d-TemperatureCirculator.png",
+  MicroReactor_ModbusTCP: "d-MicroReactor.png",
+  PressureReducingValve_ModbusTCP: "d-PressureReducingValve.png",
+  ProportionalReliefValve_ModbusTCP: "d-ProportionalReliefValve.png",
+  RoboticArm_ModbusTCP: "d-RoboticArm.png",
+  Rotavap_IKA_RV10: "d-RotavapIKA_RV10.png",
+  SelectionValve_IDEX_MXII: "d-SelectionValveMXII.png",
+  SolenoidValves_ModbusTCP: "d-SolenoidValves_ZBS_1RL.png",
 };
 
 /** 按类别给占位图标（Material Symbols）。 */
