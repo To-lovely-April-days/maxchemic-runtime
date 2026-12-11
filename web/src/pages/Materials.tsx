@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { api } from "../api/rest";
 import { useLive, useTagSubscription } from "../api/live";
-import type { MaterialDto, MaterialKind, MaterialLogDto, MaterialTrack } from "../api/types";
+import type { MaterialDto, MaterialKind, MaterialLogDto, MaterialNeedsDto, MaterialOutlookDto, MaterialTrack } from "../api/types";
 import { num, whenAt } from "../app/format";
 import { Body, ErrLine, Foot, Head, Label, Modal, Note, Seg, TextBox } from "../app/dialog";
 import { useControl } from "../app/control";
@@ -12,7 +12,8 @@ import { FlowTabs } from "./queue/FlowTabs";
 
 /**
  * 原料和试剂（#/materials，画板 Helm-Materials / Helm-MatNew）：在用的原料、剩多少、补料、登记新原料。
- * 余量由 Runtime 算：按泵流量扣 / 按读数 / 补料时手填。流程里没写每次用多少，「队列要」「够吗」算不出来，空着并写明。
+ * 余量由 Runtime 算：按泵流量扣 / 按读数 / 补料时手填。
+ * 「队列要」「够吗」：接在泵上的原料，按排着的流程里给泵设的流量 × 这个流量维持多久估（GET materials/needs）；别的原料算不出，只按提醒线看。
  */
 
 export const KIND_NAMES: Record<MaterialKind, string> = { solution: "溶液", pure: "纯试剂", gas: "气体", solid: "固体 / 催化剂" };
@@ -39,6 +40,7 @@ export function Materials() {
   const devices = useLive((s) => s.devices);
   const tags = useLive((s) => s.tags);
   const [items, setItems] = useState<MaterialDto[] | null>(null);
+  const [needs, setNeeds] = useState<MaterialNeedsDto | null>(null);
   const [err, setErr] = useState<string | null>(null);
   const [sel, setSel] = useState<string | null>(null);
   const [dlg, setDlg] = useState<null | "new" | "edit" | "log" | "delete">(null);
@@ -48,6 +50,7 @@ export function Materials() {
 
   const load = useCallback(() => {
     api.materials().then((x) => { setItems(x.items); setErr(null); }, (e: Error) => setErr(e.message));
+    api.materialNeeds().then(setNeeds, () => setNeeds(null));
   }, []);
   useEffect(() => {
     load();
@@ -131,7 +134,19 @@ export function Materials() {
                     ) : null}
                     <div style={{ ...css("font-size: 11px; margin-top: 2px"), color: x.trackProblem ? "#BA7517" : "var(--faint)" }}>{tt(x.trackProblem ?? TRACK_NAMES[x.track])}</div>
                   </div>
-                  <span style={{ ...css("font-weight: 600"), color: isLow ? "#BA7517" : x.lowAt != null ? "#16181D" : "#6B7280" }}>{tt(isLow ? "快没了" : x.lowAt != null ? "没到提醒线" : "—")}</span>
+                  {(() => {
+                    // 接在泵上的、队列里有流程要用它：写够不够跑完队列；别的还是只按提醒线看
+                    const o = needs?.materials.find((y) => y.materialId === x.id);
+                    if (o && o.need > 0) {
+                      return (
+                        <span style={{ ...css("font-weight: 600; line-height: 1.3"), color: !o.enough ? "#BA7517" : "#16181D" }} title={o.why ? tt(o.why) : undefined}>
+                          {tt(!o.enough ? `不够 · 第 ${o.shortAtIndex} 个会没料` : o.why ? "够（有的算不出）" : "够")}
+                          <span style={css("display: block; font-weight: 400; font-size: 11px; color: var(--muted)")}>{tt(`队列${o.rough ? "约" : ""}要 ${plain(Math.round(o.need))} ${o.unit}`)}</span>
+                        </span>
+                      );
+                    }
+                    return <span style={{ ...css("font-weight: 600"), color: isLow ? "#BA7517" : x.lowAt != null ? "#16181D" : "#6B7280" }}>{tt(isLow ? "快没了" : x.lowAt != null ? "没到提醒线" : "—")}</span>;
+                  })()}
                   <span style={{ ...css("font-size: 12px"), color: d != null && d < 0 ? "#C42626" : d != null && d <= 7 ? "#BA7517" : "var(--muted)" }}>
                     {x.expiry ? tt(`${x.expiry.slice(5)}${d != null && d < 0 ? " · 过期了" : d != null && d <= 7 ? ` · 还有 ${d} 天` : ""}`) : "—"}
                   </span>
@@ -140,11 +155,11 @@ export function Materials() {
             })}
           </div>
           <div style={css("font-size: 11.5px; color: var(--faint); padding-top: 10px; border-top: 1px solid var(--line-soft)")}>
-            {tt("接在泵上的按泵实际流量往下扣（读数读不到的那段不扣）；天平、压力表直接用读数；其他的补料时手填。低于提醒线报一条警告。流程里没写每次用多少，所以还算不出队列要多少、够不够。")}
+            {tt("接在泵上的按泵实际流量往下扣（读数读不到的那段不扣）；天平、压力表直接用读数；其他的补料时手填。低于提醒线报一条警告。「够吗」：接在泵上的，按排着的流程里给泵设的流量 × 这个流量维持多久估队列要多少（不是量出来的）；别的原料只按提醒线看。")}
           </div>
         </section>
         <section className="card" style={css("width: 400px; flex: none; display: flex; flex-direction: column; min-height: 0; overflow: auto")}>
-          {m ? <Detail key={m.id} m={m} where={where(m)} tagName={tagName} whyRefill={whyRefill} whyEdit={whyEdit} now={now}
+          {m ? <Detail key={m.id} m={m} outlook={needs?.materials.find((y) => y.materialId === m.id) ?? null} waiting={needs?.waiting ?? 0} where={where(m)} tagName={tagName} whyRefill={whyRefill} whyEdit={whyEdit} now={now}
             onSaved={(x) => setItems((l) => l?.map((y) => (y.id === x.id ? x : y)) ?? l)} onDialog={setDlg} />
             : <div className="muted" style={css("padding: 20px 0")}>{tt(list.length ? "点左边一行看详细、补料" : "还没有原料")}</div>}
         </section>
@@ -158,6 +173,17 @@ export function Materials() {
   );
 }
 
+/** 右边「排着的队列要」那一行 */
+function outlookText(m: MaterialDto, o: MaterialOutlookDto | null, waiting: number): string {
+  if (m.track !== "flow") return "算不出（不是接在泵上按流量扣的）";
+  if (!o) return "—";
+  if (waiting === 0) return "队列里没有排着的";
+  if (o.need <= 0) return o.why ? `算不出：${o.why}` : "排着的流程不用它";
+  const need = `${o.rough ? "约 " : ""}${plain(Math.round(o.need))} ${o.unit}（按流程里设的流量 × 时间估）`;
+  if (!o.enough) return `${need} · 不够，队列里第 ${o.shortAtIndex} 个会跑到一半没料`;
+  return o.why ? `${need} · 够，但有的流程算不出` : `${need} · 够`;
+}
+
 function Row({ k, v, color }: { k: string; v: string; color?: string }) {
   return (
     <div style={css("display: flex; align-items: baseline; gap: 10px; padding: 7px 0; border-bottom: 1px solid var(--line-soft); font-size: 12.5px")}>
@@ -168,8 +194,8 @@ function Row({ k, v, color }: { k: string; v: string; color?: string }) {
   );
 }
 
-function Detail({ m, where, tagName, whyRefill, whyEdit, now, onSaved, onDialog }: {
-  m: MaterialDto; where: string; tagName: (t: string | null) => string; whyRefill: string | null; whyEdit: string | null; now: number;
+function Detail({ m, outlook, waiting, where, tagName, whyRefill, whyEdit, now, onSaved, onDialog }: {
+  m: MaterialDto; outlook: MaterialOutlookDto | null; waiting: number; where: string; tagName: (t: string | null) => string; whyRefill: string | null; whyEdit: string | null; now: number;
   onSaved: (m: MaterialDto) => void; onDialog: (d: "edit" | "log" | "delete") => void;
 }) {
   const isLow = m.lowAt != null && m.amount < m.lowAt;
@@ -223,7 +249,7 @@ function Detail({ m, where, tagName, whyRefill, whyEdit, now, onSaved, onDialog 
       <Row k="有效期" v={m.expiry ? `${m.expiry}${d != null ? (d < 0 ? " · 过期了" : ` · 还有 ${d} 天`) : ""}` : "—"} color={d != null && d < 0 ? "#C42626" : d != null && d <= 7 ? "#BA7517" : undefined} />
       {m.batch ? <Row k="批号" v={m.batch + (m.preparedBy ? ` · ${m.preparedBy}配` : "")} /> : null}
       {m.hazards.length ? <Row k="注意" v={m.hazards.join("、")} /> : null}
-      <Row k="今天的队列要" v="算不出（流程里没写每次用多少）" color="var(--muted)" />
+      <Row k="排着的队列要" v={outlookText(m, outlook, waiting)} color={outlook && !outlook.enough ? "#BA7517" : outlook && outlook.need > 0 && !outlook.why ? undefined : "var(--muted)"} />
 
       <div style={css("font-size: 12.5px; font-weight: 600; margin: 18px 0 4px")}>{tt("补料")}</div>
       {reading ? (

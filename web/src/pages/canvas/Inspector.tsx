@@ -172,6 +172,12 @@ export function PipeInspector({ p, onPatch, onRotate, onDelete }: {
             <NumField label={tt("竖")} value={p.verticalLength ?? 60} min={10} onApply={(v) => onPatch({ VerticalLength: v })} />
           </>
         ) : null}
+        {kind === "Tee" ? (
+          <>
+            <NumField label={tt("主管")} value={p.length ?? 120} min={20} onApply={(v) => onPatch({ PipeLength: v })} />
+            <NumField label={tt("支管")} value={p.verticalLength ?? 60} min={10} onApply={(v) => onPatch({ VerticalLength: v })} />
+          </>
+        ) : null}
         {kind === "ZShape" ? (
           <>
             <NumField label={tt("上横")} value={p.topHorizontalLength ?? p.horizontalLength ?? 40} min={10} onApply={(v) => onPatch({ TopHorizontalLength: v })} />

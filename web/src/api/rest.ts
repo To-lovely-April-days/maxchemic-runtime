@@ -7,7 +7,7 @@ import type {
   DataViewDto, DataExportRequest, SystemSettingsDto, SystemSettingsRequest, StorageDto, BackupDto, DriversDto, AboutDto,
   ProjectReviewDto, FlowReviewDto, FlowVersionDto, FlowDiffDto,
   InterlocksDto, InterlockRuleDto, InterlockBypassDto,
-  MaterialsDto, MaterialDto, MaterialLogDto, RefillMaterialRequest, RunQueueDto,
+  MaterialsDto, MaterialNeedsDto, MaterialDto, MaterialLogDto, RefillMaterialRequest, RunQueueDto,
   AssistantModelDto, AssistantSettingsDto, AssistantStatusDto, AssistantReplyDto, AssistantTestResultDto,
   DoeDto, DoeEngineStatusDto, DoeSummaryDto, DoeCandidatesDto, DoeSuggestionDto, DoeSurfaceDto, EditDoeRequest, DoePreviewDto, DoeVariableDto, DoeSummaryReportDto, WriteBackPreviewDto, SamplesDto, FillWellsRequest, SampleScanDto, SampleMoveDto, SampleDto, SampleLocationDto, RegisterSampleRequest,
   KineticsDto, KinSeriesDto, KinPreviewDto, KinImportRequest, KinDatasetDto, KinFitDto, KinModel, KinSafetyInputDto, KinSafetyDto, KinReportDto, InterlockTestRunDto, DoeReportDto } from "./types";
@@ -239,6 +239,7 @@ export const api = {
   testInterlock: (rule: InterlockRuleDto, value: number | null, disconnected: boolean) => call<{ wouldTrip: boolean; text: string }>("POST", "/interlocks/test", { rule, value, disconnected }),
   // 原料
   materials: () => call<MaterialsDto>("GET", "/materials"),
+  materialNeeds: () => call<MaterialNeedsDto>("GET", "/materials/needs"),
   saveMaterial: (material: MaterialDto) => call<MaterialDto>("POST", "/materials", { material }),
   deleteMaterial: (id: string) => call<MaterialDto>("DELETE", `/materials/${encodeURIComponent(id)}`),
   refillMaterial: (id: string, body: RefillMaterialRequest) => call<MaterialDto>("POST", `/materials/${encodeURIComponent(id)}/refill`, body),

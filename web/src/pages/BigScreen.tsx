@@ -203,7 +203,7 @@ export function BigScreen() {
             <div style={css("flex: 1; min-height: 0; display: flex; pointer-events: none")}>
               {canvas ? (
                 <Stage canvas={canvas} fitKey={0} zoom={1} setZoom={() => {}} sel={null} onSelect={() => {}} onDrag={() => {}} onDragEnd={() => {}}
-                  onDropDevice={() => {}} onDropPipe={() => {}} onRename={() => null} onOpenPanel={() => {}} liveOn={sameFlow || !r} handle={stage} overlay={null} readOnly />
+                  onDropDevice={() => {}} onDropPipe={() => {}} onRename={() => null} onOpenPanel={() => {}} liveOn={sameFlow || !r} flowing={sameFlow && run?.state === "Running"} handle={stage} overlay={null} readOnly />
               ) : (
                 <div style={css("margin: auto; font-size: 16px; color: var(--faint)")}>{tt(err ? "读不到工艺画布：" + err : "找不到部署着的项目的工艺画布")}</div>
               )}

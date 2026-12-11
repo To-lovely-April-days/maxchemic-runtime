@@ -36,7 +36,7 @@ export type RuntimeHeartbeatDto = { at: string; startedAt: string };
 // ---- 项目和画布 ----
 export type CanvasDeviceDto = { id: string; name: string; typeName: string; category: string | null; x: number; y: number; width: number; height: number };
 export type CanvasPipeDto = {
-  id: string; type: "Straight" | "Elbow" | "ZShape" | string; x: number; y: number; width: number; rotation: number;
+  id: string; type: "Straight" | "Elbow" | "ZShape" | "Tee" | string; x: number; y: number; width: number; rotation: number;
   length: number | null; horizontalLength: number | null; verticalLength: number | null; topHorizontalLength: number | null; bottomHorizontalLength: number | null;
 };
 export type CanvasLayoutDto = { width: number; height: number; devices: CanvasDeviceDto[]; pipes: CanvasPipeDto[] };
@@ -383,6 +383,14 @@ export type MaterialDto = {
   updatedBy?: string | null; updatedAt?: string | null; amountAt?: string | null; trackProblem?: string | null;
 };
 export type MaterialsDto = { items: MaterialDto[]; now: string };
+// 排着的流程要用多少原料（按流程里给泵设的流量 × 时间估的，不是量出来的）。amount 为空 = 算不出，why 写为什么；rough = 里面有按 5 min、按 3 遍估的
+export type MaterialNeedDto = { materialId: string; amount: number | null; unit: string; why: string | null; rough: boolean };
+export type QueueNeedDto = { itemId: string; projectId: string; needs: MaterialNeedDto[]; why: string | null };
+export type MaterialOutlookDto = {
+  materialId: string; have: number; need: number; unit: string; enough: boolean;
+  shortAtItemId: string | null; shortAtIndex: number | null; shortAtName: string | null; why: string | null; rough: boolean;
+};
+export type MaterialNeedsDto = { items: QueueNeedDto[]; materials: MaterialOutlookDto[]; waiting: number; now: string };
 
 // ---- 样品和位置（资源调度第 5 批，画板 Helm-Samples） ----
 export type SampleLocationDto = {

@@ -127,6 +127,8 @@ public static class QueueEndpoints
         var api = app.MapGroup("/api/v1/materials");
 
         api.MapGet("", (MaterialService m) => Guard(m.Get));
+        // 排着的流程要用多少、够不够跑完整个队列（按流程里泵的流量 × 时间估）
+        api.MapGet("/needs", (MaterialNeedService n) => Guard(n.Get));
 
         api.MapGet("/{id}/log", (string id, int? limit, MaterialService m) => Guard(() => m.Log(id, limit ?? 200)));
 

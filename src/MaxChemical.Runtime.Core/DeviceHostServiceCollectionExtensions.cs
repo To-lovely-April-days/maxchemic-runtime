@@ -88,6 +88,10 @@ public static class DeviceHostServiceCollectionExtensions
         services.Configure<Materials.MaterialOptions>(configuration.GetSection(Materials.MaterialOptions.Section));
         services.AddSingleton<Materials.MaterialService>();
         services.AddHostedService(sp => sp.GetRequiredService<Materials.MaterialService>());
+        // 排着的流程要用多少原料、够不够（按流程里泵的流量 × 时间估）
+        services.AddSingleton(sp => new Materials.MaterialNeedService(sp.GetRequiredService<Materials.MaterialService>(), sp.GetRequiredService<Queue.RunQueueService>(),
+            sp.GetRequiredService<Projects.ProjectDeployer>(), sp.GetRequiredService<Flows.FlowRuntime>(), sp.GetService<Devices.DevicePluginCatalog>(),
+            sp.GetRequiredService<Tags.TagStore>(), sp.GetRequiredService<TimeProvider>(), sp.GetRequiredService<Microsoft.Extensions.Logging.ILogger<Materials.MaterialNeedService>>()));
         // 反应动力学和热安全（docs/architecture/动力学和热安全.md）：拟合、安全参数在 Python 服务里算（Doe:AxUrl）
         services.Configure<Kinetics.KineticsOptions>(configuration.GetSection(Kinetics.KineticsOptions.Section));
         services.AddSingleton<Kinetics.KineticsService>(sp => new Kinetics.KineticsService(

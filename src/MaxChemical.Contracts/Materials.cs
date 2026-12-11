@@ -45,6 +45,23 @@ public sealed record SaveMaterialRequest(MaterialDto Material);
 /// <param name="SetTo">直接改成多少（换了一整瓶 / 一个钢瓶，或者盘点）；和 Added 二选一。</param>
 public sealed record RefillMaterialRequest(double? Added, double? SetTo, bool NewBatch, string? Batch, string? Expiry, string? Note);
 
+/// <summary>排着的一个流程预计要用多少某种原料。Amount 为空 = 算不出（Why 写为什么）。Rough：里面有按 5 min、按 3 遍这样估的。</summary>
+public sealed record MaterialNeedDto(string MaterialId, double? Amount, string Unit, string? Why, bool Rough);
+
+/// <summary>队列里的一行要用哪些原料（不用的不列）。Why：整个流程算不出的原因（编译不了…）。</summary>
+public sealed record QueueNeedDto(string ItemId, string ProjectId, IReadOnlyList<MaterialNeedDto> Needs, string? Why);
+
+/// <summary>
+/// 一种原料够不够跑完整个队列：现在有 Have，队列一共要 Need。不够时 ShortAtIndex 是排着的第几个会跑到一半没料（从 1 数）。
+/// Why 不为空：有的流程算不出（Need 只是算得出的那些加起来，够不够不能全信）。
+/// </summary>
+public sealed record MaterialOutlookDto(string MaterialId, double Have, double Need, string Unit, bool Enough, string? ShortAtItemId, int? ShortAtIndex, string? ShortAtName, string? Why, bool Rough);
+
+/// <summary>
+/// 按流程里给泵设的流量 × 这个流量维持多久估的（不是量出来的）。只算「按泵流量扣」的原料；按读数的、手填的不算。
+/// </summary>
+public sealed record MaterialNeedsDto(IReadOnlyList<QueueNeedDto> Items, IReadOnlyList<MaterialOutlookDto> Materials, int Waiting, DateTimeOffset Now);
+
 /// <summary>用量记录：补料、改余量、每次运行用了多少（按泵流量扣的）。</summary>
 public sealed record MaterialLogDto(
     DateTimeOffset At,

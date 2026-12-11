@@ -6,9 +6,8 @@ import { DND_PIPE, PIPE_NAMES } from "./model";
 
 /**
  * 画布右上角的「管道」卡片（画板 Helm-Brand）：拖直管 / 弯管 90° / Z 形到画布上，点一下放在画布中间。
- * 三通：存档格式里没有这种管道，先灰着。
- * 画板上的「管内状态（运行时）」图例（在流动 / 停了 · 空管 / 通讯中断）不照搬：Runtime 不知道管子里有没有在流，
- * 画布上的管道都画成同一种样子，图例只说这一句实话。
+ * 三通（Tee）是这个仓库新加的管道类型，旧的 MaxChemic 程序打不开带三通的存档（用户定：能接受）。
+ * 「管内状态（运行时）」：流程在跑时管道画成在流（用户定：点了开始就算在流），图例写明这不是量出来的流量。
  */
 const STRAIGHT = (
   <svg width="40" height="40" viewBox="0 0 40 40" aria-hidden="true">
@@ -170,7 +169,7 @@ const TEE = (
   </svg>
 );
 
-const KINDS: [PipeKind, ReactElement][] = [["Straight", STRAIGHT], ["Elbow", ELBOW], ["ZShape", ZSHAPE]];
+const KINDS: [PipeKind, ReactElement][] = [["Straight", STRAIGHT], ["Elbow", ELBOW], ["ZShape", ZSHAPE], ["Tee", TEE]];
 
 export function PipePalette({ onAdd, onCollapse }: { onAdd: (kind: PipeKind) => void; onCollapse: () => void }) {
   return (
@@ -193,14 +192,10 @@ export function PipePalette({ onAdd, onCollapse }: { onAdd: (kind: PipeKind) => 
             <span className="dn">{tt(PIPE_NAMES[kind])}</span>
           </button>
         ))}
-        <button type="button" className="psym" disabled title={tt("还没做：存档里还没有三通这种管道")} style={css("opacity: .45; cursor: default")}>
-          <span className="pc">{TEE}</span>
-          <span className="dn">{tt("三通")}</span>
-        </button>
       </div>{" "}
       <div style={css("margin-top: 4px; padding: 8px 4px 2px; border-top: 1px solid var(--line-soft)")}>
         <div style={css("font-size: 11px; color: var(--muted); padding-bottom: 2px")}>{tt("管内状态（运行时）")}</div>
-        <div style={css("font-size: 11.5px; color: var(--faint); line-height: 1.5")}>{tt("不显示：Runtime 不知道管子里有没有在流，管道只画位置。")}</div>
+        <div style={css("font-size: 11.5px; color: var(--faint); line-height: 1.5")}>{tt("流程在跑时管道里有小白点在走；暂停、停了就不动。只表示流程在跑，不是量出来的流量。")}</div>
       </div>
     </div>
   );

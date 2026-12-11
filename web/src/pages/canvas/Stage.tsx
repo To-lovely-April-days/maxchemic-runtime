@@ -40,7 +40,7 @@ type Drag = {
  * 编辑：点选、拖动设备和管道（拖的过程中画布范围不变，松手算一步撤销）、拖直管末端改长度、从设备库 / 管道卡片拖进来放下。
  * 鼠标位置换算成画布坐标：(屏幕坐标 − 画布左上角) ÷ 缩放 + 画布范围的起点。
  */
-export function Stage({ canvas, fitKey, zoom, setZoom, sel, onSelect, onDrag, onDragEnd, onDropDevice, onDropPipe, onRename, onOpenPanel, liveOn, handle, overlay, readOnly, badges, minFit = MIN_FIT }: {
+export function Stage({ canvas, fitKey, zoom, setZoom, sel, onSelect, onDrag, onDragEnd, onDropDevice, onDropPipe, onRename, onOpenPanel, liveOn, flowing, handle, overlay, readOnly, badges, minFit = MIN_FIT }: {
   canvas: Canvas; zoom: number; setZoom: (z: number) => void;
   /** 变了就按内容重新算画布范围（「适应窗口」） */
   fitKey: number;
@@ -53,6 +53,8 @@ export function Stage({ canvas, fitKey, zoom, setZoom, sel, onSelect, onDrag, on
   onOpenPanel: (id: string) => void;
   /** 这个项目正部署着：Runtime 里有的设备显示读数 */
   liveOn: boolean;
+  /** 这个项目的流程正在跑：管道画成在流（暂停、停了不画） */
+  flowing?: boolean;
   handle: MutableRefObject<StageHandle | null>;
   overlay: ReactNode;
   /** 只看（大屏）：不显示缩放按钮；外面再盖 pointer-events: none，点不了、拖不了 */
@@ -312,7 +314,7 @@ export function Stage({ canvas, fitKey, zoom, setZoom, sel, onSelect, onDrag, on
       return;
     }
     const kind = e.dataTransfer.getData(DND_PIPE);
-    if (kind === "Straight" || kind === "Elbow" || kind === "ZShape") onDropPipe(kind, pt.x, pt.y);
+    if (kind === "Straight" || kind === "Elbow" || kind === "ZShape" || kind === "Tee") onDropPipe(kind, pt.x, pt.y);
   };
 
   // 浮在画布上的小面板要知道视图变了（平移、缩放、大小、东西挪了）和是不是在拖
@@ -336,7 +338,7 @@ export function Stage({ canvas, fitKey, zoom, setZoom, sel, onSelect, onDrag, on
             <div ref={innerRef} style={{ position: "relative", width: stageW, height: stageH }}>
               <svg width={bounds.w * s} height={bounds.h * s} viewBox={`${bounds.x0} ${bounds.y0} ${bounds.w} ${bounds.h}`} style={{ ...css("position: absolute; overflow: visible; pointer-events: none"), left: ox, top: oy }} aria-hidden="true">
                 {pipesView.map((p) => (
-                  <PipeItem key={p.id} p={p} s={s} selected={sel?.kind === "pipe" && sel.id === p.id} onPointerDown={(e) => begin(e, "pipe", p.id)} />
+                  <PipeItem key={p.id} p={p} s={s} flowing={!!flowing} selected={sel?.kind === "pipe" && sel.id === p.id} onPointerDown={(e) => begin(e, "pipe", p.id)} />
                 ))}
                 {selPipe && pipeKind(selPipe) === "Straight" ? (
                   <g transform={pipeTransform(selPipe)}>
@@ -390,13 +392,13 @@ export function Stage({ canvas, fitKey, zoom, setZoom, sel, onSelect, onDrag, on
 }
 
 /** 一段可以点选、拖动的管道：选中时外面一圈 1.5px 靛蓝；点的范围比管子本身宽一点，好点中。 */
-function PipeItem({ p, s, selected, onPointerDown }: { p: CanvasPipeDto; s: number; selected: boolean; onPointerDown: (e: React.PointerEvent) => void }) {
+function PipeItem({ p, s, selected, flowing, onPointerDown }: { p: CanvasPipeDto; s: number; selected: boolean; flowing: boolean; onPointerDown: (e: React.PointerEvent) => void }) {
   const { d } = geometry(p);
   const base = pipeThickness(p);
   return (
     <g data-pipe={p.id}>
       {selected ? <path d={d} transform={pipeTransform(p)} fill="none" style={{ stroke: "var(--ind)", strokeWidth: base + 3 / s }} /> : null}
-      <Pipe pipe={p} />
+      <Pipe pipe={p} flowing={flowing} />
       <path d={d} transform={pipeTransform(p)} fill="none" data-pipe={p.id} stroke="transparent" strokeWidth={Math.max(base, 16 / s)} style={{ pointerEvents: "stroke", cursor: "move" }} onPointerDown={onPointerDown} />
     </g>
   );

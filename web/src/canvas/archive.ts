@@ -4,7 +4,7 @@
  *   X / Y / Width / Height（画布坐标）、ScaleX / ScaleY / RotationAngle、Parameters（连接参数等，原样保留）
  * - 显示名 CanvasDesign.DeviceDisplayNames[DeviceId] = 「驱动名#序号」，序号存在 DeviceNameCounters[驱动名]，只增不减
  *   （旧程序 GetDisplayNameForNewDevice 的规则；流程里「设备名.命令.输出」靠这个名字找设备）
- * - 管道 CanvasDesign.Pipes[]：PipeId、PipeType（Straight / Elbow / ZShape）、X / Y（左上角）、PipeWidth、RotationAngle、
+ * - 管道 CanvasDesign.Pipes[]：PipeId、PipeType（Straight / Elbow / ZShape / Tee 三通）、X / Y（左上角）、PipeWidth、RotationAngle、
  *   PipeLength（直管）、HorizontalLength / VerticalLength（弯管）、TopHorizontalLength / BottomHorizontalLength / VerticalLength（Z 形）、ZIndex
  * 其它字段（缩放、滚动位置、监控卡片……）原样保留。所有函数都返回新对象，旧的不动：撤销 / 重做直接存旧的 Canvas。
  */
@@ -103,13 +103,14 @@ export function deviceName(c: Canvas, id: string): string {
 
 // ---- 管道 ----
 
-export type PipeKind = "Straight" | "Elbow" | "ZShape";
+/** Tee 三通：一根主管（PipeLength）中间接一根垂直的支管（VerticalLength）。旧的 MaxChemic 程序不认这种管道（2026-12-11 用户定：能接受）。 */
+export type PipeKind = "Straight" | "Elbow" | "ZShape" | "Tee";
 
 export function addPipe(c: Canvas, kind: PipeKind, x: number, y: number): { canvas: Canvas; id: string } {
   const id = newId();
   const pipe: Raw = {
     PipeId: id, PipeType: kind, X: Math.round(x), Y: Math.round(y), PipeWidth: 10, RotationAngle: 0, ZIndex: 0,
-    ...(kind === "Straight" ? { PipeLength: 120 } : kind === "Elbow" ? { HorizontalLength: 80, VerticalLength: 80 } : { TopHorizontalLength: 60, VerticalLength: 60, BottomHorizontalLength: 60 }),
+    ...(kind === "Straight" ? { PipeLength: 120 } : kind === "Elbow" ? { HorizontalLength: 80, VerticalLength: 80 } : kind === "Tee" ? { PipeLength: 120, VerticalLength: 60 } : { TopHorizontalLength: 60, VerticalLength: 60, BottomHorizontalLength: 60 }),
   };
   return { canvas: { ...c, pipes: [...c.pipes, pipe] }, id };
 }

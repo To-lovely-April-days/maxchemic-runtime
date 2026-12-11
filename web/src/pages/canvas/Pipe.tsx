@@ -5,7 +5,9 @@ import type { CanvasPipeDto } from "../../api/types";
  * 坐标用画布坐标（外面的 svg 用 viewBox 缩放）。
  * Straight：从 (x, y) 起、长 length 的横管，绕起点转 rotation 度；
  * Elbow / ZShape：按给的横竖长度近似画成一个弯 / 两个弯。
- * Runtime 不知道管子里有没有在流，所以不画画板上的「在流动」气泡。
+ * Tee 三通：一根横的主管，中间往下接一根支管。
+ * flowing：画板上的「在流动」小白点。Runtime 量不到每根管子里有没有东西在流，这里的意思只是「这个项目的流程正在跑」
+ * （2026-12-11 用户定：点了开始就算在流；暂停、停了、没在跑就不动）。
  */
 const BLUE = ["#6D7679", "#62808A", "#588A9A", "#4D94AA", "#439EBB", "#38A8CB", "#30B0D8", "#28B7E4", "#22BEEE"];
 const WIDTHS = [1, 0.9, 0.8, 0.7, 0.6, 0.48, 0.36, 0.24, 0.12];
@@ -31,6 +33,14 @@ export function geometry(p: CanvasPipeDto): { d: string; ends: End[] } {
     return {
       d: `M0 0 L${top - r} 0 A${r} ${r} 0 0 1 ${top} ${r} L${top} ${v - r} A${r} ${r} 0 0 0 ${top + r} ${v} L${top + bottom} ${v}`,
       ends: [{ x: 0, y: 0, vertical: false }, { x: top + bottom, y: v, vertical: false }],
+    };
+  }
+  if (p.type === "Tee") {
+    const len = n(p.length, 120);
+    const v = n(p.verticalLength, 60);
+    return {
+      d: `M0 0 L${len} 0 M${len / 2} 0 L${len / 2} ${v}`,
+      ends: [{ x: 0, y: 0, vertical: false }, { x: len, y: 0, vertical: false }, { x: len / 2, y: v, vertical: true }],
     };
   }
   const len = n(p.length, 60);
@@ -72,7 +82,7 @@ export function pipeExtent(p: CanvasPipeDto): [number, number, number, number] {
   return [Math.min(...xs) - pad, Math.min(...ys) - pad, Math.max(...xs) + pad, Math.max(...ys) + pad];
 }
 
-export function Pipe({ pipe }: { pipe: CanvasPipeDto }) {
+export function Pipe({ pipe, flowing }: { pipe: CanvasPipeDto; flowing?: boolean }) {
   const base = pipeThickness(pipe);
   const k = base / 12; // 画板上管子外径 12，接头 5 × 19
   const { d, ends } = geometry(pipe);
@@ -81,6 +91,12 @@ export function Pipe({ pipe }: { pipe: CanvasPipeDto }) {
       {BLUE.map((c, i) => (
         <path key={i} d={d} fill="none" stroke={c} strokeWidth={(base * WIDTHS[i]).toFixed(2)} />
       ))}
+      {flowing ? (
+        <>
+          <path className="bub a" d={d} fill="none" stroke="#fff" strokeOpacity=".7" strokeWidth={(2.6 * k).toFixed(2)} strokeLinecap="round" strokeDasharray="0 16" />
+          <path className="bub b" d={d} fill="none" stroke="#fff" strokeOpacity=".55" strokeWidth={(1.6 * k).toFixed(2)} strokeLinecap="round" strokeDasharray="0 12" strokeDashoffset="5" />
+        </>
+      ) : null}
       {ends.map((e, i) =>
         e.vertical ? (
           <rect key={"e" + i} x={e.x - 9.5 * k} y={e.y - 2.5 * k} width={19 * k} height={5 * k} rx={2.5 * k} fill="#D9D9D9" stroke="#727171" strokeWidth={0.8 * k} />

@@ -11,7 +11,7 @@ export type Sel = { kind: "device" | "pipe"; id: string } | null;
 export const DND_DEVICE = "application/x-mc-device";
 export const DND_PIPE = "application/x-mc-pipe";
 
-export const PIPE_NAMES: Record<PipeKind, string> = { Straight: "直管", Elbow: "弯管 90°", ZShape: "Z 形" };
+export const PIPE_NAMES: Record<PipeKind, string> = { Straight: "直管", Elbow: "弯管 90°", ZShape: "Z 形", Tee: "三通" };
 
 /** 拖动时对齐的格子（画布坐标） */
 export const GRID = 10;
@@ -45,12 +45,12 @@ export function viewPipe(p: Raw): CanvasPipeDto {
 }
 
 export function pipeKind(p: CanvasPipeDto): PipeKind {
-  return p.type === "Elbow" || p.type === "ZShape" ? p.type : "Straight";
+  return p.type === "Elbow" || p.type === "ZShape" || p.type === "Tee" ? p.type : "Straight";
 }
 
 /** 新管子默认多大（archive.addPipe 的默认长度），放的时候让它的中间落在鼠标上 */
 export const PIPE_SIZE: Record<PipeKind, { w: number; h: number }> = {
-  Straight: { w: 120, h: 10 }, Elbow: { w: 80, h: 80 }, ZShape: { w: 120, h: 60 },
+  Straight: { w: 120, h: 10 }, Elbow: { w: 80, h: 80 }, ZShape: { w: 120, h: 60 }, Tee: { w: 120, h: 60 },
 };
 
 export function snap(v: number, free: boolean): number {

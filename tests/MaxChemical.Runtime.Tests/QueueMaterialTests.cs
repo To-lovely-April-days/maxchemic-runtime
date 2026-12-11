@@ -226,6 +226,88 @@ public class QueueMaterialTests
     private static MaterialDto Liquid(string track = "flow", string? tag = "pump1.Flow") =>
         new("", "B 液", "solution", 1.2, "M", "甲醇", "pump1", "2 口", "2 L 瓶", 400, 2000, "mL", 500, track, tag, "B-1207", "李娜", "2026-12-30", new[] { "易燃", "乱写的" });
 
+    /// <summary>排着的流程要用多少原料：流程里给泵设的流量 × 这个流量维持多久；够不够跑完整个队列、第几个会不够。</summary>
+    [Fact]
+    public async Task Queue_material_needs_come_from_flow_rate_times_time()
+    {
+        await using var rig = new Rig();
+        static Task<DeviceParameters> Ok(DeviceParameters _) => Task.FromResult(FakeDevice.Output());
+        rig.H.Devices.Add("pump2").Command("SetFlow", Ok, "flow").Command("Stop").Command("SetFlow1", Ok, "flow").Command("SetFlow2", Ok, "flow").Command("设置停留时间", Ok, "flow");
+        DeviceCommandDto? Lookup(string device, string command) => command.StartsWith("SetFlow", StringComparison.Ordinal) || command == "设置停留时间"
+            ? new DeviceCommandDto(command, "", new[] { new CommandParameterDto("flow", "流量", "number", "0", 0, 100, 2, "mL/min", Array.Empty<string>()) }, Array.Empty<CommandParameterDto>())
+            : new DeviceCommandDto(command, "", Array.Empty<CommandParameterDto>(), Array.Empty<CommandParameterDto>());
+        FlowDefinition Flow(params Dictionary<string, object?>[] nodes) => rig.H.Runtime.Probe(ProjectArchive.Parse(Project(new[] { "pump2" }, nodes)))!;
+        var one = new FlowVolumes.Key("pump2", null);
+
+        // 6 mL/min 走 10 min，停了以后再等的 5 min 不算
+        var v = FlowVolumes.Estimate(Flow(Dev("a", "pump2", "SetFlow", new() { ["flow"] = "6" }), Wait("w", 10, "Minutes"), Dev("s", "pump2", "Stop"), Wait("w2", 5, "Minutes")), Lookup);
+        Assert.Equal(60, v[one].Ml, 6);
+        Assert.False(v[one].Rough);
+        // 中途改流量；没写「停」的，流程走完就算停
+        v = FlowVolumes.Estimate(Flow(Dev("a", "pump2", "SetFlow", new() { ["flow"] = "6" }), Wait("w", 60), Dev("b", "pump2", "SetFlow", new() { ["flow"] = "3" }), Wait("w2", 2, "Minutes")), Lookup);
+        Assert.Equal(6 + 6, v[one].Ml, 6);
+        // 带「停」字但其实在设流量的命令不当成停
+        v = FlowVolumes.Estimate(Flow(Dev("a", "pump2", "设置停留时间", new() { ["flow"] = "6" }), Wait("w", 60)), Lookup);
+        Assert.Equal(6, v[one].Ml, 6);
+        // 重复 2 遍、每遍 3 mL/min 走 1 min
+        v = FlowVolumes.Estimate(Flow(Logic("l", "Loop", new() { ["LoopType"] = "FixedCount", ["LoopCount"] = "2", ["WaitTime"] = 0 },
+            Dev("a", "pump2", "SetFlow", new() { ["flow"] = "3" }).Exec("LoopChildIndex", 0), Wait("w", 60).Exec("LoopChildIndex", 1), Dev("s", "pump2", "Stop").Exec("LoopChildIndex", 2))), Lookup);
+        Assert.Equal(6, v[one].Ml, 6);
+        Assert.False(v[one].Rough);
+        // 等条件的不知道多久：按 5 min，标成粗估
+        v = FlowVolumes.Estimate(Flow(Dev("a", "pump2", "SetFlow", new() { ["flow"] = "6" }),
+            Logic("c", "Wait", new() { ["WaitTime"] = 0, ["ConditionLeftVariable"] = "$x", ["ConditionOperator"] = ">", ["ConditionRightValue"] = "1" })), Lookup);
+        Assert.Equal(30, v[one].Ml, 6);
+        Assert.True(v[one].Rough);
+        // 流量写的是变量：算不出，说是哪一步
+        v = FlowVolumes.Estimate(Flow(Dev("a", "pump2", "SetFlow", new() { ["flow"] = "${rate}" }), Wait("w", 60)), Lookup);
+        Assert.Contains("不是一个数", v[one].Why);
+        // 两路：按名字里的数字分开；原料的读数叫 Flow2 就是第 2 路
+        v = FlowVolumes.Estimate(Flow(Dev("a", "pump2", "SetFlow1", new() { ["flow"] = "1" }), Dev("b", "pump2", "SetFlow2", new() { ["flow"] = "4" }), Wait("w", 60)), Lookup);
+        Assert.Equal((1.0, 4.0), (Math.Round(v[new FlowVolumes.Key("pump2", 1)].Ml, 6), Math.Round(v[new FlowVolumes.Key("pump2", 2)].Ml, 6)));
+        var second = Liquid(tag: "pump2.Flow2") with { DeviceId = "pump2" };
+        Assert.Equal(4, FlowVolumes.For(second, null, v).Ml, 6);
+        Assert.Contains("对不上", FlowVolumes.For(Liquid(tag: "pump2.Flow") with { DeviceId = "pump2" }, null, v).Why);
+        // 只设了第 1 路：装在第 2 路上的原料这个流程不用，不能把第 1 路的量算到它头上
+        v = FlowVolumes.Estimate(Flow(Dev("a", "pump2", "SetFlow1", new() { ["flow"] = "1" }), Wait("w", 60)), Lookup);
+        Assert.Equal(0, FlowVolumes.For(second, null, v).Ml);
+        Assert.Null(FlowVolumes.For(second, null, v).Why);
+        // 不等的那一路主流程不等它，但它照样在用料：6 mL/min 走 10 min
+        v = FlowVolumes.Estimate(Flow(Logic("p", "Parallel", new() { ["WaitStrategy"] = "NoWait", ["MaxParallelCount"] = 2 },
+            Dev("a", "pump2", "SetFlow", new() { ["flow"] = "6" }).Exec("BranchIndex", 0), Wait("w", 10, "Minutes").Exec("BranchIndex", 0))), Lookup);
+        Assert.Equal(60, v[one].Ml, 6);
+        // 「如果」两支：留用得多的那一支（不是时间长的那一支）
+        v = FlowVolumes.Estimate(Flow(Logic("i", "If", new() { ["LeftOperand"] = "$x", ["Operator"] = ">", ["RightOperand"] = "1" },
+            Wait("t", 30, "Minutes").Exec("BranchType", "True"),
+            Dev("a", "pump2", "SetFlow", new() { ["flow"] = "6" }).Exec("BranchType", "False"), Wait("f", 60).Exec("BranchType", "False"), Dev("s", "pump2", "Stop").Exec("BranchType", "False"))), Lookup);
+        Assert.Equal(6, v[one].Ml, 6);
+        Assert.True(v[one].Rough);
+        // 读不到命令说明的：算不出，不能当成不用
+        v = FlowVolumes.Estimate(Flow(Dev("a", "pump2", "SetFlow", new() { ["flow"] = "6" }), Wait("w", 60)), (_, _) => null);
+        Assert.Contains("读不到", FlowVolumes.For(Liquid(tag: "pump2.Flow") with { DeviceId = "pump2" }, null, v).Why);
+        Assert.Equal(0, FlowVolumes.For(Liquid(), null, v).Ml);   // 装在 pump1 上的：这个流程不用它
+
+        // 队列：一个流程 60 mL，排 3 个要 180；瓶里 150 → 第 3 个会不够
+        rig.Projects.Save("feed", Project(new[] { "pump2" }, Dev("a", "pump2", "SetFlow", new() { ["flow"] = "6" }), Wait("w", 10, "Minutes"), Dev("s", "pump2", "Stop")));
+        rig.Projects.Save("dry", Project(new[] { "pump1" }, Dev("a", "pump1", "Start"), Wait("w", 1)));
+        var m = rig.Materials.Save(Liquid(tag: "pump2.Flow") with { DeviceId = "pump2", Amount = 150 }, "李娜");
+        var needs = new MaterialNeedService(rig.Materials, rig.Queue, rig.Deployer, rig.H.Runtime, null, rig.H.Tags, rig.H.Time, NullLogger<MaterialNeedService>.Instance) { CommandLookup = Lookup };
+        Assert.Empty(needs.Get().Items);
+        Assert.True(needs.Get().Materials.Single().Enough);
+        rig.Queue.Add("feed", null, 2, "李娜");
+        rig.Queue.Add("dry", null, 1, "李娜");
+        rig.Queue.Add("feed", null, 1, "李娜");
+        var got = needs.Get();
+        Assert.Equal(4, got.Waiting);
+        Assert.Equal(new double?[] { 60, 60, null, 60 }, got.Items.Select(i => i.Needs.SingleOrDefault()?.Amount));
+        var look = got.Materials.Single();
+        Assert.Equal((m.Id, 150.0, 180.0, false, 4, false), (look.MaterialId, look.Have, look.Need, look.Enough, look.ShortAtIndex!.Value, look.Rough));
+        Assert.Equal(got.Items[3].ItemId, look.ShortAtItemId);
+        // 补了料就够了
+        rig.Materials.Refill(m.Id, new RefillMaterialRequest(100, null, false, null, null, null), "王磊");
+        Assert.True(needs.Get().Materials.Single().Enough);
+    }
+
     [Fact]
     public async Task Materials_count_down_by_flow_log_runs_and_refill()
     {

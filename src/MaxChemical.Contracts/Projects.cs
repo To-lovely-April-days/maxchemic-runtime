@@ -5,7 +5,7 @@ namespace MaxChemical.Contracts;
 /// <summary>画布上的一台设备（存档里的位置和大小，画布坐标）。</summary>
 public sealed record CanvasDeviceDto(string Id, string Name, string TypeName, string? Category, double X, double Y, double Width, double Height);
 
-/// <summary>画布上的一段管道。Type：Straight 直管 / Elbow 弯管 / ZShape Z 形。长度字段按类型用。</summary>
+/// <summary>画布上的一段管道。Type：Straight 直管 / Elbow 弯管 / ZShape Z 形 / Tee 三通（主管 Length、支管 VerticalLength；旧 MaxChemic 程序不认）。长度字段按类型用。</summary>
 public sealed record CanvasPipeDto(
     string Id, string Type, double X, double Y, double Width, double Rotation,
     double? Length, double? HorizontalLength, double? VerticalLength, double? TopHorizontalLength, double? BottomHorizontalLength);

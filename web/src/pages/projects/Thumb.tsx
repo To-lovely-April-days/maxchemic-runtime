@@ -25,6 +25,11 @@ function pipeGeometry(p: CanvasPipeDto) {
     const h = p.horizontalLength ?? p.length ?? 60;
     const v = p.verticalLength ?? 60;
     pts = [[p.x, cy], [p.x + h, cy], [p.x + h, cy + v]];
+  } else if (p.type === "Tee") {
+    // 三通：主管走到中间，下去画支管再回来，接着把主管画完（一条折线画出来）
+    const l = p.length ?? 120;
+    const v = p.verticalLength ?? 60;
+    pts = [[p.x, cy], [p.x + l / 2, cy], [p.x + l / 2, cy + v], [p.x + l / 2, cy], [p.x + l, cy]];
   } else if (p.type === "ZShape") {
     const a = p.topHorizontalLength ?? 40;
     const v = p.verticalLength ?? 40;

@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { api } from "../api/rest";
 import { useLive } from "../api/live";
-import type { DoeSummaryDto, InteractionRequestDto, MaterialDto, ProjectSummaryDto, QueueItemDto, RunQueueDto, ScheduleDto } from "../api/types";
+import type { DoeSummaryDto, InteractionRequestDto, MaterialDto, MaterialNeedsDto, ProjectSummaryDto, QueueItemDto, RunQueueDto, ScheduleDto } from "../api/types";
 import { clock, duration, num } from "../app/format";
 import { Body, ErrLine, Foot, Head, Label, Modal, Note, Seg, TextBox } from "../app/dialog";
 import { useControl, useNow } from "../app/control";
@@ -33,6 +33,7 @@ export function Queue() {
   const [q, setQ] = useState<RunQueueDto | null>(null);
   const [err, setErr] = useState<string | null>(null);
   const [mats, setMats] = useState<MaterialDto[]>([]);
+  const [needs, setNeeds] = useState<MaterialNeedsDto | null>(null);
   const [asks, setAsks] = useState<InteractionRequestDto[]>([]);
   const [busy, setBusy] = useState(false);
   const [dlg, setDlg] = useState<null | "add" | "doe" | "stop">(null);
@@ -52,6 +53,7 @@ export function Queue() {
   const load = useCallback(() => {
     api.queue().then((x) => { setQ(x); setErr(null); }, (e: Error) => setErr(e.message));
     api.materials().then((x) => setMats(x.items), () => setMats([]));
+    api.materialNeeds().then(setNeeds, () => setNeeds(null));
     api.pendingInteractions().then(setAsks, () => setAsks([]));
   }, []);
   useEffect(() => {
@@ -88,6 +90,21 @@ export function Queue() {
   };
 
   // 估时间：在跑的按开始时间 + 平均时长，后面的接着往后排；有一个没估的，后面的都不估
+  // 哪种原料排到哪一个会不够：那一行底下写一句，右边原料那块底下也写一句（画板 Helm-Queue）
+  const shortAt = new Map<string, string>();
+  const shortNotes: string[] = [];
+  for (const o of needs?.materials ?? []) {
+    if (o.enough || !o.shortAtItemId) continue;
+    const name = mats.find((m) => m.id === o.materialId)?.name ?? o.materialId;
+    let sum = 0;
+    for (const it of needs!.items) {
+      sum += it.needs.find((x) => x.materialId === o.materialId)?.amount ?? 0;
+      if (it.itemId === o.shortAtItemId) break;
+    }
+    const line = `${name}不够：排到这里一共${o.rough ? "约" : ""}要 ${num(sum, 0)} ${o.unit}，现在只有 ${num(o.have, 0)} ${o.unit}，跑到一半会没料`;
+    shortAt.set(o.shortAtItemId, shortAt.has(o.shortAtItemId) ? shortAt.get(o.shortAtItemId) + "；" + line : line);
+    shortNotes.push(`${name}不够，队列里第 ${o.shortAtIndex} 个（${o.shortAtName ?? ""}）会跑到一半没料。补料，或者把它挪到后面。`);
+  }
   const plan = new Map<string, { from: number; to: number } | null>();
   let cursor: number | null = now;
   for (const i of open) {
@@ -222,7 +239,7 @@ export function Queue() {
                   <RinseLine text={`换下一个之前：冲洗管路「${q!.rinseProjectName ?? ""}」${q!.rinseEstimateSeconds != null ? ` · 约 ${duration(q!.rinseEstimateSeconds * 1000)}` : ""} · 自动`} />
                 ) : null}
                 {i.kind === "rinse" ? <RinseRow i={i} now={now} canEdit={!why && !busy} onRemove={() => void act(() => api.queueRemove(i.id))} />
-                  : <Row i={i} n={items.slice(0, k + 1).filter((x) => x.kind !== "rinse").length} plan={plan.get(i.id) ?? null} now={now}
+                  : <Row i={i} n={items.slice(0, k + 1).filter((x) => x.kind !== "rinse").length} plan={plan.get(i.id) ?? null} now={now} short={shortAt.get(i.id) ?? null}
                     progress={progressOf(i.runId)}
                     canEdit={!why && !busy} dragging={drag === i.id}
                     onDragStart={() => setDrag(i.id)} onDrop={() => dropOn(i.id)} onDragEnd={() => setDrag(null)}
@@ -287,6 +304,25 @@ export function Queue() {
           {mats.map((m) => {
             const low = m.lowAt != null && m.amount < m.lowAt;
             const pct = m.capacity ? Math.max(0, Math.min(100, (m.amount / m.capacity) * 100)) : null;
+            // 按泵流量扣的：队列一共要多少、够不够（按流程里设的流量 × 时间估）
+            const o = needs?.materials.find((x) => x.materialId === m.id) ?? null;
+            if (o && (o.need > 0 || o.why)) {
+              const bar = o.need > 0 ? Math.max(0, Math.min(100, (o.have / o.need) * 100)) : 100;
+              const word = !o.enough ? "不够" : o.why ? "算不全" : "够";
+              return (
+                <div key={m.id} style={css("padding: 7px 0; border-bottom: 1px solid var(--line-soft); font-size: 12.5px")} title={o.why ? tt(o.why) : undefined}>
+                  <div style={css("display: flex; align-items: baseline; gap: 8px")}>
+                    <span style={css("min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap")}>{m.name}</span>
+                    <span style={css("flex: 1")}></span>
+                    <span className="mono">{tt("剩")} <b>{num(o.have, o.have < 10 ? 2 : 0)}</b>{` / ${tt(o.rough ? "约要" : "要")} ${num(o.need, o.need < 10 ? 1 : 0)} ${o.unit}`}</span>
+                    <span style={{ ...css("font-weight: 600; width: 44px; text-align: right"), color: !o.enough ? "#BA7517" : o.why ? "var(--muted)" : "#1D9E75" }}>{tt(word)}</span>
+                  </div>
+                  <div style={css("height: 4px; border-radius: 2px; background: #EEF0F3; margin-top: 5px; position: relative")}>
+                    <span style={{ ...css("position: absolute; left: 0; top: 0; bottom: 0; border-radius: 2px"), width: `${bar}%`, background: !o.enough ? "#BA7517" : "#16181D" }}></span>
+                  </div>
+                </div>
+              );
+            }
             return (
               <div key={m.id} style={css("padding: 7px 0; border-bottom: 1px solid var(--line-soft); font-size: 12.5px")}>
                 <div style={css("display: flex; align-items: baseline; gap: 8px")}>
@@ -303,7 +339,12 @@ export function Queue() {
               </div>
             );
           })}
-          <div className="muted" style={css("font-size: 11.5px; margin-top: 6px")}>{tt("流程里没写每次要用多少原料，算不出够不够跑完整个队列；这里只按提醒线看。")}</div>
+          <div className="muted" style={css("font-size: 11.5px; margin-top: 6px")}>
+            {tt("「要」是按流程里给泵设的流量 × 这个流量维持多久估的（接在泵上的原料才算），不是量出来的；等条件的步骤按 5 min 估。别的原料只按提醒线看。")}
+          </div>
+          {shortNotes.map((t) => (
+            <div key={t} style={css("display: flex; align-items: center; gap: 8px; margin-top: 8px; font-size: 12px; color: #BA7517")}>{tt(t)}</div>
+          ))}
           <div style={css("font-size: 12px; color: var(--text-2); margin: 12px 0 2px")}>{tt("通知谁")}</div>
           <div className="muted" style={css("font-size: 12px; padding: 7px 0; border-bottom: 1px solid var(--line-soft)")}>{tt("还没做：出问题时只在报警中心报一条，不会打电话、发消息")}</div>
           <span style={css("flex: 1")}></span>
@@ -359,8 +400,10 @@ function RinseRow({ i, now, canEdit, onRemove }: { i: QueueItemDto; now: number;
   );
 }
 
-function Row({ i, n, plan, now, progress, canEdit, dragging, onDragStart, onDrop, onDragEnd, onRemove, onAfter }: {
+function Row({ i, n, plan, now, short, progress, canEdit, dragging, onDragStart, onDrop, onDragEnd, onRemove, onAfter }: {
   i: QueueItemDto; n: number; plan: { from: number; to: number } | null; now: number; progress: number | null;
+  /** 排到这一个时哪种原料不够了（一句话）；够的是 null */
+  short: string | null;
   canEdit: boolean; dragging: boolean; onDragStart: () => void; onDrop: () => void; onDragEnd: () => void; onRemove: () => void;
   /** 改「等前一个做完」（还没开始的、不是第一个） */
   onAfter?: (on: boolean) => void;
@@ -406,6 +449,7 @@ function Row({ i, n, plan, now, progress, canEdit, dragging, onDragStart, onDrop
             {tt(i.afterPrevious === false ? "不等前一个：设备不冲突就一起跑" : "等前一个做完")}
           </button>
         ) : null}
+        {short && !ended ? <div style={css("font-size: 12px; color: #BA7517; margin-top: 3px")}>{tt(short)}</div> : null}
         {i.status === "Starting" ? <div style={css("font-size: 12px; color: var(--text-2); margin-top: 3px")}>{tt("在部署…")}</div> : null}
         {ended && i.result ? <div style={{ ...css("font-size: 12px; margin-top: 3px"), color: bad ? "#C42626" : "var(--text-2)" }}>{tt(i.result)}</div> : null}
         {i.status === "Running" && progress != null ? (

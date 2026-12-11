@@ -797,6 +797,7 @@ function Editor({ id }: { id: string }) {
             onDropDevice={(t, x, y) => placeDevice(t, x, y, false)}
             onDropPipe={(k, x, y) => placePipe(k, x, y, false)}
             onRename={rename} liveOn={isDeployed} handle={stage}
+            flowing={isDeployed && !!run && run.state === "Running"}
             onOpenPanel={(devId) => { setSel({ kind: "device", id: devId }); setPanel({ id: devId, tab: "show" }); }}
             overlay={
               <>
