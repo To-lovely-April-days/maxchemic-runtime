@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <title>智能流程控制系统</title>
 <!-- 启动画面：外壳（MainWindow）在 Runtime 还没起来、界面还没法打开时先显示它。小窗口（960 × 600，和登录卡片一样大）。
-     标志由虚到实、从中心柔和地展开 → 英文名一个字母一个字母浮上来 → 中文名淡入 → 最下面一行字写正在做什么（等得久时轻轻呼吸）。
+     标志由虚到实、从中心柔和地展开 → 英文名的字母乱序从上面翻转着掉下来、落稳 → 中文名淡入 → 最下面一行字写正在做什么（等得久时轻轻呼吸）。
      没有进度条（2026-12-11 用户定）。外壳用 setStatus('…') 换那行字，用 finish() 让整页淡出。
      这是一个独立的页面（不依赖 Runtime、不联网），标志内嵌在里面。 -->
 <style>
@@ -27,30 +27,38 @@
   @keyframes mark-in { 0% { opacity: 0; filter: blur(10px); transform: scale(.955); } 45% { opacity: 1; } 100% { opacity: 1; filter: blur(0); transform: scale(1); } }
   @keyframes mark-open { from { --r: 0%; } to { --r: 150%; } }
 
-  /* 英文名：一个字母一个字母浮上来 */
-  .word { margin-top: 8px; font-size: 15px; font-weight: 600; letter-spacing: .2em; padding-left: .2em; white-space: nowrap; }
-  .word span { display: inline-block; opacity: 0; transform: translateY(7px); filter: blur(3px);
-    animation: letter .7s var(--ease) forwards; animation-delay: calc(.75s + var(--i) * 34ms); }
-  @keyframes letter { to { opacity: 1; transform: none; filter: blur(0); } }
+  /* 英文名：字母从上面掉下来，先后是乱的（每次打开都不一样），边掉边翻转，落到位置轻轻弹一下（2026-12-11 用户定的） */
+  .word { margin-top: 8px; font-size: 15px; font-weight: 600; letter-spacing: .2em; padding-left: .2em; white-space: nowrap; perspective: 520px; }
+  .word span { display: inline-block; opacity: 0; transform-origin: 50% 55%; backface-visibility: visible; will-change: transform, opacity;
+    animation: drop .88s linear forwards; animation-delay: var(--d, 1s); }
+  @keyframes drop {
+    0%   { opacity: 0; transform: translateY(-380px) rotateX(var(--rx, 360deg)) rotateY(var(--ry, 0deg)) rotateZ(var(--rz, 20deg)); animation-timing-function: cubic-bezier(.55, .06, .85, .5); }
+    12%  { opacity: 1; }
+    66%  { opacity: 1; transform: translateY(0) rotateX(0deg) rotateY(0deg) rotateZ(0deg); animation-timing-function: cubic-bezier(.2, .7, .4, 1); }
+    80%  { transform: translateY(-7px); animation-timing-function: cubic-bezier(.6, 0, .8, .4); }
+    92%  { transform: translateY(0); animation-timing-function: ease-out; }
+    96%  { transform: translateY(-2px); }
+    100% { opacity: 1; transform: none; }
+  }
 
-  .name { margin-top: 14px; font-size: 19px; font-weight: 600; opacity: 0; transform: translateY(5px); animation: rise .8s var(--ease) 1.35s forwards; }
+  .name { margin-top: 14px; font-size: 19px; font-weight: 600; opacity: 0; transform: translateY(5px); animation: rise .8s var(--ease) 2.15s forwards; }
   @keyframes rise { to { opacity: 1; transform: none; } }
 
   /* 正在做什么：淡入以后轻轻呼吸（等得久的时候知道它还活着） */
   .status { margin-top: 26px; height: 18px; font-size: 12.5px; color: var(--muted); opacity: 0;
-    animation: status-in .6s ease-out 1.75s forwards, breathe 2.4s ease-in-out 2.4s infinite; }
+    animation: status-in .6s ease-out 2.5s forwards, breathe 2.4s ease-in-out 3.2s infinite; }
   @keyframes status-in { to { opacity: 1; } }
   @keyframes breathe { 0%, 100% { opacity: 1; } 50% { opacity: .45; } }
 
   .close { position: fixed; right: 12px; top: 8px; width: 38px; height: 30px; border: 0; border-radius: 8px; background: none; color: var(--text);
     font-size: 16px; line-height: 1; cursor: default; -webkit-app-region: no-drag; app-region: no-drag; transition: background-color .12s, color .12s; opacity: .55; }
   .close:hover { background: #C42626; color: #fff; opacity: 1; }
-  .foot { position: fixed; left: 0; right: 0; bottom: 18px; text-align: center; font-size: 11.5px; color: #9AA1AC; opacity: 0; animation: status-in .6s ease-out 2s forwards; transition: opacity .2s; }
+  .foot { position: fixed; left: 0; right: 0; bottom: 18px; text-align: center; font-size: 11.5px; color: #9AA1AC; opacity: 0; animation: status-in .6s ease-out 2.7s forwards; transition: opacity .2s; }
   body.out .foot { opacity: 0 !important; animation: none; }
 
   @media (prefers-reduced-motion: reduce) {
     .mark img { opacity: 1; filter: none; transform: none; -webkit-mask-image: none; mask-image: none; animation: none; }
-    .word span, .name, .status, .foot { opacity: 1; transform: none; filter: none; animation: none; }
+    .word span, .name, .status, .foot { opacity: 1 !important; transform: none !important; filter: none; animation: none !important; }
   }
 </style>
 </head>
@@ -67,6 +75,23 @@
   function post(m) { try { window.chrome.webview.postMessage(m); } catch (e) { /* 不在外壳里（浏览器里预览） */ } }
   function setStatus(t) { document.getElementById("status").textContent = t; }
   function finish() { document.body.classList.add("out"); }
+  // 字母掉下来的先后打乱，每个字母翻转的方向、圈数、歪的角度也各不一样
+  (function () {
+    var spans = Array.prototype.slice.call(document.querySelectorAll(".word span")).filter(function (el) { return el.textContent.trim() !== ""; });
+    var order = spans.map(function (_, i) { return i; });
+    for (var i = order.length - 1; i > 0; i--) { var j = Math.floor(Math.random() * (i + 1)); var t = order[i]; order[i] = order[j]; order[j] = t; }
+    var sign = function () { return Math.random() < 0.5 ? -1 : 1; };
+    order.forEach(function (index, rank) {
+      var el = spans[index];
+      var flipX = Math.random() < 0.6;   // 多数前后翻，少数左右翻
+      el.style.setProperty("--d", (0.7 + rank * 0.07 + Math.random() * 0.04).toFixed(3) + "s");
+      el.style.setProperty("--rx", (flipX ? sign() * (Math.random() < 0.5 ? 360 : 720) : 0) + "deg");
+      el.style.setProperty("--ry", (flipX ? 0 : sign() * 360) + "deg");
+      el.style.setProperty("--rz", Math.round(sign() * (12 + Math.random() * 34)) + "deg");
+    });
+    // 空格不用掉
+    Array.prototype.forEach.call(document.querySelectorAll(".word span"), function (el) { if (el.textContent.trim() === "") { el.style.animation = "none"; el.style.opacity = "1"; } });
+  })();
   // 老的 WebView2 没有系统拖动区：按住空白处时告诉外壳「拖」
   document.addEventListener("mousedown", function (e) {
     if (e.button === 0 && e.target.tagName !== "BUTTON" && !(window.__mcShell && window.__mcShell.nativeDrag)) post("drag");

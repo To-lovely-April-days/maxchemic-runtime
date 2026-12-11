@@ -59,7 +59,7 @@ public partial class MainWindow : Window
             }
             await SplashStatusAsync("正在打开界面…");
             // 动画放完一遍再换（Runtime 本来就在跑时也不会一闪而过）
-            var left = TimeSpan.FromMilliseconds(2500) - (DateTime.UtcNow - shown);
+            var left = TimeSpan.FromMilliseconds(3100) - (DateTime.UtcNow - shown);
             if (left > TimeSpan.Zero) await Task.Delay(left);
             try { await Web.CoreWebView2.ExecuteScriptAsync("finish()"); await Task.Delay(280); } catch (Exception) { /* 动画淡不出去不要紧 */ }
             if (!await NavigateAsync(() => Web.CoreWebView2.Navigate(_options.Url))) throw new ShellException("界面没打开。Runtime 可能刚停了。");

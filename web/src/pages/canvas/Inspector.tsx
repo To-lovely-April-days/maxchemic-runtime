@@ -56,7 +56,14 @@ function NumField({ label, value, min, onApply }: { label: string; value: number
     <label style={css("display: flex; flex-direction: column; gap: 3px; min-width: 0")}>
       <span style={css(LABEL)}>{label}</span>
       <span className="pv" style={css("height: 30px; padding: 0 8px; border-radius: 8px")}>
-        <input inputMode="numeric" value={text} aria-label={label} onChange={(e) => setText(e.target.value)} onBlur={apply}
+        <input inputMode="numeric" value={text} aria-label={label} onBlur={apply}
+          onChange={(e) => {
+            // 边输边生效（不用按回车）：输到一半、还不是个能用的数（空的、比最小值小）时先不动，等输完
+            const t = e.target.value;
+            setText(t);
+            const v = Number(t);
+            if (t.trim() !== "" && Number.isFinite(v) && (min == null || v >= min) && Math.round(v) !== Math.round(value)) onApply(v);
+          }}
           onKeyDown={(e) => {
             e.stopPropagation();
             if (e.key === "Enter") apply();

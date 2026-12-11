@@ -805,11 +805,11 @@ function Editor({ id }: { id: string }) {
                 )}
                 {selDevice ? (
                   <DeviceInspector d={selDevice} onRename={(n) => rename(selDevice.id, n)}
-                    onMove={(x, y) => apply((c) => moveDevice(c, selDevice.id, x, y))}
-                    onResize={(w, h) => apply((c) => resizeDevice(c, selDevice.id, w, h))}
+                    onMove={(x, y) => apply((c) => moveDevice(c, selDevice.id, x, y), "insp-move:" + selDevice.id)}
+                    onResize={(w, h) => apply((c) => resizeDevice(c, selDevice.id, w, h), "insp-size:" + selDevice.id)}
                     onDelete={removeSelected} onOpenPanel={() => setPanel({ id: selDevice.id, tab: "show" })} />
                 ) : selPipe ? (
-                  <PipeInspector p={selPipe} onPatch={(patch) => apply((c) => updatePipe(c, selPipe.id, patch))}
+                  <PipeInspector p={selPipe} onPatch={(patch) => apply((c) => updatePipe(c, selPipe.id, patch), "insp-pipe:" + selPipe.id + ":" + Object.keys(patch).join(","))}
                     onRotate={() => apply((c) => rotatePipe(c, selPipe.id))} onDelete={removeSelected} />
                 ) : nDev + nPipe > 0 ? <Hints /> : null}
               </>
