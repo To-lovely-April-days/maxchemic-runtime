@@ -1,5 +1,5 @@
-import { readZones, setZones, zoneAt, zoneLabel } from "../canvas/zones";
-import { ZonesPanel } from "./canvas/ZonesPanel";
+import { makeZones, readZones, setZones, zoneAt, zoneLabel } from "../canvas/zones";
+import { ZoneMenu, ZonesPanel, type ZoneMenuAt } from "./canvas/ZonesPanel";
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { css } from "../design/css";
 import { t as tt } from "../i18n";
@@ -163,6 +163,8 @@ function Editor({ id }: { id: string }) {
   const [libOpen, setLibOpen] = useState(true);
   const [paletteOpen, setPaletteOpen] = useState(true);
   const [zonesOpen, setZonesOpen] = useState(false);
+  const [zoneMenu, setZoneMenu] = useState<ZoneMenuAt | null>(null);
+  const closeZoneMenu = useCallback(() => setZoneMenu(null), []);
   const [zoom, setZoom] = useState(1);
   const [fitKey, setFitKey] = useState(0);
   const [busy, setBusy] = useState<Busy>(null);
@@ -259,12 +261,15 @@ function Editor({ id }: { id: string }) {
   const pipesView = useMemo(() => (canvas ? canvas.pipes.map(viewPipe) : []), [canvas]);
   // 工艺区：分成的几块、每一块里有几台设备（设备的中心落在哪块算哪块）
   const zones = useMemo(() => (canvas ? readZones(canvas) : null), [canvas]);
-  const zoneCounts = useMemo(() => {
-    if (!zones) return [];
-    const n = zones.names.map(() => 0);
-    for (const d of devicesView) n[zoneAt(zones, d.x + d.width / 2, d.y + d.height / 2)]++;
-    return n;
-  }, [zones, devicesView]);
+  const zoneDots = useMemo(() => devicesView.map((d) => ({ x: d.x + d.width / 2, y: d.y + d.height / 2 })), [devicesView]);
+  const zoneArea = () => stage.current?.area() ?? { x0: 0, y0: 0, w: 1000, h: 560 };
+  const nameZone = (index: number, name: string) => {
+    setZoneMenu(null);
+    apply((c) => {
+      const z = readZones(c) ?? makeZones(zoneArea(), 1, 1);
+      return setZones(c, { ...z, names: z.names.map((n, k) => (k === index ? name : n)) });
+    }, "zones-name-" + index);
+  };
   const selDevice = sel?.kind === "device" ? devicesView.find((d) => d.id === sel.id) : undefined;
   const selPipe = sel?.kind === "pipe" ? pipesView.find((p) => p.id === sel.id) : undefined;
   const hasSel = !!selDevice || !!selPipe;
@@ -808,13 +813,15 @@ function Editor({ id }: { id: string }) {
             onDropDevice={(t, x, y) => placeDevice(t, x, y, false)}
             onDropPipe={(k, x, y) => placePipe(k, x, y, false)}
             onRename={rename} liveOn={isDeployed} handle={stage}
+            onZoneMenu={(index, x, y) => setZoneMenu({ index, x, y })} zonePick={zoneMenu?.index ?? null}
             flowing={isDeployed && !!run && run.state === "Running"}
             onOpenPanel={(devId) => { setSel({ kind: "device", id: devId }); setPanel({ id: devId, tab: "show" }); }}
             overlay={
               <>
+                {zoneMenu ? <ZoneMenu key={zoneMenu.index + ":" + zoneMenu.x + ":" + zoneMenu.y} at={zoneMenu} names={zones?.names ?? [""]} onPick={(n) => nameZone(zoneMenu.index, n)} onClose={closeZoneMenu} /> : null}
                 {zonesOpen ? (
-                  <ZonesPanel zones={zones} counts={zoneCounts} area={() => stage.current?.area() ?? { x0: 0, y0: 0, w: 1000, h: 560 }}
-                    onChange={(z, key) => apply((c) => setZones(c, z), key)} onClose={() => setZonesOpen(false)} />
+                  <ZonesPanel zones={zones} devices={zoneDots} picked={zoneMenu?.index ?? null} onMenu={setZoneMenu} area={zoneArea}
+                    onChange={(z, key) => { setZoneMenu(null); apply((c) => setZones(c, z), key); }} onClose={() => { setZoneMenu(null); setZonesOpen(false); }} />
                 ) : paletteOpen ? (
                   <PipePalette onCollapse={() => setPaletteOpen(false)} onAdd={(k) => { const c = atCenter(); placePipe(k, c.x, c.y, true); }} />
                 ) : (

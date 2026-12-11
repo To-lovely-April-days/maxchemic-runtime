@@ -92,3 +92,6 @@ html.mc-switching #root { opacity: 0; transition: none; }
 
 /* 工艺画布不要里面那块灰底和细边（2026-12-11 用户定）：直接是卡片的白底。design.css 是画板汇总的，不改它，在这里盖掉。 */
 div.board { background: #fff; box-shadow: none; }
+
+/* 工艺区的右键菜单 */
+.mc-mi:hover { background: var(--track); filter: none; }
