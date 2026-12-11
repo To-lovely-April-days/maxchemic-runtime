@@ -111,11 +111,26 @@ export function Curves({ flow, ctx, now }: { flow: FlowDefinition; ctx: StepCtx;
 
   const W = size.w, H = size.h;
   const L = 40, R = W - 16, T = 44, B = H - 28;
+  const xEndData = tEnd + 1000;
   const span = Math.max(30000, tEnd - t0);
   const xMax = live ? tEnd + Math.max(30000, span * 0.08) : tEnd;
   const X = (t: number) => L + ((t - t0) / (xMax - t0)) * (R - L);
 
-  const series = shown.map((tg) => ({ tag: tg, color: COLORS[deviceTags.indexOf(tg) % COLORS.length], pts: (hist[tg.tag] ?? []).filter((p) => p.t >= t0) }));
+  // Runtime 只在读数变了的时候才推给界面（没变就不推）。刚开始运行时，开始之后可能一个新点都没有，只有一个点也画不成线——
+  // 原来这时候是空的，过一会儿读数变了才冒出曲线。现在：开始前最后一个读数接到开始那一刻（开始以后一直没变过、
+  // 历史里也没取到更早的点时，就是现在这个值）；最后一个读数接到现在。设备在线、读数是好的才接；断了就停在最后一个点，不往后画。
+  const series = shown.map((tg) => {
+    const all = hist[tg.tag] ?? [];
+    const inside = all.filter((p) => p.t >= t0 && p.t <= xEndData);
+    const before = [...all].reverse().find((p) => p.t < t0);
+    const cur = tags[tg.tag];
+    const curOk = !!cur && (cur.quality === "Good" || cur.quality === "Simulated") && typeof cur.value === "number";
+    const pts: Pt[] = before && (!inside.length || inside[0].t > t0) ? [{ t: t0, v: before.v }, ...inside]
+      : !inside.length && curOk && new Date(cur!.timestamp).getTime() <= tEnd ? [{ t: t0, v: cur!.value as number }] : inside;
+    const last = pts[pts.length - 1];
+    if (live && !lost && last && last.v != null && curOk && tEnd > last.t) pts.push({ t: tEnd, v: cur!.value as number });
+    return { tag: tg, color: COLORS[deviceTags.indexOf(tg) % COLORS.length], pts };
+  });
   const vals = series.flatMap((s) => s.pts.map((p) => p.v)).filter((v): v is number => v != null);
   let lo = vals.length ? Math.min(...vals) : 0, hi = vals.length ? Math.max(...vals) : 1;
   if (hi - lo < 1e-9) { lo -= 1; hi += 1; }
