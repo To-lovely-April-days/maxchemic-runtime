@@ -10,7 +10,7 @@ import { readCanvas, type Canvas, type Raw } from "../canvas/archive";
 import { css } from "../design/css";
 import { t as tt } from "../i18n";
 import { saveBlob } from "./history/model";
-import { Stage, type StageHandle } from "./canvas/Stage";
+import { MiniCanvas } from "./interlocks/MiniCanvas";
 import { BypassDialog, DeleteDialog, EditPanel, ResetDialog, TestBox, UnbypassDialog } from "./interlocks/Dialogs";
 
 /**
@@ -51,7 +51,6 @@ export function Interlocks() {
   const tags = useLive((s) => s.tags);
   const me = useMe();
   const control = useControl();
-  const stage = useRef<StageHandle | null>(null);
   const name = useDeviceNames();
   const tagName = useCallback((tag: string) => {
     const t = tags[tag];
@@ -137,11 +136,9 @@ export function Interlocks() {
         <div style={css("flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 16px; min-height: 0")}>
           <section className="card" style={css("flex: none; display: flex; gap: 18px; align-items: stretch")}>
             <div style={css("position: relative; width: 640px; height: 300px; flex: none; overflow: hidden; border-radius: 12px; background: #fff; box-shadow: inset 0 0 0 1px var(--line-soft)")}>
-              <div style={css("position: absolute; inset: 0; display: flex; pointer-events: none")}>
+              <div style={css("position: absolute; inset: 0; display: flex")}>
                 {canvas ? (
-                    <Stage canvas={canvas} fitKey={0} zoom={1} setZoom={() => {}} sel={null} onSelect={() => {}} onDrag={() => {}} onDragEnd={() => {}}
-                      onDropDevice={() => {}} onDropPipe={() => {}} onRename={() => null} onOpenPanel={() => {}} liveOn handle={stage} overlay={null} readOnly minFit={0.5} dim={0.55} background="#fff"
-                      badges={(id) => {
+                    <MiniCanvas canvas={canvas} width={640} height={272} badges={(id) => {
                         const ns = rules.filter((r) => r.cause.deviceId === id || r.safeDevices.includes(id)).map((r) => r.number);
                         return ns.length ? ns.map((n) => (
                           <span key={n} style={{ ...css("min-width: 18px; height: 18px; padding: 0 4px; border-radius: 5px; color: #fff; font-size: 11px; font-weight: 700; display: inline-flex; align-items: center; justify-content: center; font-family: var(--mono)"), background: tripped.includes(n) ? "#C42626" : states.get(n)?.bypass ? "#BA7517" : "#16181D" }}>{n}</span>
@@ -149,7 +146,7 @@ export function Interlocks() {
                       }} />
                   ) : <div style={css("margin: auto; color: var(--faint); font-size: 12.5px")}>{tt("没有部署着的项目，画不出工艺画布")}</div>}
               </div>
-              <div style={css("position: absolute; left: 10px; bottom: 8px; font-size: 11px; color: var(--muted); z-index: 4; background: rgba(255,255,255,.9); padding: 2px 6px; border-radius: 6px")}>{tt("设备上的数字是它参与的联锁 · 红色是已触发 · 琥珀色是旁路中")}</div>
+              <div style={css("position: absolute; left: 10px; bottom: 8px; font-size: 11px; color: var(--muted); z-index: 4")}>{tt("设备上的数字是它参与的联锁 · 红色是已触发 · 琥珀色是旁路中")}</div>
             </div>
             <div style={css("flex: 1; min-width: 0; display: flex; flex-direction: column; font-size: 12.5px")}>
               <div style={css("font-size: 13px; font-weight: 600; margin-bottom: 4px")}>{tt("现在")}</div>

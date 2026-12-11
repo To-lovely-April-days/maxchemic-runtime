@@ -37,7 +37,7 @@ type Drag = {
  * 编辑：点选、拖动设备和管道（拖的过程中画布范围不变，松手算一步撤销）、拖直管末端改长度、从设备库 / 管道卡片拖进来放下。
  * 鼠标位置换算成画布坐标：(屏幕坐标 − 画布左上角) ÷ 缩放 + 画布范围的起点。
  */
-export function Stage({ canvas, fitKey, zoom, setZoom, sel, onSelect, onDrag, onDragEnd, onDropDevice, onDropPipe, onRename, onOpenPanel, liveOn, handle, overlay, readOnly, badges, minFit = MIN_FIT, dim, background }: {
+export function Stage({ canvas, fitKey, zoom, setZoom, sel, onSelect, onDrag, onDragEnd, onDropDevice, onDropPipe, onRename, onOpenPanel, liveOn, handle, overlay, readOnly, badges, minFit = MIN_FIT }: {
   canvas: Canvas; zoom: number; setZoom: (z: number) => void;
   /** 变了就按内容重新算画布范围（「适应窗口」） */
   fitKey: number;
@@ -58,10 +58,6 @@ export function Stage({ canvas, fitKey, zoom, setZoom, sel, onSelect, onDrag, on
   badges?: (deviceId: string) => ReactNode;
   /** 最小缩放（编辑时不缩得太小，宁可滚动；缩略图可以小一些） */
   minFit?: number;
-  /** 设备和管道淡一些（联锁页：画布只当底图，上面的编号小牌不淡） */
-  dim?: number;
-  /** 底色（联锁页是白的） */
-  background?: string;
 }) {
   const ref = useRef<HTMLDivElement>(null);
   const scrollRef = useRef<HTMLDivElement>(null);
@@ -278,14 +274,14 @@ export function Stage({ canvas, fitKey, zoom, setZoom, sel, onSelect, onDrag, on
   const empty = devicesView.length === 0 && pipesView.length === 0;
 
   return (
-    <div className="board" ref={ref} style={{ userSelect: "none", ...(background ? { background, boxShadow: "none" } : {}), ...(dropping ? css("box-shadow: inset 0 0 0 1.5px var(--ind-line)") : {}) }}
+    <div className="board" ref={ref} style={{ userSelect: "none", ...(dropping ? css("box-shadow: inset 0 0 0 1.5px var(--ind-line)") : {}) }}
       onDragOver={onDragOver} onDragLeave={(e) => { if (e.currentTarget === e.target) setDropping(false); }} onDrop={onDrop}>
       <div ref={scrollRef} style={css("position: absolute; inset: 0; overflow: auto; display: flex")}
         onPointerDown={(e) => { if (e.button === 0) { onSelect(null); setRenaming(null); } }}>
         {fit > 0 ? (
           <div style={{ position: "relative", flex: "none", margin: "auto", width: stageW, height: stageH, padding: PAD, boxSizing: "content-box" }}>
             <div ref={innerRef} style={{ position: "relative", width: stageW, height: stageH }}>
-              <svg width={bounds.w * s} height={bounds.h * s} viewBox={`${bounds.x0} ${bounds.y0} ${bounds.w} ${bounds.h}`} style={{ ...css("position: absolute; overflow: visible; pointer-events: none"), left: ox, top: oy, opacity: dim }} aria-hidden="true">
+              <svg width={bounds.w * s} height={bounds.h * s} viewBox={`${bounds.x0} ${bounds.y0} ${bounds.w} ${bounds.h}`} style={{ ...css("position: absolute; overflow: visible; pointer-events: none"), left: ox, top: oy }} aria-hidden="true">
                 {pipesView.map((p) => (
                   <PipeItem key={p.id} p={p} s={s} selected={sel?.kind === "pipe" && sel.id === p.id} onPointerDown={(e) => begin(e, "pipe", p.id)} />
                 ))}
@@ -298,8 +294,10 @@ export function Stage({ canvas, fitKey, zoom, setZoom, sel, onSelect, onDrag, on
                   </g>
                 ) : null}
               </svg>
-
-              <div style={{ position: "absolute", inset: 0, opacity: dim }}>
+              {badges ? devicesView.map((d) => {
+                const b = badges(d.id);
+                return b ? <div key={"b" + d.id} style={{ position: "absolute", left: ox + (d.x - bounds.x0) * s - 10, top: oy + (d.y - bounds.y0) * s - 10, zIndex: 2, display: "flex", gap: 3 }}>{b}</div> : null;
+              }) : null}
               {devicesView.map((d) => (
                 <DeviceNode key={d.id} d={d} x={ox + (d.x - bounds.x0) * s} y={oy + (d.y - bounds.y0) * s} place={place[d.id]} room={room(d)} w={d.width * s} h={d.height * s}
                   live={byId.get(d.id)} mode={modeOf(d.id)} tags={liveOn ? tagsOf(d.id) : []} lost={lost} display={displayOf(canvas, d.id)}
@@ -316,12 +314,6 @@ export function Stage({ canvas, fitKey, zoom, setZoom, sel, onSelect, onDrag, on
                     return err;
                   }} />
               ))}
-              </div>
-              {/* 编号小牌放在最上面，不跟着设备淡 */}
-              {badges ? devicesView.map((d) => {
-                const b = badges(d.id);
-                return b ? <div key={"b" + d.id} style={{ position: "absolute", left: ox + (d.x - bounds.x0) * s - 10, top: oy + (d.y - bounds.y0) * s - 10, zIndex: 3, display: "flex", gap: 3 }}>{b}</div> : null;
-              }) : null}
             </div>
           </div>
         ) : null}
