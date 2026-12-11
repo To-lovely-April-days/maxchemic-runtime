@@ -323,7 +323,7 @@ export function Stage({ canvas, fitKey, zoom, setZoom, sel, onSelect, onDrag, on
       ) : null}{" "}
       {overlay}{" "}
       {curve ? <CurvePop key={curve.tag} tag={curve.tag} device={curve.device} at={curve.at} onClose={() => setCurve(null)} /> : null}
-      {readOnly ? null : <div onPointerDown={(e) => e.stopPropagation()} style={css("position: absolute; right: 14px; bottom: 14px; display: flex; align-items: center; gap: 8px; padding: 4px; border-radius: 99px; background: #fff; box-shadow: 0 0 0 1px var(--line); z-index: 3")}>
+      {readOnly ? null : <div onPointerDown={(e) => e.stopPropagation()} style={css("position: absolute; right: 14px; bottom: 42px; display: flex; align-items: center; gap: 8px; padding: 4px; border-radius: 99px; background: #fff; box-shadow: 0 0 0 1px var(--line); z-index: 3")}>
         <button type="button" className="round line" style={css("width: 32px; height: 32px")} title={tt("缩小")} aria-label={tt("缩小")} disabled={zoom <= 0.4} onClick={() => setZoom(Math.max(0.4, Math.round((zoom - 0.1) * 10) / 10))}>
           <span className="ms " aria-hidden="true" style={css("font-size: 18px;")}>{"remove"}</span>
         </button>{" "}

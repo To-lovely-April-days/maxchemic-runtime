@@ -27,3 +27,6 @@ body {
   font-variant-numeric: tabular-nums;
 }
 .ms { font-family: "Material Symbols Rounded"; font-variation-settings: "FILL" 1, "wght" 500; }
+/* 左下角的小桐、右下角的报警铃浮在页面上，不给它们留一条高度（画板里留了 78px，2026-12-11 用户定：不要占高度）。
+   design.css 是从画板汇总出来的，不改它，在这里盖掉。 */
+main.page { padding-bottom: 24px !important; }

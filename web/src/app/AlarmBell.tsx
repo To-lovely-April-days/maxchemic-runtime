@@ -24,7 +24,7 @@ export function AlarmBell({ route }: { route: Route }) {
   const label = n ? `${n} 条没确认` : alarms.length ? "都确认了" : "没有报警";
   return (
     <button type="button" data-bell="" title={tt("报警中心")} aria-label={tt(`报警中心，${label}`)} onClick={() => go("alarms")}
-      style={css("position: fixed; right: 22px; bottom: 18px; display: flex; align-items: center; gap: 8px; z-index: 6")}>
+      style={css("position: fixed; right: 14px; bottom: 10px; display: flex; align-items: center; gap: 8px; z-index: 6")}>
       <span style={css(n
         ? "height: 30px; padding: 0 12px; border-radius: 99px; background: #fff; box-shadow: 0 0 0 1px var(--line); font-size: 12px; color: #C42626; font-weight: 600; display: flex; align-items: center"
         : "height: 30px; padding: 0 12px; border-radius: 99px; background: #fff; box-shadow: 0 0 0 1px var(--line); font-size: 12px; color: var(--muted); display: flex; align-items: center")}>{tt(label)}</span>

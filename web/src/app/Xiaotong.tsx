@@ -84,7 +84,7 @@ export function Xiaotong({ route }: { route: Route }) {
   if (!open) {
     return (
       <button type="button" onClick={() => setOpen(true)} title={tt("小桐助手")}
-        style={css("position: fixed; left: 22px; bottom: 18px; display: flex; align-items: flex-end; gap: 8px; z-index: 30")}>
+        style={css("position: fixed; left: 14px; bottom: 10px; display: flex; align-items: flex-end; gap: 8px; z-index: 30")}>
         <XiaotongAvatar size={56} />
         <span style={css("height: 30px; padding: 0 12px; border-radius: 99px; background: #fff; box-shadow: 0 0 0 1px var(--line); font-size: 12px; color: var(--text-2); display: flex; align-items: center")}>{tt("问点什么")}</span>
       </button>
