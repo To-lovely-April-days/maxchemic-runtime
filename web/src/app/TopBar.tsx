@@ -14,6 +14,7 @@ const ITEMS: Item[] = [
   { label: "3D 实验室", icon: "view_in_ar" },
   { label: "历史实验", icon: "history", route: "history", match: ["history"] },
   { label: "数据", icon: "monitoring", route: "data", match: ["data"] },
+  { label: "动力学", icon: "local_fire_department", route: "kinetics", match: ["kinetics"] },
   { label: "工具", icon: "settings" },
 ];
 

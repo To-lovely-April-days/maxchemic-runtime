@@ -9,7 +9,8 @@ import type {
   InterlocksDto, InterlockRuleDto, InterlockBypassDto,
   MaterialsDto, MaterialDto, MaterialLogDto, RefillMaterialRequest, RunQueueDto,
   AssistantModelDto, AssistantSettingsDto, AssistantStatusDto, AssistantReplyDto, AssistantTestResultDto,
-  DoeDto, DoeEngineStatusDto, DoeSummaryDto, DoeCandidatesDto, DoeSuggestionDto, DoeSurfaceDto, EditDoeRequest, DoePreviewDto, DoeVariableDto, DoeSummaryReportDto, WriteBackPreviewDto, SamplesDto, SampleScanDto, SampleMoveDto, SampleDto, SampleLocationDto, RegisterSampleRequest } from "./types";
+  DoeDto, DoeEngineStatusDto, DoeSummaryDto, DoeCandidatesDto, DoeSuggestionDto, DoeSurfaceDto, EditDoeRequest, DoePreviewDto, DoeVariableDto, DoeSummaryReportDto, WriteBackPreviewDto, SamplesDto, SampleScanDto, SampleMoveDto, SampleDto, SampleLocationDto, RegisterSampleRequest,
+  KineticsDto, KinSeriesDto, KinPreviewDto, KinImportRequest, KinDatasetDto, KinFitDto, KinModel, KinSafetyInputDto, KinSafetyDto } from "./types";
 
 /**
  * Runtime 返回的错误：message 是给人看的一句话（Runtime 里已经写成人话），code 给界面分辨要做什么：
@@ -250,6 +251,15 @@ export const api = {
   registerSample: (body: RegisterSampleRequest) => call<SampleDto>("POST", "/samples", body),
   moveSample: (id: string, locationId: string, slot: string | null, note: string | null = null) => call<SampleDto>("POST", `/samples/${encodeURIComponent(id)}/move`, { locationId, slot, note }),
   sampleUsed: (id: string, note: string | null = null) => call<SampleDto>("POST", `/samples/${encodeURIComponent(id)}/used`, { note }),
+  // 反应动力学和热安全
+  kinetics: () => call<KineticsDto>("GET", "/kinetics"),
+  kinSeries: (id: string) => call<KinSeriesDto>("GET", `/kinetics/datasets/${encodeURIComponent(id)}/series`),
+  kinPreview: (fileName: string, contentBase64: string) => call<KinPreviewDto>("POST", "/kinetics/preview", { fileName, contentBase64 }),
+  kinImport: (body: KinImportRequest) => call<KinDatasetDto>("POST", "/kinetics/datasets", body),
+  kinSave: (dataset: KinDatasetDto) => call<KinDatasetDto>("POST", `/kinetics/datasets/${encodeURIComponent(dataset.id)}`, { dataset }),
+  kinDelete: (id: string) => call<{ ok: boolean }>("DELETE", `/kinetics/datasets/${encodeURIComponent(id)}`),
+  kinFit: (datasetIds: string[], model: KinModel) => call<KinFitDto>("POST", "/kinetics/fit", { datasetIds, model }),
+  kinSafety: (input: KinSafetyInputDto) => call<KinSafetyDto>("POST", "/kinetics/safety", input),
   // 小桐
   notifyChannelsBrief: () => call<NotifyChannelBriefDto[]>("GET", "/notify/channels/brief"),
   notifySettings: () => call<NotifySettingsDto>("GET", "/notify/settings"),

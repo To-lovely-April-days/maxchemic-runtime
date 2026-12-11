@@ -35,6 +35,7 @@ export const P = {
   MaterialRefill: "material.refill",
   SampleLocationEdit: "sample.location",
   SampleMove: "sample.move",
+  KineticsEdit: "kinetics.edit",
   DoeEdit: "doe.edit",
   DoeFill: "doe.fill",
 } as const;

@@ -653,6 +653,34 @@
    "w": 1704,
    "h": 1015,
    "title": "排程 4 · 运行页 · 在等机械手、停下来时影响谁"
+  },
+  "Helm-KinData.dc.html": {
+   "x": 0,
+   "y": 23415,
+   "w": 1704,
+   "h": 1015,
+   "title": "动力学 1 · 数据 · 导入的几组、选积分的段和基线"
+  },
+  "Helm-KinImport.dc.html": {
+   "x": 1804,
+   "y": 23415,
+   "w": 1704,
+   "h": 1015,
+   "title": "动力学 2 · 导入表格 · 每一列是什么、单位、检查"
+  },
+  "Helm-KinFit.dc.html": {
+   "x": 3608,
+   "y": 23415,
+   "w": 1704,
+   "h": 1015,
+   "title": "动力学 3 · 拟合 · 零级 / N 级、实测和拟合、参数和置信区间"
+  },
+  "Helm-KinSafety.dc.html": {
+   "x": 5412,
+   "y": 23415,
+   "w": 1704,
+   "h": 1015,
+   "title": "动力学 4 · 安全参数 · ΔTad、MTSR、TD24、TMRad、危险度分级"
   }
  },
  "order": [
@@ -743,7 +771,11 @@
   "Helm-SetNotify.dc.html",
   "Helm-SetData.dc.html",
   "Helm-SetDrivers.dc.html",
-  "Helm-SetAbout.dc.html"
+  "Helm-SetAbout.dc.html",
+  "Helm-KinData.dc.html",
+  "Helm-KinImport.dc.html",
+  "Helm-KinFit.dc.html",
+  "Helm-KinSafety.dc.html"
  ],
  "notes": {},
  "designSystems": []

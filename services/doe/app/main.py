@@ -85,7 +85,27 @@ class SuggestResponse(BaseModel):
 
 @app.get("/health")
 def health() -> dict:
-    return {"ok": True, "engine": ENGINE}
+    return {"ok": True, "engine": ENGINE, "kinetics": True}
+
+
+# ---- 反应动力学和热安全（app/kinetics.py，只用 numpy / scipy） ----
+from app import kinetics  # noqa: E402
+
+
+@app.post("/kinetics/fit", response_model=kinetics.FitResponse)
+def kinetics_fit(req: kinetics.FitRequest) -> kinetics.FitResponse:
+    try:
+        return kinetics.fit(req)
+    except ValueError as e:
+        raise HTTPException(status_code=422, detail=str(e)) from e
+
+
+@app.post("/kinetics/safety", response_model=kinetics.SafetyResponse)
+def kinetics_safety(req: kinetics.SafetyRequest) -> kinetics.SafetyResponse:
+    try:
+        return kinetics.safety(req)
+    except ValueError as e:
+        raise HTTPException(status_code=422, detail=str(e)) from e
 
 
 def _name(i: int) -> str:

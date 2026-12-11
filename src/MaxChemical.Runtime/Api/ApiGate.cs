@@ -403,6 +403,9 @@ public static class ApiGate
                     _ when delete => "从队列里拿掉",
                     _ => "排队",
                 });
+            case "kinetics":
+                if (p == "kinetics/preview") return R(Permissions.View, WriteKind.None, "看要导入的表格", audit: false);   // 只看一眼文件，不存东西
+                return R(Permissions.KineticsEdit, WriteKind.None, p == "kinetics/fit" ? "拟合动力学" : p == "kinetics/safety" ? "算安全参数" : delete ? "删动力学数据" : "导入 / 改动力学数据");
             case "samples":
                 if (parts.Length >= 2 && parts[1] == "locations") return R(Permissions.SampleLocationEdit, WriteKind.None, delete ? "删样品位置" : "加 / 改样品位置");
                 return R(Permissions.SampleMove, WriteKind.None, parts.Length == 3 && parts[2] == "move" ? "移样品" : parts.Length == 3 && parts[2] == "used" ? "样品记成用完了" : "登记样品");

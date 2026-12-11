@@ -553,3 +553,43 @@ export type NotifyChannelBriefDto = { id: string; kind: string; name: string; en
 // 一个文件填好几次 DOE
 export type DoeFileReadDto = { fileName: string; encoding: string; samples: { sample: string; values: Record<string, number>; no: number | null; note: string | null }[]; why: string | null };
 export type FillManyItem = { no: number; result: number | null; metrics: Record<string, number | null>; note: string | null; counted: boolean; wasStatus?: string | null; wasResult?: number | null };
+
+// ---- 反应动力学和热安全（docs/architecture/动力学和热安全.md，画板 Helm-KinData / KinImport / KinFit / KinSafety） ----
+export type KinMode = "isothermal" | "scanning";
+export type KinBaseline = "end" | "linear" | "none";
+export type KinSummaryDto = { qKJkg: number; qMaxWkg: number; qMaxAtS: number; peakTempC: number | null; endHeatFlowWkg: number; startS: number; endS: number };
+export type KinDatasetDto = {
+  id: string; name: string; mode: KinMode; temperatureC: number | null; heatingRateKMin: number | null; massKg: number | null;
+  concentrationMolKg: number | null; cpKJkgK: number | null; baseline: KinBaseline; startS: number | null; endS: number | null; useForFit: boolean;
+  fileName: string; columns: string; points: number; durationS: number; tempMeanC: number; tempSpreadC: number; importedBy: string; importedAt: string;
+  summary: KinSummaryDto;
+};
+export type KinSeriesDto = { id: string; timeS: number[]; tempC: number[]; heatFlowWkg: number[]; baselineStartWkg: number; baselineEndWkg: number; startS: number; endS: number };
+export type KinColumnDto = { index: number; header: string; guess: "time" | "temp" | "heat" | "none"; unit: string };
+export type KinPreviewDto = {
+  fileName: string; encoding: string; columns: KinColumnDto[]; rows: string[][]; rowCount: number; modeGuess: KinMode | null;
+  tempMeanC: number | null; heatingRateKMin: number | null; issues: string[];
+};
+export type KinColumnPick = { column: number; unit: string };
+export type KinImportRequest = {
+  fileName: string; contentBase64: string; time: KinColumnPick; temp: KinColumnPick; heat: KinColumnPick; mode: KinMode;
+  temperatureC: number | null; heatingRateKMin: number | null; name: string; massKg: number | null; exoDown?: boolean;
+};
+export type KinModel = "zero" | "nth" | "first";
+export type KinCiDto = { value: number; low: number | null; high: number | null };
+export type KinCurvePointDto = { t: number; alphaExp: number; alphaFit: number; qExp: number; qFit: number };
+export type KinDatasetFitDto = { datasetId: string; name: string; temperatureC: number; qKJkg: number; qMeasKJkg: number; dHrKJmol: number | null; k: number; r2: number; curve: KinCurvePointDto[] };
+export type KinFitDto = {
+  model: KinModel; n: KinCiDto; eaKJmol: KinCiDto; lnA: KinCiDto; dHrKJmol: KinCiDto | null; r2: number; r2Alpha: number; rmsWkg: number; points: number;
+  datasets: KinDatasetFitDto[]; friedman: { alpha: number; eaKJmol: number }[]; friedmanEaKJmol: number | null; others: { model: KinModel; r2: number }[];
+  notes: string[]; at: string; by: string; meanQKJkg: number;
+};
+export type KinSafetyInputDto = { tpC: number; cpKJkgK: number; mode: "batch" | "semibatch"; doseMin: number; mttC: number | null; useFit: boolean; decompositionIds: string[]; qKJkg: number | null };
+export type KinPointDto = { x: number; y: number };
+export type KinSafetyDto = {
+  input: KinSafetyInputDto; qKJkg: number; dTadK: number; xMax: number; tAtMaxMin: number; mtsrC: number; accumulation: KinPointDto[];
+  decomposition: { eaKJmol: number; lnA: number; qdKJkg: number; peaks: KinPointDto[]; r2: number | null } | null;
+  td24C: number | null; tmrAtMtsrH: number | null; stoessel: number | null; why: string[];
+  alternative: { doseMin: number; xMax: number; mtsrC: number; stoessel: number | null } | null; at: string; by: string; fitAt: string | null;
+};
+export type KineticsDto = { datasets: KinDatasetDto[]; fit: KinFitDto | null; safety: KinSafetyDto | null; safetyInput: KinSafetyInputDto | null; fitStale?: boolean };

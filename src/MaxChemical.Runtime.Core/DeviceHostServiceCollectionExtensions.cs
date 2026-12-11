@@ -88,6 +88,12 @@ public static class DeviceHostServiceCollectionExtensions
         services.Configure<Materials.MaterialOptions>(configuration.GetSection(Materials.MaterialOptions.Section));
         services.AddSingleton<Materials.MaterialService>();
         services.AddHostedService(sp => sp.GetRequiredService<Materials.MaterialService>());
+        // 反应动力学和热安全（docs/architecture/动力学和热安全.md）：拟合、安全参数在 Python 服务里算（Doe:AxUrl）
+        services.Configure<Kinetics.KineticsOptions>(configuration.GetSection(Kinetics.KineticsOptions.Section));
+        services.AddSingleton<Kinetics.KineticsService>(sp => new Kinetics.KineticsService(
+            sp.GetRequiredService<TimeProvider>(), sp.GetRequiredService<Microsoft.Extensions.Options.IOptionsMonitor<Kinetics.KineticsOptions>>(),
+            sp.GetRequiredService<Microsoft.Extensions.Options.IOptionsMonitor<Doe.DoeOptions>>(), sp.GetRequiredService<Microsoft.Extensions.Logging.ILogger<Kinetics.KineticsService>>()));
+
         // 样品和位置（资源调度第 5 批，画板 Helm-Samples）
         services.Configure<Samples.SampleOptions>(configuration.GetSection(Samples.SampleOptions.Section));
         services.AddSingleton<Samples.SampleService>();
