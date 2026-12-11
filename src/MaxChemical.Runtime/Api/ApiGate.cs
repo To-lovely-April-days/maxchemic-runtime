@@ -412,7 +412,7 @@ public static class ApiGate
                 return R(Permissions.KineticsEdit, WriteKind.None, p == "kinetics/fit" ? "拟合动力学" : p == "kinetics/safety" ? "算安全参数" : delete ? "删动力学数据" : "导入 / 改动力学数据");
             case "samples":
                 if (parts.Length >= 2 && parts[1] == "locations") return R(Permissions.SampleLocationEdit, WriteKind.None, delete ? "删样品位置" : "加 / 改样品位置");
-                return R(Permissions.SampleMove, WriteKind.None, parts.Length == 3 && parts[2] == "move" ? "移样品" : parts.Length == 3 && parts[2] == "used" ? "样品记成用完了" : "登记样品");
+                return R(Permissions.SampleMove, WriteKind.None, parts.Length == 3 && parts[2] == "move" ? "移样品" : parts.Length == 3 && parts[2] == "used" ? "样品记成用完了" : parts.Length == 3 && parts[2] == "wells" ? "记孔板的孔" : "登记样品");
             case "materials":
                 if (parts.Length == 3 && parts[2] == "refill") return R(Permissions.MaterialRefill, WriteKind.None, "补料");
                 return R(Permissions.MaterialEdit, WriteKind.None, delete ? "删原料" : "登记 / 改原料");

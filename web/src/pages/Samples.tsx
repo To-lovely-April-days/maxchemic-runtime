@@ -9,6 +9,7 @@ import { P } from "../app/permissions";
 import { css } from "../design/css";
 import { t as tt } from "../i18n";
 import { FlowTabs } from "./queue/FlowTabs";
+import { isPlate, PLATE_SIZES, PlateDialog, PlateView } from "./samples/Plate";
 
 /**
  * 样品和位置（#/samples，资源调度第 5 批，画板 Helm-Samples）。
@@ -43,7 +44,7 @@ export function Samples() {
   const setPicked = (x: SampleDto | null) => { pickedRef.current = x; setPickedState(x); };
   const [scan, setScan] = useState("");
   const [scanMsg, setScanMsg] = useState<{ text: string; bad?: boolean } | null>(null);
-  const [dlg, setDlg] = useState<null | "loc-new" | "loc-edit" | "register" | "move">(null);
+  const [dlg, setDlg] = useState<null | "loc-new" | "loc-edit" | "register" | "move" | "plate">(null);
   const [busy, setBusy] = useState(false);
   const scanRef = useRef<HTMLInputElement>(null);
   const now = Date.now();
@@ -255,6 +256,7 @@ export function Samples() {
         <section className="card" style={css("width: 392px; flex: none; display: flex; flex-direction: column; min-height: 0; overflow: auto")}>
           {sample ? (
             <SampleDetail key={sample.id} s={sample} where={locName(sample.locationId, sample.slot)} locName={locName} out={outLocs[0] ?? null} outIds={outIds} whyMove={whyMove} busy={busy}
+              onPlate={() => setDlg("plate")}
               onMove={() => { setPicked(sample); setDlg("move"); }}
               onOut={() => outLocs[0] && void move(sample, outLocs[0].id, null)}
               onUsed={async () => {
@@ -272,6 +274,9 @@ export function Samples() {
       {dlg === "register" ? (
         <RegisterDialog locs={list} defLoc={loc} samples={here} code={scanMsg?.bad && scanMsg.text.startsWith("不认识「") ? scanMsg.text.slice(4, scanMsg.text.indexOf("」")) : ""}
           onClose={() => setDlg(null)} onDone={(x) => { setDlg(null); setSel(x.id); setScanMsg({ text: `登记了 ${x.id}` }); if (x.locationId) setLocSel(x.locationId); load(); }} />
+      ) : null}
+      {dlg === "plate" && sample && isPlate(sample) ? (
+        <PlateDialog s={sample} samples={here} why={whyMove} onClose={() => setDlg(null)} onSaved={(x) => { setSamples((old) => old.map((o) => (o.id === x.id ? x : o))); load(); }} />
       ) : null}
       {dlg === "move" && pickedSample ? (
         <MoveDialog s={pickedSample} locs={list} samples={here} onClose={() => { setDlg(null); setPicked(null); }}
@@ -410,11 +415,11 @@ function Field({ k, v, hint, mono }: { k: string; v: React.ReactNode; hint?: str
   );
 }
 
-const WHAT: Record<SampleMoveDto["what"], string> = { create: "新建", move: "放到", used: "用完了", edit: "改了" };
+const WHAT: Record<SampleMoveDto["what"], string> = { create: "新建", move: "放到", used: "用完了", edit: "改了", well: "记孔" };
 
-function SampleDetail({ s, where, locName, out, outIds, whyMove, busy, onMove, onOut, onUsed }: {
+function SampleDetail({ s, where, locName, out, outIds, whyMove, busy, onMove, onOut, onUsed, onPlate }: {
   s: SampleDto; where: string; locName: (id: string | null, slot: string | null) => string; out: SampleLocationDto | null; outIds: Set<string>; whyMove: string | null; busy: boolean;
-  onMove: () => void; onOut: () => void; onUsed: () => void;
+  onMove: () => void; onOut: () => void; onUsed: () => void; onPlate: () => void;
 }) {
   const [log, setLog] = useState<SampleMoveDto[] | null>(null);
   useEffect(() => {
@@ -447,6 +452,20 @@ function SampleDetail({ s, where, locName, out, outIds, whyMove, busy, onMove, o
       {s.runId ? <Field k="运行" v={s.runId} mono /> : null}
       <Field k="现在在" v={used ? "—" : where} hint={used ? "用完了不占位置" : undefined} />
       {s.note ? <Field k="备注" v={s.note} /> : null}
+      {isPlate(s) ? (
+        <>
+          <div style={css("display: flex; justify-content: space-between; align-items: baseline; margin: 16px 0 6px")}>
+            <span style={css("font-size: 12.5px; font-weight: 600")}>{tt("孔")}</span>
+            <span style={css("font-size: 11.5px; color: var(--faint)")}>{tt(`${s.plateRows} × ${s.plateCols} · ${Object.keys(s.wells ?? {}).length} / ${s.plateRows * s.plateCols} 个有东西`)}</span>
+          </div>
+          <button type="button" onClick={onPlate} aria-label={tt("看 / 记孔")} title={tt("看 / 记孔")} style={css("display: block; width: 100%; padding: 6px 0; border-radius: 10px; box-shadow: inset 0 0 0 1px var(--line)")}>
+            <PlateView s={s} width={340} />
+          </button>
+          <button type="button" className="link" onClick={onPlate} style={css("color: var(--text); font-size: 12.5px; margin-top: 6px; align-self: flex-start")}>
+            <span className="ms" aria-hidden="true" style={css("font-size: 15px;")}>{"grid_on"}</span>{tt(used || whyMove ? "看孔" : "看 / 记孔")}
+          </button>
+        </>
+      ) : null}
       <div style={css("display: flex; justify-content: space-between; align-items: baseline; margin: 16px 0 0")}>
         <span style={css("font-size: 12.5px; font-weight: 600")}>{tt("动过几次")}</span>
         <span style={css("font-size: 11.5px; color: var(--faint)")}>{tt("只加不改")}</span>
@@ -458,8 +477,8 @@ function SampleDetail({ s, where, locName, out, outIds, whyMove, busy, onMove, o
             {String(log!.length - i).padStart(2, "0")}
           </span>
           <div style={css("min-width: 0")}>
-            <div style={css("font-size: 12.5px; font-weight: 600")}>{tt(e.what === "create" ? `新建 · 在 ${locName(e.toLocationId, e.toSlot)}` : e.what === "move" ? `放到 ${locName(e.toLocationId, e.toSlot)}` : WHAT[e.what])}</div>
-            <div className="muted" style={css("font-size: 11.5px")}>{tt([clock(e.at), e.by, e.note].filter(Boolean).join(" · "))}</div>
+            <div style={css("font-size: 12.5px; font-weight: 600")}>{tt(e.what === "create" ? `新建 · 在 ${locName(e.toLocationId, e.toSlot)}` : e.what === "move" ? `放到 ${locName(e.toLocationId, e.toSlot)}` : e.what === "well" ? `孔 · ${e.note ?? ""}` : WHAT[e.what])}</div>
+            <div className="muted" style={css("font-size: 11.5px")}>{tt([clock(e.at), e.by, e.what === "well" ? null : e.note].filter(Boolean).join(" · "))}</div>
           </div>
         </div>
       ))}
@@ -598,6 +617,7 @@ function RegisterDialog({ locs, defLoc, samples, code: code0, onClose, onDone }:
 }) {
   const [code, setCode] = useState(code0);
   const [container, setContainer] = useState("2 mL 样品瓶");
+  const [plate, setPlate] = useState("");   // 孔板的大小（PLATE_SIZES 的 id）；空 = 不是孔板
   const [content, setContent] = useState("");
   const [locId, setLocId] = useState(defLoc?.id ?? locs[0]?.id ?? "");
   const [slot, setSlot] = useState("");
@@ -608,7 +628,9 @@ function RegisterDialog({ locs, defLoc, samples, code: code0, onClose, onDone }:
     setBusy(true);
     setErr(null);
     try {
-      onDone(await api.registerSample({ code: code.trim() || null, container: container.trim(), content: content.trim(), locationId: locId || null, slot: slot || null, note: note.trim() || null }));
+      const size = PLATE_SIZES.find((x) => x.id === plate);
+      onDone(await api.registerSample({ code: code.trim() || null, container: container.trim(), content: content.trim(), locationId: locId || null, slot: slot || null, note: note.trim() || null,
+        plateRows: size?.rows ?? 0, plateCols: size?.cols ?? 0 }));
     } catch (e) { setErr((e as Error).message); } finally { setBusy(false); }
   };
   return (
@@ -617,6 +639,9 @@ function RegisterDialog({ locs, defLoc, samples, code: code0, onClose, onDone }:
       <Body>
         <Label text="码" note="扫已经贴好的；空着由 Runtime 给一个 S-月日-序号" first />
         <TextBox value={code} onChange={setCode} placeholder="S-1211-001" label={tt("码")} mono autoFocus />
+        <Label text="是什么" note={plate ? "孔板登记以后在右边「看 / 记孔」里一个孔一个孔记" : undefined} />
+        <Seg value={plate} options={[{ id: "", label: "瓶、管" }, ...PLATE_SIZES.map((x) => ({ id: x.id, label: `${x.label}板` }))]}
+          onPick={(v) => { setPlate(v); setContainer(v ? `${PLATE_SIZES.find((x) => x.id === v)!.label}板` : "2 mL 样品瓶"); }} />
         <div style={css("display: grid; grid-template-columns: 1fr 1.4fr; gap: 10px")}>
           <div><Label text="容器" /><TextBox value={container} onChange={setContainer} label={tt("容器")} /></div>
           <div><Label text="里面是什么" /><TextBox value={content} onChange={setContent} placeholder={tt("标准品 0.5 M、反应液 · 取样 2 h")} label={tt("里面是什么")} /></div>

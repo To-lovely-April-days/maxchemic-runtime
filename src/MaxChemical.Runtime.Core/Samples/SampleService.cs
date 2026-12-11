@@ -203,11 +203,72 @@ public sealed class SampleService : ISampleBook, Microsoft.Extensions.Hosting.IH
         {
             EnsureLoaded();
             var (loc, slot) = string.IsNullOrWhiteSpace(r.LocationId) ? (null, null) : Place(r.LocationId!, r.Slot, null);
+            if (r.PlateRows != 0 || r.PlateCols != 0)
+            {
+                if (r.PlateRows < 1 || r.PlateRows > MaxRows || r.PlateCols < 1 || r.PlateCols > MaxCols) throw FlowRuntimeException.BadRequest($"孔板最多 {MaxRows} 行 × {MaxCols} 列");
+            }
             saved = AddSample(r.Code, container, content, loc?.Id, slot, by, null, null, null, null, false, Text(r.Note, "备注", 200));
+            if (r.PlateRows > 0)
+            {
+                var plate = saved with { PlateRows = r.PlateRows, PlateCols = r.PlateCols };
+                Replace(saved, plate);
+                saved = plate;
+            }
         }
         Changed?.Invoke(this, EventArgs.Empty);
         return saved;
     }
+
+    /// <summary>记孔板的几个孔里是什么（或者清掉）。板还是一个样品；每记一次在板的记录里加一笔。</summary>
+    public SampleDto FillWells(string id, FillWellsRequest r, string by)
+    {
+        var content = Text(r.Content, "里面是什么", 60);
+        var note = Text(r.Note, "备注", 200);
+        SampleDto saved;
+        lock (_gate)
+        {
+            EnsureLoaded();
+            var old = Find(id);
+            if (old.PlateRows < 1) throw FlowRuntimeException.BadRequest($"{old.Id} 不是孔板（登记时选「孔板」才分孔）");
+            if (old.State == "used") throw FlowRuntimeException.Conflict($"{old.Id} 已经用完了");
+            var grid = new SampleLocationDto("", "", "", "rack", old.PlateRows, old.PlateCols);
+            var wells = new List<string>();
+            foreach (var raw in r.Wells ?? Array.Empty<string>())
+            {
+                var w = NormalSlot(grid, raw) ?? throw FlowRuntimeException.BadRequest($"这块板没有「{raw}」这个孔（{old.PlateRows} 行 × {old.PlateCols} 列，A1 到 {(char)('A' + old.PlateRows - 1)}{old.PlateCols}）");
+                if (!wells.Contains(w)) wells.Add(w);
+            }
+            if (wells.Count == 0) throw FlowRuntimeException.BadRequest("先选孔");
+            SampleDto? from = null;
+            if (!string.IsNullOrWhiteSpace(r.FromSampleId))
+            {
+                from = Find(r.FromSampleId!);
+                if (from.Id == old.Id) throw FlowRuntimeException.BadRequest("不能从这块板自己分进来");
+                content ??= from.Content.Length > 60 ? from.Content[..60] : from.Content;
+            }
+            var now = _time.GetLocalNow();
+            var map = new SortedDictionary<string, SampleWellDto>(old.Wells?.ToDictionary(kv => kv.Key, kv => kv.Value) ?? new(), WellOrder);
+            var clear = content == null;
+            if (clear && !wells.Any(map.ContainsKey)) return old;
+            foreach (var w in wells)
+            {
+                if (clear) map.Remove(w);
+                else map[w] = new SampleWellDto(content!, from?.Id, note, by, now);
+            }
+            saved = old with { Wells = map };
+            Replace(old, saved);
+            var names = wells.Count <= 12 ? string.Join("、", wells) : string.Join("、", wells.Take(12)) + $" 等 {wells.Count} 个孔";
+            var what = clear ? $"清掉 {names}" : $"{names}：{content}{(from != null ? $"（从 {from.Id}）" : "")}";
+            if (note != null) what += " · " + note;
+            AppendLog(new SampleMoveDto(now, old.Id, "well", old.LocationId, old.Slot, old.LocationId, old.Slot, by, null, what.Length > 400 ? what[..400] : what));
+        }
+        Changed?.Invoke(this, EventArgs.Empty);
+        return saved;
+    }
+
+    // 孔的顺序：A1、A2 … A12、B1（不是按字符串排的 A1、A10、A11）
+    private static readonly IComparer<string> WellOrder = Comparer<string>.Create((a, b) =>
+        a[0] != b[0] ? a[0].CompareTo(b[0]) : int.Parse(a.AsSpan(1), CultureInfo.InvariantCulture).CompareTo(int.Parse(b.AsSpan(1), CultureInfo.InvariantCulture)));
 
     public SampleDto Move(string id, MoveSampleRequest r, string by, string? runId = null)
     {

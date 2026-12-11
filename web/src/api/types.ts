@@ -393,14 +393,18 @@ export type SampleDto = {
   id: string; container: string; content: string; locationId: string | null; slot: string | null; state: "here" | "used";
   createdBy: string; createdAt: string; movedAt: string; runId: string | null; flowName: string | null; nodeId: string | null;
   stepName: string | null; simulation: boolean; note: string | null; stepKey?: string | null;
+  // 孔板：几行几列的孔，有东西的孔记在 wells（孔名 A1…）
+  plateRows: number; plateCols: number; wells: Record<string, SampleWellDto> | null;
 };
+export type SampleWellDto = { content: string; fromSampleId: string | null; note: string | null; by: string | null; at: string | null };
+export type FillWellsRequest = { wells: string[]; content: string | null; fromSampleId: string | null; note: string | null };
 export type SampleMoveDto = {
-  at: string; sampleId: string; what: "create" | "move" | "used" | "edit"; fromLocationId: string | null; fromSlot: string | null;
+  at: string; sampleId: string; what: "create" | "move" | "used" | "edit" | "well"; fromLocationId: string | null; fromSlot: string | null;
   toLocationId: string | null; toSlot: string | null; by: string; runId: string | null; note: string | null;
 };
 export type SamplesDto = { locations: SampleLocationDto[]; samples: SampleDto[]; now: string };
 export type SampleScanDto = { code: string; kind: "sample" | "location" | "slot" | "unknown"; sample: SampleDto | null; location: SampleLocationDto | null; slot: string | null };
-export type RegisterSampleRequest = { code: string | null; container: string; content: string; locationId: string | null; slot: string | null; note: string | null };
+export type RegisterSampleRequest = { code: string | null; container: string; content: string; locationId: string | null; slot: string | null; note: string | null; plateRows?: number; plateCols?: number };
 export type MaterialLogDto = {
   at: string; materialId: string; kind: "refill" | "set" | "used" | "create" | "delete"; amount: number | null; before: number | null; after: number | null;
   batch: string | null; by: string | null; runId: string | null; note: string | null;

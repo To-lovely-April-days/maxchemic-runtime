@@ -54,6 +54,16 @@ public static class SampleEndpoints
             return saved;
         }));
 
+        api.MapPost("/{id}/wells", (string id, FillWellsRequest body, HttpContext http, SampleService s) => Guard(() =>
+        {
+            Need(http, Permissions.SampleMove);
+            var saved = s.FillWells(id, body ?? throw FlowRuntimeException.BadRequest("没有内容"), Who(http));
+            http.Target(saved.Id);
+            var n = body.Wells?.Count ?? 0;
+            http.Change(string.IsNullOrWhiteSpace(body.Content) && string.IsNullOrWhiteSpace(body.FromSampleId) ? $"清掉 {n} 个孔" : $"{n} 个孔：{(string.IsNullOrWhiteSpace(body.Content) ? "从 " + body.FromSampleId : body.Content!.Trim())}");
+            return saved;
+        }));
+
         api.MapPost("/{id}/used", (string id, SampleUsedRequest body, HttpContext http, SampleService s) => Guard(() =>
         {
             Need(http, Permissions.SampleMove);

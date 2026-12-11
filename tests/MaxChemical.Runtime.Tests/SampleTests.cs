@@ -78,6 +78,52 @@ public class SampleTests
         Assert.Equal("used", again.Samples.Single(x => x.Id == a.Id).State);
     }
 
+    /// <summary>孔板分孔：板还是一个样品，孔里是什么一个一个记（可以写从哪个样品分进来的），能清掉，重新打开还在。</summary>
+    [Fact]
+    public async Task Plates_record_what_is_in_each_well()
+    {
+        await using var h = new Harness();
+        var s = New(h);
+        var (rack, _, _) = Places(s);
+        var vial = s.Register(new RegisterSampleRequest("V-1", "2 mL 样品瓶", "粗品 第 3 次", rack.Id, null, null), "李娜");
+        var plate = s.Register(new RegisterSampleRequest("P-1", "96 孔板", "筛选板", rack.Id, null, null, 8, 12), "李娜");
+        Assert.Equal((8, 12), (plate.PlateRows, plate.PlateCols));
+        Assert.Contains("26 行", Assert.Throws<FlowRuntimeException>(() => s.Register(new RegisterSampleRequest(null, "板", "x", null, null, null, 30, 12), "李娜")).Message);
+
+        // 不是孔板的不分孔；孔要在板里
+        Assert.Contains("不是孔板", Assert.Throws<FlowRuntimeException>(() => s.FillWells(vial.Id, new FillWellsRequest(new[] { "A1" }, "x", null, null), "李娜")).Message);
+        Assert.Contains("没有「I1」", Assert.Throws<FlowRuntimeException>(() => s.FillWells("P-1", new FillWellsRequest(new[] { "I1" }, "x", null, null), "李娜")).Message);
+        Assert.Contains("没有「A13」", Assert.Throws<FlowRuntimeException>(() => s.FillWells("P-1", new FillWellsRequest(new[] { "A13" }, "x", null, null), "李娜")).Message);
+        Assert.Contains("先选孔", Assert.Throws<FlowRuntimeException>(() => s.FillWells("P-1", new FillWellsRequest(Array.Empty<string>(), "x", null, null), "李娜")).Message);
+        Assert.Contains("自己", Assert.Throws<FlowRuntimeException>(() => s.FillWells("P-1", new FillWellsRequest(new[] { "A1" }, null, "p-1", null), "李娜")).Message);
+
+        // 一次记几个孔；从哪个样品分进来的、内容空着用那个样品的
+        plate = s.FillWells("p-1", new FillWellsRequest(new[] { "a1", "A02", "A1" }, "空白", null, null), "李娜");
+        plate = s.FillWells("P-1", new FillWellsRequest(new[] { "B10", "B2" }, null, "v-1", "各 20 µL"), "王强");
+        Assert.Equal(new[] { "A1", "A2", "B2", "B10" }, plate.Wells!.Keys);
+        Assert.Equal(("粗品 第 3 次", "V-1", "各 20 µL", "王强"), (plate.Wells["B10"].Content, plate.Wells["B10"].FromSampleId, plate.Wells["B10"].Note, plate.Wells["B10"].By));
+        Assert.Null(plate.Wells["A1"].FromSampleId);
+
+        // 清掉；清空的孔再清一次不记
+        plate = s.FillWells("P-1", new FillWellsRequest(new[] { "A2" }, null, null, null), "李娜");
+        Assert.Equal(3, plate.Wells!.Count);
+        s.FillWells("P-1", new FillWellsRequest(new[] { "A2", "H12" }, " ", null, null), "李娜");
+        var log = s.Log("P-1");
+        Assert.Equal(3, log.Count(e => e.What == "well"));
+        Assert.Contains(log, e => e.What == "well" && e.Note == "B10、B2：粗品 第 3 次（从 V-1） · 各 20 µL" && e.By == "王强");
+        Assert.Contains(log, e => e.What == "well" && e.Note == "清掉 A2");
+
+        // 板整块移：孔跟着；重新打开还在
+        s.Move("P-1", new MoveSampleRequest(rack.Id, "B3", null), "李娜");
+        var again = New(h).Get().Samples.Single(x => x.Id == "P-1");
+        Assert.Equal(("B3", 8, 12), (again.Slot, again.PlateRows, again.PlateCols));
+        Assert.Equal(new[] { "A1", "B2", "B10" }, again.Wells!.Keys);
+
+        // 用完了的不能再记
+        s.Used("P-1", "李娜", null);
+        Assert.Contains("用完了", Assert.Throws<FlowRuntimeException>(() => s.FillWells("P-1", new FillWellsRequest(new[] { "A1" }, "x", null, null), "李娜")).Message);
+    }
+
     [Fact]
     public async Task Flow_steps_create_wait_move_and_use_samples()
     {

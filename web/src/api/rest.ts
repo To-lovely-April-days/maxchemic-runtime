@@ -9,7 +9,7 @@ import type {
   InterlocksDto, InterlockRuleDto, InterlockBypassDto,
   MaterialsDto, MaterialDto, MaterialLogDto, RefillMaterialRequest, RunQueueDto,
   AssistantModelDto, AssistantSettingsDto, AssistantStatusDto, AssistantReplyDto, AssistantTestResultDto,
-  DoeDto, DoeEngineStatusDto, DoeSummaryDto, DoeCandidatesDto, DoeSuggestionDto, DoeSurfaceDto, EditDoeRequest, DoePreviewDto, DoeVariableDto, DoeSummaryReportDto, WriteBackPreviewDto, SamplesDto, SampleScanDto, SampleMoveDto, SampleDto, SampleLocationDto, RegisterSampleRequest,
+  DoeDto, DoeEngineStatusDto, DoeSummaryDto, DoeCandidatesDto, DoeSuggestionDto, DoeSurfaceDto, EditDoeRequest, DoePreviewDto, DoeVariableDto, DoeSummaryReportDto, WriteBackPreviewDto, SamplesDto, FillWellsRequest, SampleScanDto, SampleMoveDto, SampleDto, SampleLocationDto, RegisterSampleRequest,
   KineticsDto, KinSeriesDto, KinPreviewDto, KinImportRequest, KinDatasetDto, KinFitDto, KinModel, KinSafetyInputDto, KinSafetyDto, KinReportDto, InterlockTestRunDto, DoeReportDto } from "./types";
 
 /**
@@ -251,6 +251,7 @@ export const api = {
   deleteSampleLocation: (id: string) => call<SampleLocationDto>("DELETE", `/samples/locations/${encodeURIComponent(id)}`),
   registerSample: (body: RegisterSampleRequest) => call<SampleDto>("POST", "/samples", body),
   moveSample: (id: string, locationId: string, slot: string | null, note: string | null = null) => call<SampleDto>("POST", `/samples/${encodeURIComponent(id)}/move`, { locationId, slot, note }),
+  fillWells: (id: string, body: FillWellsRequest) => call<SampleDto>("POST", `/samples/${encodeURIComponent(id)}/wells`, body),
   sampleUsed: (id: string, note: string | null = null) => call<SampleDto>("POST", `/samples/${encodeURIComponent(id)}/used`, { note }),
   // 反应动力学和热安全
   kinetics: () => call<KineticsDto>("GET", "/kinetics"),

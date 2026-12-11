@@ -21,8 +21,12 @@ public sealed record SampleLocationDto(
     string? UpdatedBy = null,
     DateTimeOffset? UpdatedAt = null);
 
+/// <summary>孔板的一个孔里是什么。FromSampleId：从哪个样品分进来的（没有就是直接加的）。</summary>
+public sealed record SampleWellDto(string Content, string? FromSampleId = null, string? Note = null, string? By = null, DateTimeOffset? At = null);
+
 /// <summary>
-/// 一个样品：一个瓶、一根管、一块板（孔板这一批只当一个样品）。Id 就是码。
+/// 一个样品：一个瓶、一根管、一块板。Id 就是码。
+/// 孔板：PlateRows × PlateCols 个孔（孔叫 A1…，和架子的格子一样），Wells 记着有东西的孔；板自己还是一个样品（整块移、整块用完）。
 /// State：here 放着 / used 用完了；放在 Out 的位置上界面写「送检了」。
 /// 从哪来：流程「样品」步骤新建的记着运行、步骤；人登记的这几个为空。
 /// </summary>
@@ -43,9 +47,12 @@ public sealed record SampleDto(
     bool Simulation = false,
     string? Note = null,
     // 流程新建的：这次运行里哪一步的哪一遍（断电续跑时同一遍不会再新建一个）
-    string? StepKey = null);
+    string? StepKey = null,
+    int PlateRows = 0,
+    int PlateCols = 0,
+    IReadOnlyDictionary<string, SampleWellDto>? Wells = null);
 
-/// <summary>样品动了一次（只加不改，存在 State/sample-log.jsonl）。What：create / move / used / edit。</summary>
+/// <summary>样品动了一次（只加不改，存在 State/sample-log.jsonl）。What：create / move / used / edit / well（孔板的孔记了、清了；哪几个孔和内容写在 Note）。</summary>
 public sealed record SampleMoveDto(
     DateTimeOffset At,
     string SampleId,
@@ -66,7 +73,13 @@ public sealed record SampleScanDto(string Code, string Kind, SampleDto? Sample =
 public sealed record SaveSampleLocationRequest(SampleLocationDto Location);
 
 /// <summary>登记一个样品。Code 为空由 Runtime 给一个 S-月日-序号。</summary>
-public sealed record RegisterSampleRequest(string? Code, string Container, string Content, string? LocationId, string? Slot, string? Note);
+public sealed record RegisterSampleRequest(string? Code, string Container, string Content, string? LocationId, string? Slot, string? Note, int PlateRows = 0, int PlateCols = 0);
+
+/// <summary>
+/// 记孔板的几个孔：Wells 是孔名（A1、B12）；Content 里面是什么；FromSampleId 从哪个样品分进来的（给了它、Content 空着就用那个样品的内容）。
+/// Content 和 FromSampleId 都空着 = 把这几个孔清掉。
+/// </summary>
+public sealed record FillWellsRequest(IReadOnlyList<string> Wells, string? Content, string? FromSampleId, string? Note);
 
 public sealed record MoveSampleRequest(string LocationId, string? Slot, string? Note);
 
