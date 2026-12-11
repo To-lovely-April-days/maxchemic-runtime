@@ -148,9 +148,6 @@ namespace ShakingIncubator_ModbusRTU
         private const int RetryDelayMs = 100;
         private const int IoTimeoutMs = 3000;
 
-        /// <summary>按 DeviceId 隔离的实例锁,保证同一台仪器的 IO 串行。</summary>
-        private static readonly ConcurrentDictionary<string, SemaphoreSlim> _instanceLocks = new();
-
         // 一帧 IO 的锁不能保护整个编辑窗口:选段、写参数、提交、装载和回读必须串行。
         private static readonly ConcurrentDictionary<string, SemaphoreSlim> _editWindowLocks = new();
 
@@ -872,21 +869,7 @@ namespace ShakingIncubator_ModbusRTU
 
         #region 通信层
 
-        private byte GetSlaveAddress()
-        {
-            try
-            {
-                var addr = (int)Parameters.GetValue<double>("Modbus站号");
-                return (byte)(addr is >= 1 and <= 254 ? addr : 1);
-            }
-            catch { return 1; }
-        }
-
-        private SemaphoreSlim GetInstanceLock()
-        {
-            var key = Parameters?.GetValue<string>("DeviceId") ?? DeviceId ?? "default";
-            return _instanceLocks.GetOrAdd(key, _ => new SemaphoreSlim(1, 1));
-        }
+        private byte GetSlaveAddress() => ModbusStation(1);
 
         private Task<IDeviceTransport> GetTransportAsync()
         {
@@ -1084,16 +1067,7 @@ namespace ShakingIncubator_ModbusRTU
             throw new TimeoutException($"{what} 失败,{MaxRetries} 次尝试后仍超时", last);
         }
 
-        private byte[] BuildReadCmd(ushort reg, ushort count)
-        {
-            byte[] f =
-            {
-                GetSlaveAddress(), 0x03,
-                (byte)(reg >> 8), (byte)(reg & 0xFF),
-                (byte)(count >> 8), (byte)(count & 0xFF),
-            };
-            return Crc16Modbus.AppendCrc(f, 0, f.Length);
-        }
+        private byte[] BuildReadCmd(ushort reg, ushort count) => ModbusRtuFrame.ReadHolding(GetSlaveAddress(), reg, count);
 
         private byte[] BuildWriteSingleCmd(ushort reg, ushort value)
         {

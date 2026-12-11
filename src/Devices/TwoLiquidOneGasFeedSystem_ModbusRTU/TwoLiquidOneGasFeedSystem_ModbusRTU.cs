@@ -80,9 +80,6 @@ namespace TwoLiquidOneGasFeedSystem_ModbusRTU
         private const int MaxRetries = 3;       // 总共尝试 3 次
         private const int RetryDelayMs = 100;   // 重试间隔 100ms
 
-        // 实例级互斥锁:同一设备实例的所有 IO 串行化,避免与轮询/心跳撞车
-        private static readonly ConcurrentDictionary<string, SemaphoreSlim> _instanceLocks = new ConcurrentDictionary<string, SemaphoreSlim>();
-
         public TwoLiquidOneGasFeedSystem_ModbusRTU()
         {
             _logger = LogManager.GetLogger<TwoLiquidOneGasFeedSystem_ModbusRTU>();
@@ -858,58 +855,17 @@ namespace TwoLiquidOneGasFeedSystem_ModbusRTU
         /// <summary>
         /// 取当前配置的 Modbus 从机站号 (1~254)。
         /// </summary>
-        private byte GetSlaveAddress()
-        {
-            try
-            {
-                var addr = (int)Parameters.GetValue<double>("Modbus站号");
-                if (addr < 1 || addr > 254) addr = 1;
-                return (byte)addr;
-            }
-            catch
-            {
-                return 1;
-            }
-        }
-
-        /// <summary>
-        /// 获取本设备实例专属的互斥锁,确保 IO 串行化。
-        /// </summary>
-        private SemaphoreSlim GetInstanceLock()
-        {
-            var key = Parameters?.GetValue<string>("DeviceId") ?? DeviceId ?? "default";
-            return _instanceLocks.GetOrAdd(key, _ => new SemaphoreSlim(1, 1));
-        }
+        private byte GetSlaveAddress() => ModbusStation(1);
 
         /// <summary>
         /// 构造读保持寄存器命令 (功能码 0x03)。
         /// </summary>
-        private byte[] BuildReadCmd(ushort register, ushort count)
-        {
-            byte[] frame = new byte[]
-            {
-                GetSlaveAddress(),
-                0x03,
-                (byte)(register >> 8), (byte)(register & 0xFF),
-                (byte)(count >> 8),    (byte)(count & 0xFF),
-            };
-            return Crc16Modbus.AppendCrc(frame, 0, frame.Length);
-        }
+        private byte[] BuildReadCmd(ushort register, ushort count) => ModbusRtuFrame.ReadHolding(GetSlaveAddress(), register, count);
 
         /// <summary>
         /// 构造写单寄存器命令 (功能码 0x06)。
         /// </summary>
-        private byte[] BuildWriteCmd(ushort register, ushort value)
-        {
-            byte[] frame = new byte[]
-            {
-                GetSlaveAddress(),
-                0x06,
-                (byte)(register >> 8), (byte)(register & 0xFF),
-                (byte)(value >> 8),    (byte)(value & 0xFF),
-            };
-            return Crc16Modbus.AppendCrc(frame, 0, frame.Length);
-        }
+        private byte[] BuildWriteCmd(ushort register, ushort value) => ModbusRtuFrame.WriteSingle(GetSlaveAddress(), register, value);
 
         /// <summary>
         /// 构造写多个寄存器命令 (功能码 0x10),写入一个 IEEE-754 Float (4 字节, 2 寄存器, Big-endian)。

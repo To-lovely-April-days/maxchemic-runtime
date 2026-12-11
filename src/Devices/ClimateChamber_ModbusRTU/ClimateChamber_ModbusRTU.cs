@@ -147,8 +147,6 @@ namespace ClimateChamber_ModbusRTU
         /// <summary>写调试输出(0x1080~0x108C)的翻转口令,文档规定。</summary>
         private const ushort DebugToggleMagic = 0x000F;
 
-        private static readonly ConcurrentDictionary<string, SemaphoreSlim> _instanceLocks = new();
-
         /// <summary>
         /// 一次探测的结论:这一块能不能整段读。null = 还没试过,true = 能,false = 得分段。
         /// 见文件抬头"读的时候为什么要分块"。
@@ -987,21 +985,7 @@ namespace ClimateChamber_ModbusRTU
 
         #region 通信层
 
-        private byte GetSlaveAddress()
-        {
-            try
-            {
-                var addr = (int)Parameters.GetValue<double>("Modbus站号");
-                return (byte)(addr is >= 1 and <= 254 ? addr : 3);
-            }
-            catch { return 3; }
-        }
-
-        private SemaphoreSlim GetInstanceLock()
-        {
-            var key = Parameters?.GetValue<string>("DeviceId") ?? DeviceId ?? "default";
-            return _instanceLocks.GetOrAdd(key, _ => new SemaphoreSlim(1, 1));
-        }
+        private byte GetSlaveAddress() => ModbusStation(3);
 
         private Task<IDeviceTransport> GetTransportAsync()
         {
@@ -1143,27 +1127,9 @@ namespace ClimateChamber_ModbusRTU
             throw new TimeoutException($"{what} 失败,{MaxRetries} 次尝试后仍超时", last);
         }
 
-        private byte[] BuildReadCmd(ushort reg, ushort count, byte functionCode)
-        {
-            byte[] f =
-            {
-                GetSlaveAddress(), functionCode,
-                (byte)(reg >> 8), (byte)(reg & 0xFF),
-                (byte)(count >> 8), (byte)(count & 0xFF),
-            };
-            return Crc16Modbus.AppendCrc(f, 0, f.Length);
-        }
+        private byte[] BuildReadCmd(ushort reg, ushort count, byte functionCode) => ModbusRtuFrame.Read(GetSlaveAddress(), functionCode, reg, count);
 
-        private byte[] BuildWriteCmd(ushort reg, ushort value)
-        {
-            byte[] f =
-            {
-                GetSlaveAddress(), 0x06,
-                (byte)(reg >> 8), (byte)(reg & 0xFF),
-                (byte)(value >> 8), (byte)(value & 0xFF),
-            };
-            return Crc16Modbus.AppendCrc(f, 0, f.Length);
-        }
+        private byte[] BuildWriteCmd(ushort reg, ushort value) => ModbusRtuFrame.WriteSingle(GetSlaveAddress(), reg, value);
 
         #endregion
 

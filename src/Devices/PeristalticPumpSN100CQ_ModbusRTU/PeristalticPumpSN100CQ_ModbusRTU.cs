@@ -82,9 +82,6 @@ namespace PeristalticPumpSN100CQ_ModbusRTU
         /// <summary>手册硬上限:手控最大转速 2~150 rpm。</summary>
         private const double AbsMaxSpeed = 150.0;
 
-        /// <summary>按 DeviceId 隔离的实例锁,保证同一台泵的 IO 串行。</summary>
-        private static readonly ConcurrentDictionary<string, SemaphoreSlim> _instanceLocks = new();
-
         /// <summary>最近一次读到的手控最大转速,用来约束设定转速。没读到时按手册上限 150。</summary>
         private double _lastMaxSpeed = AbsMaxSpeed;
 
@@ -605,21 +602,7 @@ namespace PeristalticPumpSN100CQ_ModbusRTU
 
         #region 通信层
 
-        private byte GetSlaveAddress()
-        {
-            try
-            {
-                var addr = (int)Parameters.GetValue<double>("Modbus站号");
-                return (byte)(addr is >= 1 and <= 254 ? addr : 1);
-            }
-            catch { return 1; }
-        }
-
-        private SemaphoreSlim GetInstanceLock()
-        {
-            var key = Parameters?.GetValue<string>("DeviceId") ?? DeviceId ?? "default";
-            return _instanceLocks.GetOrAdd(key, _ => new SemaphoreSlim(1, 1));
-        }
+        private byte GetSlaveAddress() => ModbusStation(1);
 
         private Task<IDeviceTransport> GetTransportAsync()
         {

@@ -129,8 +129,6 @@ namespace PeristalticPumpLC_ModbusRTU
         /// <summary>写 float 后回读的允许偏差(相对):泵内部可能按泵管系数换算过再存。</summary>
         private const double FloatTolerance = 0.01;
 
-        private static readonly ConcurrentDictionary<string, SemaphoreSlim> _instanceLocks = new();
-
         /// <summary>最近一次读到的运转模式,写流速前用它判断是否在传输模式。-1 = 没读过。</summary>
         private int _lastMode = -1;
 
@@ -813,21 +811,7 @@ namespace PeristalticPumpLC_ModbusRTU
 
         #region 通信层
 
-        private byte GetSlaveAddress()
-        {
-            try
-            {
-                var addr = (int)Parameters.GetValue<double>("Modbus站号");
-                return (byte)(addr is >= 1 and <= 254 ? addr : 1);
-            }
-            catch { return 1; }
-        }
-
-        private SemaphoreSlim GetInstanceLock()
-        {
-            var key = Parameters?.GetValue<string>("DeviceId") ?? DeviceId ?? "default";
-            return _instanceLocks.GetOrAdd(key, _ => new SemaphoreSlim(1, 1));
-        }
+        private byte GetSlaveAddress() => ModbusStation(1);
 
         private Task<IDeviceTransport> GetTransportAsync()
         {

@@ -67,10 +67,6 @@ namespace MagneticStirrer_ModbusRTU
         private const int MaxRetries = 3;
         private const int RetryDelayMs = 100;
 
-        // 实例级互斥锁:同一设备实例的所有 IO 串行化,避免与轮询/心跳撞车(按 DeviceId 隔离)
-        private static readonly ConcurrentDictionary<string, SemaphoreSlim> _instanceLocks
-            = new ConcurrentDictionary<string, SemaphoreSlim>();
-
         // ── 模拟模式状态:无硬件时也能完整演示(设定→测量值一阶逼近) ──
         private double _simTempSv = 60;      // 温度设定 ℃
         private double _simExtTemp = 25;     // 外置温度 ℃
@@ -667,39 +663,10 @@ namespace MagneticStirrer_ModbusRTU
             => value < min ? min : (value > max ? max : value);
 
         /// <summary>取当前配置的 Modbus 从机站号 (1~254)。</summary>
-        private byte GetSlaveAddress()
-        {
-            try
-            {
-                var addr = (int)Parameters.GetValue<double>("Modbus站号");
-                if (addr < 1 || addr > 254) addr = 1;
-                return (byte)addr;
-            }
-            catch
-            {
-                return 1;
-            }
-        }
-
-        /// <summary>获取本设备实例专属的互斥锁(按 DeviceId 隔离,IO 串行化)。</summary>
-        private SemaphoreSlim GetInstanceLock()
-        {
-            var key = Parameters?.GetValue<string>("DeviceId") ?? DeviceId ?? "default";
-            return _instanceLocks.GetOrAdd(key, _ => new SemaphoreSlim(1, 1));
-        }
+        private byte GetSlaveAddress() => ModbusStation(1);
 
         /// <summary>构造 Modbus RTU 写单寄存器命令 (功能码 0x06),自动加 CRC。</summary>
-        private byte[] BuildWriteCmd(ushort register, ushort value)
-        {
-            byte[] frame = new byte[]
-            {
-                GetSlaveAddress(),
-                0x06,
-                (byte)(register >> 8), (byte)(register & 0xFF),
-                (byte)(value >> 8),    (byte)(value & 0xFF),
-            };
-            return Crc16Modbus.AppendCrc(frame, 0, frame.Length);
-        }
+        private byte[] BuildWriteCmd(ushort register, ushort value) => ModbusRtuFrame.WriteSingle(GetSlaveAddress(), register, value);
 
         /// <summary>构造 Modbus RTU 写多寄存器命令 (功能码 0x10),自动加 CRC。寄存器地址须连续。</summary>
         private byte[] BuildWriteMultiCmd(ushort startRegister, ushort[] values)
@@ -725,17 +692,7 @@ namespace MagneticStirrer_ModbusRTU
         }
 
         /// <summary>构造 Modbus RTU 读保持寄存器命令 (功能码 0x03),自动加 CRC。</summary>
-        private byte[] BuildReadCmd(ushort register, ushort count)
-        {
-            byte[] frame = new byte[]
-            {
-                GetSlaveAddress(),
-                0x03,
-                (byte)(register >> 8), (byte)(register & 0xFF),
-                (byte)(count >> 8),    (byte)(count & 0xFF),
-            };
-            return Crc16Modbus.AppendCrc(frame, 0, frame.Length);
-        }
+        private byte[] BuildReadCmd(ushort register, ushort count) => ModbusRtuFrame.ReadHolding(GetSlaveAddress(), register, count);
 
         /// <summary>写命令。自动重试 3 次以应对工业链路偶发抖动。</summary>
         private async Task<bool> WriteAsync(byte[] buffers, int offset, int count, CancellationToken token)

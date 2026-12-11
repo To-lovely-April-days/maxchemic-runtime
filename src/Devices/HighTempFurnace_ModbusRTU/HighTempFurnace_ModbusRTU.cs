@@ -41,10 +41,6 @@ namespace HighTempFurnace_ModbusRTU
         private double _simPv = 25;
         private bool _simRun;
 
-        // 实例级互斥锁:同一设备实例的所有 IO 串行化,避免并发撞车(按 DeviceId 隔离)
-        private static readonly ConcurrentDictionary<string, SemaphoreSlim> _instanceLocks
-            = new ConcurrentDictionary<string, SemaphoreSlim>();
-
         // 通信层重试参数
         private const int MaxRetries = 3;
         private const int RetryDelayMs = 100;
@@ -417,52 +413,13 @@ namespace HighTempFurnace_ModbusRTU
         #region Modbus RTU 底层(复用与平流泵一致的收发/CRC)
 
         /// <summary>取当前配置的 Modbus 从机站号 (1~254)。</summary>
-        private byte GetSlaveAddress()
-        {
-            try
-            {
-                var addr = (int)Parameters.GetValue<double>("Modbus站号");
-                if (addr < 1 || addr > 254) addr = 2;
-                return (byte)addr;
-            }
-            catch
-            {
-                return 2;
-            }
-        }
-
-        /// <summary>获取本设备实例专属的互斥锁(按 DeviceId 隔离,IO 串行化)。</summary>
-        private SemaphoreSlim GetInstanceLock()
-        {
-            var key = Parameters?.GetValue<string>("DeviceId") ?? DeviceId ?? "default";
-            return _instanceLocks.GetOrAdd(key, _ => new SemaphoreSlim(1, 1));
-        }
+        private byte GetSlaveAddress() => ModbusStation(2);
 
         /// <summary>构造 Modbus RTU 写单寄存器命令 (功能码 0x06),自动加 CRC。</summary>
-        private byte[] BuildWriteCmd(ushort register, ushort value)
-        {
-            byte[] frame = new byte[]
-            {
-                GetSlaveAddress(),
-                0x06,
-                (byte)(register >> 8), (byte)(register & 0xFF),
-                (byte)(value >> 8),    (byte)(value & 0xFF),
-            };
-            return Crc16Modbus.AppendCrc(frame, 0, frame.Length);
-        }
+        private byte[] BuildWriteCmd(ushort register, ushort value) => ModbusRtuFrame.WriteSingle(GetSlaveAddress(), register, value);
 
         /// <summary>构造 Modbus RTU 读保持寄存器命令 (功能码 0x03),自动加 CRC。</summary>
-        private byte[] BuildReadCmd(ushort register, ushort count)
-        {
-            byte[] frame = new byte[]
-            {
-                GetSlaveAddress(),
-                0x03,
-                (byte)(register >> 8), (byte)(register & 0xFF),
-                (byte)(count >> 8),    (byte)(count & 0xFF),
-            };
-            return Crc16Modbus.AppendCrc(frame, 0, frame.Length);
-        }
+        private byte[] BuildReadCmd(ushort register, ushort count) => ModbusRtuFrame.ReadHolding(GetSlaveAddress(), register, count);
 
         /// <summary>写命令。自动重试 3 次以应对工业链路偶发抖动。</summary>
         private async Task<bool> WriteAsync(byte[] buffers, int offset, int count, CancellationToken token)

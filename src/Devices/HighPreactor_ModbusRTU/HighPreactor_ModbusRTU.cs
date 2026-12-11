@@ -33,10 +33,6 @@ namespace HighPreactor_ModbusRTU
         private const int MaxRetries = 3;       // 总共尝试 3 次
         private const int RetryDelayMs = 100;   // 重试间隔 100ms
 
-        // 实例级 TCP 互斥锁:同一设备实例的所有 IO 串行化,避免与轮询/心跳撞车
-        // 用静态字典按 DeviceId 隔离不同设备实例
-        private static readonly ConcurrentDictionary<string, SemaphoreSlim> _instanceLocks = new ConcurrentDictionary<string, SemaphoreSlim>();
-
         // ─────────── 模拟模式:自加热物理状态 ───────────
         // 微型反应釜自带加热炉,温度由「自身设定温度 + 加热开关」决定(不由高低温设备控制)。
         // 釜温从锚点按恒定斜率一阶趋近目标温度;加热关闭时回落到环境温度。
@@ -3187,29 +3183,7 @@ namespace HighPreactor_ModbusRTU
         /// <summary>
         /// 取当前配置的 Modbus 从机站号 (1~254)。
         /// </summary>
-        private byte GetSlaveAddress()
-        {
-            try
-            {
-                var addr = (int)Parameters.GetValue<double>("Modbus站号");
-                if (addr < 1 || addr > 254) addr = 1;
-                return (byte)addr;
-            }
-            catch
-            {
-                return 1;
-            }
-        }
-
-        /// <summary>
-        /// 获取本设备实例专属的互斥锁。
-        /// 同一 DeviceId 共享同一把锁,确保 IO 串行化,避免轮询/手动/心跳并发撞车。
-        /// </summary>
-        private SemaphoreSlim GetInstanceLock()
-        {
-            var key = Parameters?.GetValue<string>("DeviceId") ?? DeviceId ?? "default";
-            return _instanceLocks.GetOrAdd(key, _ => new SemaphoreSlim(1, 1));
-        }
+        private byte GetSlaveAddress() => ModbusStation(1);
 
         /// <summary>
         /// 构造 Modbus RTU 写单寄存器命令 (功能码 0x06),自动加 CRC。
@@ -3267,17 +3241,7 @@ namespace HighPreactor_ModbusRTU
         /// <summary>
         /// 构造 Modbus RTU 读保持寄存器命令 (功能码 0x03),自动加 CRC。
         /// </summary>
-        private byte[] BuildReadCmd(ushort register, ushort count)
-        {
-            byte[] frame = new byte[]
-            {
-                GetSlaveAddress(),
-                0x03,
-                (byte)(register >> 8), (byte)(register & 0xFF),
-                (byte)(count >> 8),    (byte)(count & 0xFF),
-            };
-            return Crc16Modbus.AppendCrc(frame, 0, frame.Length);
-        }
+        private byte[] BuildReadCmd(ushort register, ushort count) => ModbusRtuFrame.ReadHolding(GetSlaveAddress(), register, count);
 
         /// <summary>
         /// 写命令。自动重试 3 次以应对工业链路偶发抖动。

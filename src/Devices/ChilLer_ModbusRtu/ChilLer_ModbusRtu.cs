@@ -299,9 +299,6 @@ namespace Chiller_ModbusRTU
         private const int RetryDelayMs = 100;
         private const int IoTimeoutMs = 500; // 冷水机响应慢，给 1.5s
 
-        /// <summary>按 DeviceId 隔离的实例锁,保证同一台仪器的 IO 串行。</summary>
-        private static readonly ConcurrentDictionary<string, SemaphoreSlim> _instanceLocks = new();
-
         public string ScreenKey => "ChillerScreen";
 
         public Chiller_ModbusRTU()
@@ -1143,21 +1140,7 @@ namespace Chiller_ModbusRTU
 
         #region 通信层
 
-        private byte GetSlaveAddress()
-        {
-            try
-            {
-                var addr = (int)Parameters.GetValue<double>("Modbus站号");
-                return (byte)(addr is >= 1 and <= 254 ? addr : 1);
-            }
-            catch { return 1; }
-        }
-
-        private SemaphoreSlim GetInstanceLock()
-        {
-            var key = Parameters?.GetValue<string>("DeviceId") ?? DeviceId ?? "default";
-            return _instanceLocks.GetOrAdd(key, _ => new SemaphoreSlim(1, 1));
-        }
+        private byte GetSlaveAddress() => ModbusStation(1);
 
         private Task<IDeviceTransport> GetTransportAsync()
         {

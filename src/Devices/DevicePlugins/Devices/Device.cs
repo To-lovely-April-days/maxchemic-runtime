@@ -68,6 +68,28 @@ namespace DevicePlugins.Devices
         #region Properties
 
         public string DeviceId { get; set; } = string.Empty;
+
+        // 每台设备一把锁（按驱动类型 + DeviceId 分开）：同一台设备的收发排队做，不会两条命令的帧搅在一起。
+        // 原来 13 个 Modbus RTU 驱动各有一份一样的。
+        private static readonly System.Collections.Concurrent.ConcurrentDictionary<(Type Driver, string Device), SemaphoreSlim> InstanceLocks = new();
+
+        /// <summary>连接设置里的「Modbus站号」（1–254）；没填、填错了用 fallback（各设备出厂的站号）。</summary>
+        protected byte ModbusStation(byte fallback)
+        {
+            try
+            {
+                var addr = (int)Parameters.GetValue<double>("Modbus站号");
+                return (byte)(addr is >= 1 and <= 254 ? addr : fallback);
+            }
+            catch { return fallback; }
+        }
+
+        /// <summary>这台设备专用的锁：收发之前 WaitAsync，做完 Release。</summary>
+        protected SemaphoreSlim GetInstanceLock()
+        {
+            var key = Parameters?.GetValue<string>("DeviceId") ?? DeviceId ?? "default";
+            return InstanceLocks.GetOrAdd((GetType(), key), _ => new SemaphoreSlim(1, 1));
+        }
         public string Name { get; protected set; } = string.Empty;
         public string Manufacturer { get; protected set; } = string.Empty;
         public string ImageLocation { get; protected set; } = string.Empty;

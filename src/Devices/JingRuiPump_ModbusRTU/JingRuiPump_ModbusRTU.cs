@@ -100,10 +100,6 @@ namespace JingRuiPump_ModbusRTU
         private const int MaxRetries = 3;
         private const int RetryDelayMs = 100;
 
-        // 实例级互斥锁:同一设备实例的所有 IO 串行化,避免轮询/手动/心跳并发撞车(按 DeviceId 隔离)
-        private static readonly ConcurrentDictionary<string, SemaphoreSlim> _instanceLocks
-            = new ConcurrentDictionary<string, SemaphoreSlim>();
-
         /// <summary>
         /// 扩展寄存器(29~31)是否还在读。老主板没有这段,读不到就没必要每轮都白发一帧。
         /// 但一次读不到不等于不支持 —— 485 总线偶发抖动很常见,所以连续失败若干次才放弃,
@@ -1311,19 +1307,7 @@ namespace JingRuiPump_ModbusRTU
         }
 
         /// <summary>取当前配置的 Modbus 从机站号 (1~254)。精睿泵出厂默认 9。</summary>
-        private byte GetSlaveAddress()
-        {
-            try
-            {
-                var addr = (int)Parameters.GetValue<double>("Modbus站号");
-                if (addr < 1 || addr > 254) addr = 9;
-                return (byte)addr;
-            }
-            catch
-            {
-                return 9;
-            }
-        }
+        private byte GetSlaveAddress() => ModbusStation(9);
 
         /// <summary>
         /// 把驱动内部的 0 起点寄存器号换算成实际报文里的地址。
@@ -1340,13 +1324,6 @@ namespace JingRuiPump_ModbusRTU
             {
                 return zeroBased;
             }
-        }
-
-        /// <summary>获取本设备实例专属的互斥锁(按 DeviceId 隔离,IO 串行化)。</summary>
-        private SemaphoreSlim GetInstanceLock()
-        {
-            var key = Parameters?.GetValue<string>("DeviceId") ?? DeviceId ?? "default";
-            return _instanceLocks.GetOrAdd(key, _ => new SemaphoreSlim(1, 1));
         }
 
         /// <summary>构造 Modbus RTU 写单寄存器命令 (功能码 0x06),自动加 CRC。</summary>
