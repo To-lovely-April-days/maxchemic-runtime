@@ -156,3 +156,9 @@ a, a:hover, a:visited, a:active { color: inherit; text-decoration: none; cursor:
 * { -webkit-tap-highlight-color: transparent; -webkit-touch-callout: none; }
 /* 触摸屏上不让双击 / 两指把页面放大 */
 html { touch-action: manipulation; }
+
+/* ---- 2026-12-12 用户在客户电脑上看了说：卡片和窗口最外面的边之间还有一圈空隙，像垫了一层底色，不对。
+   最外面那一圈空隙去掉（顶栏、各块直接贴到窗口边），底色改成白的——块和块之间只剩一条白缝，靠各块自己的细边分开，没有灰底。 ---- */
+html:root { --bg: #FFFFFF; }
+main.page { padding: 6px 0 0 !important; }
+header.top { margin: 0 !important; }
