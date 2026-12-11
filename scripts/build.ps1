@@ -7,6 +7,19 @@ Set-Location $root
 
 $bin = Join-Path $root "src\MaxChemical.Runtime\bin\Release\net8.0-windows"
 
+# 0. 开着的程序会占着文件，编译时换不掉：
+#    界面窗口（MaxChemic.exe）只是个窗口，直接关掉它，编完再开就行；
+#    Runtime 可能正在跑流程，不替人关：在跑就停下来说一声。
+$shellRunning = Get-Process -Name "MaxChemic" -ErrorAction SilentlyContinue
+if ($shellRunning) {
+    Write-Host "== 界面窗口开着，先关掉它（流程不受影响）"
+    $shellRunning | Stop-Process -Force
+    $shellRunning | Wait-Process -Timeout 10 -ErrorAction SilentlyContinue
+}
+if (Get-Process -Name "MaxChemical.Runtime" -ErrorAction SilentlyContinue) {
+    throw "Runtime 还在跑（任务栏上那个黑窗口）。先确认没有流程在跑，在那个窗口按 Ctrl+C 把它停掉，再重新运行这个脚本。"
+}
+
 # 1. 解决方案（第一次没有就生成；Runtime 不引用驱动，只有编译整个解决方案才会把驱动拷进 Plugins）
 if (-not (Test-Path "MaxChemic.Runtime.sln")) {
     Write-Host "== 生成解决方案"
