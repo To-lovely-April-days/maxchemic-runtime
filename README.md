@@ -42,6 +42,8 @@ uv pip install --python .venv/Scripts/python.exe -r requirements.lock   # Ax 1.3
 .venv/Scripts/python.exe -m pytest -q tests      # 先装 pytest、httpx：真的跑 Ax
 ```
 
+Windows 上一条命令装好（联网，约 1 GB，只用做一次；要先有 Python 3.11 或更新的）：`powershell -ExecutionPolicy Bypass -File scripts\install-ax.ps1`。`build.ps1` 不装它，没装时编完会提醒一句。这个脚本没在 Windows 上跑过（Mac 上跑不了 PowerShell）。
+
 Runtime 在自己上面几层找得到 `services/doe/.venv` 的（开发时的目录）就自己用它；装到别处的在 `appsettings.json` 的 `Doe` 节写 `AxPython`（`.venv` 里的 python.exe 的完整路径）和 `AxDir`（`services/doe` 的完整路径）。端口上已经有 Ax 服务在答应的就不另起；也可以自己开服务（`uvicorn app.main:app --host 127.0.0.1 --port 5090`），Runtime 只照 `AxUrl` 去连。离线的工作站：在联网的电脑上 `uv pip download` / `pip download -r requirements.lock` 打包好再装。不想装 Python 的：`Doe:Engine` 写 `builtin`，用 Runtime 自己的高斯过程。
 
 Mac / Linux 上也能编译、跑测试（Runtime 也能跑起来，只是串口、BLE 这些要在 Windows 上试）：所有 `dotnet` 命令加 `-p:EnableWindowsTargeting=true`，例如 `dotnet test tests/MaxChemical.Runtime.Tests -p:EnableWindowsTargeting=true`。
@@ -343,6 +345,7 @@ uvicorn app.main:app --port 5090
        - 要知道的：这是按流程里写的数估的，不是量出来的——真跑起来泵的实际流量不一定等于设的；启动 / 停止之外别的会让泵停的事（联锁、暂停）不算；不是接在泵上的原料（按读数的、手填的）不算。
      - 三通（用户定：能接受旧程序打不开带三通的存档）：管道多一种 `PipeType = "Tee"`，一根主管（`PipeLength`）中间往下接一根支管（`VerticalLength`），可以转 90°；管道卡片里拖进来或点一下，选中后改主管、支管、位置、粗细；项目缩略图、联锁小画布、大屏都画得出来。Runtime 不解析管道类型，原样存取。
      - 工艺区（设计稿 `docs/design/canvas/Helm-CanvasZones.html`，用户看过定的；用户定：不沿用旧程序的 `RegionLayout` 字段）：画布工具条的「工艺区」打开一张卡片（第二版，设计稿 `Helm-CanvasZones2.html`，用户看过定的：第一版一排名字输入框和「常用的」按钮去掉了）：里面是一张小一号的画布，设备画成小方块，加减行列（最多 3 行 × 4 列）、拖虚线时和大画布一起变；在某一块上点右键（小画布上点一下也行；大画布空白处右键也行，不用先开卡片）出菜单选这一块是什么区，或「自己起名…」「不起名」，画布上用虚线分开，每块左上角写编号、名字、几台设备；名字可以随便写，也可以从旧程序的五种里挑（进料、预热 / 预冷、反应、淬灭、后处理）；虚线能拖，每块大小可以不一样；选中设备时卡片里写它在哪个工艺区；能撤销。存在项目存档的新字段 `CanvasDesign.ProcessZones = { Xs, Ys, Names }`（画布坐标），Runtime 不解析、原样存取，旧程序不认这个字段。画布底色改成白的。没做的：旧程序里「这种设备只能放哪几种区」的提示（Runtime 不提供这个信息）、相邻两块合并；工艺区只是画出来给人看的，不影响设备和流程。只在 Mac 的浏览器里点过，没在客户电脑上看过。
+     - 设备库每种设备类型前面的图标：从旧程序的 `Resources/Icon` 拿过来的 13 个（泵、阀门、传感器、液位计、过滤器、反应、换热器、储液、压力表、流量计、电子秤、公用工具、在线检测），放在 `web/public/device-categories`；没有图标的类型（「其他」）不画。
      - 管道「在流」（用户定：点了开始就算在流）：这个项目的流程在跑（Running）时，画布和大屏上的管道里有小白点在走；暂停、停了、没在跑就不动。只表示流程在跑，不是量出来的流量（管道卡片的图例写着）。没在跑着的流程上看过这个动画。
    - 下一批：资源调度第 6 批剩下的（SiLA 2 接口、给商业调度软件的对接，看客户）。
 

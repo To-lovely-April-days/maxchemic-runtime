@@ -2,7 +2,7 @@ import { useMemo, useState } from "react";
 import { css } from "../../design/css";
 import { t as tt } from "../../i18n";
 import type { DeviceTypeDto } from "../../api/types";
-import { CATEGORY_NAMES, deviceIcon, deviceImage } from "../../app/deviceImages";
+import { CATEGORY_NAMES, categoryIcon, deviceIcon, deviceImage } from "../../app/deviceImages";
 import { DND_DEVICE } from "./model";
 
 /** 左边的「设备库」：Runtime 装了的驱动类型，按类别分组（从 Helm-MixCanvas 画板拿来）。拖到画布上放一台，点一下放在画布中间。 */
@@ -51,7 +51,8 @@ export function Library({ types, error, onCollapse, onAdd }: { types: DeviceType
               <div className="ghead" role="button" tabIndex={0} aria-expanded={expanded} style={css("cursor: pointer")}
                 onClick={() => setOpen((o) => ({ ...o, [cat]: !expanded }))}
                 onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); setOpen((o) => ({ ...o, [cat]: !expanded })); } }}>
-                <span style={css("flex: 1; min-width: 0")}>
+                <span style={css("flex: 1; min-width: 0; display: flex; align-items: center")}>
+                  {categoryIcon(cat) ? <img src={categoryIcon(cat)!} alt="" draggable={false} style={css("width: 20px; height: 20px; object-fit: contain; margin-right: 10px; flex: none")} /> : null}
                   <b>{CATEGORY_NAMES[cat] ?? tt("其他")}</b>
                   <span className="gsub">{String(list.length)}</span>
                 </span>

@@ -48,6 +48,13 @@ try {
     if ($LASTEXITCODE -ne 0) { throw "界面打包失败" }
 } finally { Pop-Location }
 
+# 4. DOE 用的 Ax（Python）：不在这里装（要下载约 1 GB），没装就说一声
+if (-not (Test-Path (Join-Path $root "services\doe\.venv\Scripts\python.exe"))) {
+    Write-Host ""
+    Write-Host "注意：DOE 用的 Ax 还没装，DOE 出不了下一组建议，动力学拟合也用不了。"
+    Write-Host "要装（联网，约 1 GB，只用做一次）：powershell -ExecutionPolicy Bypass -File scripts\install-ax.ps1"
+}
+
 Write-Host ""
 Write-Host "好了。程序在：$bin"
 Write-Host "启动：powershell -ExecutionPolicy Bypass -File scripts\start.ps1"

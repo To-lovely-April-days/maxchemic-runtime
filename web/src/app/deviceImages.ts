@@ -58,3 +58,9 @@ export const CATEGORY_NAMES: Record<string, string> = {
   Pumps: "泵设备", Reactors: "反应设备", PublicWorks: "公用工具", Valves: "阀门", Sensors: "传感器设备",
   InlineDetection: "在线检测", ElectronicScales: "电子秤", Flowmeter: "流量计", HeatExchanger: "换热器", LiquidAccumulator: "储液",
 };
+
+/** 设备类型的图标（设备库每组前面那个）：从旧程序的 Resources/Icon 拿过来的 13 个，放在 public/device-categories。没有的类型不画。 */
+const CATEGORY_ICONS = new Set(["Pumps", "Valves", "Sensors", "LevelGauge", "Filter", "Reactors", "HeatExchanger", "LiquidAccumulator", "PressureGauge", "Flowmeter", "ElectronicScales", "PublicWorks", "InlineDetection"]);
+export function categoryIcon(category: string | null | undefined): string | null {
+  return category && CATEGORY_ICONS.has(category) ? `${import.meta.env.BASE_URL}device-categories/${category}.png` : null;
+}
