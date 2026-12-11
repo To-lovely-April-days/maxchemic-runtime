@@ -21,6 +21,8 @@
 
 ## 在 Windows 上跑起来
 
+给现场装机、测试用的一步一步教程（装软件 → 拉代码 → 编译 → 启动 → 桌面快捷方式 → 接真设备）：[docs/Windows上手教程.md](docs/Windows上手教程.md)，脚本是 `scripts\build.ps1`、`scripts\start.ps1`、`scripts\make-shortcut.ps1`。下面是开发时的做法。
+
 需要：.NET 8 SDK、Node.js 20+、Python 3.11+。
 
 ```powershell

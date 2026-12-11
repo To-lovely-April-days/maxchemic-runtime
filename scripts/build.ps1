@@ -1,0 +1,35 @@
+﻿# 编译 Runtime + 全部驱动 + 界面，放到一个能直接跑的文件夹：src\MaxChemical.Runtime\bin\Release\net8.0-windows
+# 用法（在仓库根目录）：powershell -ExecutionPolicy Bypass -File scripts\build.ps1
+# 拉了新代码以后再跑一次就行；那个文件夹里的 State（账号、运行记录、设置）、Projects（项目）不会被删。
+$ErrorActionPreference = "Stop"
+$root = Split-Path -Parent $PSScriptRoot
+Set-Location $root
+
+$bin = Join-Path $root "src\MaxChemical.Runtime\bin\Release\net8.0-windows"
+
+# 1. 解决方案（第一次没有就生成；Runtime 不引用驱动，只有编译整个解决方案才会把驱动拷进 Plugins）
+if (-not (Test-Path "MaxChemic.Runtime.sln")) {
+    Write-Host "== 生成解决方案"
+    & (Join-Path $PSScriptRoot "make-sln.ps1")
+}
+
+# 2. Runtime 和驱动
+Write-Host "== 编译 Runtime 和驱动（Release）"
+dotnet build MaxChemic.Runtime.sln -c Release
+if ($LASTEXITCODE -ne 0) { throw "dotnet build 失败" }
+
+# 3. 界面：打包进程序文件夹的 wwwroot
+Write-Host "== 打包界面"
+Push-Location web
+try {
+    npm ci
+    if ($LASTEXITCODE -ne 0) { throw "npm ci 失败" }
+    npx tsc -b
+    if ($LASTEXITCODE -ne 0) { throw "界面类型检查失败" }
+    npx vite build --outDir "$bin\wwwroot" --emptyOutDir
+    if ($LASTEXITCODE -ne 0) { throw "界面打包失败" }
+} finally { Pop-Location }
+
+Write-Host ""
+Write-Host "好了。程序在：$bin"
+Write-Host "启动：powershell -ExecutionPolicy Bypass -File scripts\start.ps1"

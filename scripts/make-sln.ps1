@@ -1,4 +1,4 @@
-# 在 Windows 上第一次拉下来后运行：生成 MaxChemic.Runtime.sln，把 src 和 tests 下所有项目加进去。
+﻿# 在 Windows 上第一次拉下来后运行：生成 MaxChemic.Runtime.sln，把 src 和 tests 下所有项目加进去。
 # 用法：pwsh scripts/make-sln.ps1
 $root = Split-Path -Parent $PSScriptRoot
 Set-Location $root
