@@ -318,8 +318,14 @@ export type SystemSettingsDto = {
   stationName: string; autoLockMinutes: number; timeFormat: "24h" | "12h"; updatedAt: string | null; updatedBy: string | null;
   /** 运行结束多少天以后删原始读数（0 = 一直存）、日志留几天、备份留几份 */
   readingsKeepDays: number; logKeepDays: number; keepBackups: number;
+  /** 自动备份：不做 / 每天 / 每 7 天；到几点以后做（0–23）；每次再拷一份到哪个文件夹（null = 不拷） */
+  autoBackup: "off" | "daily" | "weekly"; autoBackupHour: number; autoBackupCopyTo: string | null;
 };
-export type SystemSettingsRequest = { stationName?: string; autoLockMinutes?: number; timeFormat?: "24h" | "12h"; readingsKeepDays?: number; logKeepDays?: number; keepBackups?: number };
+export type SystemSettingsRequest = { stationName?: string; autoLockMinutes?: number; timeFormat?: "24h" | "12h"; readingsKeepDays?: number; logKeepDays?: number; keepBackups?: number;
+  autoBackup?: "off" | "daily" | "weekly"; autoBackupHour?: number; autoBackupCopyTo?: string };
+export type AutoBackupStatusDto = { lastAt: string | null; lastFile: string | null; lastError: string | null; copyNote: string | null; nextAt: string | null };
+/** pending*：记着「下次启动 Runtime 时换上这一份」；last*：上一次恢复的结果 */
+export type RestoreStatusDto = { pendingFile: string | null; pendingBy: string | null; pendingAt: string | null; lastFile: string | null; lastAt: string | null; lastOk: boolean | null; lastNote: string | null };
 /** 按这个天数现在会删几次运行、多少笔读数（签了名的不算） */
 export type RetentionPreviewDto = { days: number; runs: number; points: number };
 export type StoragePartDto = { name: string; where: string; bytes: number | null; note: string | null };
@@ -328,6 +334,7 @@ export type BackupDto = { file: string; bytes: number; at: string; contents: str
 export type StorageDto = {
   dataFolder: string; drive: string | null; driveTotalBytes: number | null; driveFreeBytes: number | null;
   parts: StoragePartDto[]; retention: RetentionDto[]; history: HistoryStatusDto; backups: BackupDto[]; backupFolder: string;
+  auto?: AutoBackupStatusDto | null; restore?: RestoreStatusDto | null;
 };
 export type PluginLoadErrorDto = { file: string; error: string };
 export type DriversDto = { pluginPath: string; types: DeviceTypeDto[]; errors: PluginLoadErrorDto[] };

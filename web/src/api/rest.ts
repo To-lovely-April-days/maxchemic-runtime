@@ -10,7 +10,7 @@ import type {
   MaterialsDto, MaterialNeedsDto, MaterialDto, MaterialLogDto, RefillMaterialRequest, RunQueueDto,
   AssistantModelDto, AssistantSettingsDto, AssistantStatusDto, AssistantReplyDto, AssistantTestResultDto,
   DoeDto, DoeEngineStatusDto, DoeSummaryDto, DoeCandidatesDto, DoeSuggestionDto, DoeSurfaceDto, EditDoeRequest, DoePreviewDto, DoeVariableDto, DoeSummaryReportDto, WriteBackPreviewDto, SamplesDto, FillWellsRequest, SampleScanDto, SampleMoveDto, SampleDto, SampleLocationDto, RegisterSampleRequest,
-  KineticsDto, KinSeriesDto, KinPreviewDto, KinImportRequest, KinDatasetDto, KinFitDto, KinModel, KinSafetyInputDto, KinSafetyDto, KinReportDto, InterlockTestRunDto, DoeReportDto } from "./types";
+  KineticsDto, KinSeriesDto, KinPreviewDto, KinImportRequest, KinDatasetDto, KinFitDto, KinModel, KinSafetyInputDto, KinSafetyDto, KinReportDto, InterlockTestRunDto, DoeReportDto, RestoreStatusDto } from "./types";
 
 /**
  * Runtime 返回的错误：message 是给人看的一句话（Runtime 里已经写成人话），code 给界面分辨要做什么：
@@ -349,6 +349,9 @@ export const api = {
   storage: () => call<StorageDto>("GET", "/system/storage"),
   retentionPreview: (days: number) => call<RetentionPreviewDto>("GET", `/system/retention-preview?days=${days}`),
   backupNow: () => call<BackupDto>("POST", "/system/backup"),
+  /** 定下「下次启动 Runtime 时用这份备份恢复」（只是记下来）；取消 */
+  restoreFrom: (file: string) => call<RestoreStatusDto>("POST", "/system/restore", { file }),
+  restoreCancel: () => call<RestoreStatusDto>("DELETE", "/system/restore"),
   drivers: () => call<DriversDto>("GET", "/system/drivers"),
   about: () => call<AboutDto>("GET", "/system/about"),
   diagnostics: async () => (await send("POST", "/system/diagnostics")).blob(),

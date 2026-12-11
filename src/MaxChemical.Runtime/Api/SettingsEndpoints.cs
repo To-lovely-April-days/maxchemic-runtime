@@ -71,6 +71,32 @@ public static class SettingsEndpoints
             }
         });
 
+        // 从备份恢复：只是记下来，下次启动 Runtime 时换上（现有的数据改名留着）
+        api.MapPost("/system/restore", (RestoreRequest body, HttpContext http, SystemMaintenance m) =>
+        {
+            try
+            {
+                var r = m.ScheduleRestore(body.File, http.AuthSession()?.DisplayName ?? "?");
+                http.Target(body.File);
+                http.Change("下次启动 Runtime 时换上这份备份");
+                return Results.Ok(r);
+            }
+            catch (FlowRuntimeException ex) { return Results.Problem(ex.Message, statusCode: ex.Status); }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { return Results.Problem($"没记下来：{ex.Message}", statusCode: 500); }
+        });
+        api.MapDelete("/system/restore", (HttpContext http, SystemMaintenance m) =>
+        {
+            try
+            {
+                var r = m.CancelRestore();
+                http.Target("从备份恢复");
+                http.Change("不恢复了");
+                return Results.Ok(r);
+            }
+            catch (FlowRuntimeException ex) { return Results.Problem(ex.Message, statusCode: ex.Status); }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { return Results.Problem($"没取消掉：{ex.Message}", statusCode: 500); }
+        });
+
         api.MapGet("/system/drivers", (DevicePluginCatalog catalog) => Drivers(catalog));
 
         api.MapGet("/system/about", (SystemSettingsStore store, RuntimeClock clock) => SystemMaintenance.About(store.StationName, clock.StartedAt));

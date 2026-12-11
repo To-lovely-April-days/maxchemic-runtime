@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { api } from "../../api/rest";
-import type { BackupDto, RetentionPreviewDto, StorageDto, SystemSettingsDto } from "../../api/types";
+import type { AutoBackupStatusDto, BackupDto, RetentionPreviewDto, StorageDto, SystemSettingsDto } from "../../api/types";
 import { whenAt } from "../../app/format";
 import { can, P, roleWhy, useMe } from "../../app/permissions";
 import { css } from "../../design/css";
@@ -10,7 +10,8 @@ import { bytes, NotYet, Section , AdminOnly, Row } from "./ui";
 /**
  * 设置 · 数据和备份（画板 Helm-SetData）。
  * 照实际的写：数据放在哪、各占多少、硬盘还剩多少、各种数据存多久；「现在备份一次」打一个 zip 放进备份目录。
- * 自动备份、从备份恢复、改保留多久还没做，灰着。
+ * 自动备份：每天 / 每周到几点做一次，还能每次再拷一份到另一个文件夹（网络存储、移动硬盘）。
+ * 从备份恢复：选一份 → 只是记下来，下次启动 Runtime 时换上（Runtime 跑着的时候数据文件都开着，换不了）；现有的数据改名留着。
  */
 const SHADES = ["#16181D", "#4B5160", "#6B7280", "#9AA1AC", "#B4BAC4", "#C9CDD4", "#DADDE3"];
 
@@ -25,6 +26,21 @@ export function DataBackup() {
   const [busy, setBusy] = useState(false);
   const [done, setDone] = useState<BackupDto | null>(null);
   const [backupErr, setBackupErr] = useState<string | null>(null);
+  const [ask, setAsk] = useState<BackupDto | null>(null);   // 要用哪一份恢复（在问）
+  const [restoreBusy, setRestoreBusy] = useState(false);
+  const restore = async (file: string | null) => {
+    setRestoreBusy(true);
+    setBackupErr(null);
+    try {
+      if (file) await api.restoreFrom(file); else await api.restoreCancel();
+      setAsk(null);
+      await load();
+    } catch (e) {
+      setBackupErr((e as Error).message);
+    } finally {
+      setRestoreBusy(false);
+    }
+  };
 
   const load = () => api.storage().then((x) => { setS(x); setErr(null); }, (e: Error) => setErr(e.message));
   useEffect(() => { if (canSee) void load(); }, [canSee]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -99,26 +115,32 @@ export function DataBackup() {
 
       <KeepEdit locked={!editable ? why : me && !me.isField ? "设置只能在现场工作站改" : null} onSaved={() => void load()} />
 
-      <Section title="自动备份" note={tt("还没做：现在只能手动备份")}>
-        <div style={css("display: grid; grid-template-columns: repeat(2, minmax(0,1fr)); gap: 12px; opacity: .5")}>
-          {[["每天定时备份到网络存储（NAS）", "比如每天 02:00"], ["每周再拷一份到移动硬盘", "插着盘时才拷"]].map(([a, b]) => (
-            <div key={a} style={css("display: flex; align-items: center; gap: 12px; padding: 12px 14px; border-radius: 12px; box-shadow: inset 0 0 0 1px var(--edge)")}>
-              <div style={css("flex: 1")}>
-                <div style={css("font-size: 13px; font-weight: 600")}>{tt(a)}</div>
-                <div style={css("font-size: 11.5px; color: var(--muted)")}>{tt(b)}</div>
-              </div>
-              <span className="sw" aria-hidden="true"><span></span></span>
-            </div>
-          ))}
-        </div>
-      </Section>
+      <AutoEdit status={s.auto ?? null} locked={!editable ? why : me && !me.isField ? "设置只能在现场工作站改" : null} onSaved={() => void load()} />
 
-      <Section title="手动备份" note={<span>{tt("放在 ")}<span className="mono">{s.backupFolder}</span>{tt(" · 不含会话和签凭证的钥匙，但有账号的密码哈希：备份文件放在别人拿不到的地方")}</span>}>
+      {s.restore?.pendingFile ? (
+        <div role="status" style={css("margin-top: 14px; padding: 10px 14px; border-radius: 10px; background: var(--well); font-size: 12.5px; line-height: 1.7; display: flex; align-items: center; gap: 12px")}>
+          <span className="ms" aria-hidden="true" style={css("font-size: 18px; color: var(--amber)")}>{"restore"}</span>
+          <div style={css("flex: 1")}>
+            <b>{tt(`下次启动 Runtime 时，用 ${s.restore.pendingFile} 恢复`)}</b>
+            <div className="muted">{tt(`${s.restore.pendingBy ?? "?"} ${s.restore.pendingAt ? whenAt(s.restore.pendingAt) : ""} 定的 · 现在的数据还没动。确认没有流程在跑，把 Runtime 停掉再启动，就换上了；现在的数据会改名留着。`)}</div>
+          </div>
+          <button type="button" className="btn line" disabled={!editable || restoreBusy} onClick={() => void restore(null)}>{tt("不恢复了")}</button>
+        </div>
+      ) : null}
+      {s.restore?.lastFile && !s.restore.pendingFile ? (
+        <div style={css(`margin-top: 14px; padding: 8px 12px; border-radius: 10px; font-size: 12px; line-height: 1.7; ${s.restore.lastOk ? "background: var(--well); color: var(--text-2)" : "background: var(--red-wash); color: var(--red)"}`)}>
+          {tt(`上一次从备份恢复：${s.restore.lastFile}${s.restore.lastAt ? "，" + whenAt(s.restore.lastAt) : ""}，${s.restore.lastOk ? "恢复好了" : "没恢复成"}。${s.restore.lastNote ?? ""}`)}
+        </div>
+      ) : null}
+
+      <Section title="备份" note={<span>{tt("放在 ")}<span className="mono">{s.backupFolder}</span>{tt(" · 不含会话和签凭证的钥匙，但有账号的密码哈希：备份文件放在别人拿不到的地方")}</span>}>
         {s.backups.length ? s.backups.slice(0, 5).map((b) => (
           <div key={b.file} style={css("display: flex; gap: 16px; padding: 7px 0; border-bottom: 1px solid var(--line-soft); font-size: 12.5px")}>
             <span className="mono" style={css("flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis")}>{b.file}</span>
             <span className="muted">{whenAt(b.at)}</span>
             <span className="mono" style={css("width: 80px; text-align: right")}>{bytes(b.bytes)}</span>
+            <button type="button" className="link" disabled={!editable || !!(me && !me.isField)} title={tt(why ?? (me && !me.isField ? "恢复只能在现场工作站做" : "下次启动 Runtime 时换上这一份"))}
+              style={css(`font-size: 12px; color: var(--text-2)${!editable || (me && !me.isField) ? "; opacity: .45" : ""}`)} onClick={() => setAsk(b)}>{tt("用这份恢复")}</button>
           </div>
         )) : <div className="muted" style={css("font-size: 12.5px; padding: 4px 0")}>{tt("还没有备份过")}</div>}
         {s.backups.length > 5 ? <div style={css("font-size: 11.5px; color: var(--faint); padding-top: 4px")}>{tt(s.backups.length >= 20 ? "还有更早的（这里只列最近 20 份）" : `还有 ${s.backups.length - 5} 份`)}</div> : null}
@@ -134,19 +156,91 @@ export function DataBackup() {
       {backupErr ? <div role="alert" style={css("margin-top: 14px; padding: 8px 12px; border-radius: 10px; background: var(--red-wash); color: var(--red); font-size: 12.5px")}>{backupErr}</div> : null}
 
       <div style={css("display: flex; align-items: center; gap: 12px; margin-top: 16px; padding-top: 12px; border-top: 1px solid var(--line-soft)")}>
-        <NotYet>{tt("从备份恢复还没做（要先停 Runtime，再把备份里的文件拷回去）。")}</NotYet>
+        <span className="muted" style={css("font-size: 12px")}>{tt("从备份恢复：在上面哪一份后面点「用这份恢复」。")}</span>
         <span style={css("flex: 1")}></span>
         <button type="button" className="btn line" disabled={!editable || busy} title={why ? tt(why) : tt("账号、报警、设置、审计、项目和本机运行记录打成一个 zip，记审计")}
           style={css(!editable ? "opacity: .45" : "")} onClick={() => void backup()}>
           <span className="ms" aria-hidden="true" style={css("font-size: 18px;")}>{"backup"}</span>
           {tt(busy ? "在备份…" : "现在备份一次")}
         </button>
-        <button type="button" className="btn line" disabled title={tt("还没做")} style={css("opacity: .45")}>
-          <span className="ms" aria-hidden="true" style={css("font-size: 18px;")}>{"restore"}</span>
-          {tt("从备份恢复…")}
-        </button>
       </div>
+
+      {ask ? (
+        <div role="dialog" aria-modal="true" aria-label={tt("从备份恢复")} style={css("position: fixed; inset: 0; z-index: 120; background: rgba(22,24,29,.32); display: flex; align-items: center; justify-content: center")} onClick={() => setAsk(null)}>
+          <div onClick={(e) => e.stopPropagation()} style={css("width: 520px; max-width: calc(100vw - 32px); background: #fff; border-radius: 18px; padding: 20px 22px; display: flex; flex-direction: column; gap: 12px")}>
+            <b style={css("font-size: 15px")}>{tt("用这份备份恢复？")}</b>
+            <div className="mono" style={css("font-size: 12.5px")}>{`${ask.file} · ${whenAt(ask.at)} · ${bytes(ask.bytes)}`}</div>
+            <div style={css("font-size: 12.5px; color: var(--text-2); line-height: 1.8")}>
+              {tt("点了只是记下来，现在什么都不换。下次启动 Runtime 时：")}
+              <div>{tt("· 账号、报警、设置、审计、项目、本机运行记录，都换成这份备份里的——备份以后新做的实验、新改的项目在界面上就看不到了。")}</div>
+              <div>{tt("· 现在的数据不删，改名留在程序文件夹里（State.before-restore-时间、Projects.before-restore-时间），后悔了可以手动改回来。")}</div>
+              <div>{tt("· 运行记录存在 MySQL 里的，不在备份里，不会动。")}</div>
+              <div>{tt("· 登录不受影响（会话不在备份里）；账号和密码变回备份那时候的。")}</div>
+            </div>
+            {backupErr ? <div role="alert" style={css("font-size: 12.5px; color: var(--red)")}>{backupErr}</div> : null}
+            <div style={css("display: flex; justify-content: flex-end; gap: 8px")}>
+              <button type="button" className="btn line" onClick={() => setAsk(null)}>{tt("不恢复")}</button>
+              <button type="button" className="btn primary" disabled={restoreBusy} onClick={() => void restore(ask.file)}>{tt(restoreBusy ? "在记…" : "下次启动时恢复")}</button>
+            </div>
+          </div>
+        </div>
+      ) : null}
     </>
+  );
+}
+
+/** 自动备份：不做 / 每天 / 每周、几点、要不要每次再拷一份到另一个文件夹。存的时候才生效。 */
+function AutoEdit({ status, locked, onSaved }: { status: AutoBackupStatusDto | null; locked: string | null; onSaved: () => void }) {
+  const [cur, setCur] = useState<SystemSettingsDto | null>(null);
+  const [mode, setMode] = useState<"off" | "daily" | "weekly">("off");
+  const [hour, setHour] = useState(2);
+  const [to, setTo] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState<string | null>(null);
+  const take = (x: SystemSettingsDto) => { setCur(x); setMode(x.autoBackup ?? "off"); setHour(x.autoBackupHour ?? 2); setTo(x.autoBackupCopyTo ?? ""); };
+  useEffect(() => { api.settings().then(take, (e: Error) => setErr(e.message)); }, []);
+  const dirty = !!cur && (mode !== (cur.autoBackup ?? "off") || hour !== (cur.autoBackupHour ?? 2) || to.trim() !== (cur.autoBackupCopyTo ?? ""));
+  const save = async () => {
+    setBusy(true);
+    setErr(null);
+    try { take(await api.saveSettings({ autoBackup: mode, autoBackupHour: hour, autoBackupCopyTo: to.trim() })); onSaved(); }
+    catch (e) { setErr((e as Error).message); }
+    finally { setBusy(false); }
+  };
+  const seg = (on: boolean) => css(`padding: 6px 14px; border-radius: 8px; font-size: 12.5px; ${on ? "background: var(--text); color: #fff; font-weight: 600" : "color: var(--text-2)"}`);
+  const note = status?.lastError ? `上次没做成：${status.lastError}（1 小时后再试）`
+    : status?.lastAt ? `上次 ${whenAt(status.lastAt)} · ${status.lastFile ?? ""}${status.copyNote ? " · " + status.copyNote : ""}` : "还没自动备份过";
+  return (
+    <Section title="自动备份" note={tt(mode === "off" && cur?.autoBackup === "off" ? "现在没开" : note)}>
+      <Row name="多久备份一次" sub="那个点 Runtime 没开着，开起来以后补做">
+        <div style={css("display: inline-flex; padding: 3px; border-radius: 10px; background: var(--track)")}>
+          {([["off", "不做"], ["daily", "每天"], ["weekly", "每周"]] as const).map(([id, label]) => (
+            <button key={id} type="button" disabled={!!locked} title={locked ? tt(locked) : undefined} style={seg(mode === id)} onClick={() => setMode(id)}>{tt(label)}</button>
+          ))}
+        </div>
+      </Row>
+      {mode !== "off" ? (
+        <>
+          <Row name="几点做" sub="挑没人做实验的时候；备份时流程照常跑">
+            <select value={hour} disabled={!!locked} onChange={(e) => setHour(Number(e.target.value))} aria-label={tt("几点做")} style={css(selCss)}>
+              {Array.from({ length: 24 }, (_, h) => <option key={h} value={h}>{`${String(h).padStart(2, "0")}:00`}</option>)}
+            </select>
+          </Row>
+          <Row name="每次再拷一份到" sub="选填：网络存储或移动硬盘上的文件夹，写完整路径。拷不过去（盘没插、连不上）只记下来，本机那一份照样有">
+            <input value={to} disabled={!!locked} onChange={(e) => setTo(e.target.value)} placeholder={"E:\\Backup 或 \\\\nas\\lab\\backup"} aria-label={tt("每次再拷一份到")}
+              className="mono" style={css("height: 34px; border-radius: 8px; border: 1px solid var(--edge); padding: 0 10px; font-size: 12.5px; width: 320px")} />
+          </Row>
+          {status?.nextAt && cur?.autoBackup !== "off" && !dirty ? <div className="muted" style={css("font-size: 12px; padding-top: 6px")}>{tt(`下一次：${whenAt(status.nextAt)} 以后`)}</div> : null}
+        </>
+      ) : null}
+      {err ? <div role="alert" style={css("font-size: 12.5px; color: var(--red); padding-top: 6px")}>{err}</div> : null}
+      {dirty ? (
+        <div style={css("display: flex; justify-content: flex-end; gap: 8px; padding-top: 10px")}>
+          <button type="button" className="btn line" onClick={() => cur && take(cur)}>{tt("不改了")}</button>
+          <button type="button" className="btn primary" disabled={busy || !!locked} onClick={() => void save()}>{tt(busy ? "在存…" : "存")}</button>
+        </div>
+      ) : null}
+    </Section>
   );
 }
 

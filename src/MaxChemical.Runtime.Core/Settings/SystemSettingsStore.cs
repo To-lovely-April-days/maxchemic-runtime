@@ -106,6 +106,24 @@ public sealed class SystemSettingsStore
                 if (kb is < 3 or > 1000) throw FlowRuntimeException.BadRequest("备份留 3–1000 份");
                 if (kb != cur.KeepBackups) { changes.Add($"备份 {cur.KeepBackups} → {kb} 份"); next = next with { KeepBackups = kb }; }
             }
+            if (req.AutoBackup != null)
+            {
+                if (req.AutoBackup is not ("off" or "daily" or "weekly")) throw FlowRuntimeException.BadRequest("自动备份只能选不做、每天或每周");
+                if (req.AutoBackup != cur.AutoBackup) { changes.Add($"自动备份 {AutoText(cur.AutoBackup)} → {AutoText(req.AutoBackup)}"); next = next with { AutoBackup = req.AutoBackup }; }
+            }
+            if (req.AutoBackupHour is { } ah)
+            {
+                if (ah is < 0 or > 23) throw FlowRuntimeException.BadRequest("几点备份填 0–23");
+                if (ah != cur.AutoBackupHour) { changes.Add($"自动备份的时间 {cur.AutoBackupHour:00}:00 → {ah:00}:00"); next = next with { AutoBackupHour = ah }; }
+            }
+            if (req.AutoBackupCopyTo != null)
+            {
+                var to = req.AutoBackupCopyTo.Trim();
+                if (to.Length > 260) throw FlowRuntimeException.BadRequest("文件夹的路径太长了");
+                if (to.Length > 0 && !Path.IsPathRooted(to)) throw FlowRuntimeException.BadRequest("再拷一份到哪：填完整的路径，比如 E:\\Backup 或 \\\\nas\\lab\\backup");
+                var value = to.Length == 0 ? null : to;
+                if (value != cur.AutoBackupCopyTo) { changes.Add($"自动备份再拷一份到 {cur.AutoBackupCopyTo ?? "（不拷）"} → {value ?? "（不拷）"}"); next = next with { AutoBackupCopyTo = value }; }
+            }
             if (changes.Count == 0) return (cur, "");
             next = next with { UpdatedAt = _time.GetLocalNow(), UpdatedBy = by };
             Write(next);
@@ -115,6 +133,7 @@ public sealed class SystemSettingsStore
         return (next, string.Join("；", changes));
     }
 
+    private static string AutoText(string a) => a == "daily" ? "每天" : a == "weekly" ? "每周" : "不做";
     private static string LockText(int m) => m == 0 ? "不锁" : $"{m} min";
     private static string DaysText(int d) => d == 0 ? "一直存" : $"{d} 天";
 
@@ -135,6 +154,9 @@ public sealed class SystemSettingsStore
                 LogKeepDays = LogChoices.Contains(s.LogKeepDays) ? s.LogKeepDays : 30,
                 // 旧文件里没有这一项（0）：用 appsettings 里的
                 KeepBackups = s.KeepBackups is >= 3 and <= 1000 ? s.KeepBackups : _defaultBackups,
+                AutoBackup = s.AutoBackup is "daily" or "weekly" ? s.AutoBackup : "off",
+                AutoBackupHour = s.AutoBackupHour is >= 0 and <= 23 ? s.AutoBackupHour : 2,
+                AutoBackupCopyTo = string.IsNullOrWhiteSpace(s.AutoBackupCopyTo) ? null : s.AutoBackupCopyTo,
             };
         }
         catch (Exception ex) when (ex is JsonException or IOException or UnauthorizedAccessException)

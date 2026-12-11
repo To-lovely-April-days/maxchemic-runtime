@@ -8,13 +8,28 @@ namespace MaxChemical.Contracts;
 /// TimeFormat："24h" 或 "12h"。
 /// </summary>
 /// ReadingsKeepDays：运行结束多少天以后删掉原始读数（步骤、结果、报警、签名留着；签了名的不删），0 = 一直存；
-/// LogKeepDays：Runtime 日志留几天；KeepBackups：「现在备份一次」留几份。
+/// LogKeepDays：Runtime 日志留几天；KeepBackups：备份留几份（手动的、自动的一起算）。
+/// AutoBackup：自动备份 "off" 不做 / "daily" 每天 / "weekly" 每 7 天；AutoBackupHour：到几点以后做（0–23，本机时间）；
+/// AutoBackupCopyTo：每次自动备份好了再拷一份到这个文件夹（网络存储、移动硬盘的路径；空着不拷；拷不过去只记下来，不算备份失败）。
 public sealed record SystemSettingsDto(string StationName, int AutoLockMinutes, string TimeFormat, DateTimeOffset? UpdatedAt, string? UpdatedBy,
-    int ReadingsKeepDays = 0, int LogKeepDays = 30, int KeepBackups = 30);
+    int ReadingsKeepDays = 0, int LogKeepDays = 30, int KeepBackups = 30,
+    string AutoBackup = "off", int AutoBackupHour = 2, string? AutoBackupCopyTo = null);
 
 /// <summary>改设置：不给的不改。</summary>
 public sealed record SystemSettingsRequest(string? StationName = null, int? AutoLockMinutes = null, string? TimeFormat = null,
-    int? ReadingsKeepDays = null, int? LogKeepDays = null, int? KeepBackups = null);
+    int? ReadingsKeepDays = null, int? LogKeepDays = null, int? KeepBackups = null,
+    string? AutoBackup = null, int? AutoBackupHour = null, string? AutoBackupCopyTo = null);
+
+/// <summary>自动备份现在什么情况：上次什么时候做的、哪个文件、出没出错、拷到另一处成没成、下次大概什么时候。</summary>
+public sealed record AutoBackupStatusDto(DateTimeOffset? LastAt, string? LastFile, string? LastError, string? CopyNote, DateTimeOffset? NextAt);
+
+/// <summary>
+/// 从备份恢复：Pending* 是记着「下次启动 Runtime 时换上这一份」的（没有就是 null）；Last* 是上一次恢复的结果。
+/// </summary>
+public sealed record RestoreStatusDto(string? PendingFile, string? PendingBy, DateTimeOffset? PendingAt,
+    string? LastFile, DateTimeOffset? LastAt, bool? LastOk, string? LastNote);
+
+public sealed record RestoreRequest(string File);
 
 /// <summary>改「原始读数存多久」之前看一眼：按这个天数现在会删掉几次运行、多少笔读数（签了名的不算）。</summary>
 public sealed record RetentionPreviewDto(int Days, int Runs, long Points);
@@ -29,7 +44,9 @@ public sealed record StorageDto(
     IReadOnlyList<RetentionDto> Retention,
     HistoryStatusDto History,
     IReadOnlyList<BackupDto> Backups,
-    string BackupFolder);
+    string BackupFolder,
+    AutoBackupStatusDto? Auto = null,
+    RestoreStatusDto? Restore = null);
 
 /// <summary>一类数据占多少（Bytes 为 null 表示不在这台电脑上，比如存在 MySQL 里）。</summary>
 public sealed record StoragePartDto(string Name, string Where, long? Bytes, string? Note);

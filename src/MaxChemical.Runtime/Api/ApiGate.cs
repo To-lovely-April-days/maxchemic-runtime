@@ -423,6 +423,8 @@ public static class ApiGate
                 return p switch
                 {
                     "system/backup" => R(Permissions.SystemSettings, WriteKind.None, "现在备份一次"),
+                    // 恢复会把现在的数据整个换掉：和改设置一样只能在现场工作站做
+                    "system/restore" => R(Permissions.SystemSettings, WriteKind.Edit, delete ? "取消从备份恢复" : "从备份恢复"),
                     "system/diagnostics" => R(Permissions.SystemSettings, WriteKind.None, "导出诊断信息"),
                     _ => R(Permissions.SystemSettings, WriteKind.None, "系统操作"),
                 };

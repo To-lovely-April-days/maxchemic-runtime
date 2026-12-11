@@ -137,7 +137,7 @@ public sealed class SystemMaintenance
             new("备份", $"留最近 {KeepBackups} 份"),
         };
 
-        return new StorageDto(DataFolder, drive, total, free, parts, retention, _history.Status(), Backups(), Rel(BackupFolder));
+        return new StorageDto(DataFolder, drive, total, free, parts, retention, _history.Status(), Backups(), Rel(BackupFolder), AutoStatus(), RestoreStatus());
     }
 
     public IReadOnlyList<BackupDto> Backups()
@@ -230,6 +230,139 @@ public sealed class SystemMaintenance
         {
             _backupGate.Release();
         }
+    }
+
+    // ================= 自动备份 =================
+
+    private sealed class AutoState
+    {
+        public DateTimeOffset? LastAt { get; set; }
+        public string? LastFile { get; set; }
+        public string? LastError { get; set; }
+        public string? CopyNote { get; set; }
+        /// <summary>上次试的时间（出错了隔 1 小时再试，不是每几分钟试一次）</summary>
+        public DateTimeOffset? TriedAt { get; set; }
+    }
+
+    private string AutoStateFile => Path.Combine(StateFolder, "auto-backup.json");
+    private readonly object _autoGate = new();
+
+    private AutoState ReadAuto()
+    {
+        lock (_autoGate)
+        {
+            try { return File.Exists(AutoStateFile) ? JsonSerializer.Deserialize<AutoState>(File.ReadAllText(AutoStateFile)) ?? new AutoState() : new AutoState(); }
+            catch (Exception ex) when (ex is JsonException or IOException or UnauthorizedAccessException) { return new AutoState(); }
+        }
+    }
+
+    private void WriteAuto(AutoState s)
+    {
+        lock (_autoGate)
+        {
+            try { Directory.CreateDirectory(StateFolder); File.WriteAllText(AutoStateFile, JsonSerializer.Serialize(s)); }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { _logger.LogWarning("自动备份的记录写不进去：{Error}", ex.Message); }
+        }
+    }
+
+    /// <summary>
+    /// 下一次自动备份什么时候做（不做是 null）：每天的是上次那天的后一天、每周的是 7 天后，到设置的几点；
+    /// 从来没做过的是今天那个点（已经过了就马上）。
+    /// </summary>
+    public DateTimeOffset? AutoBackupDueAt()
+    {
+        var s = _settings?.Current;
+        if (s == null || s.AutoBackup == "off") return null;
+        var last = ReadAuto().LastAt;
+        var now = _time.GetLocalNow();
+        var day = last is { } l ? l.ToOffset(now.Offset).Date.AddDays(s.AutoBackup == "weekly" ? 7 : 1) : now.Date;
+        return new DateTimeOffset(day.AddHours(s.AutoBackupHour), now.Offset);
+    }
+
+    public AutoBackupStatusDto? AutoStatus()
+    {
+        if (_settings == null) return null;
+        var a = ReadAuto();
+        return new AutoBackupStatusDto(a.LastAt, a.LastFile, a.LastError, a.CopyNote, AutoBackupDueAt());
+    }
+
+    /// <summary>到点了就备份一次（AutoBackupService 每几分钟来问一次）。做了返回备份；没到点、刚试过出错的返回 null。</summary>
+    public async Task<BackupDto?> AutoBackupIfDueAsync(CancellationToken ct)
+    {
+        var due = AutoBackupDueAt();
+        var now = _time.GetLocalNow();
+        if (due == null || now < due) return null;
+        var state = ReadAuto();
+        if (state.LastError != null && state.TriedAt is { } tried && now - tried < TimeSpan.FromHours(1)) return null;
+        try
+        {
+            var b = await BackupAsync(ct).ConfigureAwait(false);
+            string? copyNote = null;
+            if (_settings?.Current.AutoBackupCopyTo is { Length: > 0 } to)
+            {
+                try
+                {
+                    Directory.CreateDirectory(to);
+                    File.Copy(Path.Combine(BackupFolder, b.File), Path.Combine(to, b.File), true);
+                    // 那边也只留设置的份数
+                    foreach (var old in new DirectoryInfo(to).EnumerateFiles("helm-backup-*.zip").OrderByDescending(f => f.LastWriteTimeUtc).Skip(Math.Max(1, KeepBackups)))
+                        try { old.Delete(); } catch (IOException) { }
+                    copyNote = $"也拷到了 {to}";
+                }
+                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or NotSupportedException or ArgumentException)
+                {
+                    copyNote = $"没拷到 {to}：{ex.Message}（盘没插、网络存储连不上？本机这一份是好的）";
+                    _logger.LogWarning("自动备份没拷到 {To}：{Error}", to, ex.Message);
+                }
+            }
+            WriteAuto(new AutoState { LastAt = now, LastFile = b.File, CopyNote = copyNote, TriedAt = now });
+            return b with { Note = string.Join("；", new[] { b.Note, copyNote }.Where(x => !string.IsNullOrEmpty(x))) is { Length: > 0 } n ? n : null };
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidOperationException or System.Data.Common.DbException or Flows.FlowRuntimeException)
+        {
+            state.LastError = ex.Message;
+            state.TriedAt = now;
+            WriteAuto(state);
+            _logger.LogWarning("自动备份没做成（1 小时后再试）：{Error}", ex.Message);
+            throw;
+        }
+    }
+
+    // ================= 从备份恢复（下次启动时换上，见 PendingRestore） =================
+
+    public RestoreStatusDto RestoreStatus()
+    {
+        var p = PendingRestore.ReadPending(DataFolder);
+        var r = PendingRestore.ReadResult(DataFolder);
+        return new RestoreStatusDto(p?.File, p?.By, p?.At, r?.File, r?.At, r?.Ok, r?.Note);
+    }
+
+    /// <summary>记下来：下次启动 Runtime 时用这份备份恢复。只认备份文件夹里的文件名（不收路径）。</summary>
+    public RestoreStatusDto ScheduleRestore(string file, string by)
+    {
+        file = (file ?? "").Trim();
+        if (file.Length == 0 || file != Path.GetFileName(file) || !file.StartsWith("helm-backup-", StringComparison.OrdinalIgnoreCase) || !file.EndsWith(".zip", StringComparison.OrdinalIgnoreCase))
+            throw Flows.FlowRuntimeException.BadRequest("选备份文件夹里的一份备份");
+        var zip = Path.Combine(BackupFolder, file);
+        if (!File.Exists(zip)) throw Flows.FlowRuntimeException.NotFound($"没有备份「{file}」");
+        if (PendingRestore.Validate(zip) is { } why) throw Flows.FlowRuntimeException.Conflict(why);
+        var state = Path.GetFullPath(StateFolder);
+        var keep = new List<string> { Store(_auth.CurrentValue.SessionsFile), Store(_auth.CurrentValue.KeyFile) };
+        keep.AddRange(NotBackedUp.Select(n => Path.Combine(state, n)));
+        PendingRestore.WritePending(DataFolder, new PendingRestore.Pending
+        {
+            Zip = Path.GetFullPath(zip), File = file, StateFolder = state, ProjectsFolder = Path.GetFullPath(_projects.Folder),
+            HistoryPath = _history.Store.LocalPath is { } db ? Path.GetFullPath(db) : null,
+            Keep = keep.Distinct(StringComparer.OrdinalIgnoreCase).ToList(), By = by, At = _time.GetLocalNow(),
+        });
+        _logger.LogWarning("{By} 定了下次启动时从备份 {File} 恢复", by, file);
+        return RestoreStatus();
+    }
+
+    public RestoreStatusDto CancelRestore()
+    {
+        if (!PendingRestore.Cancel(DataFolder)) throw Flows.FlowRuntimeException.Conflict("现在没有定着要恢复的备份");
+        return RestoreStatus();
     }
 
     /// <summary>多出来的旧备份删掉（备份时、改了留几份时）。</summary>

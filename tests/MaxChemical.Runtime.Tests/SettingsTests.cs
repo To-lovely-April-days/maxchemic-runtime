@@ -69,6 +69,89 @@ public class SettingsTests
     }
 
     [Fact]
+    public async Task Auto_backup_runs_when_due_copies_elsewhere_and_restore_swaps_data_on_next_start()
+    {
+        var dir = NewDir();
+        var state = Path.Combine(dir, "State");
+        Directory.CreateDirectory(state);
+        File.WriteAllText(Path.Combine(state, "users.json"), "old-users");
+        File.WriteAllText(Path.Combine(state, "sessions.json"), "session-now");
+        var projects = Path.Combine(dir, "Projects");
+        Directory.CreateDirectory(projects);
+        File.WriteAllText(Path.Combine(projects, "a.mcp"), "old-project");
+
+        var time = new FakeTimeProvider(new DateTimeOffset(2026, 12, 10, 1, 0, 0, TimeSpan.FromHours(8)));
+        var historyOptions = new HistoryOptions { LocalFile = Path.Combine(state, "history.db"), SpoolFolder = Path.Combine(state, "history-spool") };
+        var h = new Harness(dir: Path.Combine(dir, "h"));
+        var alarms = new AlarmService(h.Tags, new NoDevicesRegistry(), h.Runtime, time,
+            new TestOptions<AlarmOptions>(new AlarmOptions { File = Path.Combine(dir, "alarms.json"), RulesFile = Path.Combine(dir, "rules.json") }), NullLogger<AlarmService>.Instance);
+        var writer = new HistoryWriter(Opt.Create(historyOptions), alarms, time, NullLogger<HistoryWriter>.Instance);
+        await writer.Store.ListAsync(new HistoryStore.Query(), 0, 1, CancellationToken.None);
+        var so = new SettingsOptions { File = Path.Combine(state, "settings.json"), DataFolder = dir, BackupFolder = "Backups", KeepBackups = 5 };
+        var store = new SystemSettingsStore(Opt.Create(so), "站", time);
+        var m = new SystemMaintenance(writer, new ProjectStore(new TestOptions<ProjectOptions>(new ProjectOptions { Folder = projects }), NullLogger<ProjectStore>.Instance),
+            new TestOptions<SettingsOptions>(so), new TestOptions<TagOptions>(new TagOptions()), new TestOptions<AlarmOptions>(new AlarmOptions()),
+            new TestOptions<MaxChemical.Runtime.Core.Accounts.AuthOptions>(new MaxChemical.Runtime.Core.Accounts.AuthOptions()),
+            new TestOptions<MaxChemical.Runtime.Core.Audit.AuditOptions>(new MaxChemical.Runtime.Core.Audit.AuditOptions()), time, NullLogger<SystemMaintenance>.Instance, store);
+
+        // 没开：不做
+        Assert.Null(await m.AutoBackupIfDueAsync(CancellationToken.None));
+        Assert.Throws<FlowRuntimeException>(() => store.Update(new SystemSettingsRequest(AutoBackup: "hourly"), "王工"));
+        Assert.Throws<FlowRuntimeException>(() => store.Update(new SystemSettingsRequest(AutoBackupCopyTo: "relative"), "王工"));
+        var copyTo = Path.Combine(dir, "nas");
+        var hour = time.GetLocalNow().Hour + 1;   // 现在是整点：定在一小时以后
+        store.Update(new SystemSettingsRequest(AutoBackup: "daily", AutoBackupHour: hour, AutoBackupCopyTo: copyTo), "王工");
+
+        // 还没到点：不做；过了点：做一次，也拷到另一处；同一天不再做；第二天 02:00 以后再做
+        Assert.Null(await m.AutoBackupIfDueAsync(CancellationToken.None));
+        time.Advance(TimeSpan.FromHours(1.5));
+        var first = await m.AutoBackupIfDueAsync(CancellationToken.None);
+        Assert.NotNull(first);
+        Assert.True(File.Exists(Path.Combine(copyTo, first!.File)));
+        Assert.Contains("也拷到了", m.AutoStatus()!.CopyNote);
+        time.Advance(TimeSpan.FromHours(6));
+        Assert.Null(await m.AutoBackupIfDueAsync(CancellationToken.None));
+        time.Advance(TimeSpan.FromHours(20));
+        Assert.NotNull(await m.AutoBackupIfDueAsync(CancellationToken.None));
+
+        // 备份以后数据变了；定下「从第一份恢复」——只是记下来，数据没动
+        File.WriteAllText(Path.Combine(state, "users.json"), "new-users");
+        File.WriteAllText(Path.Combine(projects, "a.mcp"), "new-project");
+        File.WriteAllText(Path.Combine(projects, "b.mcp"), "added-later");
+        Assert.Throws<FlowRuntimeException>(() => m.ScheduleRestore("../evil.zip", "王工"));
+        Assert.Throws<FlowRuntimeException>(() => m.ScheduleRestore("helm-backup-nope.zip", "王工"));
+        var pending = m.ScheduleRestore(first.File, "王工");
+        Assert.Equal(first.File, pending.PendingFile);
+        Assert.Equal("new-users", File.ReadAllText(Path.Combine(state, "users.json")));
+        m.CancelRestore();
+        Assert.Null(m.RestoreStatus().PendingFile);
+        Assert.Null(PendingRestore.ApplyIfAny(dir, time.GetLocalNow()));       // 取消了：启动时什么都不做
+        m.ScheduleRestore(first.File, "王工");
+
+        // 「下次启动」：换上备份里的，原来的改名留着，会话不在备份里、从原来的拷回来
+        Microsoft.Data.Sqlite.SqliteConnection.ClearAllPools();
+        var r = PendingRestore.ApplyIfAny(dir, time.GetLocalNow());
+        Assert.True(r!.Ok, r.Note);
+        Assert.Equal("old-users", File.ReadAllText(Path.Combine(state, "users.json")));
+        Assert.Equal("old-project", File.ReadAllText(Path.Combine(projects, "a.mcp")));
+        Assert.False(File.Exists(Path.Combine(projects, "b.mcp")));
+        Assert.Equal("session-now", File.ReadAllText(Path.Combine(state, "sessions.json")));
+        Assert.True(File.Exists(Path.Combine(state, "history.db")));
+        var aside = Directory.GetDirectories(dir, "State.before-restore-*").Single();
+        Assert.Equal("new-users", File.ReadAllText(Path.Combine(aside, "users.json")));
+        Assert.Equal("added-later", File.ReadAllText(Path.Combine(Directory.GetDirectories(dir, "Projects.before-restore-*").Single(), "b.mcp")));
+        Assert.Null(m.RestoreStatus().PendingFile);
+        Assert.True(m.RestoreStatus().LastOk);
+
+        // 备份文件不在了：不动数据，结果里写明
+        m.ScheduleRestore(Directory.GetFiles(Path.Combine(dir, "Backups"), "helm-backup-*.zip").Select(Path.GetFileName).First(f => f != first.File)!, "王工");
+        foreach (var f in Directory.GetFiles(Path.Combine(dir, "Backups"))) File.Delete(f);
+        var bad = PendingRestore.ApplyIfAny(dir, time.GetLocalNow().AddSeconds(5));
+        Assert.False(bad!.Ok);
+        Assert.Equal("old-users", File.ReadAllText(Path.Combine(state, "users.json")));
+    }
+
+    [Fact]
     public async Task Backup_has_state_projects_and_history_but_not_login_secrets_and_keeps_last_n()
     {
         var dir = NewDir();

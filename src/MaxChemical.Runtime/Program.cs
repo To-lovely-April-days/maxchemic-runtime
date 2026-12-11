@@ -26,6 +26,12 @@ Log.Logger = new LoggerConfiguration()
 LogManager.UseExistingLogger();
 builder.Host.UseSerilog();
 
+// 上次在设置里定了「从备份恢复」的：趁还没读任何数据，现在换上（现有的数据改名留着，见 PendingRestore）
+{
+    var dataFolder = builder.Configuration["Settings:DataFolder"] is { Length: > 0 } df ? df : AppContext.BaseDirectory;
+    MaxChemical.Runtime.Core.Settings.PendingRestore.ApplyIfAny(dataFolder, DateTimeOffset.Now, m => Log.Warning("{Message}", m));
+}
+
 TaskScheduler.UnobservedTaskException += (_, e) =>
 {
     Log.Error(e.Exception, "未观察到的任务异常");
