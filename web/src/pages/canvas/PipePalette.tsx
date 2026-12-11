@@ -173,14 +173,15 @@ const KINDS: [PipeKind, ReactElement][] = [["Straight", STRAIGHT], ["Elbow", ELB
 
 export function PipePalette({ onAdd, onCollapse }: { onAdd: (kind: PipeKind) => void; onCollapse: () => void }) {
   return (
-    <div onPointerDown={(e) => e.stopPropagation()} style={css("position: absolute; right: 14px; top: 14px; width: 232px; padding: 10px 10px 8px; background: #fff; border-radius: 16px; box-shadow: 0 16px 40px -12px rgba(16,24,40,0.28), 0 0 0 1px rgba(16,24,40,0.06); z-index: 3")}>
-      <div style={css("display: flex; align-items: center; justify-content: space-between; padding: 0 4px 6px")}>
+    <div className="mc-pipes" onPointerDown={(e) => e.stopPropagation()} style={css("position: absolute; right: 14px; top: 14px; width: 116px; padding: 10px 8px 8px; background: #fff; border-radius: 16px; box-shadow: 0 16px 40px -12px rgba(16,24,40,0.28), 0 0 0 1px rgba(16,24,40,0.06); z-index: 3")}>
+      <div style={css("display: flex; align-items: center; justify-content: space-between; padding: 0 4px 4px")}>
         <b style={css("font-size: 12.5px; font-weight: 600")}>{tt("管道")}</b>
         <button type="button" title={tt("收起")} aria-label={tt("收起管道")} style={css("color: var(--muted)")} onClick={onCollapse}>
           <span className="ms line" aria-hidden="true" style={css("font-size: 16px;")}>{"close_fullscreen"}</span>
         </button>
       </div>{" "}
-      <div style={css("display: grid; grid-template-columns: repeat(4, minmax(0, 1fr))")}>
+      {/* 2026-12-12 用户定：四种管道竖着排下来、图大一点，下面那段「管内状态」的说明不要了 */}
+      <div style={css("display: flex; flex-direction: column; gap: 2px")}>
         {KINDS.map(([kind, sym]) => (
           <button type="button" className="psym" key={kind} title={`拖到画布：${PIPE_NAMES[kind]}（点一下放在画布中间）`} draggable
             onDragStart={(e) => {
@@ -192,10 +193,6 @@ export function PipePalette({ onAdd, onCollapse }: { onAdd: (kind: PipeKind) => 
             <span className="dn">{tt(PIPE_NAMES[kind])}</span>
           </button>
         ))}
-      </div>{" "}
-      <div style={css("margin-top: 4px; padding: 8px 4px 2px; border-top: 1px solid var(--line-soft)")}>
-        <div style={css("font-size: 11px; color: var(--muted); padding-bottom: 2px")}>{tt("管内状态（运行时）")}</div>
-        <div style={css("font-size: 11.5px; color: var(--faint); line-height: 1.5")}>{tt("流程在跑时管道里有小白点在走；暂停、停了就不动。只表示流程在跑，不是量出来的流量。")}</div>
       </div>
     </div>
   );
