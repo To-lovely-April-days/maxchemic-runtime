@@ -1,0 +1,11 @@
+# ProportionalReliefValve_ModbusTCP.ProportionalReliefValve_ModbusTCP（ProportionalReliefValve_ModbusTCP） 通信方式 Direct
+
+## 设备
+名称：卸荷阀
+分类：Valves
+设备参数：DeviceId="PRV0101"; SetPressure=10; FlowRate=100
+命令：
+
+## 连接
+结果：True，驱动状态 Connected
+

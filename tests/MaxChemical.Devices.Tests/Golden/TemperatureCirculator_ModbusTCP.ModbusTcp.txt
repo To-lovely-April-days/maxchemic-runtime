@@ -1,0 +1,60 @@
+# TemperatureCirculator_ModbusTCP.TemperatureCirculator_ModbusTCP（TemperatureCirculator_ModbusTCP） 通信方式 ModbusTcp
+
+## 设备
+名称：高低温循环器
+分类：PublicWorks
+设备参数：DeviceId="TC0101"
+命令：设置温度、获取实际温度、启动循环、停止循环、启动加热、停止加热、启动制冷、停止制冷
+
+## 连接
+[管理器] 连接 TC0101
+结果：True，驱动状态 Connected
+
+## 命令 设置温度
+输入：TargetTemperature=25
+[管理器] 写 TC0101.YY_SV_Set_1 <Double> = 25
+结果：成功
+输出：Success=true; SetTemperature=25
+
+## 命令 获取实际温度
+输入：（无）
+[管理器] 读 TC0101.YY_PV_Real_2 <Double> → 0
+结果：成功
+输出：ActualTemperature=0
+
+## 命令 启动循环
+输入：（无）
+[管理器] 写 TC0101.YY_Cycle_1 <Boolean> = true
+结果：成功
+输出：Success=true
+
+## 命令 停止循环
+输入：（无）
+[管理器] 写 TC0101.YY_Cycle_1 <Boolean> = false
+结果：成功
+输出：Success=true
+
+## 命令 启动加热
+输入：（无）
+[管理器] 写 TC0101.YY_Heat_1 <Boolean> = true
+结果：成功
+输出：Success=true
+
+## 命令 停止加热
+输入：（无）
+[管理器] 写 TC0101.YY_Heat_1 <Boolean> = false
+结果：成功
+输出：Success=true
+
+## 命令 启动制冷
+输入：（无）
+[管理器] 写 TC0101.YY_Cool_1 <Boolean> = true
+结果：成功
+输出：Success=true
+
+## 命令 停止制冷
+输入：（无）
+[管理器] 写 TC0101.YY_Cool_1 <Boolean> = false
+结果：成功
+输出：Success=true
+

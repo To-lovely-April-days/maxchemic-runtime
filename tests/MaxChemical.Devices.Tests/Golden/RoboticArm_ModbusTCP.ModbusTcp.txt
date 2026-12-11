@@ -1,0 +1,21 @@
+# RoboticArm_ModbusTCP.RoboticArm_ModbusTCP（RoboticArmTest_ModbusTCP） 通信方式 ModbusTcp
+
+## 设备
+名称：机械手
+分类：PublicWorks
+设备参数：DeviceId="RA0101"; MaxLoad=500; Speed=50
+命令：搬运、获取机械手状态
+
+## 连接
+[管理器] 连接 RA0101
+结果：True，驱动状态 Connected
+
+## 命令 搬运
+输入：SourcePosition="A1"; TargetPosition="B1"; TransferTime=5
+（等待上限内没结束，不再等）
+
+## 命令 获取机械手状态
+输入：（无）
+结果：成功
+输出：ArmId="RA0101"; IsIdle=true; ActiveTaskCount=0; Success=true
+

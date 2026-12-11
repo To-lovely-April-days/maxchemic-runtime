@@ -1,0 +1,105 @@
+# HighLowTemperature_ModbusTCP.HighLowTemperature_ModbusTCP（HighLowTemperature_ModbusTCP） 通信方式 ModbusTcp
+
+## 设备
+名称：高低温
+分类：PublicWorks
+设备参数：DeviceId="HLT0001"
+命令：获取温度数据、获取温度SV、设置温度SV、定值刷新画面启动、定值刷新画面停止、程式刷新画面启动、程式刷新画面停止、设置运行模式、获取运行模式、获取画面启动、停止状态、获取可视化数据、定值启动/停止、程式启动/停止
+
+## 连接
+[管理器] 连接 HLT0001
+结果：True，驱动状态 Connected
+
+## 命令 获取温度数据
+输入：（无）
+[管理器] 读 HLT0001.出口温度 <Int16> → 0
+[管理器] 读 HLT0001.物料温度 <Int16> → 0
+[管理器] 读 HLT0001.回口温度 <Int16> → 0
+结果：成功
+输出：OutletTemperature=0; MaterialTemperature=0; BackTemperature=0
+
+## 命令 获取温度SV
+输入：（无）
+[管理器] 读 HLT0001.温度SV <Int16> → 0
+结果：成功
+输出：SV=0
+
+## 命令 设置温度SV
+输入：TargetValue=0
+[管理器] 写 HLT0001.温度SV <UInt16> = 0
+结果：成功
+输出：Success=true; SV=0
+
+## 命令 定值刷新画面启动
+输入：（无）
+[管理器] 写 HLT0001.启动/停止 <Boolean> = true
+[管理器] 写 HLT0001.启动界面 <Boolean> = true
+结果：成功
+输出：Success=true
+
+## 命令 定值刷新画面停止
+输入：（无）
+[管理器] 写 HLT0001.启动/停止 <Boolean> = false
+[管理器] 写 HLT0001.停止界面 <Boolean> = true
+结果：成功
+输出：Success=true
+
+## 命令 程式刷新画面启动
+输入：（无）
+[管理器] 写 HLT0001.程式启动/停止 <Boolean> = true
+[管理器] 写 HLT0001.程式启动界面 <Boolean> = true
+结果：成功
+输出：Success=true
+
+## 命令 程式刷新画面停止
+输入：（无）
+[管理器] 写 HLT0001.程式启动/停止 <Boolean> = false
+[管理器] 写 HLT0001.程式停止界面 <Boolean> = true
+结果：成功
+输出：Success=true
+
+## 命令 设置运行模式
+输入：TargetValue=false
+[管理器] 写 HLT0001.运行模式 <Boolean> = false
+结果：成功
+输出：Success=true; SetOnOff=false
+
+## 命令 获取运行模式
+输入：（无）
+[管理器] 读 HLT0001.运行模式 <Boolean> → false
+结果：成功
+输出：On/Off=false
+
+## 命令 获取画面启动、停止状态
+输入：（无）
+[管理器] 读 HLT0001.启动/停止 <Boolean> → false
+[管理器] 读 HLT0001.启动界面 <Boolean> → false
+[管理器] 读 HLT0001.停止界面 <Boolean> → false
+[管理器] 读 HLT0001.程式启动/停止 <Boolean> → false
+[管理器] 读 HLT0001.程式启动界面 <Boolean> → false
+[管理器] 读 HLT0001.程式停止界面 <Boolean> → false
+结果：成功
+输出：FixedOnOff=false; FixedOn=false; FixedOff=false; PatternOnOff=false; PatternOn=false; PatternOff=false
+
+## 命令 获取可视化数据
+输入：（无）
+[管理器] 读 HLT0001.出口温度 <Int16> → 0
+[管理器] 读 HLT0001.物料温度 <Int16> → 0
+[管理器] 读 HLT0001.回口温度 <Int16> → 0
+[管理器] 读 HLT0001.温度SV <Int16> → 0
+[管理器] 读 HLT0001.启动/停止 <Boolean> → false
+结果：成功
+输出：OutletTemperature=0; MaterialTemperature=0; BackTemperature=0; SV=0; Run=false
+
+## 命令 定值启动/停止
+输入：TargetValue=false
+[管理器] 写 HLT0001.启动/停止 <Boolean> = false
+结果：成功
+输出：Success=true; SetValue=false
+
+## 命令 程式启动/停止
+输入：TargetValue=false
+[管理器] 写 HLT0001.程式启动/停止 <Boolean> = false
+结果：成功
+输出：Success=true; SetValue=false
+

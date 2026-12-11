@@ -1,0 +1,48 @@
+# SelectionValve_IDEX_MXII.SelectionValve_IDEX_MXII（SelectionValve_IDEX_MXII） 通信方式 Direct
+
+## 设备
+名称：选择阀(IDEX MX II)
+分类：Valves
+设备参数：DeviceId="MXII-01"; 阀通道数="6"; 串口号="/dev/cu.Bluetooth-Incoming-Port"; 波特率="19200"; 校验位="None"; 数据位="8"; 停止位="One"; 通信方式="Direct"
+命令：切换阀位、回到初始位、定量环取样、获取所有数据
+
+## 连接
+[开通道] 方式=Direct 串口=/dev/cu.Bluetooth-Incoming-Port 波特率=19200 校验=None 数据位=8 停止位=One 分帧=AsciiLine
+→ "R\r"  ← "0\r"
+[开通道] 方式=Direct 串口=/dev/cu.Bluetooth-Incoming-Port 波特率=19200 校验=None 数据位=8 停止位=One 分帧=AsciiLine
+→ "Q\r"  ← "0\r"
+结果：True，驱动状态 Connected
+
+## 命令 切换阀位
+输入：Position=1; WaitForCompletion=true
+[开通道] 方式=Direct 串口=/dev/cu.Bluetooth-Incoming-Port 波特率=19200 校验=None 数据位=8 停止位=One 分帧=AsciiLine
+→ "P01\r"  ← "0\r"
+[开通道] 方式=Direct 串口=/dev/cu.Bluetooth-Incoming-Port 波特率=19200 校验=None 数据位=8 停止位=One 分帧=AsciiLine
+→ "S\r"  ← "0\r"
+结果：成功
+输出：Success=true; Position=1; Error=""
+
+## 命令 回到初始位
+输入：（无）
+[开通道] 方式=Direct 串口=/dev/cu.Bluetooth-Incoming-Port 波特率=19200 校验=None 数据位=8 停止位=One 分帧=AsciiLine
+→ "M\r"  ← "0\r"
+[开通道] 方式=Direct 串口=/dev/cu.Bluetooth-Incoming-Port 波特率=19200 校验=None 数据位=8 停止位=One 分帧=AsciiLine
+→ "S\r"  ← "0\r"
+结果：成功
+输出：Success=true; Position=1; Error=""
+
+## 命令 定量环取样
+输入：Seconds=5
+[开通道] 方式=Direct 串口=/dev/cu.Bluetooth-Incoming-Port 波特率=19200 校验=None 数据位=8 停止位=One 分帧=AsciiLine
+→ "P02\r"  ← "0\r"
+[开通道] 方式=Direct 串口=/dev/cu.Bluetooth-Incoming-Port 波特率=19200 校验=None 数据位=8 停止位=One 分帧=AsciiLine
+→ "S\r"  ← "0\r"
+（等待上限内没结束，不再等）
+
+## 命令 获取所有数据
+输入：（无）
+[开通道] 方式=Direct 串口=/dev/cu.Bluetooth-Incoming-Port 波特率=19200 校验=None 数据位=8 停止位=One 分帧=AsciiLine
+→ "S\r"  ← "0\r"
+结果：成功
+输出：ValvePosition=0; StatusText="阀位 0"; IsBusy=false; HasFault=false
+

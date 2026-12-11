@@ -1,0 +1,43 @@
+# Scales_ModbusTCP.Scales_ModbusTCP（Scales_ModbusTCP） 通信方式 Direct
+
+## 设备
+名称：天平
+分类：Sensors
+设备参数：DeviceId="S0101"; PumpDeviceId="P0101"
+命令：获取天平称重、获取天平累计、天平全部数据、设置目标流量、停止流量控制、获取流量控制状态
+
+## 连接
+结果：True，驱动状态 Connected
+
+## 命令 获取天平称重
+输入：（无）
+结果：成功
+输出：ScaleId="S0101"; Weight=0; Success=false
+
+## 命令 获取天平累计
+输入：（无）
+结果：成功
+输出：ScaleId="S0101"; CumulativeWeight=0; Success=false
+
+## 命令 天平全部数据
+输入：（无）
+结果：成功
+输出：ScaleId="S0101"; Weight=0; CumulativeWeight=0; Success=false
+
+## 命令 设置目标流量
+输入：TargetFlowRate=10; Density=1; EnableAutoControl=true
+[管理器] 读 P0101.P0101启动 <Boolean> → false
+[管理器] 写 P0101.P0101启动 <Boolean> = true
+结果：成功
+输出：Success=false; SetFlowRate=10; SetDensity=1; RequiredVolumeFlow=10; InitialPumpSpeed=9.8; AutoControlStarted=false
+
+## 命令 停止流量控制
+输入：（无）
+结果：成功
+输出：Success=false
+
+## 命令 获取流量控制状态
+输入：（无）
+结果：成功
+输出：ControlStatus="获取失败: 设备未配置为有效的通信模式"
+

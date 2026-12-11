@@ -1,0 +1,27 @@
+# MicroReactor_ModbusTCP.MicroReactor_ModbusTCP（MicroReactor_ModbusTCP） 通信方式 Direct
+
+## 设备
+名称：微反应器
+分类：Reactors
+设备参数：DeviceId="R0101"; CirculatorDeviceId="TC0101"; MasterSensor="TT1002"
+命令：智能设置温度、反应器数据、停止温度控制
+
+## 连接
+结果：True，驱动状态 Connected
+
+## 命令 智能设置温度
+（几次运行结果不一样——多半含时间或随机数——这一段不参与比对）
+
+## 命令 反应器数据
+输入：（无）
+结果：成功
+输出：DeviceId="R0101"; TT1001_ActualTemp=0; TT1002_ActualTemp=0; TT1003_ActualTemp=0; PT0112_Pressure=0; TT0112_Temperature=0; TT1001_Stable=false; TT1002_Stable=false; TT1003_Stable=false; SystemStable=false; IsStable=false; ControlStatus="未启动"; Success=false
+
+## 命令 停止温度控制
+输入：StopCirculator=true
+[管理器] 写 TC0101.YY_Heat_1 <Boolean> = false
+[管理器] 写 TC0101.YY_Cool_1 <Boolean> = false
+[管理器] 写 TC0101.YY_Cycle_1 <Boolean> = false
+结果：成功
+输出：DeviceId="R0101"; ControllerStopped=false; CirculatorStopped=true; Success=true
+

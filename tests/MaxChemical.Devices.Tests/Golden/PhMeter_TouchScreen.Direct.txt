@@ -1,0 +1,1 @@
+## 跳过（会碰真实硬件，不在测试台里跑，原因见 DriverDiscovery.Unsafe）

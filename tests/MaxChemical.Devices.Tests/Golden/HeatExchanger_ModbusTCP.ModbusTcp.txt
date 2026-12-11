@@ -1,0 +1,19 @@
+# HeatExchanger_ModbusTCP.HeatExchanger_ModbusTCP（HeatExchanger_ModbusTCP） 通信方式 ModbusTcp
+
+## 设备
+名称：换热器
+分类：HeatExchanger
+设备参数：DeviceId="H0101"
+命令：换热器数据
+
+## 连接
+[管理器] 连接 H0101
+结果：True，驱动状态 Connected
+
+## 命令 换热器数据
+输入：（无）
+[管理器] 读 H0101.PT0113_Mpa <Double> → 0
+[管理器] 读 H0101.TT0113_℃ <Double> → 0
+结果：成功
+输出：DeviceId="H0101"; PT0113_Pressure=0; TT0113_Temperature=0; Success=true
+

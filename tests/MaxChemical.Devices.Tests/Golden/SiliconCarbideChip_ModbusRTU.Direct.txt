@@ -1,0 +1,116 @@
+# SiliconCarbideChip_ModbusRTU.SiliconCarbideChip_ModbusRTU（SiliconCarbideChip_ModbusRTU） 通信方式 Direct
+
+## 设备
+名称：进料系统集成碳化硅芯片
+分类：Reactors
+设备参数：DeviceId="SCC0001"; 串口号="COM1"; 波特率="9600"; 校验位="None"; 数据位="8"; 停止位="One"; 通信方式="Direct"; Modbus站号=1; DTU序列号="HT4M6YBAMKW2"
+命令：获取温度、获取背压阀压力P、获取背压阀模式、获取背压阀SV%、获取背压阀P SV、获取背压阀ON/OFF、获取所有数据、获取报警状态、设置背压阀模式、设置背压阀SV%、设置背压阀P SV、设置背压阀ON/OFF、报警复位、消音、设置报警
+
+## 连接
+结果：True，驱动状态 Connected
+
+## 命令 获取温度
+输入：（无）
+[开通道] 方式=Direct 串口=COM1 波特率=9600 校验=None 数据位=8 停止位=One 分帧=ModbusRtu
+→ 01 03 00 00 00 0C 45 CF  ← 01 03 18 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 6C F4
+结果：成功
+输出：T1=0; T2=0; T3=0; T4=0; T5=0; T6=0
+
+## 命令 获取背压阀压力P
+输入：（无）
+[开通道] 方式=Direct 串口=COM1 波特率=9600 校验=None 数据位=8 停止位=One 分帧=ModbusRtu
+→ 01 03 00 0C 00 02 04 08  ← 01 03 04 00 00 00 00 FA 33
+结果：成功
+输出：Pressure=0
+
+## 命令 获取背压阀模式
+输入：（无）
+[开通道] 方式=Direct 串口=COM1 波特率=9600 校验=None 数据位=8 停止位=One 分帧=ModbusRtu
+→ 01 03 00 0E 00 01 E5 C9  ← 01 03 02 00 00 B8 44
+结果：成功
+输出：Mode=0
+
+## 命令 获取背压阀SV%
+输入：（无）
+[开通道] 方式=Direct 串口=COM1 波特率=9600 校验=None 数据位=8 停止位=One 分帧=ModbusRtu
+→ 01 03 00 0F 00 01 B4 09  ← 01 03 02 00 00 B8 44
+结果：成功
+输出：SV%=0
+
+## 命令 获取背压阀P SV
+输入：（无）
+[开通道] 方式=Direct 串口=COM1 波特率=9600 校验=None 数据位=8 停止位=One 分帧=ModbusRtu
+→ 01 03 00 10 00 01 85 CF  ← 01 03 02 00 00 B8 44
+结果：成功
+输出：P SV=0
+
+## 命令 获取背压阀ON/OFF
+输入：（无）
+[开通道] 方式=Direct 串口=COM1 波特率=9600 校验=None 数据位=8 停止位=One 分帧=ModbusRtu
+→ 01 03 00 11 00 01 D4 0F  ← 01 03 02 00 00 B8 44
+结果：成功
+输出：ON/OFF=0
+
+## 命令 获取所有数据
+输入：（无）
+[开通道] 方式=Direct 串口=COM1 波特率=9600 校验=None 数据位=8 停止位=One 分帧=ModbusRtu
+→ 01 03 00 00 00 12 C5 C7  ← 01 03 24 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 7B A1
+结果：成功
+输出：T1=0; T2=0; T3=0; T4=0; T5=0; T6=0; Pressure=0; Mode=0; SV%=0; P SV=0; ON/OFF=0
+
+## 命令 获取报警状态
+输入：（无）
+[开通道] 方式=Direct 串口=COM1 波特率=9600 校验=None 数据位=8 停止位=One 分帧=ModbusRtu
+→ 01 03 00 1D 00 01 14 0C  ← 01 03 02 00 00 B8 44
+结果：成功
+输出：AlarmStatus=false
+
+## 命令 设置背压阀模式
+输入：TargetValue=0
+[开通道] 方式=Direct 串口=COM1 波特率=9600 校验=None 数据位=8 停止位=One 分帧=ModbusRtu
+→ 01 06 00 0E 00 00 E8 09  （只发）
+结果：成功
+输出：Success=true; SetTargetValue=0
+
+## 命令 设置背压阀SV%
+输入：TargetValue=0
+[开通道] 方式=Direct 串口=COM1 波特率=9600 校验=None 数据位=8 停止位=One 分帧=ModbusRtu
+→ 01 06 00 0F 00 00 B9 C9  （只发）
+结果：成功
+输出：Success=true; SetTargetValue=0
+
+## 命令 设置背压阀P SV
+输入：TargetValue=0
+[开通道] 方式=Direct 串口=COM1 波特率=9600 校验=None 数据位=8 停止位=One 分帧=ModbusRtu
+→ 01 06 00 10 00 00 88 0F  （只发）
+结果：成功
+输出：Success=true; SetTargetValue=0
+
+## 命令 设置背压阀ON/OFF
+输入：TargetValue=0
+[开通道] 方式=Direct 串口=COM1 波特率=9600 校验=None 数据位=8 停止位=One 分帧=ModbusRtu
+→ 01 06 00 11 00 00 D9 CF  （只发）
+结果：成功
+输出：Success=true; SetTargetValue=0
+
+## 命令 报警复位
+输入：（无）
+[开通道] 方式=Direct 串口=COM1 波特率=9600 校验=None 数据位=8 停止位=One 分帧=ModbusRtu
+→ 01 06 00 1B 00 01 38 0D  （只发）
+结果：成功
+输出：Success=true
+
+## 命令 消音
+输入：（无）
+[开通道] 方式=Direct 串口=COM1 波特率=9600 校验=None 数据位=8 停止位=One 分帧=ModbusRtu
+→ 01 06 00 1C 00 01 89 CC  （只发）
+结果：成功
+输出：Success=true
+
+## 命令 设置报警
+输入：TargetValue=0
+[开通道] 方式=Direct 串口=COM1 波特率=9600 校验=None 数据位=8 停止位=One 分帧=ModbusRtu
+→ 01 06 00 1D 00 00 19 CC  （只发）
+结果：成功
+输出：Success=true; SetTargetValue=0
+

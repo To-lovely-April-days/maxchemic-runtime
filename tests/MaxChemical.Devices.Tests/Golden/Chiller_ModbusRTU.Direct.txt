@@ -1,0 +1,485 @@
+# Chiller_ModbusRTU.Chiller_ModbusRTU（ChilLer_ModbusRtu） 通信方式 Direct
+
+## 设备
+名称：自研冷水机
+分类：Reactors
+设备参数：DeviceId="CHL0001"; 串口号="/dev/cu.Bluetooth-Incoming-Port"; 波特率="9600"; 校验位="None"; 数据位="8"; 停止位="One"; 通信方式="Direct"; DTU序列号="HTVA8YXK7XKN"; Modbus站号=1
+命令：获取所有数据、获取报警明细、开机、关机、压缩机允许、压缩机禁止、消音、复位、1#压缩机累计时间清零、2#压缩机累计时间清零、开机(线圈)、关机(线圈)、压缩机允许(线圈)、压缩机禁止(线圈)、消音(线圈)、复位(线圈)、清除故障、设置设定温度、设置起停方式、设置压缩机使用选择、设置通讯地址、设置波特率、设置校验位、设置一键启动、设置来电自动启动、设置报警输出方式、设置报警输出类型、设置 DI5 输入选择、设置 DI9 输入选择、设置水位低处理、设置水流不足处理、设置三相电检测、设置 DI1 输入选择、设置压缩机个数、设置加载偏差、设置卸载偏差、设置设定温度最大值、设置设定温度最小值、设置液体探头温度补偿、设置低温保护、设置超温预警、设置超温报警、设置超温回差、设置防冻探头温度补偿、设置冷冻启动延时、设置冷却启动延时、设置能量调节周期、设置压缩机保护、设置一般故障消、设置水流不足延时、设置低压检测延时、设置低压消、设置电流检测、设置 1#压缩机额定电流、设置 2#压缩机额定电流、设置冷冻泵额定电流、设置冷却泵额定电流、设置冷冻过载、设置冷冻水流开关、设置水位开关、设置压缩机过载、设置压缩机低压、设置压缩机高压、设置三相电源故障、设置冷却过载、设置密码、参数初始化
+
+## 连接
+[开通道] 方式=Direct 串口=/dev/cu.Bluetooth-Incoming-Port 波特率=9600 校验=None 数据位=8 停止位=One 分帧=ModbusRtu
+→ 01 04 00 00 00 01 31 CA  ← 01 04 02 00 00 B9 30
+结果：True，驱动状态 Connected
+
+## 命令 获取所有数据
+输入：（无）
+[开通道] 方式=Direct 串口=/dev/cu.Bluetooth-Incoming-Port 波特率=9600 校验=None 数据位=8 停止位=One 分帧=ModbusRtu
+→ 01 04 00 00 00 10 F1 C6  ← 01 04 20 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 93 79
+[开通道] 方式=Direct 串口=/dev/cu.Bluetooth-Incoming-Port 波特率=9600 校验=None 数据位=8 停止位=One 分帧=ModbusRtu
+→ 01 03 04 00 00 01 85 3A  ← 01 03 02 00 00 B8 44
+…（之后开始重复，不再记录）
+结果：成功
+输出：RUN_STATE=0; RUN_STATE_TEXT="空闲"; INPUT_STATUS=0; ANTI_FREEZE_TEMP=0; RELAY_STATUS=0; LIQUID_TEMP=0; VERSION=""; PARAM_0000=0; SET_TEMP=0; PARAM_0002=0; START_STOP_MODE=0; COMPRESSOR_SELECT=0; LANGUAGE=0; COMM_ADDRESS=0; BAUD_RATE=0; PARITY=0; Success=true
+
+## 命令 获取报警明细
+输入：（无）
+[开通道] 方式=Direct 串口=/dev/cu.Bluetooth-Incoming-Port 波特率=9600 校验=None 数据位=8 停止位=One 分帧=ModbusRtu
+→ 01 04 00 04 00 03 F1 CA  ← 01 04 06 00 00 00 00 00 00 60 93
+结果：成功
+输出：HasAlarm=false; Count=0; Alarms=""; Success=true
+
+## 命令 开机
+输入：（无）
+[开通道] 方式=Direct 串口=/dev/cu.Bluetooth-Incoming-Port 波特率=9600 校验=None 数据位=8 停止位=One 分帧=ModbusRtu
+→ 01 06 02 00 00 72 08 57  ← 01 06 02 00 00 72 08 57
+结果：成功
+输出：Success=true
+
+## 命令 关机
+输入：（无）
+[开通道] 方式=Direct 串口=/dev/cu.Bluetooth-Incoming-Port 波特率=9600 校验=None 数据位=8 停止位=One 分帧=ModbusRtu
+→ 01 06 02 00 00 70 89 96  ← 01 06 02 00 00 70 89 96
+结果：成功
+输出：Success=true
+
+## 命令 压缩机允许
+输入：（无）
+[开通道] 方式=Direct 串口=/dev/cu.Bluetooth-Incoming-Port 波特率=9600 校验=None 数据位=8 停止位=One 分帧=ModbusRtu
+→ 01 06 02 00 00 6B C9 9D  ← 01 06 02 00 00 6B C9 9D
+结果：成功
+输出：Success=true
+
+## 命令 压缩机禁止
+输入：（无）
+[开通道] 方式=Direct 串口=/dev/cu.Bluetooth-Incoming-Port 波特率=9600 校验=None 数据位=8 停止位=One 分帧=ModbusRtu
+→ 01 06 02 00 00 78 88 50  ← 01 06 02 00 00 78 88 50
+结果：成功
+输出：Success=true
+
+## 命令 消音
+输入：（无）
+[开通道] 方式=Direct 串口=/dev/cu.Bluetooth-Incoming-Port 波特率=9600 校验=None 数据位=8 停止位=One 分帧=ModbusRtu
+→ 01 06 02 00 00 76 09 94  ← 01 06 02 00 00 76 09 94
+结果：成功
+输出：Success=true
+
+## 命令 复位
+输入：（无）
+[开通道] 方式=Direct 串口=/dev/cu.Bluetooth-Incoming-Port 波特率=9600 校验=None 数据位=8 停止位=One 分帧=ModbusRtu
+→ 01 06 02 00 00 75 49 95  ← 01 06 02 00 00 75 49 95
+结果：成功
+输出：Success=true
+
+## 命令 1#压缩机累计时间清零
+输入：（无）
+[开通道] 方式=Direct 串口=/dev/cu.Bluetooth-Incoming-Port 波特率=9600 校验=None 数据位=8 停止位=One 分帧=ModbusRtu
+→ 01 06 02 00 00 51 49 8E  ← 01 06 02 00 00 51 49 8E
+结果：成功
+输出：Success=true
+
+## 命令 2#压缩机累计时间清零
+输入：（无）
+[开通道] 方式=Direct 串口=/dev/cu.Bluetooth-Incoming-Port 波特率=9600 校验=None 数据位=8 停止位=One 分帧=ModbusRtu
+→ 01 06 02 00 00 5A 08 49  ← 01 06 02 00 00 5A 08 49
+结果：成功
+输出：Success=true
+
+## 命令 开机(线圈)
+输入：（无）
+[开通道] 方式=Direct 串口=/dev/cu.Bluetooth-Incoming-Port 波特率=9600 校验=None 数据位=8 停止位=One 分帧=ModbusRtu
+→ 01 05 02 00 FF 00 8D 82  ← 01 05 02 00 FF 00 8D 82
+结果：成功
+输出：Success=true
+
+## 命令 关机(线圈)
+输入：（无）
+[开通道] 方式=Direct 串口=/dev/cu.Bluetooth-Incoming-Port 波特率=9600 校验=None 数据位=8 停止位=One 分帧=ModbusRtu
+→ 01 05 02 01 FF 00 DC 42  ← 01 05 02 01 FF 00 DC 42
+结果：成功
+输出：Success=true
+
+## 命令 压缩机允许(线圈)
+输入：（无）
+[开通道] 方式=Direct 串口=/dev/cu.Bluetooth-Incoming-Port 波特率=9600 校验=None 数据位=8 停止位=One 分帧=ModbusRtu
+→ 01 05 02 02 FF 00 2C 42  ← 01 05 02 02 FF 00 2C 42
+结果：成功
+输出：Success=true
+
+## 命令 压缩机禁止(线圈)
+输入：（无）
+[开通道] 方式=Direct 串口=/dev/cu.Bluetooth-Incoming-Port 波特率=9600 校验=None 数据位=8 停止位=One 分帧=ModbusRtu
+→ 01 05 02 03 FF 00 7D 82  ← 01 05 02 03 FF 00 7D 82
+结果：成功
+输出：Success=true
+
+## 命令 消音(线圈)
+输入：（无）
+[开通道] 方式=Direct 串口=/dev/cu.Bluetooth-Incoming-Port 波特率=9600 校验=None 数据位=8 停止位=One 分帧=ModbusRtu
+→ 01 05 02 04 FF 00 CC 43  ← 01 05 02 04 FF 00 CC 43
+结果：成功
+输出：Success=true
+
+## 命令 复位(线圈)
+输入：（无）
+[开通道] 方式=Direct 串口=/dev/cu.Bluetooth-Incoming-Port 波特率=9600 校验=None 数据位=8 停止位=One 分帧=ModbusRtu
+→ 01 05 02 05 FF 00 9D 83  ← 01 05 02 05 FF 00 9D 83
+结果：成功
+输出：Success=true
+
+## 命令 清除故障
+输入：FaultIndex=0
+[开通道] 方式=Direct 串口=/dev/cu.Bluetooth-Incoming-Port 波特率=9600 校验=None 数据位=8 停止位=One 分帧=ModbusRtu
+→ 01 06 00 03 00 00 79 CA  ← 01 06 00 03 00 00 79 CA
+结果：成功
+输出：Success=true
+
+## 命令 设置设定温度
+输入：Temp=80
+[开通道] 方式=Direct 串口=/dev/cu.Bluetooth-Incoming-Port 波特率=9600 校验=None 数据位=8 停止位=One 分帧=ModbusRtu
+→ 01 06 04 01 03 20 D8 12  ← 01 06 04 01 03 20 D8 12
+结果：成功
+输出：Success=true
+
+## 命令 设置起停方式
+输入：TargetValue=0
+[开通道] 方式=Direct 串口=/dev/cu.Bluetooth-Incoming-Port 波特率=9600 校验=None 数据位=8 停止位=One 分帧=ModbusRtu
+→ 01 06 04 03 00 00 78 FA  ← 01 06 04 03 00 00 78 FA
+结果：成功
+输出：Success=true
+
+## 命令 设置压缩机使用选择
+输入：TargetValue=1
+[开通道] 方式=Direct 串口=/dev/cu.Bluetooth-Incoming-Port 波特率=9600 校验=None 数据位=8 停止位=One 分帧=ModbusRtu
+→ 01 06 04 04 00 01 08 FB  ← 01 06 04 04 00 01 08 FB
+结果：成功
+输出：Success=true
+
+## 命令 设置通讯地址
+输入：TargetValue=0
+[开通道] 方式=Direct 串口=/dev/cu.Bluetooth-Incoming-Port 波特率=9600 校验=None 数据位=8 停止位=One 分帧=ModbusRtu
+→ 01 06 04 06 00 00 68 FB  ← 01 06 04 06 00 00 68 FB
+结果：成功
+输出：Success=true
+
+## 命令 设置波特率
+输入：TargetValue=1
+[开通道] 方式=Direct 串口=/dev/cu.Bluetooth-Incoming-Port 波特率=9600 校验=None 数据位=8 停止位=One 分帧=ModbusRtu
+→ 01 06 04 07 00 01 F8 FB  ← 01 06 04 07 00 01 F8 FB
+结果：成功
+输出：Success=true
+
+## 命令 设置校验位
+输入：TargetValue=0
+[开通道] 方式=Direct 串口=/dev/cu.Bluetooth-Incoming-Port 波特率=9600 校验=None 数据位=8 停止位=One 分帧=ModbusRtu
+→ 01 06 04 08 00 00 09 38  ← 01 06 04 08 00 00 09 38
+结果：成功
+输出：Success=true
+
+## 命令 设置一键启动
+输入：TargetValue=0
+[开通道] 方式=Direct 串口=/dev/cu.Bluetooth-Incoming-Port 波特率=9600 校验=None 数据位=8 停止位=One 分帧=ModbusRtu
+→ 01 06 05 00 00 00 89 06  ← 01 06 05 00 00 00 89 06
+结果：成功
+输出：Success=true
+
+## 命令 设置来电自动启动
+输入：TargetValue=0
+[开通道] 方式=Direct 串口=/dev/cu.Bluetooth-Incoming-Port 波特率=9600 校验=None 数据位=8 停止位=One 分帧=ModbusRtu
+→ 01 06 05 01 00 00 D8 C6  ← 01 06 05 01 00 00 D8 C6
+结果：成功
+输出：Success=true
+
+## 命令 设置报警输出方式
+输入：TargetValue=0
+[开通道] 方式=Direct 串口=/dev/cu.Bluetooth-Incoming-Port 波特率=9600 校验=None 数据位=8 停止位=One 分帧=ModbusRtu
+→ 01 06 05 02 00 00 28 C6  ← 01 06 05 02 00 00 28 C6
+结果：成功
+输出：Success=true
+
+## 命令 设置报警输出类型
+输入：TargetValue=0
+[开通道] 方式=Direct 串口=/dev/cu.Bluetooth-Incoming-Port 波特率=9600 校验=None 数据位=8 停止位=One 分帧=ModbusRtu
+→ 01 06 05 03 00 00 79 06  ← 01 06 05 03 00 00 79 06
+结果：成功
+输出：Success=true
+
+## 命令 设置 DI5 输入选择
+输入：TargetValue=0
+[开通道] 方式=Direct 串口=/dev/cu.Bluetooth-Incoming-Port 波特率=9600 校验=None 数据位=8 停止位=One 分帧=ModbusRtu
+→ 01 06 05 04 00 00 C8 C7  ← 01 06 05 04 00 00 C8 C7
+结果：成功
+输出：Success=true
+
+## 命令 设置 DI9 输入选择
+输入：TargetValue=0
+[开通道] 方式=Direct 串口=/dev/cu.Bluetooth-Incoming-Port 波特率=9600 校验=None 数据位=8 停止位=One 分帧=ModbusRtu
+→ 01 06 05 05 00 00 99 07  ← 01 06 05 05 00 00 99 07
+结果：成功
+输出：Success=true
+
+## 命令 设置水位低处理
+输入：TargetValue=0
+[开通道] 方式=Direct 串口=/dev/cu.Bluetooth-Incoming-Port 波特率=9600 校验=None 数据位=8 停止位=One 分帧=ModbusRtu
+→ 01 06 05 06 00 00 69 07  ← 01 06 05 06 00 00 69 07
+结果：成功
+输出：Success=true
+
+## 命令 设置水流不足处理
+输入：TargetValue=0
+[开通道] 方式=Direct 串口=/dev/cu.Bluetooth-Incoming-Port 波特率=9600 校验=None 数据位=8 停止位=One 分帧=ModbusRtu
+→ 01 06 05 07 00 00 38 C7  ← 01 06 05 07 00 00 38 C7
+结果：成功
+输出：Success=true
+
+## 命令 设置三相电检测
+输入：TargetValue=0
+[开通道] 方式=Direct 串口=/dev/cu.Bluetooth-Incoming-Port 波特率=9600 校验=None 数据位=8 停止位=One 分帧=ModbusRtu
+→ 01 06 05 08 00 00 08 C4  ← 01 06 05 08 00 00 08 C4
+结果：成功
+输出：Success=true
+
+## 命令 设置 DI1 输入选择
+输入：TargetValue=0
+[开通道] 方式=Direct 串口=/dev/cu.Bluetooth-Incoming-Port 波特率=9600 校验=None 数据位=8 停止位=One 分帧=ModbusRtu
+→ 01 06 05 09 00 00 59 04  ← 01 06 05 09 00 00 59 04
+结果：成功
+输出：Success=true
+
+## 命令 设置压缩机个数
+输入：TargetValue=1
+[开通道] 方式=Direct 串口=/dev/cu.Bluetooth-Incoming-Port 波特率=9600 校验=None 数据位=8 停止位=One 分帧=ModbusRtu
+→ 01 06 05 0A 00 01 68 C4  ← 01 06 05 0A 00 01 68 C4
+结果：成功
+输出：Success=true
+
+## 命令 设置加载偏差
+输入：TargetValue=0
+[开通道] 方式=Direct 串口=/dev/cu.Bluetooth-Incoming-Port 波特率=9600 校验=None 数据位=8 停止位=One 分帧=ModbusRtu
+→ 01 06 05 10 00 00 88 C3  ← 01 06 05 10 00 00 88 C3
+结果：成功
+输出：Success=true
+
+## 命令 设置卸载偏差
+输入：TargetValue=0
+[开通道] 方式=Direct 串口=/dev/cu.Bluetooth-Incoming-Port 波特率=9600 校验=None 数据位=8 停止位=One 分帧=ModbusRtu
+→ 01 06 05 11 00 00 D9 03  ← 01 06 05 11 00 00 D9 03
+结果：成功
+输出：Success=true
+
+## 命令 设置设定温度最大值
+输入：TargetValue=0
+[开通道] 方式=Direct 串口=/dev/cu.Bluetooth-Incoming-Port 波特率=9600 校验=None 数据位=8 停止位=One 分帧=ModbusRtu
+→ 01 06 05 12 00 00 29 03  ← 01 06 05 12 00 00 29 03
+结果：成功
+输出：Success=true
+
+## 命令 设置设定温度最小值
+输入：TargetValue=0
+[开通道] 方式=Direct 串口=/dev/cu.Bluetooth-Incoming-Port 波特率=9600 校验=None 数据位=8 停止位=One 分帧=ModbusRtu
+→ 01 06 05 13 00 00 78 C3  ← 01 06 05 13 00 00 78 C3
+结果：成功
+输出：Success=true
+
+## 命令 设置液体探头温度补偿
+输入：TargetValue=0
+[开通道] 方式=Direct 串口=/dev/cu.Bluetooth-Incoming-Port 波特率=9600 校验=None 数据位=8 停止位=One 分帧=ModbusRtu
+→ 01 06 05 14 00 00 C9 02  ← 01 06 05 14 00 00 C9 02
+结果：成功
+输出：Success=true
+
+## 命令 设置低温保护
+输入：TargetValue=0
+[开通道] 方式=Direct 串口=/dev/cu.Bluetooth-Incoming-Port 波特率=9600 校验=None 数据位=8 停止位=One 分帧=ModbusRtu
+→ 01 06 05 15 00 00 98 C2  ← 01 06 05 15 00 00 98 C2
+结果：成功
+输出：Success=true
+
+## 命令 设置超温预警
+输入：TargetValue=0
+[开通道] 方式=Direct 串口=/dev/cu.Bluetooth-Incoming-Port 波特率=9600 校验=None 数据位=8 停止位=One 分帧=ModbusRtu
+→ 01 06 05 16 00 00 68 C2  ← 01 06 05 16 00 00 68 C2
+结果：成功
+输出：Success=true
+
+## 命令 设置超温报警
+输入：TargetValue=0
+[开通道] 方式=Direct 串口=/dev/cu.Bluetooth-Incoming-Port 波特率=9600 校验=None 数据位=8 停止位=One 分帧=ModbusRtu
+→ 01 06 05 17 00 00 39 02  ← 01 06 05 17 00 00 39 02
+结果：成功
+输出：Success=true
+
+## 命令 设置超温回差
+输入：TargetValue=0
+[开通道] 方式=Direct 串口=/dev/cu.Bluetooth-Incoming-Port 波特率=9600 校验=None 数据位=8 停止位=One 分帧=ModbusRtu
+→ 01 06 05 18 00 00 09 01  ← 01 06 05 18 00 00 09 01
+结果：成功
+输出：Success=true
+
+## 命令 设置防冻探头温度补偿
+输入：TargetValue=0
+[开通道] 方式=Direct 串口=/dev/cu.Bluetooth-Incoming-Port 波特率=9600 校验=None 数据位=8 停止位=One 分帧=ModbusRtu
+→ 01 06 05 19 00 00 58 C1  ← 01 06 05 19 00 00 58 C1
+结果：成功
+输出：Success=true
+
+## 命令 设置冷冻启动延时
+输入：TargetValue=1
+[开通道] 方式=Direct 串口=/dev/cu.Bluetooth-Incoming-Port 波特率=9600 校验=None 数据位=8 停止位=One 分帧=ModbusRtu
+→ 01 06 05 20 00 01 49 0C  ← 01 06 05 20 00 01 49 0C
+结果：成功
+输出：Success=true
+
+## 命令 设置冷却启动延时
+输入：TargetValue=1
+[开通道] 方式=Direct 串口=/dev/cu.Bluetooth-Incoming-Port 波特率=9600 校验=None 数据位=8 停止位=One 分帧=ModbusRtu
+→ 01 06 05 21 00 01 18 CC  ← 01 06 05 21 00 01 18 CC
+结果：成功
+输出：Success=true
+
+## 命令 设置能量调节周期
+输入：TargetValue=0
+[开通道] 方式=Direct 串口=/dev/cu.Bluetooth-Incoming-Port 波特率=9600 校验=None 数据位=8 停止位=One 分帧=ModbusRtu
+→ 01 06 05 22 00 00 29 0C  ← 01 06 05 22 00 00 29 0C
+结果：成功
+输出：Success=true
+
+## 命令 设置压缩机保护
+输入：TargetValue=0
+[开通道] 方式=Direct 串口=/dev/cu.Bluetooth-Incoming-Port 波特率=9600 校验=None 数据位=8 停止位=One 分帧=ModbusRtu
+→ 01 06 05 23 00 00 78 CC  ← 01 06 05 23 00 00 78 CC
+结果：成功
+输出：Success=true
+
+## 命令 设置一般故障消
+输入：TargetValue=0
+[开通道] 方式=Direct 串口=/dev/cu.Bluetooth-Incoming-Port 波特率=9600 校验=None 数据位=8 停止位=One 分帧=ModbusRtu
+→ 01 06 05 24 00 00 C9 0D  ← 01 06 05 24 00 00 C9 0D
+结果：成功
+输出：Success=true
+
+## 命令 设置水流不足延时
+输入：TargetValue=0
+[开通道] 方式=Direct 串口=/dev/cu.Bluetooth-Incoming-Port 波特率=9600 校验=None 数据位=8 停止位=One 分帧=ModbusRtu
+→ 01 06 05 25 00 00 98 CD  ← 01 06 05 25 00 00 98 CD
+结果：成功
+输出：Success=true
+
+## 命令 设置低压检测延时
+输入：TargetValue=0
+[开通道] 方式=Direct 串口=/dev/cu.Bluetooth-Incoming-Port 波特率=9600 校验=None 数据位=8 停止位=One 分帧=ModbusRtu
+→ 01 06 05 26 00 00 68 CD  ← 01 06 05 26 00 00 68 CD
+结果：成功
+输出：Success=true
+
+## 命令 设置低压消
+输入：TargetValue=0
+[开通道] 方式=Direct 串口=/dev/cu.Bluetooth-Incoming-Port 波特率=9600 校验=None 数据位=8 停止位=One 分帧=ModbusRtu
+→ 01 06 05 27 00 00 39 0D  ← 01 06 05 27 00 00 39 0D
+结果：成功
+输出：Success=true
+
+## 命令 设置电流检测
+输入：TargetValue=0
+[开通道] 方式=Direct 串口=/dev/cu.Bluetooth-Incoming-Port 波特率=9600 校验=None 数据位=8 停止位=One 分帧=ModbusRtu
+→ 01 06 05 30 00 00 89 09  ← 01 06 05 30 00 00 89 09
+结果：成功
+输出：Success=true
+
+## 命令 设置 1#压缩机额定电流
+输入：TargetValue=0
+[开通道] 方式=Direct 串口=/dev/cu.Bluetooth-Incoming-Port 波特率=9600 校验=None 数据位=8 停止位=One 分帧=ModbusRtu
+→ 01 06 05 31 00 00 D8 C9  ← 01 06 05 31 00 00 D8 C9
+结果：成功
+输出：Success=true
+
+## 命令 设置 2#压缩机额定电流
+输入：TargetValue=0
+[开通道] 方式=Direct 串口=/dev/cu.Bluetooth-Incoming-Port 波特率=9600 校验=None 数据位=8 停止位=One 分帧=ModbusRtu
+→ 01 06 05 32 00 00 28 C9  ← 01 06 05 32 00 00 28 C9
+结果：成功
+输出：Success=true
+
+## 命令 设置冷冻泵额定电流
+输入：TargetValue=0
+[开通道] 方式=Direct 串口=/dev/cu.Bluetooth-Incoming-Port 波特率=9600 校验=None 数据位=8 停止位=One 分帧=ModbusRtu
+→ 01 06 05 33 00 00 79 09  ← 01 06 05 33 00 00 79 09
+结果：成功
+输出：Success=true
+
+## 命令 设置冷却泵额定电流
+输入：TargetValue=0
+[开通道] 方式=Direct 串口=/dev/cu.Bluetooth-Incoming-Port 波特率=9600 校验=None 数据位=8 停止位=One 分帧=ModbusRtu
+→ 01 06 05 34 00 00 C8 C8  ← 01 06 05 34 00 00 C8 C8
+结果：成功
+输出：Success=true
+
+## 命令 设置冷冻过载
+输入：TargetValue=0
+[开通道] 方式=Direct 串口=/dev/cu.Bluetooth-Incoming-Port 波特率=9600 校验=None 数据位=8 停止位=One 分帧=ModbusRtu
+→ 01 06 05 40 00 00 88 D2  ← 01 06 05 40 00 00 88 D2
+结果：成功
+输出：Success=true
+
+## 命令 设置冷冻水流开关
+输入：TargetValue=0
+[开通道] 方式=Direct 串口=/dev/cu.Bluetooth-Incoming-Port 波特率=9600 校验=None 数据位=8 停止位=One 分帧=ModbusRtu
+→ 01 06 05 41 00 00 D9 12  ← 01 06 05 41 00 00 D9 12
+结果：成功
+输出：Success=true
+
+## 命令 设置水位开关
+输入：TargetValue=0
+[开通道] 方式=Direct 串口=/dev/cu.Bluetooth-Incoming-Port 波特率=9600 校验=None 数据位=8 停止位=One 分帧=ModbusRtu
+→ 01 06 05 42 00 00 29 12  ← 01 06 05 42 00 00 29 12
+结果：成功
+输出：Success=true
+
+## 命令 设置压缩机过载
+输入：TargetValue=0
+[开通道] 方式=Direct 串口=/dev/cu.Bluetooth-Incoming-Port 波特率=9600 校验=None 数据位=8 停止位=One 分帧=ModbusRtu
+→ 01 06 05 43 00 00 78 D2  ← 01 06 05 43 00 00 78 D2
+结果：成功
+输出：Success=true
+
+## 命令 设置压缩机低压
+输入：TargetValue=0
+[开通道] 方式=Direct 串口=/dev/cu.Bluetooth-Incoming-Port 波特率=9600 校验=None 数据位=8 停止位=One 分帧=ModbusRtu
+→ 01 06 05 44 00 00 C9 13  ← 01 06 05 44 00 00 C9 13
+结果：成功
+输出：Success=true
+
+## 命令 设置压缩机高压
+输入：TargetValue=0
+[开通道] 方式=Direct 串口=/dev/cu.Bluetooth-Incoming-Port 波特率=9600 校验=None 数据位=8 停止位=One 分帧=ModbusRtu
+→ 01 06 05 45 00 00 98 D3  ← 01 06 05 45 00 00 98 D3
+结果：成功
+输出：Success=true
+
+## 命令 设置三相电源故障
+输入：TargetValue=0
+[开通道] 方式=Direct 串口=/dev/cu.Bluetooth-Incoming-Port 波特率=9600 校验=None 数据位=8 停止位=One 分帧=ModbusRtu
+→ 01 06 05 46 00 00 68 D3  ← 01 06 05 46 00 00 68 D3
+结果：成功
+输出：Success=true
+
+## 命令 设置冷却过载
+输入：TargetValue=0
+[开通道] 方式=Direct 串口=/dev/cu.Bluetooth-Incoming-Port 波特率=9600 校验=None 数据位=8 停止位=One 分帧=ModbusRtu
+→ 01 06 05 47 00 00 39 13  ← 01 06 05 47 00 00 39 13
+结果：成功
+输出：Success=true
+
+## 命令 设置密码
+输入：TargetValue=0
+[开通道] 方式=Direct 串口=/dev/cu.Bluetooth-Incoming-Port 波特率=9600 校验=None 数据位=8 停止位=One 分帧=ModbusRtu
+→ 01 06 05 5F 00 00 B9 14  ← 01 06 05 5F 00 00 B9 14
+结果：成功
+输出：Success=true
+
+## 命令 参数初始化
+输入：（无）
+[开通道] 方式=Direct 串口=/dev/cu.Bluetooth-Incoming-Port 波特率=9600 校验=None 数据位=8 停止位=One 分帧=ModbusRtu
+→ 01 06 00 5F 5A 5A 03 43  ← 01 06 00 5F 5A 5A 03 43
+结果：成功
+输出：Success=true
+

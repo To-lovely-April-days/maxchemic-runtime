@@ -1,0 +1,26 @@
+# SolenoidValves_ModbusTCP.SolenoidValves_ModbusTCP（SolenoidValves_ModbusTCP） 通信方式 Direct
+
+## 设备
+名称：电磁阀
+分类：Valves
+设备参数：DeviceId="SV0101"; IsLogicReversed=false
+命令：打开电磁阀、关闭电磁阀、获取电磁阀状态
+
+## 连接
+结果：True，驱动状态 Connected
+
+## 命令 打开电磁阀
+输入：（无）
+结果：成功
+输出：Success=false; ValveId="SV0101"
+
+## 命令 关闭电磁阀
+输入：（无）
+结果：成功
+输出：Success=false; ValveId="SV0101"
+
+## 命令 获取电磁阀状态
+输入：（无）
+结果：成功
+输出：ValveId="SV0101"; ValveState=false; StateDescription="关闭"; Success=false
+

@@ -187,6 +187,8 @@ public static class DriverRunner
         return $"{e.GetType().Name}: {e.Message}";
     }
 
+    private static bool TimeDependent(string title) => title.Contains("同步系统时间") || title.Contains("同步时钟") || title.Contains("校时");
+
     private static string Merge(List<List<(string Title, List<string> Lines)>> runs)
     {
         var sb = new System.Text.StringBuilder();
@@ -195,7 +197,8 @@ public static class DriverRunner
         {
             var (title, lines) = first[i];
             sb.Append("## ").AppendLine(title);
-            bool stable = runs.All(r => i < r.Count && r[i].Title == title && r[i].Lines.SequenceEqual(lines));
+            // 帧里带当前时间的命令（同步时钟）：三遍挨得近时看不出不一样，隔一会儿再比就对不上，直接算不稳定
+            bool stable = !TimeDependent(title) && runs.All(r => i < r.Count && r[i].Title == title && r[i].Lines.SequenceEqual(lines));
             if (stable)
             {
                 foreach (var l in lines) sb.AppendLine(l);

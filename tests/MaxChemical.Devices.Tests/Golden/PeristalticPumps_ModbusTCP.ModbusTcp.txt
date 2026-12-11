@@ -1,0 +1,55 @@
+# PeristalticPumps_ModbusTCP.PeristalticPumps_ModbusTCP（PeristalticPumps_ModbusTCP） 通信方式 ModbusTcp
+
+## 设备
+名称：柱塞泵
+分类：Pumps
+设备参数：DeviceId="P0101"
+命令：启动泵、获取泵速、设置泵速、停止泵、获取出口压力、获取出口温度、获取出口流量
+
+## 连接
+[管理器] 连接 P0101
+结果：True，驱动状态 Connected
+
+## 命令 启动泵
+输入：（无）
+[管理器] 写 P0101.P0101启动 <Boolean> = true
+结果：成功
+输出：Success=true
+
+## 命令 获取泵速
+输入：（无）
+[管理器] 读 P0101.P0101泵速 <Double> → 0
+结果：成功
+输出：PumpSpeed=0
+
+## 命令 设置泵速
+输入：TargetSpeed=50
+[管理器] 写 P0101.P0101泵基准模式 <Boolean> = true
+[管理器] 写 P0101.P0101泵基准泵速 <Double> = 50
+结果：成功
+输出：Success=true; SetSpeed=50
+
+## 命令 停止泵
+输入：（无）
+[管理器] 写 P0101.P0101停止 <Boolean> = false
+结果：成功
+输出：Success=true
+
+## 命令 获取出口压力
+输入：（无）
+[管理器] 读 P0101.P0101出口压力 <Double> → 0
+结果：成功
+输出：Pressure=0
+
+## 命令 获取出口温度
+输入：（无）
+[管理器] 读 P0101.P0101出口温度 <Double> → 0
+结果：成功
+输出：Temperature=0
+
+## 命令 获取出口流量
+输入：（无）
+[管理器] 读 P0101.P0101出口流量 <Double> → 0
+结果：成功
+输出：FlowRate=0
+

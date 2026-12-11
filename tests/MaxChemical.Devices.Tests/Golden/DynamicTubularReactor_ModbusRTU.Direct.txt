@@ -1,0 +1,123 @@
+# DynamicTubularReactor_ModbusRTU.DynamicTubularReactor_ModbusRTU（DynamicTubularReactor_ModbusRTU） 通信方式 Direct
+
+## 设备
+名称：100ml动态管式反应釜
+分类：Reactors
+设备参数：DeviceId="DTR0001"; 串口号="COM1"; 波特率="9600"; 校验位="None"; 数据位="8"; 停止位="One"; 通信方式="Direct"; Modbus站号=1; DTU序列号="HT8HTPA666ES"; 浮点字节序="ABCD"
+命令：获取搅拌 SV、获取搅拌 PV、获取反应釜温度、获取反应釜压力、获取搅拌 ON/OFF、获取报警数据、获取报警状态、设置 SV、设置 PV、设置釜温、设置压力、设置 ON/OFF、报警复位、报警消音、设置报警状态、获取所有数据
+
+## 连接
+结果：True，驱动状态 Connected
+
+## 命令 获取搅拌 SV
+输入：（无）
+[开通道] 方式=Direct 串口=COM1 波特率=9600 校验=None 数据位=8 停止位=One 分帧=ModbusRtu
+→ 01 03 00 00 00 02 C4 0B  ← 01 03 04 00 00 00 00 FA 33
+结果：成功
+输出：SV=0
+
+## 命令 获取搅拌 PV
+输入：（无）
+[开通道] 方式=Direct 串口=COM1 波特率=9600 校验=None 数据位=8 停止位=One 分帧=ModbusRtu
+→ 01 03 00 02 00 02 65 CB  ← 01 03 04 00 00 00 00 FA 33
+结果：成功
+输出：PV=0
+
+## 命令 获取反应釜温度
+输入：（无）
+[开通道] 方式=Direct 串口=COM1 波特率=9600 校验=None 数据位=8 停止位=One 分帧=ModbusRtu
+→ 01 03 00 04 00 02 85 CA  ← 01 03 04 00 00 00 00 FA 33
+结果：成功
+输出：Temperature=0
+
+## 命令 获取反应釜压力
+输入：（无）
+[开通道] 方式=Direct 串口=COM1 波特率=9600 校验=None 数据位=8 停止位=One 分帧=ModbusRtu
+→ 01 03 00 06 00 02 24 0A  ← 01 03 04 00 00 00 00 FA 33
+结果：成功
+输出：Pressure=0
+
+## 命令 获取搅拌 ON/OFF
+输入：（无）
+[开通道] 方式=Direct 串口=COM1 波特率=9600 校验=None 数据位=8 停止位=One 分帧=ModbusRtu
+→ 01 03 00 08 00 01 05 C8  ← 01 03 02 00 00 B8 44
+结果：成功
+输出：ON/OFF=0
+
+## 命令 获取报警数据
+输入：（无）
+[开通道] 方式=Direct 串口=COM1 波特率=9600 校验=None 数据位=8 停止位=One 分帧=ModbusRtu
+→ 01 03 00 09 00 04 94 0B  ← 01 03 08 00 00 00 00 00 00 00 00 95 D7
+结果：成功
+输出：Alarm1=false; Alarm2=false; Alarm3=false; Alarm4=false
+
+## 命令 获取报警状态
+输入：（无）
+[开通道] 方式=Direct 串口=COM1 波特率=9600 校验=None 数据位=8 停止位=One 分帧=ModbusRtu
+→ 01 03 00 0F 00 01 B4 09  ← 01 03 02 00 00 B8 44
+结果：成功
+输出：AlarmStatus=false
+
+## 命令 设置 SV
+输入：TargetValue=0
+[开通道] 方式=Direct 串口=COM1 波特率=9600 校验=None 数据位=8 停止位=One 分帧=ModbusRtu
+→ 01 10 00 00 00 02 04 00 00 00 00 F3 AF  （只发）
+结果：成功
+输出：Success=true; Set SV Value=0
+
+## 命令 设置 PV
+输入：TargetValue=0
+[开通道] 方式=Direct 串口=COM1 波特率=9600 校验=None 数据位=8 停止位=One 分帧=ModbusRtu
+→ 01 10 00 02 00 02 04 00 00 00 00 72 76  （只发）
+结果：成功
+输出：Success=true; Set PV Value=0
+
+## 命令 设置釜温
+输入：TargetValue=0
+[开通道] 方式=Direct 串口=COM1 波特率=9600 校验=None 数据位=8 停止位=One 分帧=ModbusRtu
+→ 01 10 00 04 00 02 04 00 00 00 00 F2 5C  （只发）
+结果：成功
+输出：Success=true; SetTemperature=0
+
+## 命令 设置压力
+输入：TargetValue=0
+[开通道] 方式=Direct 串口=COM1 波特率=9600 校验=None 数据位=8 停止位=One 分帧=ModbusRtu
+→ 01 10 00 06 00 02 04 00 00 00 00 73 85  （只发）
+结果：成功
+输出：Success=true; SetPressure=0
+
+## 命令 设置 ON/OFF
+输入：TargetValue=0
+[开通道] 方式=Direct 串口=COM1 波特率=9600 校验=None 数据位=8 停止位=One 分帧=ModbusRtu
+→ 01 06 00 08 00 00 08 08  （只发）
+结果：成功
+输出：Success=true; Set ON/OFF=0
+
+## 命令 报警复位
+输入：（无）
+[开通道] 方式=Direct 串口=COM1 波特率=9600 校验=None 数据位=8 停止位=One 分帧=ModbusRtu
+→ 01 06 00 0D 00 01 D9 C9  （只发）
+结果：成功
+输出：Success=true
+
+## 命令 报警消音
+输入：TargetValue=0
+[开通道] 方式=Direct 串口=COM1 波特率=9600 校验=None 数据位=8 停止位=One 分帧=ModbusRtu
+→ 01 06 00 0E 00 00 E8 09  （只发）
+结果：成功
+输出：Success=true; Set silence=0
+
+## 命令 设置报警状态
+输入：TargetValue=0
+[开通道] 方式=Direct 串口=COM1 波特率=9600 校验=None 数据位=8 停止位=One 分帧=ModbusRtu
+→ 01 06 00 0F 00 00 B9 C9  （只发）
+结果：成功
+输出：Success=true; SetStatus=0
+
+## 命令 获取所有数据
+输入：（无）
+[开通道] 方式=Direct 串口=COM1 波特率=9600 校验=None 数据位=8 停止位=One 分帧=ModbusRtu
+→ 01 03 00 00 00 09 85 CC  ← 01 03 12 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 F2 82
+结果：成功
+输出：SV=0; PV=0; Temperature=0; Pressure=0; ON/OFF=0
+

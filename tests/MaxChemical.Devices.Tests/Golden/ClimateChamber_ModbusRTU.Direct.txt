@@ -1,0 +1,205 @@
+# ClimateChamber_ModbusRTU.ClimateChamber_ModbusRTU（ClimateChamber_ModbusRTU） 通信方式 Direct
+
+## 设备
+名称：全温振荡培养箱
+分类：Reactors
+设备参数：DeviceId="CLC0001"; 串口号="/dev/cu.Bluetooth-Incoming-Port"; 波特率="9600"; 校验位="Even"; 数据位="8"; 停止位="One"; 通信方式="Direct"; Modbus站号=3; 程序段基址=2000; 程序段步长=20; 温度小数位=1; 转速小数位=0; 测量值功能码="03"
+命令：获取所有数据、启动设备、停止设备、电机启动、电机停止、蜂鸣器清除、太阳光输出、剥离输出、温度PID自整定、湿度PID自整定、CO2PID自整定、定时启动使能、定时停止使能、同步系统时间、设置定时启动时间、设置定时停止时间、读取仪器时间、写程序段、读程序段、设置LED、调试-翻转加热输出、调试-翻转制冷输出、调试-翻转加湿输出、调试-翻转通用输出、调试-切换IO总使能、调试-切换剩余时间标记
+
+## 连接
+[开通道] 方式=Direct 串口=/dev/cu.Bluetooth-Incoming-Port 波特率=9600 校验=Even 数据位=8 停止位=One 分帧=ModbusRtu
+→ 03 03 10 00 00 01 81 28  ← 03 03 02 00 00 C1 84
+结果：True，驱动状态 Connected
+
+## 命令 获取所有数据
+输入：（无）
+[开通道] 方式=Direct 串口=/dev/cu.Bluetooth-Incoming-Port 波特率=9600 校验=Even 数据位=8 停止位=One 分帧=ModbusRtu
+→ 03 03 00 10 00 08 44 2B  ← 03 03 10 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 9D E1
+[开通道] 方式=Direct 串口=/dev/cu.Bluetooth-Incoming-Port 波特率=9600 校验=Even 数据位=8 停止位=One 分帧=ModbusRtu
+→ 03 03 10 00 00 16 C1 26  ← 03 03 2C 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 A1 41
+结果：成功
+输出：TEMP_PV=0; TEMP_SET=0; SPEED_PV=0; SPEED_SET=0; RUNNING=false; MOTOR_RUN=false; BUZZER_CLEAR=false; SUNLIGHT=false; STRIP=false; TUNE_TEMP=false; TUNE_HUMI=false; TUNE_CO2=false; TIMER_START_EN=false; TIMER_STOP_EN=false; IO_DEBUG=false; REMAIN_DEBUG=false; MEASURE_OK=true; STATUS_OK=true; Success=true
+
+## 命令 启动设备
+输入：（无）
+[开通道] 方式=Direct 串口=/dev/cu.Bluetooth-Incoming-Port 波特率=9600 校验=Even 数据位=8 停止位=One 分帧=ModbusRtu
+→ 03 06 10 00 00 01 4D 28  ← 03 06 10 00 00 01 4D 28
+结果：成功
+输出：Success=true
+
+## 命令 停止设备
+输入：（无）
+[开通道] 方式=Direct 串口=/dev/cu.Bluetooth-Incoming-Port 波特率=9600 校验=Even 数据位=8 停止位=One 分帧=ModbusRtu
+→ 03 06 10 00 00 00 8C E8  ← 03 06 10 00 00 00 8C E8
+结果：成功
+输出：Success=true
+
+## 命令 电机启动
+输入：（无）
+[开通道] 方式=Direct 串口=/dev/cu.Bluetooth-Incoming-Port 波特率=9600 校验=Even 数据位=8 停止位=One 分帧=ModbusRtu
+→ 03 06 10 02 00 01 EC E8  ← 03 06 10 02 00 01 EC E8
+结果：成功
+输出：Success=true
+
+## 命令 电机停止
+输入：（无）
+[开通道] 方式=Direct 串口=/dev/cu.Bluetooth-Incoming-Port 波特率=9600 校验=Even 数据位=8 停止位=One 分帧=ModbusRtu
+→ 03 06 10 02 00 00 2D 28  ← 03 06 10 02 00 00 2D 28
+结果：成功
+输出：Success=true
+
+## 命令 蜂鸣器清除
+输入：（无）
+[开通道] 方式=Direct 串口=/dev/cu.Bluetooth-Incoming-Port 波特率=9600 校验=Even 数据位=8 停止位=One 分帧=ModbusRtu
+→ 03 06 10 01 00 01 1C E8  ← 03 06 10 01 00 01 1C E8
+结果：成功
+输出：Success=true
+
+## 命令 太阳光输出
+输入：TargetValue=0
+[开通道] 方式=Direct 串口=/dev/cu.Bluetooth-Incoming-Port 波特率=9600 校验=Even 数据位=8 停止位=One 分帧=ModbusRtu
+→ 03 06 10 05 00 00 9C E9  ← 03 06 10 05 00 00 9C E9
+结果：成功
+输出：Success=true
+
+## 命令 剥离输出
+输入：TargetValue=0
+[开通道] 方式=Direct 串口=/dev/cu.Bluetooth-Incoming-Port 波特率=9600 校验=Even 数据位=8 停止位=One 分帧=ModbusRtu
+→ 03 06 10 07 00 00 3D 29  ← 03 06 10 07 00 00 3D 29
+结果：成功
+输出：Success=true
+
+## 命令 温度PID自整定
+输入：TargetValue=0
+[开通道] 方式=Direct 串口=/dev/cu.Bluetooth-Incoming-Port 波特率=9600 校验=Even 数据位=8 停止位=One 分帧=ModbusRtu
+→ 03 06 10 03 00 00 7C E8  ← 03 06 10 03 00 00 7C E8
+结果：成功
+输出：Success=true
+
+## 命令 湿度PID自整定
+输入：TargetValue=0
+[开通道] 方式=Direct 串口=/dev/cu.Bluetooth-Incoming-Port 波特率=9600 校验=Even 数据位=8 停止位=One 分帧=ModbusRtu
+→ 03 06 10 04 00 00 CD 29  ← 03 06 10 04 00 00 CD 29
+结果：成功
+输出：Success=true
+
+## 命令 CO2PID自整定
+输入：TargetValue=0
+[开通道] 方式=Direct 串口=/dev/cu.Bluetooth-Incoming-Port 波特率=9600 校验=Even 数据位=8 停止位=One 分帧=ModbusRtu
+→ 03 06 10 0B 00 00 FD 2A  ← 03 06 10 0B 00 00 FD 2A
+结果：成功
+输出：Success=true
+
+## 命令 定时启动使能
+输入：TargetValue=0
+[开通道] 方式=Direct 串口=/dev/cu.Bluetooth-Incoming-Port 波特率=9600 校验=Even 数据位=8 停止位=One 分帧=ModbusRtu
+→ 03 06 10 0C 00 00 4C EB  ← 03 06 10 0C 00 00 4C EB
+结果：成功
+输出：Success=true
+
+## 命令 定时停止使能
+输入：TargetValue=0
+[开通道] 方式=Direct 串口=/dev/cu.Bluetooth-Incoming-Port 波特率=9600 校验=Even 数据位=8 停止位=One 分帧=ModbusRtu
+→ 03 06 10 0D 00 00 1D 2B  ← 03 06 10 0D 00 00 1D 2B
+结果：成功
+输出：Success=true
+
+## 命令 同步系统时间
+（几次运行结果不一样——多半含时间或随机数——这一段不参与比对）
+
+## 命令 设置定时启动时间
+输入：Year=2026; Month=12; Day=11; Hour=0; Minute=0; Second=0
+[开通道] 方式=Direct 串口=/dev/cu.Bluetooth-Incoming-Port 波特率=9600 校验=Even 数据位=8 停止位=One 分帧=ModbusRtu
+→ 03 06 10 30 07 EA 0F 58  ← 03 06 10 30 07 EA 0F 58
+[开通道] 方式=Direct 串口=/dev/cu.Bluetooth-Incoming-Port 波特率=9600 校验=Even 数据位=8 停止位=One 分帧=ModbusRtu
+→ 03 06 10 31 00 0C DD 22  ← 03 06 10 31 00 0C DD 22
+…（之后开始重复，不再记录）
+结果：成功
+输出：Success=true
+
+## 命令 设置定时停止时间
+输入：Year=2026; Month=12; Day=11; Hour=0; Minute=0; Second=0
+[开通道] 方式=Direct 串口=/dev/cu.Bluetooth-Incoming-Port 波特率=9600 校验=Even 数据位=8 停止位=One 分帧=ModbusRtu
+→ 03 06 10 38 07 EA 8E 9A  ← 03 06 10 38 07 EA 8E 9A
+[开通道] 方式=Direct 串口=/dev/cu.Bluetooth-Incoming-Port 波特率=9600 校验=Even 数据位=8 停止位=One 分帧=ModbusRtu
+→ 03 06 10 39 00 0C 5C E0  ← 03 06 10 39 00 0C 5C E0
+…（之后开始重复，不再记录）
+结果：成功
+输出：Success=true
+
+## 命令 读取仪器时间
+输入：（无）
+[开通道] 方式=Direct 串口=/dev/cu.Bluetooth-Incoming-Port 波特率=9600 校验=Even 数据位=8 停止位=One 分帧=ModbusRtu
+→ 03 03 10 28 00 07 81 22  ← 03 03 0E 00 00 00 00 00 00 00 00 00 00 00 00 00 00 4E 75
+结果：成功
+输出：Clock="0000/00/00 周0 00:00:00"; Success=true
+
+## 命令 写程序段
+输入：Segment=0; Temp=25; Time=0; Speed=0
+[开通道] 方式=Direct 串口=/dev/cu.Bluetooth-Incoming-Port 波特率=9600 校验=Even 数据位=8 停止位=One 分帧=ModbusRtu
+→ 03 06 07 D0 00 FA 08 E6  ← 03 06 07 D0 00 FA 08 E6
+[开通道] 方式=Direct 串口=/dev/cu.Bluetooth-Incoming-Port 波特率=9600 校验=Even 数据位=8 停止位=One 分帧=ModbusRtu
+→ 03 06 07 D9 00 00 58 A7  ← 03 06 07 D9 00 00 58 A7
+…（之后开始重复，不再记录）
+结果：成功
+输出：Success=true
+
+## 命令 读程序段
+输入：Segment=0
+[开通道] 方式=Direct 串口=/dev/cu.Bluetooth-Incoming-Port 波特率=9600 校验=Even 数据位=8 停止位=One 分帧=ModbusRtu
+→ 03 03 07 D0 00 01 85 65  ← 03 03 02 00 00 C1 84
+[开通道] 方式=Direct 串口=/dev/cu.Bluetooth-Incoming-Port 波特率=9600 校验=Even 数据位=8 停止位=One 分帧=ModbusRtu
+→ 03 03 07 D9 00 01 55 67  ← 03 03 02 00 00 C1 84
+…（之后开始重复，不再记录）
+结果：成功
+输出：Temp=0; Time=0; Speed=0; BaseAddress=2000; Success=true
+
+## 命令 设置LED
+输入：Channel=1; Value=0
+[开通道] 方式=Direct 串口=/dev/cu.Bluetooth-Incoming-Port 波特率=9600 校验=Even 数据位=8 停止位=One 分帧=ModbusRtu
+→ 03 06 10 A0 00 00 8C CA  ← 03 06 10 A0 00 00 8C CA
+结果：成功
+输出：Success=true
+
+## 命令 调试-翻转加热输出
+输入：（无）
+[开通道] 方式=Direct 串口=/dev/cu.Bluetooth-Incoming-Port 波特率=9600 校验=Even 数据位=8 停止位=One 分帧=ModbusRtu
+→ 03 06 10 80 00 0F CD 04  ← 03 06 10 80 00 0F CD 04
+结果：成功
+输出：Success=true
+
+## 命令 调试-翻转制冷输出
+输入：（无）
+[开通道] 方式=Direct 串口=/dev/cu.Bluetooth-Incoming-Port 波特率=9600 校验=Even 数据位=8 停止位=One 分帧=ModbusRtu
+→ 03 06 10 81 00 0F 9C C4  ← 03 06 10 81 00 0F 9C C4
+结果：成功
+输出：Success=true
+
+## 命令 调试-翻转加湿输出
+输入：（无）
+[开通道] 方式=Direct 串口=/dev/cu.Bluetooth-Incoming-Port 波特率=9600 校验=Even 数据位=8 停止位=One 分帧=ModbusRtu
+→ 03 06 10 82 00 0F 6C C4  ← 03 06 10 82 00 0F 6C C4
+结果：成功
+输出：Success=true
+
+## 命令 调试-翻转通用输出
+输入：Index=1
+[开通道] 方式=Direct 串口=/dev/cu.Bluetooth-Incoming-Port 波特率=9600 校验=Even 数据位=8 停止位=One 分帧=ModbusRtu
+→ 03 06 10 83 00 0F 3D 04  ← 03 06 10 83 00 0F 3D 04
+结果：成功
+输出：Success=true
+
+## 命令 调试-切换IO总使能
+输入：（无）
+[开通道] 方式=Direct 串口=/dev/cu.Bluetooth-Incoming-Port 波特率=9600 校验=Even 数据位=8 停止位=One 分帧=ModbusRtu
+→ 03 06 10 15 33 33 C9 C9  ← 03 06 10 15 33 33 C9 C9
+结果：成功
+输出：Success=true
+
+## 命令 调试-切换剩余时间标记
+输入：（无）
+[开通道] 方式=Direct 串口=/dev/cu.Bluetooth-Incoming-Port 波特率=9600 校验=Even 数据位=8 停止位=One 分帧=ModbusRtu
+→ 03 06 10 14 55 55 33 83  ← 03 06 10 14 55 55 33 83
+结果：成功
+输出：Success=true
+

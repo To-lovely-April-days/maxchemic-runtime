@@ -1,0 +1,36 @@
+# MagneticStirrer_ModbusRTU.MagneticStirrer_ModbusRTU（MagneticStirrer_ModbusRTU） 通信方式 Direct
+
+## 设备
+名称：磁力搅拌
+分类：PublicWorks
+设备参数：DeviceId="MST0001"; 串口号="/dev/cu.Bluetooth-Incoming-Port"; 波特率="9600"; 校验位="None"; 数据位="8"; 停止位="One"; 通信方式="Direct"; DTU序列号="HTB8HYQ2UHFF"; Modbus站号=1
+命令：温度控制、搅拌控制、获取所有数据
+
+## 连接
+结果：True，驱动状态 Connected
+
+## 命令 温度控制
+输入：TargetTemperature=0; TemperatureSwitch=false
+[开通道] 方式=Direct 串口=/dev/cu.Bluetooth-Incoming-Port 波特率=9600 校验=None 数据位=8 停止位=One 分帧=ModbusRtu
+→ 01 06 00 0B 00 00 F8 08  （只发）
+[开通道] 方式=Direct 串口=/dev/cu.Bluetooth-Incoming-Port 波特率=9600 校验=None 数据位=8 停止位=One 分帧=ModbusRtu
+→ 01 06 00 10 00 00 88 0F  （只发）
+结果：成功
+输出：Success=true; SetTemperature=0; SetSwitch=false
+
+## 命令 搅拌控制
+输入：TimeHour=0; TimeMinute=0; TimeSecond=0; TargetSpeed=0; SpeedSwitch=false
+[开通道] 方式=Direct 串口=/dev/cu.Bluetooth-Incoming-Port 波特率=9600 校验=None 数据位=8 停止位=One 分帧=ModbusRtu
+→ 01 10 00 0C 00 04 08 00 00 00 00 00 00 00 00 A6 6A  （只发）
+[开通道] 方式=Direct 串口=/dev/cu.Bluetooth-Incoming-Port 波特率=9600 校验=None 数据位=8 停止位=One 分帧=ModbusRtu
+→ 01 06 00 11 00 00 D9 CF  （只发）
+结果：成功
+输出：Success=true; SetTimeHour=0; SetTimeMinute=0; SetTimeSecond=0; SetSpeed=0; SetSwitch=false
+
+## 命令 获取所有数据
+输入：（无）
+[开通道] 方式=Direct 串口=/dev/cu.Bluetooth-Incoming-Port 波特率=9600 校验=None 数据位=8 停止位=One 分帧=ModbusRtu
+→ 01 03 00 02 00 10 E5 C6  ← 01 03 20 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 92 7A
+结果：成功
+输出：ExternalTemperature=0; InternalTemperature=0; SpeedMeasured=0; TemperatureSV=0; SpeedSV=0; TimeHourSV=0; TimeMinuteSV=0; TimeSecondSV=0; TimerHour=0; TimerMinute=0; TimerSecond=0; TempMaxSetting=0; TempMinSetting=0; TemperatureSwitch=false; SpeedSwitch=false; ExtTempAlarm=false; IntTempAlarm=false; UpperDeviationAlarm=false; SensorFallOffAlarm=false; IntTempProtect=false; MotorHallFault=false; HeatingOutput=false; TimerFinished=false
+

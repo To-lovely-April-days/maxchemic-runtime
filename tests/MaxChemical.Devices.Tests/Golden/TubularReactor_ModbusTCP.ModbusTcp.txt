@@ -1,0 +1,24 @@
+# TubularReactor_ModbusTCP.TubularReactor_ModbusTCP（TubularReactor_ModbusTCP） 通信方式 ModbusTcp
+
+## 设备
+名称：管式反应器
+分类：Reactors
+设备参数：DeviceId="R0102"
+命令：获取出口压力、获取出口温度
+
+## 连接
+[管理器] 连接 R0102
+结果：True，驱动状态 Connected
+
+## 命令 获取出口压力
+输入：（无）
+[管理器] 读 R0102.PT0113_Mpa <Double> → 0
+结果：成功
+输出：DeviceId="R0102"; PT0113_Pressure=0; Success=true
+
+## 命令 获取出口温度
+输入：（无）
+[管理器] 读 R0102.TT0113_℃ <Double> → 0
+结果：成功
+输出：DeviceId="R0102"; TT0113_Temperature=0; Success=true
+

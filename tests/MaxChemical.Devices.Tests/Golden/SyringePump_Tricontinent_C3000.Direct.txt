@@ -1,0 +1,87 @@
+# SyringePump_Tricontinent_C3000.SyringePump_Tricontinent_C3000（SyringePump_Tricontinent_C3000） 通信方式 Direct
+
+## 设备
+名称：注射泵(Tricontinent C3000)
+分类：Pumps
+设备参数：DeviceId="C3000-01"; 拨码地址="0"; 注射器规格="5"; 分辨率模式="N0"; 串口号="/dev/cu.Bluetooth-Incoming-Port"; 波特率="9600"; 校验位="None"; 数据位="8"; 停止位="One"; 通信方式="Direct"
+命令：初始化、阀门控制、吸液、排液、移动到绝对位置、设置速度、设置分辨率、停止、获取所有数据
+
+## 连接
+[开通道] 方式=Direct 串口=/dev/cu.Bluetooth-Incoming-Port 波特率=9600 校验=None 数据位=8 停止位=One 分帧=AsciiLine
+→ "/1?23\r\n"  ← "0\x03\r\n"
+结果：False，驱动状态 Error
+
+## 命令 初始化
+输入：Clockwise=true; InputPort=0; OutputPort=0
+[开通道] 方式=Direct 串口=/dev/cu.Bluetooth-Incoming-Port 波特率=9600 校验=None 数据位=8 停止位=One 分帧=AsciiLine
+→ "/1Z,0,0R\r\n"  ← "0\x03\r\n"
+结果：成功
+输出：Success=false; Error="应答格式非法 <0>"
+
+## 命令 阀门控制
+输入：ValvePosition="I"
+[开通道] 方式=Direct 串口=/dev/cu.Bluetooth-Incoming-Port 波特率=9600 校验=None 数据位=8 停止位=One 分帧=AsciiLine
+→ "/1?Q\r\n"  ← "0\x03\r\n"
+[开通道] 方式=Direct 串口=/dev/cu.Bluetooth-Incoming-Port 波特率=9600 校验=None 数据位=8 停止位=One 分帧=AsciiLine
+→ "/1?Q\r\n"  ← "0\x03\r\n"
+…（之后开始重复，不再记录）
+（等待上限内没结束，不再等）
+
+## 命令 吸液
+输入：Volume=1; WaitForCompletion=true
+[开通道] 方式=Direct 串口=/dev/cu.Bluetooth-Incoming-Port 波特率=9600 校验=None 数据位=8 停止位=One 分帧=AsciiLine
+→ "/1?Q\r\n"  ← "0\x03\r\n"
+[开通道] 方式=Direct 串口=/dev/cu.Bluetooth-Incoming-Port 波特率=9600 校验=None 数据位=8 停止位=One 分帧=AsciiLine
+→ "/1?Q\r\n"  ← "0\x03\r\n"
+…（之后开始重复，不再记录）
+（等待上限内没结束，不再等）
+
+## 命令 排液
+输入：Volume=1; WaitForCompletion=true
+[开通道] 方式=Direct 串口=/dev/cu.Bluetooth-Incoming-Port 波特率=9600 校验=None 数据位=8 停止位=One 分帧=AsciiLine
+→ "/1?Q\r\n"  ← "0\x03\r\n"
+[开通道] 方式=Direct 串口=/dev/cu.Bluetooth-Incoming-Port 波特率=9600 校验=None 数据位=8 停止位=One 分帧=AsciiLine
+→ "/1?Q\r\n"  ← "0\x03\r\n"
+…（之后开始重复，不再记录）
+（等待上限内没结束，不再等）
+
+## 命令 移动到绝对位置
+输入：Volume=0; WaitForCompletion=true
+[开通道] 方式=Direct 串口=/dev/cu.Bluetooth-Incoming-Port 波特率=9600 校验=None 数据位=8 停止位=One 分帧=AsciiLine
+→ "/1?Q\r\n"  ← "0\x03\r\n"
+[开通道] 方式=Direct 串口=/dev/cu.Bluetooth-Incoming-Port 波特率=9600 校验=None 数据位=8 停止位=One 分帧=AsciiLine
+→ "/1?Q\r\n"  ← "0\x03\r\n"
+…（之后开始重复，不再记录）
+（等待上限内没结束，不再等）
+
+## 命令 设置速度
+输入：SpeedCode=11
+[开通道] 方式=Direct 串口=/dev/cu.Bluetooth-Incoming-Port 波特率=9600 校验=None 数据位=8 停止位=One 分帧=AsciiLine
+→ "/1S11R\r\n"  ← "0\x03\r\n"
+结果：成功
+输出：Success=false; Error="应答格式非法 <0>"
+
+## 命令 设置分辨率
+输入：ResolutionMode="N0"
+[开通道] 方式=Direct 串口=/dev/cu.Bluetooth-Incoming-Port 波特率=9600 校验=None 数据位=8 停止位=One 分帧=AsciiLine
+→ "/1N0R\r\n"  ← "0\x03\r\n"
+结果：成功
+输出：Success=false; Error="应答格式非法 <0>"
+
+## 命令 停止
+输入：（无）
+[开通道] 方式=Direct 串口=/dev/cu.Bluetooth-Incoming-Port 波特率=9600 校验=None 数据位=8 停止位=One 分帧=AsciiLine
+→ "/1TR\r\n"  ← "0\x03\r\n"
+结果：成功
+输出：Success=false; Error="应答格式非法 <0>"
+
+## 命令 获取所有数据
+输入：（无）
+[开通道] 方式=Direct 串口=/dev/cu.Bluetooth-Incoming-Port 波特率=9600 校验=None 数据位=8 停止位=One 分帧=AsciiLine
+→ "/1?\r\n"  ← "0\x03\r\n"
+[开通道] 方式=Direct 串口=/dev/cu.Bluetooth-Incoming-Port 波特率=9600 校验=None 数据位=8 停止位=One 分帧=AsciiLine
+→ "/1?6\r\n"  ← "0\x03\r\n"
+…（之后开始重复，不再记录）
+结果：成功
+输出：CurrentVolume=0; PlungerSteps=0; ValvePosition=""; IsIdle=false; IsInitialized=false; ErrorText="应答格式非法 <0>"; HasError=true
+

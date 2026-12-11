@@ -1,0 +1,12 @@
+# ConicalFlask_ModbusTCP.ConicalFlask_ModbusTCP（ConicalFlask_ModbusTCP） 通信方式 ModbusTcp
+
+## 设备
+名称：锥形瓶
+分类：LiquidAccumulator
+设备参数：DeviceId="CF0101"; Volume=60; Material="玻璃"; LiquidName="HNO₃"; LiquidColor="黄色"
+命令：
+
+## 连接
+[管理器] 连接 CF0101
+结果：True，驱动状态 Connected
+

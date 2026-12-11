@@ -1,0 +1,54 @@
+# Scales_ModbusTCP.Scales_ModbusTCP（Scales_ModbusTCP） 通信方式 ModbusTcp
+
+## 设备
+名称：天平
+分类：Sensors
+设备参数：DeviceId="S0101"; PumpDeviceId="P0101"
+命令：获取天平称重、获取天平累计、天平全部数据、设置目标流量、停止流量控制、获取流量控制状态
+
+## 连接
+[管理器] 连接 S0101
+结果：True，驱动状态 Connected
+
+## 命令 获取天平称重
+输入：（无）
+[管理器] 读 S0101._S0101_g <Double> → 0
+结果：成功
+输出：ScaleId="S0101"; Weight=0; Success=true
+
+## 命令 获取天平累计
+输入：（无）
+[管理器] 读 S0101._S0101_Add_g <Double> → 0
+结果：成功
+输出：ScaleId="S0101"; CumulativeWeight=0; Success=true
+
+## 命令 天平全部数据
+输入：（无）
+[管理器] 读 S0101._S0101_g <Double> → 0
+[管理器] 读 S0101._S0101_Add_g <Double> → 0
+结果：成功
+输出：ScaleId="S0101"; Weight=0; CumulativeWeight=0; Success=true
+
+## 命令 设置目标流量
+输入：TargetFlowRate=10; Density=1; EnableAutoControl=true
+[管理器] 读 P0101.P0101启动 <Boolean> → false
+[管理器] 写 P0101.P0101启动 <Boolean> = true
+[管理器] 写 P0101.P0101泵基准模式 <Boolean> = true
+[管理器] 写 P0101.P0101泵基准泵速 <Single> = 9.8
+结果：成功
+输出：Success=true; SetFlowRate=10; SetDensity=1; RequiredVolumeFlow=10; InitialPumpSpeed=9.8; AutoControlStarted=true
+
+## 命令 停止流量控制
+输入：（无）
+[管理器] 写 P0101.P0101泵基准模式 <Boolean> = true
+[管理器] 写 P0101.P0101泵基准泵速 <Single> = 0
+结果：成功
+输出：Success=true
+
+## 命令 获取流量控制状态
+输入：（无）
+[管理器] 读 S0101._S0101_g <Double> → 0
+[管理器] 读 P0101.P0101泵速 <Double> → 0
+结果：成功
+输出：AutoControlEnabled=false; TargetFlowRate=0; CalculatedFlowRate=0; FlowDeviation=0; DeviationPercent=0; CurrentDensity=1; CurrentWeight=0; CurrentPumpSpeed=0; OvershootMode=false; ControlStatus="手动/停止"
+

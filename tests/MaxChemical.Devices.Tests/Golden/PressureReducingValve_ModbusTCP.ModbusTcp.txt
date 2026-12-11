@@ -1,0 +1,12 @@
+# PressureReducingValve_ModbusTCP.PressureReducingValve_ModbusTCP（PressureReducingValve_ModbusTCP） 通信方式 ModbusTcp
+
+## 设备
+名称：减压阀
+分类：Valves
+设备参数：DeviceId="PRV0101"; InletPressure=20; OutletPressure=5; FlowRate=50; ValveType="弹簧式"
+命令：
+
+## 连接
+[管理器] 连接 PRV0101
+结果：True，驱动状态 Connected
+

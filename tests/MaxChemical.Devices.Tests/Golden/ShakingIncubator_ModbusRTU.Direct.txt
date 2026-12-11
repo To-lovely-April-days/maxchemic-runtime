@@ -1,0 +1,102 @@
+# ShakingIncubator_ModbusRTU.ShakingIncubator_ModbusRTU（ShakingIncubator_ModbusRTU） 通信方式 Direct
+
+## 设备
+名称：组合式培养箱
+分类：Reactors
+设备参数：DeviceId="SKI0001"; 串口号="/dev/cu.Bluetooth-Incoming-Port"; 波特率="9600"; 校验位="None"; 数据位="8"; 停止位="One"; 通信方式="Direct"; DTU序列号="HTVA8YXK7XKN"; Modbus站号=1; 编辑等待毫秒=300
+命令：获取所有数据、获取报警明细、启动、停止、照明开关、灭菌开关、设置当前模式、设置定值参数、设置程式段、读取程式段、设置预约、同步系统时间
+
+## 连接
+[开通道] 方式=Direct 串口=/dev/cu.Bluetooth-Incoming-Port 波特率=9600 校验=None 数据位=8 停止位=One 分帧=ModbusRtu
+→ 01 03 00 00 00 02 C4 0B  ← 01 03 04 00 00 00 00 FA 33
+结果：True，驱动状态 Connected
+
+## 命令 获取所有数据
+输入：（无）
+[开通道] 方式=Direct 串口=/dev/cu.Bluetooth-Incoming-Port 波特率=9600 校验=None 数据位=8 停止位=One 分帧=ModbusRtu
+→ 01 03 00 00 00 20 44 12  ← 01 03 40 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 C9 E8
+[开通道] 方式=Direct 串口=/dev/cu.Bluetooth-Incoming-Port 波特率=9600 校验=None 数据位=8 停止位=One 分帧=ModbusRtu
+→ 01 03 00 20 00 13 05 CD  ← 01 03 26 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 F0 50
+结果：成功
+输出：PRODUCT_TYPE=0; SERIAL_NO=0; TEMP_PV=0; TEMP_SET=0; SPEED_PV=0; SPEED_SET=0; TEMP_LO=0; TEMP_HI=0; SPEED_LO=0; SPEED_HI=0; ELAPSED_H=0; ELAPSED_M=0; SET_H=0; SET_M=0; MODE=0; MODE_TEXT="定值模式"; RUN_SEGMENT=0; RUN_CYCLE=0; SET_SEGMENT=0; SET_CYCLE=0; RUN_STATE=0; RUN_STATE_TEXT="停止"; RUNNING=false; HAS_ALARM=false; ALARM1=0; ALARM2=0; ALARM_TEXT=""; FUNC_LIGHT=false; FUNC_STERILIZE=false; FUNC_BOOK=false; LIGHT_ON=false; STERILIZE_ON=false; BOOK_ON=false; BOOK_TIME="0000/00/00 00:00"; CLOCK="0000/00/00 00:00:00"; Success=true
+
+## 命令 获取报警明细
+输入：（无）
+[开通道] 方式=Direct 串口=/dev/cu.Bluetooth-Incoming-Port 波特率=9600 校验=None 数据位=8 停止位=One 分帧=ModbusRtu
+→ 01 03 00 02 00 02 65 CB  ← 01 03 04 00 00 00 00 FA 33
+结果：成功
+输出：HasAlarm=false; Count=0; Alarms=""; Success=true
+
+## 命令 启动
+输入：（无）
+[开通道] 方式=Direct 串口=/dev/cu.Bluetooth-Incoming-Port 波特率=9600 校验=None 数据位=8 停止位=One 分帧=ModbusRtu
+→ 01 06 00 30 00 01 48 05  ← 01 06 00 30 00 01 48 05
+结果：成功
+输出：Success=true
+
+## 命令 停止
+输入：（无）
+[开通道] 方式=Direct 串口=/dev/cu.Bluetooth-Incoming-Port 波特率=9600 校验=None 数据位=8 停止位=One 分帧=ModbusRtu
+→ 01 06 00 30 00 00 89 C5  ← 01 06 00 30 00 00 89 C5
+结果：成功
+输出：Success=true
+
+## 命令 照明开关
+输入：TargetValue=0
+[开通道] 方式=Direct 串口=/dev/cu.Bluetooth-Incoming-Port 波特率=9600 校验=None 数据位=8 停止位=One 分帧=ModbusRtu
+→ 01 06 00 31 00 00 D8 05  ← 01 06 00 31 00 00 D8 05
+结果：成功
+输出：Success=true
+
+## 命令 灭菌开关
+输入：TargetValue=0
+[开通道] 方式=Direct 串口=/dev/cu.Bluetooth-Incoming-Port 波特率=9600 校验=None 数据位=8 停止位=One 分帧=ModbusRtu
+→ 01 06 00 32 00 00 28 05  ← 01 06 00 32 00 00 28 05
+结果：成功
+输出：Success=true
+
+## 命令 设置当前模式
+输入：TargetValue=0
+[开通道] 方式=Direct 串口=/dev/cu.Bluetooth-Incoming-Port 波特率=9600 校验=None 数据位=8 停止位=One 分帧=ModbusRtu
+→ 01 06 00 2F 00 00 B8 03  ← 01 06 00 2F 00 00 B8 03
+结果：成功
+输出：Success=true
+
+## 命令 设置定值参数
+输入：Temp=37; Speed=0; Hour=0; Minute=0
+[开通道] 方式=Direct 串口=/dev/cu.Bluetooth-Incoming-Port 波特率=9600 校验=None 数据位=8 停止位=One 分帧=ModbusRtu
+→ 01 03 00 04 00 16 85 C5  ← 01 03 2C 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 78 59
+结果：失败 设备 组合式培养箱 命令 设置定值参数 执行失败: 设备当前允许的 温度(×10) 范围为 0~0 (Parameter '温度(×10)')
+Actual value was 370.
+输出：（无）
+
+## 命令 设置程式段
+输入：Mode=1; Segment=1; TotalCycle=1; TotalSegment=1; Hour=0; Minute=0; Temp=37; Speed=0
+[开通道] 方式=Direct 串口=/dev/cu.Bluetooth-Incoming-Port 波特率=9600 校验=None 数据位=8 停止位=One 分帧=ModbusRtu
+→ 01 03 00 04 00 16 85 C5  ← 01 03 2C 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 78 59
+结果：失败 设备 组合式培养箱 命令 设置程式段 执行失败: 设备当前允许的 温度(×10) 范围为 0~0 (Parameter '温度(×10)')
+Actual value was 370.
+输出：（无）
+
+## 命令 读取程式段
+输入：Mode=0; Segment=1
+[开通道] 方式=Direct 串口=/dev/cu.Bluetooth-Incoming-Port 波特率=9600 校验=None 数据位=8 停止位=One 分帧=ModbusRtu
+→ 01 10 00 21 00 02 04 00 00 00 01 F1 BB  ← 01 10 00 21 00 02 11 C2
+[开通道] 方式=Direct 串口=/dev/cu.Bluetooth-Incoming-Port 波特率=9600 校验=None 数据位=8 停止位=One 分帧=ModbusRtu
+→ 01 06 00 20 00 01 49 C0  ← 01 06 00 20 00 01 49 C0
+…（之后开始重复，不再记录）
+结果：成功
+输出：TotalCycle=0; TotalSegment=0; Hour=0; Minute=0; Temp=0; Speed=0; Success=true
+
+## 命令 设置预约
+输入：Enable=0; Year=2026; Month=1; Day=1; Hour=0; Minute=0
+[开通道] 方式=Direct 串口=/dev/cu.Bluetooth-Incoming-Port 波特率=9600 校验=None 数据位=8 停止位=One 分帧=ModbusRtu
+→ 01 10 00 1B 00 05 0A 07 EA 00 01 00 01 00 00 00 00 31 5D  ← 01 10 00 1B 00 05 70 0D
+[开通道] 方式=Direct 串口=/dev/cu.Bluetooth-Incoming-Port 波特率=9600 校验=None 数据位=8 停止位=One 分帧=ModbusRtu
+→ 01 06 00 1A 00 00 A8 0D  ← 01 06 00 1A 00 00 A8 0D
+结果：成功
+输出：Success=true
+
+## 命令 同步系统时间
+（几次运行结果不一样——多半含时间或随机数——这一段不参与比对）
+

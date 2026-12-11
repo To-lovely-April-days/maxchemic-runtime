@@ -1,0 +1,109 @@
+# SiphonInfusionPump_ModbusTcp.SiphonInfusionPump_ModbusRTU（SiphonInfusionPump_ModbusRTU） 通信方式 Direct
+
+## 设备
+名称：平流泵
+分类：Pumps
+设备参数：DeviceId="SIP0001"; 串口号="COM1"; 波特率="9600"; 校验位="None"; 数据位="8"; 停止位="One"; 通信方式="Direct"; Modbus站号=1
+命令：停止泵、启动泵、冲洗、重置压力、设置压力上限、设置压力下限、设置流量、设置流量2、获取实时压力、获取压力上限、获取压力下限、获取流量、获取流量2、获取所有数据
+
+## 连接
+结果：True，驱动状态 Connected
+
+## 命令 停止泵
+输入：（无）
+[开通道] 方式=Direct 串口=COM1 波特率=9600 校验=None 数据位=8 停止位=One 分帧=ModbusRtu
+→ 01 06 00 07 00 01 F9 CB  （只发）
+结果：成功
+输出：Success=true
+
+## 命令 启动泵
+输入：（无）
+[开通道] 方式=Direct 串口=COM1 波特率=9600 校验=None 数据位=8 停止位=One 分帧=ModbusRtu
+→ 01 06 00 05 00 01 58 0B  （只发）
+结果：成功
+输出：Success=true
+
+## 命令 冲洗
+输入：（无）
+[开通道] 方式=Direct 串口=COM1 波特率=9600 校验=None 数据位=8 停止位=One 分帧=ModbusRtu
+→ 01 06 00 06 00 01 A8 0B  （只发）
+结果：成功
+输出：Success=true
+
+## 命令 重置压力
+输入：（无）
+[开通道] 方式=Direct 串口=COM1 波特率=9600 校验=None 数据位=8 停止位=One 分帧=ModbusRtu
+→ 01 06 00 08 00 01 C9 C8  （只发）
+结果：成功
+输出：Success=true
+
+## 命令 设置压力上限
+输入：PressureUpperLimit=20
+[开通道] 方式=Direct 串口=COM1 波特率=9600 校验=None 数据位=8 停止位=One 分帧=ModbusRtu
+→ 01 06 00 02 00 C8 29 9C  （只发）
+结果：成功
+输出：Success=true; SetUpperLimit=20
+
+## 命令 设置压力下限
+输入：PressureLowerLimit=0
+[开通道] 方式=Direct 串口=COM1 波特率=9600 校验=None 数据位=8 停止位=One 分帧=ModbusRtu
+→ 01 06 00 03 00 00 79 CA  （只发）
+结果：成功
+输出：Success=true; SetLowerLimit=0
+
+## 命令 设置流量
+输入：TargetFlow=0
+[开通道] 方式=Direct 串口=COM1 波特率=9600 校验=None 数据位=8 停止位=One 分帧=ModbusRtu
+→ 01 06 00 00 00 00 89 CA  （只发）
+结果：成功
+输出：Success=true; SetFlow=0
+
+## 命令 设置流量2
+输入：TargetFlow2=0
+[开通道] 方式=Direct 串口=COM1 波特率=9600 校验=None 数据位=8 停止位=One 分帧=ModbusRtu
+→ 01 06 00 01 00 00 D8 0A  （只发）
+结果：成功
+输出：Success=true
+
+## 命令 获取实时压力
+输入：（无）
+[开通道] 方式=Direct 串口=COM1 波特率=9600 校验=None 数据位=8 停止位=One 分帧=ModbusRtu
+→ 01 03 00 04 00 01 C5 CB  ← 01 03 02 00 00 B8 44
+结果：成功
+输出：Pressure=0
+
+## 命令 获取压力上限
+输入：（无）
+[开通道] 方式=Direct 串口=COM1 波特率=9600 校验=None 数据位=8 停止位=One 分帧=ModbusRtu
+→ 01 03 00 02 00 01 25 CA  ← 01 03 02 00 00 B8 44
+结果：成功
+输出：UpperLimit=0
+
+## 命令 获取压力下限
+输入：（无）
+[开通道] 方式=Direct 串口=COM1 波特率=9600 校验=None 数据位=8 停止位=One 分帧=ModbusRtu
+→ 01 03 00 03 00 01 74 0A  ← 01 03 02 00 00 B8 44
+结果：成功
+输出：LowerLimit=0
+
+## 命令 获取流量
+输入：（无）
+[开通道] 方式=Direct 串口=COM1 波特率=9600 校验=None 数据位=8 停止位=One 分帧=ModbusRtu
+→ 01 03 00 00 00 01 84 0A  ← 01 03 02 00 00 B8 44
+结果：成功
+输出：Flow=0
+
+## 命令 获取流量2
+输入：（无）
+[开通道] 方式=Direct 串口=COM1 波特率=9600 校验=None 数据位=8 停止位=One 分帧=ModbusRtu
+→ 01 03 00 01 00 01 D5 CA  ← 01 03 02 00 00 B8 44
+结果：成功
+输出：Flow2=0
+
+## 命令 获取所有数据
+输入：（无）
+[开通道] 方式=Direct 串口=COM1 波特率=9600 校验=None 数据位=8 停止位=One 分帧=ModbusRtu
+→ 01 03 00 00 00 08 44 0C  ← 01 03 10 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 E4 59
+结果：成功
+输出：Flow=0; Pressure=0; Run=0; Stop=0
+

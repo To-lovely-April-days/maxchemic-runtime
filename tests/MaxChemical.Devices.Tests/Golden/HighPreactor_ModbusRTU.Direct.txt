@@ -1,0 +1,334 @@
+# HighPreactor_ModbusRTU.HighPreactor_ModbusRTU（HighPreactor_ModbusRTU） 通信方式 Direct
+
+## 设备
+名称：微型反应釜
+分类：Reactors
+设备参数：DeviceId="HP0001"; SlaveId=1; 串口号="COM1"; 波特率="9600"; 校验位="None"; 数据位="8"; 停止位="One"; 通信方式="Direct"; Modbus站号=1; DTU序列号="HTLWVDTTHLJV"
+命令：获取釜温、获取炉温、获取压力、获取搅拌速度、获取设定温度、设置设定温度、获取搅拌速度 SV、设置搅拌速度 SV、获取釜温上限、设置釜温上限、获取炉温上限、设置炉温上限、获取压力上限、设置压力上限、获取转换拟合阈值、设置转换拟合阈值、获取升温斜率、设置升温斜率、获取已运行时间、设定运行时间、设置当前运行段、设置当前段运行时间、获取当前段时间数据、获取实时设定值、获取SP、设置SP1、设置SP2、设置SP3、设置SP4、设置SP5、设置SP6、设置SP7、设置SP8、获取时间设定值、设置ST1、设置ST2、设置ST3、设置ST4、设置ST5、设置ST6、设置ST7、设置ST8、获取可视化界面参数、搅拌启动/停止、获取当前控制模式、加热开/关
+
+## 连接
+结果：True，驱动状态 Connected
+
+## 命令 获取釜温
+输入：（无）
+[开通道] 方式=Direct 串口=COM1 波特率=9600 校验=None 数据位=8 停止位=One 分帧=ModbusRtu
+→ 01 03 00 00 00 02 C4 0B  ← 01 03 04 00 00 00 00 FA 33
+结果：成功
+输出：BathTemperature=0
+
+## 命令 获取炉温
+输入：（无）
+[开通道] 方式=Direct 串口=COM1 波特率=9600 校验=None 数据位=8 停止位=One 分帧=ModbusRtu
+→ 01 03 00 04 00 02 85 CA  ← 01 03 04 00 00 00 00 FA 33
+结果：成功
+输出：FurnaceTemperature=0
+
+## 命令 获取压力
+输入：（无）
+[开通道] 方式=Direct 串口=COM1 波特率=9600 校验=None 数据位=8 停止位=One 分帧=ModbusRtu
+→ 01 03 01 06 00 01 65 F7  ← 01 03 02 00 00 B8 44
+结果：成功
+输出：Pressure=0
+
+## 命令 获取搅拌速度
+输入：（无）
+[开通道] 方式=Direct 串口=COM1 波特率=9600 校验=None 数据位=8 停止位=One 分帧=ModbusRtu
+→ 01 03 00 FB 00 01 F5 FB  ← 01 03 02 00 00 B8 44
+结果：成功
+输出：Speed PV=0
+
+## 命令 获取设定温度
+输入：（无）
+[开通道] 方式=Direct 串口=COM1 波特率=9600 校验=None 数据位=8 停止位=One 分帧=ModbusRtu
+→ 01 03 00 32 00 02 65 C4  ← 01 03 04 00 00 00 00 FA 33
+结果：成功
+输出：SettingTemperature=0
+
+## 命令 设置设定温度
+输入：TargetTemperature=0
+[开通道] 方式=Direct 串口=COM1 波特率=9600 校验=None 数据位=8 停止位=One 分帧=ModbusRtu
+→ 01 10 00 32 00 02 04 00 00 00 00 71 62  （只发）
+结果：成功
+输出：Success=true; SetTargetValue=0
+
+## 命令 获取搅拌速度 SV
+输入：（无）
+[开通道] 方式=Direct 串口=COM1 波特率=9600 校验=None 数据位=8 停止位=One 分帧=ModbusRtu
+→ 01 03 00 FC 00 01 44 3A  ← 01 03 02 00 00 B8 44
+结果：成功
+输出：Speed SV=0
+
+## 命令 设置搅拌速度 SV
+输入：TargetSpeed=0
+[开通道] 方式=Direct 串口=COM1 波特率=9600 校验=None 数据位=8 停止位=One 分帧=ModbusRtu
+→ 01 10 00 FC 00 01 02 00 00 B2 6C  （只发）
+结果：成功
+输出：Success=true; SetTargetSpeed=0
+
+## 命令 获取釜温上限
+输入：（无）
+[开通道] 方式=Direct 串口=COM1 波特率=9600 校验=None 数据位=8 停止位=One 分帧=ModbusRtu
+→ 01 03 01 0E 00 02 A4 34  ← 01 03 04 00 00 00 00 FA 33
+结果：成功
+输出：BathUpperLimit=0
+
+## 命令 设置釜温上限
+输入：TargetTemperature=0
+[开通道] 方式=Direct 串口=COM1 波特率=9600 校验=None 数据位=8 停止位=One 分帧=ModbusRtu
+→ 01 10 01 0E 00 02 04 00 00 00 00 7F B3  （只发）
+结果：成功
+输出：Success=true; SetUpperLimit=0
+
+## 命令 获取炉温上限
+输入：（无）
+[开通道] 方式=Direct 串口=COM1 波特率=9600 校验=None 数据位=8 停止位=One 分帧=ModbusRtu
+→ 01 03 01 10 00 02 C4 32  ← 01 03 04 00 00 00 00 FA 33
+结果：成功
+输出：FuranceUpperLimit=0
+
+## 命令 设置炉温上限
+输入：TargetUpperLimit=0
+[开通道] 方式=Direct 串口=COM1 波特率=9600 校验=None 数据位=8 停止位=One 分帧=ModbusRtu
+→ 01 10 01 10 00 02 04 00 00 00 00 FF 33  （只发）
+结果：成功
+输出：Success=true; SetUpperLimit=0
+
+## 命令 获取压力上限
+输入：（无）
+[开通道] 方式=Direct 串口=COM1 波特率=9600 校验=None 数据位=8 停止位=One 分帧=ModbusRtu
+→ 01 03 01 12 00 01 25 F3  ← 01 03 02 00 00 B8 44
+结果：成功
+输出：PressureUpperLimit=0
+
+## 命令 设置压力上限
+输入：TargetPressure=0
+[开通道] 方式=Direct 串口=COM1 波特率=9600 校验=None 数据位=8 停止位=One 分帧=ModbusRtu
+→ 01 10 01 12 00 01 02 00 00 B5 E2  （只发）
+结果：成功
+输出：Success=true; SetTarget=0
+
+## 命令 获取转换拟合阈值
+输入：（无）
+[开通道] 方式=Direct 串口=COM1 波特率=9600 校验=None 数据位=8 停止位=One 分帧=ModbusRtu
+→ 01 03 00 7F 00 01 B5 D2  ← 01 03 02 00 00 B8 44
+结果：成功
+输出：TranslateFitThreshold=0
+
+## 命令 设置转换拟合阈值
+输入：TargetValue=0
+结果：失败 输入参数验证失败
+校验错误：参数 'TargetValue' 验证失败
+输出：（无）
+
+## 命令 获取升温斜率
+输入：（无）
+[开通道] 方式=Direct 串口=COM1 波特率=9600 校验=None 数据位=8 停止位=One 分帧=ModbusRtu
+→ 01 03 00 81 00 01 D4 22  ← 01 03 02 00 00 B8 44
+结果：成功
+输出：TempSlope=0
+
+## 命令 设置升温斜率
+输入：TargetValue=0
+结果：失败 输入参数验证失败
+校验错误：参数 'TargetValue' 验证失败
+输出：（无）
+
+## 命令 获取已运行时间
+输入：（无）
+[开通道] 方式=Direct 串口=COM1 波特率=9600 校验=None 数据位=8 停止位=One 分帧=ModbusRtu
+→ 01 03 01 04 00 01 C4 37  ← 01 03 02 00 00 B8 44
+结果：成功
+输出：RunTime=0
+
+## 命令 设定运行时间
+输入：TargetTime=0
+[开通道] 方式=Direct 串口=COM1 波特率=9600 校验=None 数据位=8 停止位=One 分帧=ModbusRtu
+→ 01 10 01 04 00 01 02 00 00 B7 14  （只发）
+结果：成功
+输出：Success=true; SetTime=0
+
+## 命令 设置当前运行段
+输入：TargetValue=0
+[开通道] 方式=Direct 串口=COM1 波特率=9600 校验=None 数据位=8 停止位=One 分帧=ModbusRtu
+→ 01 10 01 F5 00 01 02 00 00 A2 35  （只发）
+结果：成功
+输出：SetTargetValue=0; Success=true
+
+## 命令 设置当前段运行时间
+输入：TargetValue=0
+[开通道] 方式=Direct 串口=COM1 波特率=9600 校验=None 数据位=8 停止位=One 分帧=ModbusRtu
+→ 01 10 01 F6 00 01 02 00 00 A2 06  （只发）
+结果：成功
+输出：SetTargetValue=0; Success=true
+
+## 命令 获取当前段时间数据
+输入：（无）
+[开通道] 方式=Direct 串口=COM1 波特率=9600 校验=None 数据位=8 停止位=One 分帧=ModbusRtu
+→ 01 03 01 F5 00 03 14 05  ← 01 03 06 00 00 00 00 00 00 21 75
+结果：成功
+输出：RunningSection=0; SectionRunTime=0; SectionRunTotal=0
+
+## 命令 获取实时设定值
+输入：（无）
+[开通道] 方式=Direct 串口=COM1 波特率=9600 校验=None 数据位=8 停止位=One 分帧=ModbusRtu
+→ 01 03 01 F8 00 02 44 06  ← 01 03 04 00 00 00 00 FA 33
+结果：成功
+输出：RealTimeSetValue=0
+
+## 命令 获取SP
+输入：（无）
+[开通道] 方式=Direct 串口=COM1 波特率=9600 校验=None 数据位=8 停止位=One 分帧=ModbusRtu
+→ 01 03 01 FA 00 10 65 CB  ← 01 03 20 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 92 7A
+结果：成功
+输出：SP1=0; SP2=0; SP3=0; SP4=0; SP5=0; SP6=0; SP7=0; SP8=0
+
+## 命令 设置SP1
+输入：TargetValue=0
+[开通道] 方式=Direct 串口=COM1 波特率=9600 校验=None 数据位=8 停止位=One 分帧=ModbusRtu
+→ 01 10 01 FA 00 02 04 00 00 00 00 71 04  （只发）
+结果：成功
+输出：Success=false; SetValue=0
+
+## 命令 设置SP2
+输入：TargetValue=0
+[开通道] 方式=Direct 串口=COM1 波特率=9600 校验=None 数据位=8 停止位=One 分帧=ModbusRtu
+→ 01 10 01 FC 00 02 04 00 00 00 00 F1 2E  （只发）
+结果：成功
+输出：Success=false; SetValue=0
+
+## 命令 设置SP3
+输入：TargetValue=0
+[开通道] 方式=Direct 串口=COM1 波特率=9600 校验=None 数据位=8 停止位=One 分帧=ModbusRtu
+→ 01 10 01 FE 00 02 04 00 00 00 00 70 F7  （只发）
+结果：成功
+输出：Success=false; SetValue=0
+
+## 命令 设置SP4
+输入：TargetValue=0
+[开通道] 方式=Direct 串口=COM1 波特率=9600 校验=None 数据位=8 停止位=One 分帧=ModbusRtu
+→ 01 10 02 00 00 02 04 00 00 00 00 EA CF  （只发）
+结果：成功
+输出：Success=false; SetValue=0
+
+## 命令 设置SP5
+输入：TargetValue=0
+[开通道] 方式=Direct 串口=COM1 波特率=9600 校验=None 数据位=8 停止位=One 分帧=ModbusRtu
+→ 01 10 02 02 00 02 04 00 00 00 00 6B 16  （只发）
+结果：成功
+输出：Success=false; SetValue=0
+
+## 命令 设置SP6
+输入：TargetValue=0
+[开通道] 方式=Direct 串口=COM1 波特率=9600 校验=None 数据位=8 停止位=One 分帧=ModbusRtu
+→ 01 10 02 04 00 02 04 00 00 00 00 EB 3C  （只发）
+结果：成功
+输出：Success=false; SetValue=0
+
+## 命令 设置SP7
+输入：TargetValue=0
+[开通道] 方式=Direct 串口=COM1 波特率=9600 校验=None 数据位=8 停止位=One 分帧=ModbusRtu
+→ 01 10 02 06 00 02 04 00 00 00 00 6A E5  （只发）
+结果：成功
+输出：Success=false; SetValue=0
+
+## 命令 设置SP8
+输入：TargetValue=0
+[开通道] 方式=Direct 串口=COM1 波特率=9600 校验=None 数据位=8 停止位=One 分帧=ModbusRtu
+→ 01 10 02 08 00 02 04 00 00 00 00 EB 69  （只发）
+结果：成功
+输出：Success=false; SetValue=0
+
+## 命令 获取时间设定值
+输入：（无）
+[开通道] 方式=Direct 串口=COM1 波特率=9600 校验=None 数据位=8 停止位=One 分帧=ModbusRtu
+→ 01 03 02 4A 00 08 64 62  ← 01 03 10 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 E4 59
+结果：成功
+输出：ST1=0; ST2=0; ST3=0; ST4=0; ST5=0; ST6=0; ST7=0; ST8=0
+
+## 命令 设置ST1
+输入：TargetValue=0
+[开通道] 方式=Direct 串口=COM1 波特率=9600 校验=None 数据位=8 停止位=One 分帧=ModbusRtu
+→ 01 10 02 4A 00 01 02 00 00 8B FA  （只发）
+结果：成功
+输出：Success=true; SetValue=0
+
+## 命令 设置ST2
+输入：TargetValue=0
+[开通道] 方式=Direct 串口=COM1 波特率=9600 校验=None 数据位=8 停止位=One 分帧=ModbusRtu
+→ 01 10 02 4B 00 01 02 00 00 8A 2B  （只发）
+结果：成功
+输出：Success=true; SetValue=0
+
+## 命令 设置ST3
+输入：TargetValue=0
+[开通道] 方式=Direct 串口=COM1 波特率=9600 校验=None 数据位=8 停止位=One 分帧=ModbusRtu
+→ 01 10 02 4C 00 01 02 00 00 8B 9C  （只发）
+结果：成功
+输出：Success=true; SetValue=0
+
+## 命令 设置ST4
+输入：TargetValue=0
+[开通道] 方式=Direct 串口=COM1 波特率=9600 校验=None 数据位=8 停止位=One 分帧=ModbusRtu
+→ 01 10 02 4D 00 01 02 00 00 8A 4D  （只发）
+结果：成功
+输出：Success=true; SetValue=0
+
+## 命令 设置ST5
+输入：TargetValue=0
+[开通道] 方式=Direct 串口=COM1 波特率=9600 校验=None 数据位=8 停止位=One 分帧=ModbusRtu
+→ 01 10 02 4E 00 01 02 00 00 8A 7E  （只发）
+结果：成功
+输出：Success=true; SetValue=0
+
+## 命令 设置ST6
+输入：TargetValue=0
+[开通道] 方式=Direct 串口=COM1 波特率=9600 校验=None 数据位=8 停止位=One 分帧=ModbusRtu
+→ 01 10 02 4F 00 01 02 00 00 8B AF  （只发）
+结果：成功
+输出：Success=true; SetValue=0
+
+## 命令 设置ST7
+输入：TargetValue=0
+[开通道] 方式=Direct 串口=COM1 波特率=9600 校验=None 数据位=8 停止位=One 分帧=ModbusRtu
+→ 01 10 02 50 00 01 02 00 00 89 C0  （只发）
+结果：成功
+输出：Success=true; SetValue=0
+
+## 命令 设置ST8
+输入：TargetValue=0
+[开通道] 方式=Direct 串口=COM1 波特率=9600 校验=None 数据位=8 停止位=One 分帧=ModbusRtu
+→ 01 10 02 51 00 01 02 00 00 88 11  （只发）
+结果：成功
+输出：Success=true; SetValue=0
+
+## 命令 获取可视化界面参数
+输入：（无）
+[开通道] 方式=Direct 串口=COM1 波特率=9600 校验=None 数据位=8 停止位=One 分帧=ModbusRtu
+→ 01 03 00 00 00 02 C4 0B  ← 01 03 04 00 00 00 00 FA 33
+[开通道] 方式=Direct 串口=COM1 波特率=9600 校验=None 数据位=8 停止位=One 分帧=ModbusRtu
+→ 01 03 00 32 00 02 65 C4  ← 01 03 04 00 00 00 00 FA 33
+…（之后开始重复，不再记录）
+结果：成功
+输出：BathTemperatureSv=0; BathTemperaturePv=0; FurnacePv=0; SpeedSv=0; SpeedPv=0; Pressure=0; CtrlMode=0; Start/Stop=false; Slope=0; Threshold=0; RunTime=0; RunningSection=0; SectionRunTime=0; SectionRunTotal=0; Open/Close=false; StatusCode=0
+
+## 命令 搅拌启动/停止
+输入：Start/Stop=0
+[开通道] 方式=Direct 串口=COM1 波特率=9600 校验=None 数据位=8 停止位=One 分帧=ModbusRtu
+→ 01 10 00 FD 00 01 02 00 00 B3 BD  （只发）
+结果：成功
+输出：Success=true; SetValue=0
+
+## 命令 获取当前控制模式
+输入：（无）
+[开通道] 方式=Direct 串口=COM1 波特率=9600 校验=None 数据位=8 停止位=One 分帧=ModbusRtu
+→ 01 03 00 38 00 01 05 C7  ← 01 03 02 00 00 B8 44
+结果：成功
+输出：CtrlMode=0
+
+## 命令 加热开/关
+输入：Heat=0
+[开通道] 方式=Direct 串口=COM1 波特率=9600 校验=None 数据位=8 停止位=One 分帧=ModbusRtu
+→ 01 10 00 36 00 01 02 00 00 A3 C6  （只发）
+结果：成功
+输出：Success=true; SetValue=0
+

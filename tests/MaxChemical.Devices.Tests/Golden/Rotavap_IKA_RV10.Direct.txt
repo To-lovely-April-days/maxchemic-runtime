@@ -1,0 +1,55 @@
+# Rotavap_IKA_RV10.Rotavap_IKA_RV10（Rotavap_IKA_RV10） 通信方式 Direct
+
+## 设备
+名称：旋转蒸发仪(IKA RV10)
+分类：PublicWorks
+设备参数：DeviceId="RV10001"; 串口号="/dev/cu.Bluetooth-Incoming-Port"; 波特率="9600"; 校验位="Even"; 数据位="7"; 停止位="One"; 通信方式="Direct"
+命令：旋转控制、水浴控制、升降、获取所有数据、复位
+
+## 连接
+[开通道] 方式=Direct 串口=/dev/cu.Bluetooth-Incoming-Port 波特率=9600 校验=Even 数据位=7 停止位=One 分帧=AsciiLine
+→ "IN_NAME\r\n"  ← "0\r\n"
+结果：True，驱动状态 Connected
+
+## 命令 旋转控制
+输入：TargetSpeed=0; RotationSwitch=false
+[开通道] 方式=Direct 串口=/dev/cu.Bluetooth-Incoming-Port 波特率=9600 校验=Even 数据位=7 停止位=One 分帧=AsciiLine
+→ "OUT_SP_4 0\r\n"  （只发）
+[开通道] 方式=Direct 串口=/dev/cu.Bluetooth-Incoming-Port 波特率=9600 校验=Even 数据位=7 停止位=One 分帧=AsciiLine
+→ "STOP_4\r\n"  （只发）
+结果：成功
+输出：Success=true; SetSpeed=0; SetSwitch=false
+
+## 命令 水浴控制
+输入：TargetTemperature=0; HeatingSwitch=false
+[开通道] 方式=Direct 串口=/dev/cu.Bluetooth-Incoming-Port 波特率=9600 校验=Even 数据位=7 停止位=One 分帧=AsciiLine
+→ "OUT_SP_2 0\r\n"  （只发）
+[开通道] 方式=Direct 串口=/dev/cu.Bluetooth-Incoming-Port 波特率=9600 校验=Even 数据位=7 停止位=One 分帧=AsciiLine
+→ "STOP_2\r\n"  （只发）
+结果：成功
+输出：Success=true; SetTemperature=0; SetSwitch=false
+
+## 命令 升降
+输入：LiftUp=true
+[开通道] 方式=Direct 串口=/dev/cu.Bluetooth-Incoming-Port 波特率=9600 校验=Even 数据位=7 停止位=One 分帧=AsciiLine
+→ "OUT_SP_62 1\r\n"  （只发）
+结果：成功
+输出：Success=true
+
+## 命令 获取所有数据
+输入：（无）
+[开通道] 方式=Direct 串口=/dev/cu.Bluetooth-Incoming-Port 波特率=9600 校验=Even 数据位=7 停止位=One 分帧=AsciiLine
+→ "IN_PV_4\r\n"  ← "0\r\n"
+[开通道] 方式=Direct 串口=/dev/cu.Bluetooth-Incoming-Port 波特率=9600 校验=Even 数据位=7 停止位=One 分帧=AsciiLine
+→ "IN_PV_2\r\n"  ← "0\r\n"
+…（之后开始重复，不再记录）
+结果：成功
+输出：RotationSpeed=0; BathTemperature=0; RotationSpeedSV=0; BathTemperatureSV=0; SafeTemperature=0; StatusText="本地操作"; RotationSwitch=false; HeatingSwitch=false; FaultNoRotation=false; FaultBathComm=false
+
+## 命令 复位
+输入：（无）
+[开通道] 方式=Direct 串口=/dev/cu.Bluetooth-Incoming-Port 波特率=9600 校验=Even 数据位=7 停止位=One 分帧=AsciiLine
+→ "RESET\r\n"  （只发）
+结果：成功
+输出：Success=true
+

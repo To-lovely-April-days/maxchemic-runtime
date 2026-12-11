@@ -1,0 +1,48 @@
+# MagneticStirrer_IKA_RCT.MagneticStirrer_IKA_RCT（MagneticStirrer_IKA_RCT） 通信方式 Direct
+
+## 设备
+名称：磁力搅拌(IKA RCT)
+分类：PublicWorks
+设备参数：DeviceId="IKA0001"; 串口号="/dev/cu.Bluetooth-Incoming-Port"; 波特率="9600"; 校验位="Even"; 数据位="7"; 停止位="One"; 通信方式="Direct"
+命令：温度控制、搅拌控制、获取所有数据、复位
+
+## 连接
+[开通道] 方式=Direct 串口=/dev/cu.Bluetooth-Incoming-Port 波特率=9600 校验=Even 数据位=7 停止位=One 分帧=AsciiLine
+→ "IN_NAME \r \n"  ← "0\r\n"
+结果：True，驱动状态 Connected
+
+## 命令 温度控制
+输入：TargetTemperature=0; TemperatureSwitch=false
+[开通道] 方式=Direct 串口=/dev/cu.Bluetooth-Incoming-Port 波特率=9600 校验=Even 数据位=7 停止位=One 分帧=AsciiLine
+→ "OUT_SP_1 20 \r \n"  （只发）
+[开通道] 方式=Direct 串口=/dev/cu.Bluetooth-Incoming-Port 波特率=9600 校验=Even 数据位=7 停止位=One 分帧=AsciiLine
+→ "STOP_1 \r \n"  （只发）
+结果：成功
+输出：Success=true; SetTemperature=20; SetSwitch=false
+
+## 命令 搅拌控制
+输入：TargetSpeed=0; SpeedSwitch=false; TimeHour=0; TimeMinute=0; TimeSecond=0
+[开通道] 方式=Direct 串口=/dev/cu.Bluetooth-Incoming-Port 波特率=9600 校验=Even 数据位=7 停止位=One 分帧=AsciiLine
+→ "OUT_SP_4 0 \r \n"  （只发）
+[开通道] 方式=Direct 串口=/dev/cu.Bluetooth-Incoming-Port 波特率=9600 校验=Even 数据位=7 停止位=One 分帧=AsciiLine
+→ "STOP_4 \r \n"  （只发）
+结果：成功
+输出：Success=true; SetSpeed=0; SetSwitch=false
+
+## 命令 获取所有数据
+输入：（无）
+[开通道] 方式=Direct 串口=/dev/cu.Bluetooth-Incoming-Port 波特率=9600 校验=Even 数据位=7 停止位=One 分帧=AsciiLine
+→ "IN_PV_1 \r \n"  ← "0\r\n"
+[开通道] 方式=Direct 串口=/dev/cu.Bluetooth-Incoming-Port 波特率=9600 校验=Even 数据位=7 停止位=One 分帧=AsciiLine
+→ "IN_PV_2 \r \n"  ← "0\r\n"
+…（之后开始重复，不再记录）
+结果：成功
+输出：ExternalTemperature=0; InternalTemperature=0; SpeedMeasured=0; TemperatureSV=0; SpeedSV=0; SafeTemperature=0; Viscosity=0; TemperatureSwitch=false; SpeedSwitch=false
+
+## 命令 复位
+输入：（无）
+[开通道] 方式=Direct 串口=/dev/cu.Bluetooth-Incoming-Port 波特率=9600 校验=Even 数据位=7 停止位=One 分帧=AsciiLine
+→ "RESET \r \n"  （只发）
+结果：成功
+输出：Success=true
+
