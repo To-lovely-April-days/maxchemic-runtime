@@ -5,7 +5,7 @@ import { api } from "../api/rest";
 import { setRun, useLive, useTagSubscription } from "../api/live";
 import { RunsStrip } from "./run/RunsStrip";
 import { clock, duration, NONE } from "../app/format";
-import { currentUser, go } from "../app/router";
+import { currentUser, go, goCanvas } from "../app/router";
 import { Lock, leftText, remoteName, scopesText, useControl } from "../app/control";
 import { openAskControl, secsLeft, useAskOpen } from "../app/ControlCard";
 import { css } from "../design/css";
@@ -223,7 +223,7 @@ export function FlowRun() {
   return (
     <main className="page" style={css("flex: 1 1 auto; min-height: 0")}>
       <section className="card" style={css("display: flex; align-items: center; gap: 16px; flex: none")}>
-        <button type="button" className="round line" title={tt("返回")} aria-label={tt("返回")} onClick={() => go("canvas")}>
+        <button type="button" className="round line" title={tt("返回")} aria-label={tt("返回")} onClick={() => goCanvas()}>
           <span className="ms" aria-hidden="true" style={css("font-size: 20px;")}>{"arrow_back"}</span>
         </button>
         <div style={css("min-width: 0")}>

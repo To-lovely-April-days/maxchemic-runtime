@@ -46,8 +46,31 @@ export function useRoute(): Route {
   );
 }
 
+// ---- 正在看的项目 ----
+// 在工艺画布、流程设计里打开过哪个项目就记着（这个窗口里）。点顶栏的「流程设计」不带项目时去它的流程，
+// 不是只认「部署着的那个」——没部署的项目从画布点过去，原来会说「还没有部署项目」。
+const OPEN_KEY = "mc.openProject";
+function noteOpenProject() {
+  const r = read(), p = routeParam();
+  if ((r === "canvas" || r === "flow") && p) { try { sessionStorage.setItem(OPEN_KEY, p); } catch { /* 存不了就算了 */ } }
+}
+window.addEventListener("hashchange", noteOpenProject);
+noteOpenProject();
+
+/** 这个窗口里正在看的项目（没打开过是 null）。 */
+export function openProject(): string | null {
+  try { return sessionStorage.getItem(OPEN_KEY); } catch { return null; }
+}
+
+/** 项目删了、改名了：别再记着它。 */
+export function forgetOpenProject(id: string) {
+  try { if (sessionStorage.getItem(OPEN_KEY) === id) sessionStorage.removeItem(OPEN_KEY); } catch { /* 同上 */ }
+}
+
 export function go(route: Route) {
-  location.hash = "#/" + route;
+  // 「流程设计」「工艺画布」：有正在看的项目就去它的
+  const open = route === "flow" || route === "canvas" ? openProject() : null;
+  location.hash = "#/" + route + (open ? "/" + encodeURIComponent(open) : "");
 }
 
 // ---- 登录（凭证在 api/rest.ts 的 session() 里，sessionStorage "mc.session"） ----

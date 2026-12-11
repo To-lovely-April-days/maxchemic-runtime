@@ -5,7 +5,7 @@ import { t as tt } from "../i18n";
 import { api, ApiError } from "../api/rest";
 import { setRun, useActiveRuns, useLive } from "../api/live";
 import { TERMINAL, type DeploymentDto, type FlowDiagnosticDto, type FlowValidationDto, type ProjectReviewDto } from "../api/types";
-import { go, goFlowDiff, useRouteParam } from "../app/router";
+import { go, goFlowDiff, useRouteParam, forgetOpenProject } from "../app/router";
 import { clock } from "../app/format";
 import {
   cloneNode, countNodes, find, insertAfter, insertAt, move, newDeviceCommand, newLogic, parseProject, remove, serializeProject, str, update, walk,
@@ -146,6 +146,7 @@ function Designer({ id }: { id: string }) {
       setEd({ doc: p.doc, nodes: p.nodes, past: [], future: [], lastKey: null, lastAt: 0 });
       setSaved(p.nodes);
     } catch (e) {
+      if (e instanceof ApiError && e.status === 404) forgetOpenProject(id);
       setLoadError({ text: message(e), missing: e instanceof ApiError && e.status === 404 });
     }
   }, [id]);
