@@ -75,6 +75,7 @@ public sealed class InterlockService : BackgroundService
         public string? UpdatedBy { get; set; }
         public DateTimeOffset? UpdatedAt { get; set; }
         public List<InterlockRuleDto> Rules { get; set; } = new();
+        public InterlockTestRunDto? LastTest { get; set; }
     }
 
     private sealed class State
@@ -102,7 +103,7 @@ public sealed class InterlockService : BackgroundService
             var now = _time.GetLocalNow();
             return new InterlocksDto(_table.Rules.OrderBy(r => r.Number).ToList(),
                 _table.Rules.OrderBy(r => r.Number).Select(r => ToDto(r, StateOf(r.Number), now)).ToList(),
-                _table.Version, _table.UpdatedBy, _table.UpdatedAt);
+                _table.Version, _table.UpdatedBy, _table.UpdatedAt, _table.LastTest);
         }
     }
 
@@ -327,6 +328,58 @@ public sealed class InterlockService : BackgroundService
         var after = r.DelaySeconds > 0 ? $"{r.DelaySeconds:0.#} s 后" : "马上";
         var acts = ActionsText(r);
         return new TestInterlockResultDto(true, $"{assume}：{after}触发" + (acts.Length > 0 ? $"，{acts}。" : "（还没选触发后做什么）。"));
+    }
+
+    /// <summary>
+    /// 全部测试：每一条启用的联锁，假设条件成立、不成立各算一遍（成立要触发、不成立不能触发），
+    /// 再查原因的设备和读数、触发时要进安全状态的设备还在不在，有没有选触发后做什么。不会真的发给设备。结果记在联锁表文件里。
+    /// </summary>
+    public InterlockTestRunDto TestAll(string by)
+    {
+        lock (_gate)
+        {
+            EnsureLoaded();
+            if (_table.Rules.Count == 0) throw FlowRuntimeException.Conflict("还没有联锁，没什么可测的");
+            var items = new List<InterlockTestItemDto>();
+            foreach (var r in _table.Rules.OrderBy(x => x.Number))
+            {
+                if (!r.Enabled) { items.Add(new InterlockTestItemDto(r.Number, r.Name, "skip", "停用着，没测")); continue; }
+                var bad = new List<string>();
+                var c = r.Cause;
+                if (_devices.Get(c.DeviceId) == null) bad.Add($"原因的设备「{c.DeviceId}」不在了");
+                try
+                {
+                    if (c.Kind == "disconnected")
+                    {
+                        if (!Test(r, null, true).WouldTrip) bad.Add("假设断线，却不触发");
+                        if (Test(r, null, false).WouldTrip) bad.Add("假设连着，却触发了");
+                    }
+                    else
+                    {
+                        if (c.Tag == null || _tags.Get(c.Tag) == null) bad.Add($"读数「{c.Tag}」现在没有（设备没连上，或者驱动里没有这个读数了）");
+                        var lim = c.Limit ?? 0;
+                        var step = Math.Max(Math.Abs(lim) * 0.01, 0.001);
+                        var over = c.Kind == "above" ? lim + step : lim - step;
+                        var inside = c.Kind == "above" ? lim - step : lim + step;
+                        if (!Test(r, over, false).WouldTrip) bad.Add($"假设读数 {Num(over)}（过了限值 {Num(lim)}），却不触发");
+                        if (Test(r, inside, false).WouldTrip) bad.Add($"假设读数 {Num(inside)}（没过限值 {Num(lim)}），却触发了");
+                    }
+                }
+                catch (FlowRuntimeException ex) { bad.Add(ex.Message); }
+                foreach (var d in r.SafeDevices.Where(d => _devices.Get(d) == null)) bad.Add($"要进安全状态的设备「{d}」不在了");
+                if (r.SafeDevices.Count == 0 && !r.Alarm && !r.PauseFlow) bad.Add("没选触发后做什么");
+                var acts = ActionsText(r);
+                items.Add(bad.Count > 0
+                    ? new InterlockTestItemDto(r.Number, r.Name, "fail", string.Join("；", bad))
+                    : new InterlockTestItemDto(r.Number, r.Name, "pass", $"{CauseText(r)}：成立会触发、不成立不触发；{(acts.Length > 0 ? acts : "只记录")}；设备和读数都在"));
+            }
+            var run = new InterlockTestRunDto(_time.GetLocalNow(), by, _table.Version, items.Count(i => i.Result == "pass"), items.Count(i => i.Result == "fail"),
+                items.Count(i => i.Result == "skip"), items);
+            _table.LastTest = run;
+            SaveTable();
+            _logger.LogInformation("联锁全部测试：{Passed} 条通过，{Failed} 条没通过，{Skipped} 条没测 by {By}", run.Passed, run.Failed, run.Skipped, by);
+            return run;
+        }
     }
 
     // ================= 每 0.5 s =================

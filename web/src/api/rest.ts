@@ -10,7 +10,7 @@ import type {
   MaterialsDto, MaterialDto, MaterialLogDto, RefillMaterialRequest, RunQueueDto,
   AssistantModelDto, AssistantSettingsDto, AssistantStatusDto, AssistantReplyDto, AssistantTestResultDto,
   DoeDto, DoeEngineStatusDto, DoeSummaryDto, DoeCandidatesDto, DoeSuggestionDto, DoeSurfaceDto, EditDoeRequest, DoePreviewDto, DoeVariableDto, DoeSummaryReportDto, WriteBackPreviewDto, SamplesDto, SampleScanDto, SampleMoveDto, SampleDto, SampleLocationDto, RegisterSampleRequest,
-  KineticsDto, KinSeriesDto, KinPreviewDto, KinImportRequest, KinDatasetDto, KinFitDto, KinModel, KinSafetyInputDto, KinSafetyDto, KinReportDto } from "./types";
+  KineticsDto, KinSeriesDto, KinPreviewDto, KinImportRequest, KinDatasetDto, KinFitDto, KinModel, KinSafetyInputDto, KinSafetyDto, KinReportDto, InterlockTestRunDto } from "./types";
 
 /**
  * Runtime 返回的错误：message 是给人看的一句话（Runtime 里已经写成人话），code 给界面分辨要做什么：
@@ -235,6 +235,7 @@ export const api = {
     call<InterlockBypassDto>("POST", `/interlocks/${n}/bypass`, body),
   unbypassInterlock: (n: number, reason: string, signature: SignatureRequest) => call<InterlocksDto>("POST", `/interlocks/${n}/unbypass`, { reason, signature }),
   resetInterlock: (n: number, checked: string[], note: string | null, signature: SignatureRequest) => call<InterlocksDto>("POST", `/interlocks/${n}/reset`, { checked, note, signature }),
+  testAllInterlocks: () => call<InterlockTestRunDto>("POST", "/interlocks/test-all"),
   testInterlock: (rule: InterlockRuleDto, value: number | null, disconnected: boolean) => call<{ wouldTrip: boolean; text: string }>("POST", "/interlocks/test", { rule, value, disconnected }),
   // 原料
   materials: () => call<MaterialsDto>("GET", "/materials"),

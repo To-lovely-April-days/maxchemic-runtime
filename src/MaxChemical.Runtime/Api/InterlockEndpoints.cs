@@ -87,6 +87,15 @@ public static class InterlockEndpoints
         // 试一下：不会真的发给设备
         api.MapPost("/test", (TestInterlockRequest body, InterlockService s) => Guard(() => s.Test(body.Rule, body.Value, body.Disconnected)));
 
+        // 全部测试：每条都算一遍、查设备和读数还在不在；不会真的发给设备。记审计。
+        api.MapPost("/test-all", (HttpContext http, InterlockService s) => Guard(() =>
+        {
+            var run = s.TestAll(http.AuthSession()?.DisplayName ?? "?");
+            http.Target($"{run.Items.Count} 条 · 表 v{run.TableVersion}");
+            http.Change($"{run.Passed} 条通过" + (run.Failed > 0 ? $" · {run.Failed} 条没通过（{string.Join("、", run.Items.Where(i => i.Result == "fail").Select(i => i.Number + " 号"))}）" : "") + (run.Skipped > 0 ? $" · {run.Skipped} 条停用没测" : ""));
+            return run;
+        }));
+
         return app;
     }
 

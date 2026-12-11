@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { api } from "../api/rest";
 import { useLive, useTagSubscription } from "../api/live";
-import type { InterlockRuleDto, InterlockStateDto, InterlocksDto } from "../api/types";
+import type { InterlockRuleDto, InterlockStateDto, InterlocksDto, InterlockTestRunDto } from "../api/types";
+import { Body, Foot, Head, Modal, Note } from "../app/dialog";
 import { clock, num, whenAt } from "../app/format";
 import { go } from "../app/router";
 import { useControl } from "../app/control";
@@ -86,6 +87,14 @@ export function Interlocks() {
   const bypassed = rules.filter((r) => states.get(r.number)?.bypass);
   const fieldWhy = control.isField ? null : "只能在现场工作站做";
   const editWhy = !can(P.InterlockEdit, me) ? roleWhy(P.InterlockEdit, me) : fieldWhy;
+  // 全部测试：不动设备，工艺员就能做（不用在现场）
+  const testWhy = roleWhy(P.InterlockTest, me);
+  const [testBusy, setTestBusy] = useState(false);
+  const [testRun, setTestRun] = useState<InterlockTestRunDto | null>(null);
+  const testAll = async () => {
+    setTestBusy(true);
+    try { setTestRun(await api.testAllInterlocks()); void load(); } catch (e) { setErr((e as Error).message); } finally { setTestBusy(false); }
+  };
 
   const exportCsv = () => {
     const head = ["编号", "名字", "设备", "条件", "持续 (s)", ...actionDevices.map((x) => `${name(x)} 进安全状态`), "严重报警", "流程暂停", "解除", "状态", "旁路到"];
@@ -123,6 +132,10 @@ export function Interlocks() {
         <span style={css("font-size: 12px; color: var(--muted); text-align: right; line-height: 1.4")}>
           {tt("在这台 Runtime 里执行，每 0.5 s 查一次")}<br />{tt("不是 PLC 里的硬联锁：Runtime 停了它也就不管了")}
         </span>
+        <button type="button" className="btn line" disabled={!rules.length || !!testWhy || testBusy} title={testWhy ? tt(testWhy) : tt("每一条都算一遍、查设备和读数还在不在；不会真的发给设备")}
+          style={css(testWhy ? "opacity: .45" : "")} onClick={() => void testAll()}>
+          <span className="ms" aria-hidden="true" style={css("font-size: 18px;")}>{testWhy ? "lock" : "fact_check"}</span>{tt(testBusy ? "正在测…" : "全部测试")}
+        </button>
         <button type="button" className="btn line" disabled={!rules.length} onClick={exportCsv}>
           <span className="ms" aria-hidden="true" style={css("font-size: 18px;")}>{"download"}</span>{tt("导出联锁表")}
         </button>
@@ -156,9 +169,10 @@ export function Interlocks() {
                 ["旁路中", bypassed.length ? `${bypassed.length} 条 · ${bypassed.map((r) => `${r.number} 号到 ${clock(states.get(r.number)!.bypass!.until)}`).join("、")}` : "没有", bypassed.length ? "#BA7517" : null],
                 ["联锁表", d ? `v${d.version}${d.updatedBy ? ` · ${d.updatedBy} ${whenAt(d.updatedAt)} 改的` : ""}` : "—", null],
                 ["执行在", "这台 Runtime（没有接 PLC）", null],
-                ["上次全部测试", "还没有记录（全部测试还没做）", "var(--faint)"],
+                lastTestRow(d?.lastTest ?? null, d?.version ?? 0),
               ].map(([k, v, c]) => (
-                <div key={k as string} style={css("display: flex; gap: 10px; padding: 7px 0; border-bottom: 1px solid var(--line-soft)")}>
+                <div key={k as string} style={css(`display: flex; gap: 10px; padding: 7px 0; border-bottom: 1px solid var(--line-soft); ${k === "上次全部测试" && d?.lastTest ? "cursor: pointer" : ""}`)}
+                  title={k === "上次全部测试" && d?.lastTest ? tt("点一下看每一条") : undefined} onClick={() => { if (k === "上次全部测试" && d?.lastTest) setTestRun(d.lastTest); }}>
                   <span className="muted" style={css("white-space: nowrap")}>{tt(k as string)}</span>
                   <span style={css("flex: 1")}></span>
                   <span style={{ ...css("text-align: right; font-weight: 500"), color: (c as string | null) ?? "var(--text)" }}>{tt(v as string)}</span>
@@ -221,7 +235,45 @@ export function Interlocks() {
       {rule && dlg === "unbypass" ? <UnbypassDialog rule={rule} onClose={() => setDlg(null)} onDone={() => { setDlg(null); void load(); }} /> : null}
       {rule && st && dlg === "reset" ? <ResetDialog rule={rule} st={st} name={name} onClose={() => setDlg(null)} onDone={() => { setDlg(null); void load(); }} /> : null}
       {rule && dlg === "delete" ? <DeleteDialog rule={rule} onClose={() => setDlg(null)} onDone={() => { setDlg(null); setSel(null); void load(); }} /> : null}
+      {testRun ? <TestAllDialog run={testRun} onClose={() => setTestRun(null)} /> : null}
     </main>
+  );
+}
+
+/** 「上次全部测试」那一行：几时、谁、都通过还是几条没通过；之后联锁表改过就说一声 */
+function lastTestRow(t: InterlockTestRunDto | null, version: number): [string, string, string | null] {
+  if (!t) return ["上次全部测试", "还没测过", "var(--faint)"];
+  const stale = t.tableVersion !== version ? " · 之后表改过，再测一次" : "";
+  return ["上次全部测试", `${whenAt(t.at)} · ${t.by} · ${t.failed ? `${t.failed} 条没通过` : "都通过"}${stale}`, t.failed ? "#C42626" : stale ? "#BA7517" : null];
+}
+
+/** 全部测试的结果：一条一行（通过 / 没通过 / 停用没测） */
+function TestAllDialog({ run, onClose }: { run: InterlockTestRunDto; onClose: () => void }) {
+  const look = { pass: ["check_circle", "var(--green)", "通过"], fail: ["error", "#C42626", "没通过"], skip: ["remove_circle", "var(--faint)", "没测"] } as const;
+  return (
+    <Modal label="全部测试" width={720} onClose={onClose}>
+      <Head icon="fact_check" title={run.failed ? `全部测试：${run.failed} 条没通过` : "全部测试：都通过"} onClose={onClose}
+        sub={tt(`${whenAt(run.at)} · ${run.by} · 联锁表 v${run.tableVersion} · ${run.passed} 条通过${run.skipped ? ` · ${run.skipped} 条停用没测` : ""}`)}
+        warn={run.failed ? tt("没通过的要改：点那一条的「改」") : undefined} />
+      <Body>
+        {run.items.map((i) => {
+          const [icon, color, word] = look[i.result];
+          return (
+            <div key={i.number} style={css("display: grid; grid-template-columns: 34px 20px minmax(0, 1fr) 64px; gap: 10px; align-items: start; padding: 9px 0; border-bottom: 1px solid var(--line-soft); font-size: 12.5px")}>
+              <span className="mono" style={css("font-weight: 700")}>{i.number}</span>
+              <span className="ms" aria-hidden="true" style={css(`font-size: 18px; color: ${color}`)}>{icon}</span>
+              <div style={css("min-width: 0")}>
+                <div style={css("font-weight: 600")}>{i.name}</div>
+                <div style={css(`color: ${i.result === "fail" ? "#C42626" : "var(--text-2)"}; line-height: 1.5`)}>{tt(i.text)}</div>
+              </div>
+              <span style={css(`text-align: right; font-weight: 600; color: ${color}`)}>{tt(word)}</span>
+            </div>
+          );
+        })}
+        <Note>{tt("全部测试只是算和查：每一条假设条件成立、不成立各算一遍，再查用到的设备和读数还在不在。不会让设备进安全状态、不报警、不停流程；要验证设备真的会动，得在现场做一次真的触发。")}</Note>
+      </Body>
+      <Foot><button type="button" className="btn primary" style={css("background: var(--text)")} onClick={onClose}>{tt("知道了")}</button></Foot>
+    </Modal>
   );
 }
 

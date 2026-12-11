@@ -346,6 +346,8 @@ public static class ApiGate
                 };
             case "interlocks":
                 if (p == "interlocks/test") return R(Permissions.View, WriteKind.None, "试一下联锁", audit: false);
+                // 全部测试不动设备、不改联锁表：工艺员就能做，不要签名、不要控制权
+                if (p == "interlocks/test-all") return R(Permissions.InterlockTest, WriteKind.None, "联锁全部测试");
                 if (parts.Length == 3)
                     return parts[2] switch
                     {

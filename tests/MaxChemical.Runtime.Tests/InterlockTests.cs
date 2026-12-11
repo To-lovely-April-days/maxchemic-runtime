@@ -77,6 +77,30 @@ public class InterlockTests
         new(0, "碳化硅 T1 过高", new InterlockCauseDto("above", "sic", "sic.T1", 95), 3, new[] { "furnace" }, Alarm: true, PauseFlow: true, Reset: reset);
 
     [Fact]
+    public async Task Test_all_checks_every_rule_without_touching_devices()
+    {
+        await using var rig = new Rig();
+        Assert.Throws<FlowRuntimeException>(() => rig.Service.TestAll("张伟"));   // 一条都没有
+        rig.T1(80);
+        rig.Service.Save(HighT1(), "张伟");
+        rig.Service.Save(new InterlockRuleDto(0, "高温炉通讯中断", new InterlockCauseDto("disconnected", "furnace", null, null), 0, Array.Empty<string>(), true, false, "field"), "张伟");
+        // 读数没有、要停的设备不在：没通过
+        rig.Service.Save(new InterlockRuleDto(0, "泵压过高", new InterlockCauseDto("above", "sic", "sic.P9", 5), 0, new[] { "ghost" }, true, false, "auto"), "张伟");
+        rig.Service.Save(HighT1() with { Name = "停用的", Enabled = false }, "张伟");
+
+        var run = rig.Service.TestAll("李娜");
+        Assert.Equal((2, 1, 1, "李娜"), (run.Passed, run.Failed, run.Skipped, run.By));
+        Assert.Equal(new[] { "pass", "pass", "fail", "skip" }, run.Items.Select(i => i.Result));
+        Assert.Contains("sic.P9", run.Items[2].Text);
+        Assert.Contains("ghost", run.Items[2].Text);
+        Assert.Empty(rig.Safe.Calls);                                   // 没动设备
+        Assert.DoesNotContain(rig.Alarms.Active(), a => a.Key.StartsWith("interlock:"));
+        // 记在表里，重新读还在；表的版本没变
+        var again = rig.New().Get();
+        Assert.Equal((run.At, again.Version), (again.LastTest!.At, again.LastTest.TableVersion));
+    }
+
+    [Fact]
     public async Task Trips_after_delay_acts_and_waits_for_field_reset()
     {
         await using var rig = new Rig();

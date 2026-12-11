@@ -364,7 +364,10 @@ export type InterlockStateDto = {
   number: number; state: "Armed" | "Counting" | "Tripped" | "AwaitReset" | "Disabled"; since: string | null; trippedAt: string | null; clearedAt: string | null;
   tripValue: number | null; done: string | null; results: SafeStateResultDto[]; bypass: InterlockBypassDto | null; value: number | null; now: string | null; lastReset: string | null;
 };
-export type InterlocksDto = { rules: InterlockRuleDto[]; states: InterlockStateDto[]; version: number; updatedBy: string | null; updatedAt: string | null };
+export type InterlockTestItemDto = { number: number; name: string; result: "pass" | "fail" | "skip"; text: string };
+/** 全部测试：每条算一遍、查设备和读数还在不在（不动设备）。tableVersion 是测的时候联锁表的版本 */
+export type InterlockTestRunDto = { at: string; by: string; tableVersion: number; passed: number; failed: number; skipped: number; items: InterlockTestItemDto[] };
+export type InterlocksDto = { rules: InterlockRuleDto[]; states: InterlockStateDto[]; version: number; updatedBy: string | null; updatedAt: string | null; lastTest?: InterlockTestRunDto | null };
 
 // ---- 原料和试剂（画板 Helm-Materials / Helm-MatNew） ----
 

@@ -50,7 +50,19 @@ public sealed record InterlockStateDto(
     string? LastReset);
 
 /// <summary>联锁表：规则、每条的情况、表的版本（每存一次 +1）。</summary>
-public sealed record InterlocksDto(IReadOnlyList<InterlockRuleDto> Rules, IReadOnlyList<InterlockStateDto> States, int Version, string? UpdatedBy, DateTimeOffset? UpdatedAt);
+public sealed record InterlocksDto(IReadOnlyList<InterlockRuleDto> Rules, IReadOnlyList<InterlockStateDto> States, int Version, string? UpdatedBy, DateTimeOffset? UpdatedAt,
+    InterlockTestRunDto? LastTest = null);
+
+/// <summary>
+/// 全部测试的一条：Result = pass 通过 / fail 没通过 / skip 没测（停用的）。Text 写查了什么、哪里不对。
+/// </summary>
+public sealed record InterlockTestItemDto(int Number, string Name, string Result, string Text);
+
+/// <summary>
+/// 全部测试（画板 Helm-Interlock「上次全部测试」）：每一条都假设条件成立 / 不成立各算一遍，再查用到的设备、读数还在不在。
+/// 不会真的发给设备（不让设备进安全状态、不报警、不停流程）。TableVersion 是测的时候联锁表的版本：之后表改过就算旧的。
+/// </summary>
+public sealed record InterlockTestRunDto(DateTimeOffset At, string By, int TableVersion, int Passed, int Failed, int Skipped, IReadOnlyList<InterlockTestItemDto> Items);
 
 /// <summary>加一条 / 改一条（Number 为 0 是新加）。正文另带签名和原因。</summary>
 /// <param name="Version">打开编辑时联锁表的版本；不一样就不让存（别人改过）。</param>

@@ -36,6 +36,7 @@ export const P = {
   SampleLocationEdit: "sample.location",
   SampleMove: "sample.move",
   KineticsEdit: "kinetics.edit",
+  InterlockTest: "interlock.test",
   DoeEdit: "doe.edit",
   DoeFill: "doe.fill",
 } as const;
