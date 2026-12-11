@@ -1430,42 +1430,4 @@ namespace Chiller_ModbusRTU
 
         #endregion
     }
-
-    /// <summary>Modbus CRC16 帮助类。多项式 0xA001(0x8005 反射),初值 0xFFFF。</summary>
-    public static class Crc16Modbus
-    {
-        public static ushort Compute(byte[] data, int offset, int length)
-        {
-            ushort crc = 0xFFFF;
-            for (int i = offset; i < offset + length; i++)
-            {
-                crc ^= data[i];
-                for (int j = 0; j < 8; j++)
-                {
-                    bool lsb = (crc & 1) != 0;
-                    crc >>= 1;
-                    if (lsb) crc ^= 0xA001;
-                }
-            }
-            return crc;
-        }
-
-        public static byte[] AppendCrc(byte[] data, int offset, int length)
-        {
-            ushort crc = Compute(data, offset, length);
-            byte[] result = new byte[length + 2];
-            Buffer.BlockCopy(data, offset, result, 0, length);
-            result[length] = (byte)(crc & 0xFF);        // CRC 低字节在前
-            result[length + 1] = (byte)(crc >> 8);
-            return result;
-        }
-
-        public static bool VerifyPrefix(byte[] buffer, int frameLen)
-        {
-            if (buffer == null || frameLen < 4 || buffer.Length < frameLen) return false;
-            ushort crc = Compute(buffer, 0, frameLen - 2);
-            return buffer[frameLen - 2] == (byte)(crc & 0xFF)
-                && buffer[frameLen - 1] == (byte)(crc >> 8);
-        }
-    }
 }

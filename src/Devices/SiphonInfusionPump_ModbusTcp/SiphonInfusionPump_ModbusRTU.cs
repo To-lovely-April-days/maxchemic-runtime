@@ -1513,48 +1513,4 @@ namespace SiphonInfusionPump_ModbusTcp
 
         #endregion
     }
-
-    /// <summary>
-    /// CRC16-Modbus 校验工具。多项式 0xA001,初始值 0xFFFF。
-    /// </summary>
-    public static class Crc16Modbus
-    {
-        public static ushort Compute(byte[] data, int offset, int length)
-        {
-            ushort crc = 0xFFFF;
-            for (int i = offset; i < offset + length; i++)
-            {
-                crc ^= data[i];
-                for (int j = 0; j < 8; j++)
-                {
-                    bool lsb = (crc & 1) != 0;
-                    crc >>= 1;
-                    if (lsb) crc ^= 0xA001;
-                }
-            }
-            return crc;
-        }
-
-        public static byte[] AppendCrc(byte[] data, int offset, int length)
-        {
-            ushort crc = Compute(data, offset, length);
-            byte[] crcBytes = BitConverter.GetBytes(crc);
-
-            byte[] result = new byte[length + 2];
-            Buffer.BlockCopy(data, offset, result, 0, length);
-            result[length] = crcBytes[0];
-            result[length + 1] = crcBytes[1];
-
-            return result;
-        }
-
-        public static bool Verify(byte[] data)
-        {
-            if (data.Length < 2) return false;
-            int dataLen = data.Length - 2;
-            ushort crc = Compute(data, 0, dataLen);
-            byte[] crcBytes = BitConverter.GetBytes(crc);
-            return data[dataLen] == crcBytes[0] && data[dataLen + 1] == crcBytes[1];
-        }
-    }
 }
