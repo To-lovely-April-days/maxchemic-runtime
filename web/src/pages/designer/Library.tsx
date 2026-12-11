@@ -8,6 +8,8 @@ import { commandIcon, type CanvasDevice, type CmdState, type Sym } from "./model
 import { NOT_YET } from "./ui";
 
 /** 左边「指令」面板（画板 Helm-Flow 左栏）：画布上每台设备一组，逻辑一组，通用一组。点一下就加。 */
+import { dragSource } from "./Dnd";
+
 export type AddWhat = { device: CanvasDevice; command: DeviceCommandDto } | { logic: LogicTemplate };
 
 type Item = { key: string; label: string; sym: Sym; title?: string; disabled?: boolean; what?: AddWhat };
@@ -62,6 +64,8 @@ function Grid({ items, onAdd }: { items: Item[]; onAdd: (w: AddWhat) => void }) 
           disabled={it.disabled}
           title={it.disabled ? it.title ?? NOT_YET : it.title}
           onClick={() => it.what && onAdd(it.what)}
+          draggable={!it.disabled && !!it.what}
+          {...dragSource(() => (it.what ? { add: it.what } : null))}
           style={css("display: flex; flex-direction: column; align-items: center; gap: 5px; padding: 4px 0; border-radius: 10px")}
         >
           <LibSym sym={it.sym} />

@@ -17,6 +17,7 @@ import { Library, type AddWhat } from "./designer/Library";
 import { Lanes, type SlotTarget } from "./designer/Lanes";
 import { ListView } from "./designer/ListView";
 import { TimeView } from "./designer/TimeView";
+import { DropArea, type DragWhat, type DropDest } from "./designer/Dnd";
 import { Overview, Panel, type Change } from "./designer/Panel";
 import { DesignerStyle } from "./designer/ui";
 import { Lock, useControl } from "../app/control";
@@ -278,6 +279,42 @@ function Designer({ id }: { id: string }) {
     setConfirming(false);
   };
 
+  /** 拖放：放在哪一步前面 / 后面、放进哪一支里、放在最后。步骤不能放进自己里面。 */
+  const whyNoDrop = (what: DragWhat, dest: DropDest): string | null => {
+    if (!ed || !("node" in what) || dest === "end") return null;
+    const moving = find(ed.nodes, what.node);
+    if (!moving) return "这一步不在了";
+    const to = "parentId" in dest ? dest.parentId : "before" in dest ? dest.before : dest.after;
+    let inside = false;
+    walk([moving.node], (n) => { if (nodeId(n) === to) inside = true; });
+    if (!inside) return null;
+    return to === what.node && !("parentId" in dest) ? "就在这里" : "不能放进它自己里面";
+  };
+  const dropAt = (what: DragWhat, dest: DropDest) => {
+    if (!ed || whyNoDrop(what, dest)) return;
+    const locOf = (ns: EditNode[]): Loc | null => {
+      if (dest === "end") return { parentId: null, slot: null, index: ns.length };
+      if ("parentId" in dest) {
+        const s = find(ns, dest.parentId)?.node.slots.find((x) => x.key === dest.slot);
+        return s ? { parentId: dest.parentId, slot: dest.slot, index: s.nodes.length } : null;
+      }
+      const hit = find(ns, "before" in dest ? dest.before : dest.after);
+      return hit ? { ...hit.loc, index: hit.loc.index + ("after" in dest ? 1 : 0) } : null;
+    };
+    if ("add" in what) {
+      const node = "device" in what.add ? newDeviceCommand(what.add.device.id, what.add.device.name, what.add.command.name) : newLogic(what.add.logic);
+      apply((ns) => { const loc = locOf(ns); return loc ? insertAt(ns, loc, node) : ns; });
+      setSelected(nodeId(node));
+    } else {
+      const moving = find(ed.nodes, what.node);
+      if (!moving) return;
+      apply((ns) => { const without = remove(ns, what.node); const loc = locOf(without); return loc ? insertAt(without, loc, moving.node) : ns; });
+      setSelected(what.node);
+    }
+    setTarget(null);
+    setConfirming(false);
+  };
+
   /** 小桐写的草稿放进来：加在选中的那一步后面（没选就加在最后），一次撤销能全拿掉 */
   const insertDraft = (draft: EditNode[], count: number) => {
     let list = draft;
@@ -499,6 +536,12 @@ function Designer({ id }: { id: string }) {
     </div>
   );
 
+  const dropProps = {
+    nameOf: (x: string) => { const h = find(ed.nodes, x); return h ? title(h.node) : x; },
+    firstSlot: (x: string) => { const s = find(ed.nodes, x)?.node.slots[0]; return s ? { key: s.key, label: s.label } : null; },
+    canDrop: whyNoDrop,
+    onDrop: dropAt,
+  };
   const viewProps = {
     ctx, selected: sel, onSelect: (x: string) => select(x), openSlots,
     onSlot: (t: SlotTarget) => { setTarget(t); setConfirming(false); },
@@ -714,13 +757,17 @@ function Designer({ id }: { id: string }) {
             <div style={css("padding: 8px 4px 0; font-size: 12.5px; color: var(--muted)")}>{tt("还没有步骤。点左边的指令，就加进来。")}</div>
           ) : null}
           {view === "lanes" ? (
-            <div style={css("flex: 1; min-height: 0; overflow: auto; border-radius: 12px; background: #fff; box-shadow: inset 0 0 0 1px #ECEEF2; margin-bottom: 16px")}>
-              <Lanes {...viewProps} />
-            </div>
+            <DropArea {...dropProps}>
+              <div style={css("flex: 1; min-height: 0; overflow: auto; border-radius: 12px; background: #fff; box-shadow: inset 0 0 0 1px #ECEEF2; margin-bottom: 16px")}>
+                <Lanes {...viewProps} />
+              </div>
+            </DropArea>
           ) : view === "list" ? (
-            <div style={css("flex: 1; min-height: 0; overflow: auto")}>
-              <ListView {...viewProps} />
-            </div>
+            <DropArea {...dropProps}>
+              <div style={css("flex: 1; min-height: 0; overflow: auto")}>
+                <ListView {...viewProps} />
+              </div>
+            </DropArea>
           ) : <TimeView ctx={ctx} projectId={id} selected={sel} onSelect={(x) => select(x)} onTotal={setTimeTotal} />}
         </section>
         <section className="card" style={css("width: clamp(340px, 26vw, 430px); flex: none; display: flex; flex-direction: column; min-height: 0; overflow: hidden")}>

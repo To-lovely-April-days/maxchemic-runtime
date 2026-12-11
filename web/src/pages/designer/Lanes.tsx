@@ -1,3 +1,4 @@
+import { dragSource } from "./Dnd";
 import { Fragment, type ReactNode } from "react";
 import { css } from "../../design/css";
 import { t as tt } from "../../i18n";
@@ -273,8 +274,11 @@ export function Lanes({
             <button
               key={`slot-${nodeId(c.parent)}-${c.slot}`}
               type="button"
+              data-fd-slot-parent={nodeId(c.parent)}
+              data-fd-slot={c.slot}
+              data-fd-slot-label={c.label}
               onClick={() => onSlot(on ? null : { parentId: nodeId(c.parent), slot: c.slot })}
-              title={tt("点这里，再点左边的指令，就加进这里")}
+              title={tt("点这里，再点左边的指令，就加进这里；也可以把指令、步骤拖到这里")}
               style={{
                 ...css(`position: absolute; left: ${x - 4}px; top: ${Y(c.row) + 5}px; width: ${w - 6}px; height: 30px; border-radius: 10px; border: 1px dashed #C9CDD3; display: flex; align-items: center; justify-content: center; gap: 4px; font-size: 11.5px; color: var(--muted)`),
                 ...(on ? { borderColor: "var(--ind)", color: "var(--ind)", background: "var(--ind-wash)" } : {}),
@@ -299,6 +303,8 @@ export function Lanes({
             type="button"
             data-fd-node={id}
             className="fd-card"
+            draggable
+            {...dragSource(() => ({ node: id }))}
             onClick={() => onSelect(id)}
             title={diags.map((d) => d.message).join("\n") || undefined}
             style={css(`position: absolute; left: ${x}px; top: ${Y(c.row)}px; display: flex; align-items: center; gap: 10px; width: ${w}px; text-align: left`)}
@@ -313,8 +319,9 @@ export function Lanes({
       })}
       <button
         type="button"
+        data-fd-end=""
         onClick={onAddHere}
-        title={tt("点这里，再点左边的指令，就加在最后")}
+        title={tt("点这里，再点左边的指令，就加在最后；也可以拖到这里")}
         style={{
           ...css(`position: absolute; left: ${cellX(PC, 0) - 4}px; top: ${Y(L.rows) - 20}px; width: 284px; height: 30px; border-radius: 10px; border: 1px dashed #C9CDD3; display: flex; align-items: center; justify-content: center; gap: 4px; font-size: 11.5px; color: var(--muted)`),
           ...(addHereOn ? { borderColor: "var(--ind)", color: "var(--ind)", background: "var(--ind-wash)" } : {}),

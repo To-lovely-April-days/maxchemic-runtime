@@ -6,6 +6,7 @@ import type { EditNode } from "../../flow/archive";
 import { deviceName, deviceOf, doneWhen, nodeId, summary, symbolOf, title, type Ctx } from "./model";
 import { DeviceDot, StepSym } from "./ui";
 import type { SlotTarget } from "./Lanes";
+import { dragSource } from "./Dnd";
 
 /** 列表视图（画板 Helm-FlowList）：# / 做什么 / 谁来做 / 参数 / 什么时候算做完，放在里面的步骤往右缩进。 */
 
@@ -97,6 +98,9 @@ export function ListView({
                 <Guides depth={r.depth} />
                 <button
                   type="button"
+                  data-fd-slot-parent={nodeId(r.parent)}
+                  data-fd-slot={r.slot}
+                  data-fd-slot-label={r.label}
                   onClick={() => onSlot(on ? null : { parentId: nodeId(r.parent), slot: r.slot })}
                   style={{
                     ...css("height: 30px; padding: 0 12px; border-radius: 10px; border: 1px dashed #C9CDD3; display: inline-flex; align-items: center; gap: 4px; font-size: 11.5px; color: var(--muted)"),
@@ -133,6 +137,8 @@ export function ListView({
           <div
             key={id}
             data-fd-node={id}
+            draggable
+            {...dragSource(() => ({ node: id }))}
             className={sel ? undefined : "fd-row"}
             onClick={() => onSelect(id)}
             title={diags.map((d) => d.message).join("\n") || undefined}
@@ -161,6 +167,7 @@ export function ListView({
       })}
       <button
         type="button"
+        data-fd-end=""
         onClick={onAddHere}
         style={{
           ...css("margin: 10px 12px 0; height: 34px; border-radius: 10px; border: 1px dashed #C9CDD3; display: flex; align-items: center; justify-content: center; gap: 4px; font-size: 12px; color: var(--muted); width: calc(100% - 24px)"),
@@ -170,7 +177,7 @@ export function ListView({
         <span className="ms" aria-hidden="true" style={css("font-size: 16px;")}>{"add"}</span>
         {addHereOn ? tt("加在最后：再点左边的指令") : tt("加在最后…")}
       </button>
-      <div style={css("padding: 12px; font-size: 11.5px; color: var(--faint)")}>{tt("点一行看它的设置 · ↑ ↓ 换选中的步骤 · Delete 删掉选中的步骤 · 要放进「如果」「重复」「两路同时」里面，先选中它，在右边点「往这里加」")}</div>
+      <div style={css("padding: 12px; font-size: 11.5px; color: var(--faint)")}>{tt("点一行看它的设置 · ↑ ↓ 换选中的步骤 · Delete 删掉选中的步骤 · 指令、步骤可以拖着放 · 要放进「如果」「重复」「两路同时」里面，先选中它，在右边点「往这里加」")}</div>
     </div>
   );
 }
