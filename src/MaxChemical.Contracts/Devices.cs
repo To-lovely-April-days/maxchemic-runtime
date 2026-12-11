@@ -41,7 +41,9 @@ public sealed record DeviceTypeDto(
     IReadOnlyList<string> Commands,
     IReadOnlyList<CollectableParameterDto> CollectableParameters,
     // 驱动插件（程序集）的版本
-    string? AssemblyVersion = null);
+    string? AssemblyVersion = null,
+    // 驱动写的「这种设备一般放在哪几种工艺区」（Feed / PreHeat / Reaction / Quench / PostProcess）；没写的是空的。只用来在画布上提醒，不拦
+    IReadOnlyList<string>? AllowedRegions = null);
 
 public sealed record CollectableParameterDto(string Name, string DisplayName, string Unit);
 

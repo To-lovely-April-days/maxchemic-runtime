@@ -18,6 +18,8 @@ export type DeviceTypeDto = {
   collectableParameters: { name: string; displayName: string; unit: string }[];
   /** 驱动插件（程序集）的版本 */
   assemblyVersion?: string | null;
+  /** 驱动写的「一般放在哪几种工艺区」：Feed / PreHeat / Reaction / Quench / PostProcess；没写的是空的 */
+  allowedRegions?: string[] | null;
 };
 export type CommandParameterDto = {
   name: string; label: string; kind: "number" | "boolean" | "enum" | "text"; default: string | null;

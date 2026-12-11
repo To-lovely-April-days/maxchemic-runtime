@@ -2,7 +2,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { css } from "../../design/css";
 import { t as tt } from "../../i18n";
-import { makeZones, MAX_COLS, MAX_ROWS, moveLine, resizeZones, ZONE_PRESETS, zoneCols, zoneRows, type Zones } from "../../canvas/zones";
+import { makeZones, MAX_COLS, MAX_ROWS, moveLine, resizeZones, ZONE_PRESETS, zoneCells, zoneCols, zoneNo, zoneRoot, zoneRows, type Zones } from "../../canvas/zones";
 
 /**
  * 「工艺区」卡片（设计稿 docs/design/canvas/Helm-CanvasZones2.html，2026-12-11 用户看过定的）：
@@ -10,14 +10,28 @@ import { makeZones, MAX_COLS, MAX_ROWS, moveLine, resizeZones, ZONE_PRESETS, zon
  * 只是画出来给人看的，不影响设备和流程。
  */
 type Area = { x0: number; y0: number; w: number; h: number };
+/** index：点的是第几格（不管合并） */
 export type ZoneMenuAt = { index: number; x: number; y: number };
 
-const no = (i: number) => String(i + 1).padStart(2, "0");
+const two = (n: number) => String(n).padStart(2, "0");
 
-/** 右键菜单：这一块是什么区。旧程序的五种 + 自己起名 + 不起名。小画布和大画布用的是同一个。 */
-export function ZoneMenu({ at, names, onPick, onClose }: { at: ZoneMenuAt; names: string[]; onPick: (name: string) => void; onClose: () => void }) {
+/** 右键菜单：这一块是什么区（旧程序的五种 + 自己起名 + 不起名），和旁边的合并、拆开。小画布和大画布用的是同一个。 */
+export function ZoneMenu({ at, zones, onPick, onJoin, onSplit, onClose }: {
+  at: ZoneMenuAt; zones: Zones; onPick: (name: string) => void;
+  /** 和另一格所在的块合并 */
+  onJoin: (other: number) => void; onSplit: () => void; onClose: () => void;
+}) {
+  const root = zoneRoot(zones, at.index);
+  const names = zones.names;
+  const cols = zoneCols(zones), rows = zoneRows(zones);
+  const r0 = Math.floor(at.index / cols), c0 = at.index % cols;
+  // 点的那一格的上下左右：不是同一块的才能合并
+  const near = ([["左边", r0, c0 - 1, "west"], ["右边", r0, c0 + 1, "east"], ["上面", r0 - 1, c0, "north"], ["下面", r0 + 1, c0, "south"]] as const)
+    .filter(([, r, c]) => r >= 0 && r < rows && c >= 0 && c < cols && zoneRoot(zones, r * cols + c) !== root)
+    .map(([label, r, c, icon]) => ({ label, cell: r * cols + c, icon }));
+  const merged = zoneCells(zones, at.index).length > 1;
   const ref = useRef<HTMLDivElement>(null);
-  const current = names[at.index]?.trim() ?? "";
+  const current = names[root]?.trim() ?? "";
   const custom = !!current && !ZONE_PRESETS.includes(current);
   const [typing, setTyping] = useState<string | null>(null);
   const [pos, setPos] = useState({ left: at.x + 2, top: at.y + 2 });
@@ -38,17 +52,17 @@ export function ZoneMenu({ at, names, onPick, onClose }: { at: ZoneMenuAt; names
   const item = "display: flex; align-items: center; gap: 8px; width: 100%; height: 32px; padding: 0 10px; border-radius: 8px; font-size: 13px; text-align: left";
   const head = (text: string) => (
     <div style={css("padding: 6px 10px; font-size: 11.5px; color: var(--muted); display: flex; gap: 6px; align-items: baseline")}>
-      <span className="mono" style={css("font-size: 10.5px; color: var(--faint)")}>{no(at.index)}</span>{tt(text)}
+      <span className="mono" style={css("font-size: 10.5px; color: var(--faint)")}>{two(zoneNo(zones, at.index))}</span>{tt(text)}
     </div>
   );
   const row = (name: string) => {
     const on = current === name;
-    const used = names.findIndex((n, j) => n.trim() === name && j !== at.index);
+    const used = names.findIndex((n, j) => n.trim() === name && j !== root && zoneRoot(zones, j) === j);
     return (
       <button key={name} type="button" role="menuitemradio" aria-checked={on} className="mc-mi" style={css(item + (on ? "; font-weight: 600" : ""))} onClick={() => onPick(name)}>
         <span className="ms" aria-hidden="true" style={css(`width: 16px; font-size: 16px; color: var(--ind); visibility: ${on ? "visible" : "hidden"}`)}>{"check"}</span>
         {tt(name)}
-        {used >= 0 ? <span style={css("margin-left: auto; font-size: 11px; color: var(--faint); font-weight: 400")}>{tt(`${no(used)} 在用`)}</span> : null}
+        {used >= 0 ? <span style={css("margin-left: auto; font-size: 11px; color: var(--faint); font-weight: 400")}>{tt(`${two(zoneNo(zones, used))} 在用`)}</span> : null}
       </button>
     );
   };
@@ -68,11 +82,14 @@ export function ZoneMenu({ at, names, onPick, onClose }: { at: ZoneMenuAt; names
           <div style={css("border-top: 1px solid var(--line-soft); margin: 5px 4px")}></div>
           {sub("edit", "自己起名…", () => setTyping(custom ? current : ""))}
           {current ? sub("backspace", "不起名", () => onPick("")) : null}
+          {near.length || merged ? <div style={css("border-top: 1px solid var(--line-soft); margin: 5px 4px")}></div> : null}
+          {near.map((n) => <span key={n.cell}>{sub(n.icon, `和${n.label}的合并`, () => onJoin(n.cell))}</span>)}
+          {merged ? sub("call_split", "拆开", onSplit) : null}
         </>
       ) : (
         <>
           {head("这一块叫什么")}
-          <input autoFocus value={typing} maxLength={20} placeholder={tt("写好按回车")} aria-label={tt(`第 ${at.index + 1} 块叫什么`)}
+          <input autoFocus value={typing} maxLength={20} placeholder={tt("写好按回车")} aria-label={tt(`第 ${zoneNo(zones, at.index)} 块叫什么`)}
             onChange={(e) => setTyping(e.target.value)}
             onKeyDown={(e) => { e.stopPropagation(); if (e.key === "Enter") onPick(typing.trim()); else if (e.key === "Escape") onClose(); }}
             style={css("width: calc(100% - 12px); margin: 2px 6px 6px; height: 32px; border-radius: 8px; border: 0; outline: none; box-shadow: inset 0 0 0 1.5px var(--ind); padding: 0 10px; font-size: 13px")} />
@@ -153,30 +170,34 @@ export function ZonesPanel({ zones, devices, picked, area, onChange, onMenu, onC
           <Round icon="add" label="列多一个" disabled={cols >= MAX_COLS} onClick={() => resize(rows, cols + 1)} />
         </div>
         <div ref={mini} onMouseLeave={() => setHot(null)} style={css("position: relative; grid-column: 1; grid-row: 2; height: 168px; border-radius: 10px; background: var(--well); box-shadow: inset 0 0 0 1px var(--line); overflow: hidden; user-select: none")}>
-          {names.map((name, i) => {
+          {names.map((_, i) => {
             const r = Math.floor(i / cols), c = i % cols;
-            const on = picked === i;
+            const root = zones ? zoneRoot(zones, i) : i;
+            const name = names[root];
+            const on = picked != null && !!zones && zoneRoot(zones, picked) === root || (!zones && picked === i);
+            const alone = !zones || zoneCells(zones, i).length === 1;
             const open = (e: React.MouseEvent) => { e.preventDefault(); onMenu({ index: i, x: e.clientX, y: e.clientY }); };
             return (
-              <div key={"z" + i} role="button" aria-label={tt(`第 ${i + 1} 块：${name.trim() || "没起名"}，点一下选它是什么区`)} onClick={open} onContextMenu={open} onMouseEnter={() => setHot(i)}
-                style={{ ...css(`position: absolute; cursor: context-menu; ${on ? "background: var(--ind-wash); box-shadow: inset 0 0 0 1.5px var(--ind); border-radius: 4px" : hot === i ? "background: #EFF1F5" : ""}`), left: left(c) + "%", top: top(r) + "%", width: right(c) - left(c) + "%", height: bottom(r) - top(r) + "%" }}>
-                <div style={css("position: absolute; left: 7px; top: 5px; right: 4px; display: flex; align-items: baseline; gap: 5px; white-space: nowrap; overflow: hidden; pointer-events: none")}>
-                  <span className="mono" style={css("font-size: 9.5px; color: var(--faint)")}>{no(i)}</span>
+              <div key={"z" + i} role="button" aria-label={tt(`第 ${zones ? zoneNo(zones, i) : 1} 块：${name.trim() || "没起名"}，点一下选它是什么区`)} onClick={open} onContextMenu={open} onMouseEnter={() => setHot(i)}
+                style={{ ...css(`position: absolute; cursor: context-menu; ${on ? "background: var(--ind-wash)" + (alone ? "; box-shadow: inset 0 0 0 1.5px var(--ind); border-radius: 4px" : "") : hot != null && (zones ? zoneRoot(zones, hot) : hot) === root ? "background: #EFF1F5" : ""}`), left: left(c) + "%", top: top(r) + "%", width: right(c) - left(c) + "%", height: bottom(r) - top(r) + "%" }}>
+                {root !== i ? null : <div style={css("position: absolute; left: 7px; top: 5px; right: 4px; display: flex; align-items: baseline; gap: 5px; white-space: nowrap; overflow: hidden; pointer-events: none")}>
+                  <span className="mono" style={css("font-size: 9.5px; color: var(--faint)")}>{two(zones ? zoneNo(zones, i) : 1)}</span>
                   <span style={css(name.trim() ? "font-size: 11.5px; font-weight: 600; color: var(--text-2)" : "font-size: 11.5px; color: var(--faint)")}>{name.trim() ? tt(name.trim()) : tt("右键选")}</span>
-                </div>
+                </div>}
               </div>
             );
           })}
-          {xs.slice(1, -1).map((x, k) => (
-            <div key={"x" + k} onPointerDown={(e) => dragLine(e, "x", k + 1)} title={tt("拖这条线改两边的大小")} style={{ ...css("position: absolute; top: 0; bottom: 0; width: 10px; margin-left: -5px; cursor: col-resize; z-index: 2"), left: px(x) + "%" }}>
+          {/* 虚线一段一段画：两边合并成一块的那一段不画 */}
+          {xs.slice(1, -1).flatMap((x, k) => Array.from({ length: rows }, (_, r) => (zones && zoneRoot(zones, r * cols + k) === zoneRoot(zones, r * cols + k + 1) ? null : (
+            <div key={"x" + k + "-" + r} onPointerDown={(e) => dragLine(e, "x", k + 1)} title={tt("拖这条线改两边的大小")} style={{ ...css("position: absolute; width: 10px; margin-left: -5px; cursor: col-resize; z-index: 2"), left: px(x) + "%", top: top(r) + "%", height: bottom(r) - top(r) + "%" }}>
               <div style={{ ...css("position: absolute; left: 4px; top: 0; bottom: 0"), borderLeft: dash }}></div>
             </div>
-          ))}
-          {ys.slice(1, -1).map((y, k) => (
-            <div key={"y" + k} onPointerDown={(e) => dragLine(e, "y", k + 1)} title={tt("拖这条线改上下的大小")} style={{ ...css("position: absolute; left: 0; right: 0; height: 10px; margin-top: -5px; cursor: row-resize; z-index: 2"), top: py(y) + "%" }}>
+          ))))}
+          {ys.slice(1, -1).flatMap((y, k) => Array.from({ length: cols }, (_, c) => (zones && zoneRoot(zones, k * cols + c) === zoneRoot(zones, (k + 1) * cols + c) ? null : (
+            <div key={"y" + k + "-" + c} onPointerDown={(e) => dragLine(e, "y", k + 1)} title={tt("拖这条线改上下的大小")} style={{ ...css("position: absolute; height: 10px; margin-top: -5px; cursor: row-resize; z-index: 2"), top: py(y) + "%", left: left(c) + "%", width: right(c) - left(c) + "%" }}>
               <div style={{ ...css("position: absolute; top: 4px; left: 0; right: 0"), borderTop: dash }}></div>
             </div>
-          ))}
+          ))))}
           {devices.map((d, k) => (
             <div key={"d" + k} aria-hidden="true" style={{ ...css("position: absolute; width: 12px; height: 12px; margin: -6px 0 0 -6px; border-radius: 3.5px; background: #fff; box-shadow: inset 0 0 0 1.2px #AEB4BE; pointer-events: none; z-index: 3"), left: px(d.x) + "%", top: py(d.y) + "%" }}></div>
           ))}
@@ -191,7 +212,7 @@ export function ZonesPanel({ zones, devices, picked, area, onChange, onMenu, onC
 
       <div style={css("display: flex; gap: 6px; margin-top: 10px; font-size: 11.5px; color: var(--muted)")}>
         <span className="ms line" aria-hidden="true" style={css("font-size: 14px; color: var(--faint); margin-top: 1px")}>{"mouse"}</span>
-        <span>{tt("右键一块选名字 · 拖虚线改大小 · 大画布上也一样")}</span>
+        <span>{tt("右键一块选名字、和旁边的合并 · 拖虚线改大小 · 大画布上也一样")}</span>
       </div>
       <div style={css("display: flex; align-items: center; gap: 8px; margin-top: 12px; padding-top: 10px; border-top: 1px solid var(--line-soft)")}>
         {zones ? <button type="button" className="link" style={css("font-size: 12px; color: var(--muted)")} onClick={() => onChange(null, "zones-off")}>{tt("不分区了")}</button> : null}

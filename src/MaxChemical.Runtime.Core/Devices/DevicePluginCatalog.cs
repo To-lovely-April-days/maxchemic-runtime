@@ -231,5 +231,6 @@ public sealed class DeviceTypeEntry
         Template.Commands?.Select(c => c.Name).ToList() ?? new List<string>(),
         (Template as Device)?.CollectableParameters.Select(p => new CollectableParameterDto(p.Name, p.DisplayName, p.Unit)).ToList()
             ?? new List<CollectableParameterDto>(),
-        Type.Assembly.GetName().Version?.ToString());
+        Type.Assembly.GetName().Version?.ToString(),
+        (Template.AllowedRegions ?? new List<MaxChemical.Core.RegionType>()).Where(r => r != MaxChemical.Core.RegionType.None).Distinct().Select(r => r.ToString()).ToList());
 }

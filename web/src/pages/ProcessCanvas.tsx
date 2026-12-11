@@ -1,4 +1,4 @@
-import { makeZones, readZones, setZones, zoneAt, zoneLabel } from "../canvas/zones";
+import { joinZones, makeZones, readZones, setZones, splitZone, zoneAt, zoneLabel, zoneMismatch, zoneRoot } from "../canvas/zones";
 import { ZoneMenu, ZonesPanel, type ZoneMenuAt } from "./canvas/ZonesPanel";
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { css } from "../design/css";
@@ -267,8 +267,13 @@ function Editor({ id }: { id: string }) {
     setZoneMenu(null);
     apply((c) => {
       const z = readZones(c) ?? makeZones(zoneArea(), 1, 1);
-      return setZones(c, { ...z, names: z.names.map((n, k) => (k === index ? name : n)) });
+      const root = zoneRoot(z, index);
+      return setZones(c, { ...z, names: z.names.map((n, k) => (k === root ? name : n)) });
     }, "zones-name-" + index);
+  };
+  const editZones = (fn: (z: NonNullable<typeof zones>) => NonNullable<typeof zones>) => {
+    setZoneMenu(null);
+    apply((c) => { const z = readZones(c); return z ? setZones(c, fn(z)) : c; });
   };
   const selDevice = sel?.kind === "device" ? devicesView.find((d) => d.id === sel.id) : undefined;
   const selPipe = sel?.kind === "pipe" ? pipesView.find((p) => p.id === sel.id) : undefined;
@@ -818,7 +823,8 @@ function Editor({ id }: { id: string }) {
             onOpenPanel={(devId) => { setSel({ kind: "device", id: devId }); setPanel({ id: devId, tab: "show" }); }}
             overlay={
               <>
-                {zoneMenu ? <ZoneMenu key={zoneMenu.index + ":" + zoneMenu.x + ":" + zoneMenu.y} at={zoneMenu} names={zones?.names ?? [""]} onPick={(n) => nameZone(zoneMenu.index, n)} onClose={closeZoneMenu} /> : null}
+                {zoneMenu ? <ZoneMenu key={zoneMenu.index + ":" + zoneMenu.x + ":" + zoneMenu.y} at={zoneMenu} zones={zones ?? makeZones(zoneArea(), 1, 1)} onPick={(n) => nameZone(zoneMenu.index, n)}
+                  onJoin={(other) => editZones((z) => joinZones(z, zoneMenu.index, other))} onSplit={() => editZones((z) => splitZone(z, zoneMenu.index))} onClose={closeZoneMenu} /> : null}
                 {zonesOpen ? (
                   <ZonesPanel zones={zones} devices={zoneDots} picked={zoneMenu?.index ?? null} onMenu={setZoneMenu} area={zoneArea}
                     onChange={(z, key) => { setZoneMenu(null); apply((c) => setZones(c, z), key); }} onClose={() => { setZoneMenu(null); setZonesOpen(false); }} />
@@ -831,7 +837,8 @@ function Editor({ id }: { id: string }) {
                   </button>
                 )}
                 {selDevice ? (
-                  <DeviceInspector d={selDevice} zone={zones && (zones.names.length > 1 || zones.names[0]?.trim()) ? zoneLabel(zones, zoneAt(zones, selDevice.x + selDevice.width / 2, selDevice.y + selDevice.height / 2)) : null} onRename={(n) => rename(selDevice.id, n)}
+                  <DeviceInspector d={selDevice} zone={zones && (zones.names.length > 1 || zones.names[0]?.trim()) ? zoneLabel(zones, zoneAt(zones, selDevice.x + selDevice.width / 2, selDevice.y + selDevice.height / 2)) : null}
+                    zoneWarn={zones ? zoneMismatch(zones.names[zoneAt(zones, selDevice.x + selDevice.width / 2, selDevice.y + selDevice.height / 2)] ?? "", typeOf(types, selDevice.typeName)?.allowedRegions) : null} onRename={(n) => rename(selDevice.id, n)}
                     onMove={(x, y) => apply((c) => moveDevice(c, selDevice.id, x, y), "insp-move:" + selDevice.id)}
                     onResize={(w, h) => apply((c) => resizeDevice(c, selDevice.id, w, h), "insp-size:" + selDevice.id)}
                     onDelete={removeSelected} onOpenPanel={() => setPanel({ id: selDevice.id, tab: "show" })} />

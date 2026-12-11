@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState, type MutableRefObject, type ReactNode } from "react";
 import { css } from "../../design/css";
 import { StageView } from "./view";
-import { moveLine, readZones, setZones, zoneAt, zoneCols, zoneLabel, zoneRows } from "../../canvas/zones";
+import { cellAt, moveLine, readZones, setZones, zoneAt, zoneCells, zoneCols, zoneLabel, zoneNo, zoneRoot, zoneRows } from "../../canvas/zones";
 import { t as tt } from "../../i18n";
 import type { CanvasDeviceDto, CanvasPipeDto, DeviceDto, TagDto } from "../../api/types";
 import { useLive, useRuntimeLost, useTagSubscription } from "../../api/live";
@@ -58,7 +58,7 @@ export function Stage({ canvas, fitKey, zoom, setZoom, sel, onSelect, onDrag, on
   /** 这个项目的流程正在跑：管道画成在流（暂停、停了不画） */
   flowing?: boolean;
   handle: MutableRefObject<StageHandle | null>;
-  /** 在画布空白处点右键（分了工艺区时）：第几块、鼠标在哪 */
+  /** 在画布空白处点右键（分了工艺区时）：第几格（不管合并）、鼠标在哪 */
   onZoneMenu?: (index: number, clientX: number, clientY: number) => void;
   /** 菜单开着的那一块，画一圈 */
   zonePick?: number | null;
@@ -350,34 +350,47 @@ export function Stage({ canvas, fitKey, zoom, setZoom, sel, onSelect, onDrag, on
     drag.current = { kind: "zone", id, startX: e.clientX, startY: e.clientY, base: canvas, x0: 0, y0: 0, moved: false, cx: e.clientX, cy: e.clientY, alt: e.altKey };
   };
   const SX = (x: number) => ox + (x - bounds.x0) * s, SY = (y: number) => oy + (y - bounds.y0) * s;
+  const FAR = 6000;
   const zoneLayer = zones ? (
     <>
-      {zonePick != null && zonePick >= 0 && zonePick < zones.names.length ? (() => {
-        const r = Math.floor(zonePick / zoneCols(zones)), c = zonePick % zoneCols(zones);
-        const FAR = 6000;
+      {zonePick != null && zonePick >= 0 && zonePick < zones.names.length ? zoneCells(zones, zonePick).map((cell, _, all) => {
+        // 菜单开着的那一块：单独一格的画一圈，合并过的几格只铺底色（一圈会把中间也框出来）
+        const r = Math.floor(cell / zoneCols(zones)), c = cell % zoneCols(zones);
         const l = c === 0 ? -FAR : SX(zones.xs[c]), rr = c === zoneCols(zones) - 1 ? stageW + FAR : SX(zones.xs[c + 1]);
         const t = r === 0 ? -FAR : SY(zones.ys[r]), b = r === zoneRows(zones) - 1 ? stageH + FAR : SY(zones.ys[r + 1]);
-        return <div style={{ ...css("position: absolute; background: #F5F6F8; box-shadow: inset 0 0 0 1.5px var(--ind); pointer-events: none; z-index: 0"), left: l, top: t, width: rr - l, height: b - t }}></div>;
-      })() : null}
-      {zones.xs.slice(1, -1).map((x, i) => (
-        <div key={"zx" + i} onPointerDown={(e) => beginLine(e, "x" + (i + 1))} title={readOnly ? undefined : tt("拖这条线改两边的大小")}
-          style={{ position: "absolute", left: SX(x) - 6, top: readOnly ? 0 : -6000, width: 12, height: readOnly ? stageH : 12000, cursor: readOnly ? undefined : "col-resize", zIndex: 0 }}>
-          <div style={css("position: absolute; left: 5px; top: 0; bottom: 0; width: 0; border-left: 1.5px dashed #BFC4CC")}></div>
-        </div>
-      ))}
-      {zones.ys.slice(1, -1).map((y, i) => (
-        <div key={"zy" + i} onPointerDown={(e) => beginLine(e, "y" + (i + 1))} title={readOnly ? undefined : tt("拖这条线改上下的大小")}
-          style={{ position: "absolute", top: SY(y) - 6, left: readOnly ? 0 : -6000, height: 12, width: readOnly ? stageW : 12000, cursor: readOnly ? undefined : "row-resize", zIndex: 0 }}>
-          <div style={css("position: absolute; top: 5px; left: 0; right: 0; height: 0; border-top: 1.5px dashed #BFC4CC")}></div>
-        </div>
-      ))}
+        return <div key={"zp" + cell} style={{ ...css(`position: absolute; background: #F5F6F8; pointer-events: none; z-index: 0${all.length === 1 ? "; box-shadow: inset 0 0 0 1.5px var(--ind)" : ""}`), left: l, top: t, width: rr - l, height: b - t }}></div>;
+      }) : null}
+      {/* 虚线一段一段画：两边的格子合并成一块的那一段不画。拖哪一段都是拖整条线 */}
+      {zones.xs.slice(1, -1).flatMap((x, i) => zones.ys.slice(0, -1).map((_, r) => {
+        const cols = zoneCols(zones);
+        if (zoneRoot(zones, r * cols + i) === zoneRoot(zones, r * cols + i + 1)) return null;
+        const t = r === 0 ? (readOnly ? 0 : -FAR) : SY(zones.ys[r]), b = r === zoneRows(zones) - 1 ? (readOnly ? stageH : stageH + FAR) : SY(zones.ys[r + 1]);
+        return (
+          <div key={"zx" + i + "-" + r} onPointerDown={(e) => beginLine(e, "x" + (i + 1))} title={readOnly ? undefined : tt("拖这条线改两边的大小")}
+            style={{ position: "absolute", left: SX(x) - 6, top: t, width: 12, height: b - t, cursor: readOnly ? undefined : "col-resize", zIndex: 0 }}>
+            <div style={css("position: absolute; left: 5px; top: 0; bottom: 0; width: 0; border-left: 1.5px dashed #BFC4CC")}></div>
+          </div>
+        );
+      }))}
+      {zones.ys.slice(1, -1).flatMap((y, i) => zones.xs.slice(0, -1).map((_, c) => {
+        const cols = zoneCols(zones);
+        if (zoneRoot(zones, i * cols + c) === zoneRoot(zones, (i + 1) * cols + c)) return null;
+        const l = c === 0 ? (readOnly ? 0 : -FAR) : SX(zones.xs[c]), rr = c === cols - 1 ? (readOnly ? stageW : stageW + FAR) : SX(zones.xs[c + 1]);
+        return (
+          <div key={"zy" + i + "-" + c} onPointerDown={(e) => beginLine(e, "y" + (i + 1))} title={readOnly ? undefined : tt("拖这条线改上下的大小")}
+            style={{ position: "absolute", top: SY(y) - 6, left: l, height: 12, width: rr - l, cursor: readOnly ? undefined : "row-resize", zIndex: 0 }}>
+            <div style={css("position: absolute; top: 5px; left: 0; right: 0; height: 0; border-top: 1.5px dashed #BFC4CC")}></div>
+          </div>
+        );
+      }))}
       {zones.names.map((_, i) => {
         const r = Math.floor(i / zoneCols(zones)), c = i % zoneCols(zones);
-        // 只有一块、又没起名字：不写
-        if (zoneRows(zones) === 1 && zoneCols(zones) === 1 && !zones.names[0].trim()) return null;
+        // 合并过的几格只在最靠前的那一格写；只有一块、又没起名字：不写
+        if (zoneRoot(zones, i) !== i) return null;
+        if (zones.names.length === 1 && !zones.names[0].trim()) return null;
         return (
           <div key={"zl" + i} style={{ ...css("position: absolute; display: inline-flex; align-items: baseline; gap: 8px; white-space: nowrap; pointer-events: none; z-index: 0"), left: SX(zones.xs[c]) + 14, top: SY(zones.ys[r]) + 12 }}>
-            <span className="mono" style={css("font-size: 11px; color: var(--faint)")}>{String(i + 1).padStart(2, "0")}</span>
+            <span className="mono" style={css("font-size: 11px; color: var(--faint)")}>{String(zoneNo(zones, i)).padStart(2, "0")}</span>
             <span style={css("font-size: 13px; font-weight: 600; color: var(--text-2)")}>{zoneLabel(zones, i)}</span>
             <span style={css("font-size: 11.5px; color: var(--faint)")}>{tt(`${zoneCounts[i] ?? 0} 台`)}</span>
           </div>
@@ -397,7 +410,7 @@ export function Stage({ canvas, fitKey, zoom, setZoom, sel, onSelect, onDrag, on
           if (!zones || !onZoneMenu || readOnly) return;
           e.preventDefault();
           const p = toCanvas(e.clientX, e.clientY);
-          onZoneMenu(zoneAt(zones, p.x, p.y), e.clientX, e.clientY);
+          onZoneMenu(cellAt(zones, p.x, p.y), e.clientX, e.clientY);
         }}
         onPointerDown={(e) => {
           if (e.button !== 0) return;
