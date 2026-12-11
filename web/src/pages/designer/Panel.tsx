@@ -864,10 +864,34 @@ function ParallelPanel({ ctx, node, change, slotTarget, onSlot }: { ctx: Ctx; no
   const shared: string[] = [];
   perBranch.forEach((a, i) => perBranch.slice(i + 1).forEach((b) => a.forEach((id) => b.has(id) && !shared.includes(id) && shared.push(id))));
   const nonEmpty = node.slots.filter((s) => s.nodes.length).length;
+  // 名字还是自动起的那种（「两路同时」「3 路同时」）时，路数变了名字跟着变；人改过名字的不动
+  const autoName = (k: number) => (k === 2 ? "两路同时" : `${k} 路同时`);
+  const rename = (n: EditNode, k: number): EditNode =>
+    /^(两|[0-9]+ ?)路同时$/.test(str(n.raw.DisplayName).trim()) ? { ...n, raw: { ...n.raw, DisplayName: autoName(k) } } : n;
   const addBranch = () =>
-    change((n) => ({ ...n, slots: [...n.slots, { key: `b${n.slots.length}`, label: `第 ${n.slots.length + 1} 路`, nodes: [] }] }));
+    change((n) => rename({ ...n, slots: [...n.slots, { key: `b${n.slots.length}`, label: `第 ${n.slots.length + 1} 路`, nodes: [] }] }, n.slots.length + 1));
+  // 一共几路：直接填数。加是在后面加空的；减只能减后面空着的（里面有步骤的不会被删掉）
+  const MAX_BRANCHES = 16;
+  const trailingEmpty = (() => { let k = 0; for (let i = node.slots.length - 1; i >= 0 && node.slots[i].nodes.length === 0; i--) k++; return k; })();
+  const minBranches = Math.max(2, node.slots.length - trailingEmpty);
+  const setBranches = (v: string) => {
+    const want = Math.round(Number(v));
+    if (!Number.isFinite(want) || v.trim() === "") return;
+    const k = Math.min(MAX_BRANCHES, Math.max(minBranches, want));
+    if (k === node.slots.length) return;
+    change((n) => {
+      const slots = k > n.slots.length
+        ? [...n.slots, ...Array.from({ length: k - n.slots.length }, (_, i) => ({ key: `b${n.slots.length + i}`, label: `第 ${n.slots.length + i + 1} 路`, nodes: [] as EditNode[] }))]
+        : n.slots.slice(0, k);
+      return rename({ ...n, slots }, k);
+    }, "pb");
+  };
+  const cap = Number(p.MaxParallelCount ?? 4) || 0;
   return (
     <>
+      <Label hint={tt("· 这一步分成几路各做各的")}>{tt("一共几路")}</Label>
+      <NumBox value={String(node.slots.length)} unit={tt("路")} onChange={setBranches} />
+      {minBranches > 2 && trailingEmpty === 0 ? <Hint>{tt(`要减少：先把最后一路里的步骤挪走或删掉（现在 ${node.slots.length} 路里都有步骤）`)}</Hint> : null}
       <Label>{tt("这几路")}</Label>
       <Slots node={node} slotTarget={slotTarget} onSlot={onSlot} />
       <button type="button" className="link" onClick={addBranch} style={css("color: var(--text); font-size: 12.5px; margin-top: 4px")}>
@@ -904,10 +928,15 @@ function ParallelPanel({ ctx, node, change, slotTarget, onSlot }: { ctx: Ctx; no
           {Number(p.TimeoutSeconds ?? 0) === 0 ? <Hint>{tt("0 = 不限")}</Hint> : null}
         </div>
         <div>
-          <Label>{tt("最多同时跑几路")}</Label>
+          <Label hint={tt("· 不是一共几路")}>{tt("同时最多跑几路")}</Label>
           <NumBox value={str(p.MaxParallelCount, "4")} unit={tt("路")} onChange={(v) => set({ MaxParallelCount: numOrStr(v) }, "pm")} />
         </div>
       </div>
+      <Hint>
+        {cap > 0 && cap < node.slots.length
+          ? tt(`一共 ${node.slots.length} 路，同时只跑 ${cap} 路，其余的排着，前面的做完一路再开一路。`)
+          : tt("这是同时在跑的上限：路数比它多时，多出来的排着等。要改一共几路，改最上面的「一共几路」。")}
+      </Hint>
     </>
   );
 }
