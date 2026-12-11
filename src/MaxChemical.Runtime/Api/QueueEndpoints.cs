@@ -18,6 +18,9 @@ public static class QueueEndpoints
 
         api.MapGet("", (RunQueueService q) => q.Get());
 
+        // 排进来之前查设备冲突（只看不改，登录了就能看）
+        api.MapGet("/check", (string projectId, RunQueueService q) => Guard(() => q.Check(projectId)));
+
         api.MapPost("/items", (AddQueueItemRequest body, HttpContext http, RunQueueService q) => Guard(() =>
         {
             Need(http, Permissions.RunOperate);

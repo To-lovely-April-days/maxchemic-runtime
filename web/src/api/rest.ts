@@ -317,6 +317,8 @@ export const api = {
     call<DoeDto>("POST", `/doe/${encodeURIComponent(id)}/trials/${no}/fill`, body),
   // 排队
   queue: () => call<RunQueueDto>("GET", "/queue"),
+  /** 排进来之前查设备冲突（只提醒） */
+  queueCheck: (projectId: string) => call<{ devices: string[]; warnings: string[] }>("GET", `/queue/check?projectId=${encodeURIComponent(projectId)}`),
   queueAdd: (projectId: string, note: string | null, count: number) => call<RunQueueDto>("POST", "/queue/items", { projectId, note, count }),
   queueAddDoe: (doeId: string, count: number, note: string | null) => call<RunQueueDto>("POST", "/queue/doe", { doeId, count, note }),
   queueRemove: (id: string) => call<RunQueueDto>("DELETE", `/queue/items/${encodeURIComponent(id)}`),

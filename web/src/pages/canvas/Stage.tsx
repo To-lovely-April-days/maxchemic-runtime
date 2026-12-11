@@ -7,7 +7,6 @@ import type { CanvasDeviceDto, CanvasPipeDto, DeviceDto, TagDto } from "../../ap
 import { useLive, useRuntimeLost, useTagSubscription } from "../../api/live";
 import { displayOf, moveDevice, updatePipe, type Canvas, type PipeKind } from "../../canvas/archive";
 import { DeviceNode, type NodeMode } from "./DeviceNode";
-import { allTagsOf } from "./panel/common";
 import { CurvePop } from "./panel/CurvePop";
 import { Pipe, geometry, pipeExtent, pipeOrigin, pipeThickness, pipeTransform } from "./Pipe";
 import { DND_DEVICE, DND_PIPE, pipeKind, snap, viewDevice, viewPipe, type Sel } from "./model";
@@ -104,7 +103,6 @@ export function Stage({ canvas, fitKey, zoom, setZoom, sel, onSelect, onDrag, on
   // 只订阅部署着、Runtime 里也有的设备
   const liveIds = useMemo(() => (liveOn ? devicesView.map((d) => d.id).filter((id) => devices.length === 0 || byId.has(id)) : []), [liveOn, devicesView, devices.length, byId]);
   useTagSubscription(liveIds);
-  const tags = useLive((s) => s.tags);
   const lost = useRuntimeLost();
 
   // 画布里实际有东西的范围（画布宽高常常比内容大很多）
@@ -193,7 +191,6 @@ export function Stage({ canvas, fitKey, zoom, setZoom, sel, onSelect, onDrag, on
     return best;
   };
 
-  const tagsOf = (id: string): TagDto[] => allTagsOf(id, tags, byId.get(id));
   const modeOf = (id: string): NodeMode => (!liveOn ? "plain" : devices.length === 0 || byId.has(id) ? "live" : "new");
 
   // ---- 坐标换算（拖动用的值放 ref：拖动中的 window 事件拿到的总是最新的） ----
@@ -441,7 +438,7 @@ export function Stage({ canvas, fitKey, zoom, setZoom, sel, onSelect, onDrag, on
               }) : null}
               {devicesView.map((d) => (
                 <DeviceNode key={d.id} d={d} x={ox + (d.x - bounds.x0) * s} y={oy + (d.y - bounds.y0) * s} place={place[d.id]} room={room(d)} w={d.width * s} h={d.height * s}
-                  live={byId.get(d.id)} mode={modeOf(d.id)} tags={liveOn ? tagsOf(d.id) : []} lost={lost} display={displayOf(canvas, d.id)}
+                  live={byId.get(d.id)} mode={modeOf(d.id)} tagsOn={liveOn} lost={lost} display={displayOf(canvas, d.id)}
                   onOpenPanel={() => { setRenaming(null); onOpenPanel(d.id); }}
                   onPick={modeOf(d.id) === "live" ? (tag, at) => setCurve({ tag: tag.tag, device: d.name, at }) : undefined}
                   selected={sel?.kind === "device" && sel.id === d.id}

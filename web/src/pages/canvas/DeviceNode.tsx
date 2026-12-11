@@ -1,4 +1,6 @@
 import { useRef, useState } from "react";
+import { useLive } from "../../api/live";
+import { allTagsOf } from "./panel/common";
 import { css } from "../../design/css";
 import { t as tt } from "../../i18n";
 import type { CanvasDeviceDto, DeviceDto, TagDto } from "../../api/types";
@@ -34,14 +36,37 @@ export type Shown = { tag: TagDto; text: string; color: string; note: string | n
  */
 export type NodeMode = "live" | "new" | "plain";
 
-export function DeviceNode({ d, x, y, w, h, live, tags, lost, mode, display, place = "below", room = Infinity, selected = false, onPointerDown, renaming = false, onStartRename, onRename, onCancelRename, onOpenPanel, onPick }: {
+const NO_TAGS: TagDto[] = [];
+
+/**
+ * 这一台设备现在的读数。每台设备自己订阅：读数一变只重画这一台，不是整张画布
+ * （原来是画布订阅全部读数，每来一批读数，所有设备、所有管道都跟着重画一遍，设备多了会卡）。
+ * 这台设备的读数没变就还回原来那个数组，不触发重画。
+ */
+function useDeviceTags(id: string, dev: DeviceDto | undefined, on: boolean): TagDto[] {
+  const cache = useRef<{ tags: unknown; dev: DeviceDto | undefined; out: TagDto[] }>({ tags: null, dev: undefined, out: NO_TAGS });
+  return useLive((s) => {
+    if (!on) return NO_TAGS;
+    const c = cache.current;
+    if (c.tags === s.tags && c.dev === dev) return c.out;
+    const next = allTagsOf(id, s.tags, dev);
+    const same = next.length === c.out.length && next.every((t, i) => t === c.out[i]);
+    cache.current = { tags: s.tags, dev, out: same ? c.out : next };
+    return cache.current.out;
+  });
+}
+
+export function DeviceNode({ d, x, y, w, h, live, tagsOn, lost, mode, display, place = "below", room = Infinity, selected = false, onPointerDown, renaming = false, onStartRename, onRename, onCancelRename, onOpenPanel, onPick }: {
   d: CanvasDeviceDto; x: number; y: number; w: number; h: number; place?: "below" | "above"; room?: number;
   /** 这台设备的全部读数（还没按「画布上显示」筛） */
-  live: DeviceDto | undefined; tags: TagDto[]; lost: boolean; mode: NodeMode; display: DisplayOptions;
+  live: DeviceDto | undefined;
+  /** 要不要显示实时读数（部署着才显示） */
+  tagsOn: boolean; lost: boolean; mode: NodeMode; display: DisplayOptions;
   onOpenPanel?: () => void; onPick?: Pick;
   selected?: boolean; onPointerDown?: (e: React.PointerEvent) => void;
   renaming?: boolean; onStartRename?: () => void; onRename?: (name: string) => string | null; onCancelRename?: () => void;
 }) {
+  const tags = useDeviceTags(d.id, live, tagsOn);
   const img = deviceImage(d.typeName);
   const state = live?.state ?? "Disconnected";
   const isLive = mode === "live";

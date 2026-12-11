@@ -49,6 +49,12 @@ public sealed record RunQueueDto(
 
 public sealed record AddQueueItemRequest(string ProjectId, string? Note, int Count = 1);
 
+/// <summary>
+/// 排进来之前先看一眼（只提醒，不拦）：这个项目要用的设备现在有没有被正在跑的实验占着、
+/// 和排着的、能同时放行的哪个抢同一台设备。Devices 是会用到的设备名；Warnings 空着就是没发现冲突。
+/// </summary>
+public sealed record QueueCheckDto(IReadOnlyList<string> Devices, IReadOnlyList<string> Warnings);
+
 /// <summary>从 DOE 加几次：轮到时跑这个 DOE 的下一次（排着的那组，或者模型按当时已有的结果给的下一组）。</summary>
 public sealed record AddQueueDoeRequest(string DoeId, int Count = 1, string? Note = null);
 

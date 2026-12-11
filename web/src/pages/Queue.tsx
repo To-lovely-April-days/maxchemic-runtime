@@ -250,7 +250,7 @@ export function Queue() {
           </div>
           <ErrLine text={err && q ? err : null} />
           <div style={css("font-size: 11.5px; color: var(--faint); padding-top: 10px; border-top: 1px solid var(--line-soft)")}>
-            {tt("轮到哪个就部署它最新发布的版本（没发布过的跑草稿），开始的人记成「队列」。时间按这个项目以前做完的几次平均算，没跑完过的估不了。排进来前查设备冲突和原料够不够：还没做。")}
+            {tt("轮到哪个就部署它最新发布的版本（没发布过的跑草稿），开始的人记成「队列」。时间按这个项目以前做完的几次平均算，没跑完过的估不了。加流程时会先查设备有没有被占着（只提醒）；原料够不够看右边「原料」那一栏。")}
           </div>
         </section>
         <section className="card" style={css("width: 400px; flex: none; display: flex; flex-direction: column; min-height: 0; overflow: auto")}>
@@ -505,6 +505,15 @@ function AddDialog({ onClose, onDone }: { onClose: () => void; onDone: (q: RunQu
   useEffect(() => {
     api.projects().then((p) => { setProjects(p); setPid((x) => x || p[0]?.id || ""); }, (e: Error) => setErr(e.message));
   }, []);
+  // 选了哪个项目就先查一下设备冲突（只提醒，不拦）
+  const [check, setCheck] = useState<{ pid: string; devices: string[]; warnings: string[] } | null>(null);
+  useEffect(() => {
+    if (!pid) return;
+    let off = false;
+    api.queueCheck(pid).then((c) => { if (!off) setCheck({ pid, ...c }); }, () => { if (!off) setCheck(null); });
+    return () => { off = true; };
+  }, [pid]);
+  const checked = check && check.pid === pid ? check : null;
   const n = Number(count);
   const nBad = !(Number.isInteger(n) && n >= 1 && n <= 20);
   const submit = async () => {
@@ -529,6 +538,18 @@ function AddDialog({ onClose, onDone }: { onClose: () => void; onDone: (q: RunQu
           {projects?.length === 0 ? <option value="">{tt("还没有项目")}</option> : null}
           {projects?.map((p) => <option key={p.id} value={p.id}>{`${p.name}${p.flowName && p.flowName !== p.name ? ` · ${p.flowName}` : ""}`}</option>)}
         </select>
+        {checked ? (
+          <div style={css("margin-top: 8px; font-size: 12px; line-height: 1.6")}>
+            {checked.warnings.map((w, i) => (
+              <div key={i} style={css("display: flex; gap: 6px; color: var(--amber)")}>
+                <span className="ms" aria-hidden="true" style={css("font-size: 15px; margin-top: 2px")}>{"info"}</span><span>{w}</span>
+              </div>
+            ))}
+            {checked.warnings.length === 0 && checked.devices.length > 0 ? (
+              <div style={css("color: var(--muted)")}>{`要用 ${checked.devices.length} 台设备（${checked.devices.slice(0, 4).join("、")}${checked.devices.length > 4 ? "…" : ""}），现在都没被别的实验占着。`}</div>
+            ) : null}
+          </div>
+        ) : null}
         <Label text="跑几次" note="1–20，一次一个排进去" />
         <Seg value={["1", "2", "3", "5"].includes(count) ? count : ""} onPick={setCount} options={[{ id: "1", label: "1 次" }, { id: "2", label: "2 次" }, { id: "3", label: "3 次" }, { id: "5", label: "5 次" }]} />
         <div style={css("margin-top: 8px; width: 140px")}><TextBox value={count} onChange={setCount} label="跑几次" mono height={36} bad={nBad} /></div>

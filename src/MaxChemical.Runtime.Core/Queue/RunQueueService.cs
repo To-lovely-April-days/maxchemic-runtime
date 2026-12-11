@@ -149,6 +149,59 @@ public sealed class RunQueueService : BackgroundService
 
     // ================= 人做的（接口记审计） =================
 
+    /// <summary>
+    /// 排进来之前查设备冲突（只提醒，不拦，也不改任何东西）：
+    /// ① 要用的设备现在被正在跑的实验占着——轮到时会等；
+    /// ② 排着的里面有去掉了「等前一个做完」的（能和别的同时跑），又和它要用同一台不能一起用的设备——不会同时跑。
+    /// 要用哪些设备：按现在部署的设备编译得出来的用流程里真用到的；编译不出来（设备还没部署）的按画布上的全部设备算。
+    /// </summary>
+    public QueueCheckDto Check(string projectId)
+    {
+        var p = _projects.List(null).FirstOrDefault(x => x.Id == projectId) ?? throw FlowRuntimeException.NotFound($"没有项目「{projectId}」");
+        ProjectArchive archive;
+        try { archive = _deployer.ArchiveOf(p.Id); }
+        catch (Exception ex) when (ex is FlowRuntimeException or JsonException or FormatException)
+        {
+            return new QueueCheckDto(Array.Empty<string>(), new[] { $"这个项目读不了：{ex.Message}" });
+        }
+        var (ids, names) = DevicesOfArchive(archive);
+        var warnings = new List<string>();
+        foreach (var id in ids)
+        {
+            if (_flows.RunUsing(id) is not { } run) continue;
+            warnings.Add($"「{names[id]}」现在被正在跑的「{run.FlowName}」占着：轮到这一个时要等它用完");
+        }
+        List<Item> parallel;
+        lock (_gate)
+        {
+            EnsureLoaded();
+            parallel = _data.Items.Where(i => i.Status == "Waiting" && !i.AfterPrevious && i.Kind != "doe").ToList();
+        }
+        foreach (var g in parallel.GroupBy(i => i.ProjectId).Take(20))
+        {
+            try
+            {
+                var (other, _) = DevicesOfArchive(_deployer.ArchiveOf(g.Key));
+                var shared = ids.Where(id => other.Contains(id) && _flows.UsageOf(id).Mode != "shared").Select(id => names[id]).ToList();
+                if (shared.Count > 0)
+                    warnings.Add($"和排着的「{g.First().ProjectName}」都要用「{string.Join("」「", shared)}」：不会同时跑，一个做完另一个才开始");
+            }
+            catch (Exception ex) when (ex is FlowRuntimeException or JsonException or FormatException) { }
+        }
+        return new QueueCheckDto(ids.Select(id => names[id]).ToList(), warnings);
+    }
+
+    private (List<string> Ids, Dictionary<string, string> Names) DevicesOfArchive(ProjectArchive archive)
+    {
+        var names = archive.Devices.GroupBy(d => d.Id).ToDictionary(g => g.Key, g => g.First().Name ?? g.Key, StringComparer.Ordinal);
+        FlowDefinition? flow = null;
+        try { flow = _flows.Probe(archive); }
+        catch (FlowRuntimeException) { }
+        var ids = (flow?.DeviceIds ?? archive.Devices.Select(d => d.Id)).Distinct(StringComparer.Ordinal).ToList();
+        foreach (var id in ids) names.TryAdd(id, id);
+        return (ids, names);
+    }
+
     public IReadOnlyList<QueueItemDto> Add(string projectId, string? note, int count, string by)
     {
         if (count is < 1 or > 20) throw FlowRuntimeException.BadRequest("一次加 1–20 个");

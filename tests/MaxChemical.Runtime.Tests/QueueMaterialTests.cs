@@ -156,6 +156,31 @@ public class QueueMaterialTests
     }
 
     [Fact]
+    public async Task Check_before_adding_warns_about_devices_in_use_but_does_not_block()
+    {
+        await using var rig = new Rig();
+        rig.H.Devices.Add("pump2").Command("Start");
+        rig.Projects.Save("a", Project(new[] { "pump1" }, Dev("a", "pump1", "Start"), Wait("w", 1, "Hours")));
+        rig.Projects.Save("b", Project(new[] { "pump2" }, Dev("b", "pump2", "Start"), Wait("w", 1, "Hours")));
+        rig.Projects.Save("c", Project(new[] { "pump1" }, Dev("c", "pump1", "Start")));
+        Assert.Empty(rig.Queue.Check("c").Warnings);                 // 没人在跑、没排着的：没冲突
+        Assert.Single(rig.Queue.Check("c").Devices);
+        Assert.Throws<FlowRuntimeException>(() => rig.Queue.Check("nope"));
+
+        rig.Queue.Add("a", null, 1, "李娜");
+        rig.Queue.Add("b", null, 1, "李娜");
+        rig.Queue.SetAfterPrevious(rig.Queue.Get().Items[1].Id, false);   // b 能和别的同时跑
+        Assert.Empty(rig.Queue.Check("c").Warnings);                 // c 用 pump1，b 用 pump2：不抢
+        Assert.Contains(rig.Queue.Check("b").Warnings, w => w.Contains("不会同时跑"));   // 再加一个 b：和排着的 b 抢 pump2
+
+        rig.Queue.Start("李娜");
+        await rig.UntilQueue(q => q.Items[0].Status == "Running" && q.Items[1].Status == "Running", "a、b 一起跑");
+        Assert.Contains(rig.Queue.Check("c").Warnings, w => w.Contains("占着"));   // pump1 被 a 占着：提醒，要等
+        rig.Queue.Add("c", null, 1, "李娜");                          // 只提醒，照样能加
+        Assert.Equal(3, rig.Queue.Get().Items.Count);
+    }
+
+    [Fact]
     public async Task Queue_rinses_between_runs_and_holds_if_rinse_fails()
     {
         await using var rig = new Rig();
