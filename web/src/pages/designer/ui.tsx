@@ -28,8 +28,9 @@ export function DesignerStyle() {
 
 // ---- 符号 ----
 
-const SEL_DEV = "inset 0 0 0 2px #16181D, 0 0 0 4px rgba(22,24,29,.08)";
-const SEL_DARK = "0 0 0 2px #fff, 0 0 0 3.5px #16181D";
+// 颜色照 Lane-steps 那一页（2026-12-12 用户定）：设备的步是白圆 + 淡紫细圈 + 靛蓝图标，逻辑的步是靛蓝实心（圆 / 菱形），通用的步是石板灰方块
+const SEL_DEV = "inset 0 0 0 2px var(--ind), 0 0 0 4px rgba(59,51,166,.14)";
+const SEL_DARK = "0 0 0 2px #fff, 0 0 0 3.5px var(--ind)";
 
 /** 一步的符号。size 40（泳道 / 面板）、30（列表）、42（指令库） */
 export function StepSym({ sym, size, selected, mark }: { sym: Sym; size: number; selected?: boolean; mark?: "Error" | "Warning" | null }) {
@@ -39,7 +40,7 @@ export function StepSym({ sym, size, selected, mark }: { sym: Sym; size: number;
     const d = Math.round(size * 0.72);
     inner = (
       <span style={css(`width: ${size}px; height: ${size}px; display: inline-flex; align-items: center; justify-content: center; flex: none`)}>
-        <span style={{ ...css(`width: ${d}px; height: ${d}px; background: #16181D; border-radius: 6px; transform: rotate(45deg); display: inline-flex; align-items: center; justify-content: center`), boxShadow: selected ? SEL_DARK : undefined }}>
+        <span style={{ ...css(`width: ${d}px; height: ${d}px; background: var(--ind); border-radius: 6px; transform: rotate(45deg); display: inline-flex; align-items: center; justify-content: center`), boxShadow: selected ? SEL_DARK : undefined }}>
           <span style={css("transform: rotate(-45deg); display: inline-flex")}>
             <span className="ms" aria-hidden="true" style={css(`font-size: ${(size * 0.42).toFixed(2)}px; color: #fff;`)}>{sym.icon}</span>
           </span>
@@ -48,12 +49,12 @@ export function StepSym({ sym, size, selected, mark }: { sym: Sym; size: number;
     );
   } else if (sym.shape === "dev") {
     inner = (
-      <span style={{ ...css(`width: ${size}px; height: ${size}px; border-radius: 50%; background: #fff; box-shadow: inset 0 0 0 1.5px #DADDE3; display: inline-flex; align-items: center; justify-content: center; flex: none`), ...(selected ? { boxShadow: SEL_DEV } : {}) }}>
-        <span className="ms" aria-hidden="true" style={css(`font-size: ${f}px; color: #16181D;`)}>{sym.icon}</span>
+      <span style={{ ...css(`width: ${size}px; height: ${size}px; border-radius: 50%; background: #fff; box-shadow: inset 0 0 0 1.5px var(--ind-line); display: inline-flex; align-items: center; justify-content: center; flex: none`), ...(selected ? { boxShadow: SEL_DEV } : {}) }}>
+        <span className="ms" aria-hidden="true" style={css(`font-size: ${f}px; color: var(--ind);`)}>{sym.icon}</span>
       </span>
     );
   } else {
-    const shape = sym.shape === "logic" ? "border-radius: 50%; background: #16181D" : `border-radius: ${size >= 40 ? 10 : 8}px; background: #4B5160`;
+    const shape = sym.shape === "logic" ? "border-radius: 50%; background: var(--ind)" : `border-radius: ${size >= 40 ? 10 : 8}px; background: #4B5160`;
     inner = (
       <span style={{ ...css(`width: ${size}px; height: ${size}px; ${shape}; display: inline-flex; align-items: center; justify-content: center; flex: none`), boxShadow: selected ? SEL_DARK : undefined }}>
         <span className="ms" aria-hidden="true" style={css(`font-size: ${f}px; color: #fff;`)}>{sym.icon}</span>

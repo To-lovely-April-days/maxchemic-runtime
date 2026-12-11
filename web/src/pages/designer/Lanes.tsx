@@ -200,7 +200,7 @@ export function Lanes({
       <svg width={W} height={H} style={css("position: absolute; left: 0; top: 0")} aria-hidden="true">
         <defs>
           <marker id="fd-ah" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="6" markerHeight="6" orient="auto"><path d="M0 0 L8 4 L0 8 Z" fill="#B9C0CA" /></marker>
-          <marker id="fd-ahk" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="6" markerHeight="6" orient="auto"><path d="M0 0 L8 4 L0 8 Z" fill="#16181D" /></marker>
+          <marker id="fd-ahk" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="6" markerHeight="6" orient="auto"><path d="M0 0 L8 4 L0 8 Z" fill="#3B33A6" /></marker>
         </defs>
         {paths}
         {labels}
@@ -215,8 +215,8 @@ export function Lanes({
           const back = `M${r - 28} ${Y(b.last) + 20} L${r - 14} ${Y(b.last) + 20} L${r - 14} ${Y(b.loopRow) + 20} L${Math.min(loopRight + 4, r - 20)} ${Y(b.loopRow) + 20}`;
           return (
             <Fragment key={"l" + i}>
-              <rect x={x} y={y} width={r - x} height={h} rx="14" fill={b.node.kind === "hold" ? "rgba(22,24,29,.025)" : "none"} stroke="#16181D" strokeWidth="1.2" strokeDasharray="5 4" />
-              {b.node.kind === "hold" ? null : <path d={back} fill="none" stroke="#16181D" strokeWidth="1.2" strokeDasharray="4 4" markerEnd="url(#fd-ahk)" />}
+              <rect x={x} y={y} width={r - x} height={h} rx="14" fill={b.node.kind === "hold" ? "rgba(59,51,166,.03)" : "none"} stroke="#3B33A6" strokeWidth="1.2" strokeDasharray="5 4" />
+              {b.node.kind === "hold" ? null : <path d={back} fill="none" stroke="#3B33A6" strokeWidth="1.2" strokeDasharray="4 4" markerEnd="url(#fd-ahk)" />}
             </Fragment>
           );
         })}
@@ -234,7 +234,7 @@ export function Lanes({
         if (l === PC) {
           return (
             <div key={"h" + l} style={css(`position: absolute; left: ${left}px; top: 10px; display: flex; align-items: center; gap: 8px; font-size: 12.5px; font-weight: 600`)}>
-              <span style={css("width: 26px; height: 26px; border-radius: 50%; background: #16181D; display: inline-flex; align-items: center; justify-content: center; flex: none")}>
+              <span style={css("width: 26px; height: 26px; border-radius: 50%; background: var(--ind); display: inline-flex; align-items: center; justify-content: center; flex: none")}>
                 <span className="ms" aria-hidden="true" style={css("font-size: 13.0px; color: #fff;")}>{"memory"}</span>
               </span>
               {tt("电脑 · 逻辑和通用")}
@@ -256,7 +256,7 @@ export function Lanes({
           const vars = ctx.validation?.variables ?? [];
           return (
             <div key="start" style={css(`position: absolute; left: ${x}px; top: ${Y(0)}px; display: flex; align-items: center; gap: 10px; width: ${w}px`)}>
-              <span style={css("width: 40px; height: 40px; border-radius: 50%; background: #16181D; display: inline-flex; align-items: center; justify-content: center; flex: none")}>
+              <span style={css("width: 40px; height: 40px; border-radius: 50%; background: var(--ind); display: inline-flex; align-items: center; justify-content: center; flex: none")}>
                 <span className="ms" aria-hidden="true" style={css("font-size: 20.0px; color: #fff;")}>{"play_arrow"}</span>
               </span>
               <div style={css("min-width: 0")}>

@@ -269,7 +269,7 @@ export function TimeView({ ctx, projectId, selected, onSelect, onTotal }: {
               <div style={css(`position: absolute; left: 0; top: ${top}px; width: ${w - RIGHT + 14}px; height: ${height}px; border-top: 1px solid var(--line-soft)`)}></div>
               <div style={css(`position: absolute; left: 4px; top: ${top + height / 2 - 14}px; display: flex; align-items: center; gap: 8px; font-size: 12.5px; font-weight: 600; width: ${LABEL_W - 16}px`)}>
                 {row === COMPUTER ? (
-                  <span style={css("width: 28px; height: 28px; border-radius: 50%; background: #16181D; display: inline-flex; align-items: center; justify-content: center; flex: none")}>
+                  <span style={css("width: 28px; height: 28px; border-radius: 50%; background: var(--ind); display: inline-flex; align-items: center; justify-content: center; flex: none")}>
                     <span className="ms" aria-hidden="true" style={css("font-size: 14.0px; color: #fff;")}>{"memory"}</span>
                   </span>
                 ) : <DeviceDot image={dev ? deviceImage(dev.type) : null} icon={deviceIcon(dev?.category)} size={28} />}
@@ -296,7 +296,7 @@ export function TimeView({ ctx, projectId, selected, onSelect, onTotal }: {
                 const tip = `${ctx.numbers.get(i.id) ? `第 ${ctx.numbers.get(i.id)} 步 · ` : ""}${i.title}${i.sub ? ` · ${i.sub}` : ""}${i.from === "history" ? " · 按上次运行" : i.from === "rough" ? " · 粗估" : ""}${i.cond ? " · 有条件，不一定做" : ""}`;
                 if (isBox(i)) {
                   const bw = X(i.t1) - x;
-                  const ring = on ? "inset 0 0 0 2px #16181D, 0 0 0 4px rgba(22,24,29,.08)" : i.cond ? "none" : "inset 0 0 0 1px #C9CDD3";
+                  const ring = on ? "inset 0 0 0 2px #3B33A6, 0 0 0 4px rgba(59,51,166,.14)" : i.cond ? "none" : "inset 0 0 0 1px #C9CDD3";
                   return (
                     <div key={i.key}>
                       <button type="button" onClick={() => onSelect(i.id)} title={tt(tip)}
@@ -317,7 +317,7 @@ export function TimeView({ ctx, projectId, selected, onSelect, onTotal }: {
                   <button key={i.key} type="button" onClick={() => onSelect(i.id)} title={tt(tip)} style={css(`position: absolute; left: ${x}px; top: ${iy}px; width: 26px; height: 26px; padding: 0; overflow: visible`)}>
                     {i.sym ? (
                       <span style={css(`width: 26px; height: 26px; border-radius: 50%; background: #fff; ${i.cond && !on ? "border: 1.5px dashed #9AA1AC; box-sizing: border-box;" : `box-shadow: inset 0 0 0 ${on ? "2px #16181D, 0 0 0 4px rgba(22,24,29,.08)" : "1.5px #DADDE3"};`} display: inline-flex; align-items: center; justify-content: center; flex: none`)}>
-                        <span className="ms" aria-hidden="true" style={css("font-size: 13.0px; color: #16181D;")}>{i.sym.icon}</span>
+                        <span className="ms" aria-hidden="true" style={css("font-size: 13.0px; color: var(--ind);")}>{i.sym.icon}</span>
                       </span>
                     ) : <StepSym sym={{ shape: "logic", icon: "repeat" }} size={26} selected={on} />}
                     <div style={css(`position: absolute; left: 50%; top: 30px; transform: translateX(-50%); font-size: 11px; color: var(--text-2); white-space: nowrap; text-align: center; line-height: 1.3; ${on ? "font-weight: 600; color: var(--text);" : ""}`)}>

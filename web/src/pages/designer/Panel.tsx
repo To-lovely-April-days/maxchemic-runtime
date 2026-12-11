@@ -1175,7 +1175,7 @@ export function Panel(pr: Props) {
             {dev && deviceImage(dev.type) ? (
               <img src={deviceImage(dev.type)!} alt="" style={css("max-width: 34px; max-height: 30px; object-fit: contain")} />
             ) : (
-              <span className="ms" aria-hidden="true" style={css("font-size: 22px; color: #16181D;")}>{sym.icon}</span>
+              <span className="ms" aria-hidden="true" style={css("font-size: 22px; color: var(--ind);")}>{sym.icon}</span>
             )}
           </span>
         ) : (
@@ -1246,7 +1246,7 @@ export function Overview({ ctx, onSelect }: { ctx: Ctx; onSelect: (id: string) =
   return (
     <>
       <div style={css("display: flex; align-items: center; gap: 12px; padding-bottom: 12px; border-bottom: 1px solid var(--line-soft)")}>
-        <span style={css("width: 40px; height: 40px; border-radius: 50%; background: #16181D; display: inline-flex; align-items: center; justify-content: center; flex: none")}>
+        <span style={css("width: 40px; height: 40px; border-radius: 50%; background: var(--ind); display: inline-flex; align-items: center; justify-content: center; flex: none")}>
           <span className="ms" aria-hidden="true" style={css("font-size: 20.0px; color: #fff;")}>{"play_arrow"}</span>
         </span>
         <div style={css("flex: 1")}>

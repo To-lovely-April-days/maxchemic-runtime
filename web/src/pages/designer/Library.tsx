@@ -34,7 +34,7 @@ function LibSym({ sym }: { sym: Sym }) {
   if (sym.shape === "diamond") {
     return (
       <span style={css("width: 42px; height: 42px; display: inline-flex; align-items: center; justify-content: center; flex: none")}>
-        <span style={css("width: 30px; height: 30px; background: #16181D; border-radius: 6px; transform: rotate(45deg); display: inline-flex; align-items: center; justify-content: center")}>
+        <span style={css("width: 30px; height: 30px; background: var(--ind); border-radius: 6px; transform: rotate(45deg); display: inline-flex; align-items: center; justify-content: center")}>
           <span style={css("transform: rotate(-45deg); display: inline-flex")}>
             <span className="ms" aria-hidden="true" style={css("font-size: 17.64px; color: #fff;")}>{sym.icon}</span>
           </span>
@@ -43,12 +43,12 @@ function LibSym({ sym }: { sym: Sym }) {
     );
   }
   const shape =
-    sym.shape === "dev" ? "border-radius: 50%; background: #fff; box-shadow: inset 0 0 0 1.5px #DADDE3"
-      : sym.shape === "logic" ? "border-radius: 50%; background: #16181D"
+    sym.shape === "dev" ? "border-radius: 50%; background: #fff; box-shadow: inset 0 0 0 1.5px var(--ind-line)"
+      : sym.shape === "logic" ? "border-radius: 50%; background: var(--ind)"
         : "border-radius: 10px; background: #4B5160";
   return (
     <span style={css(`width: 42px; height: 42px; ${shape}; display: inline-flex; align-items: center; justify-content: center; flex: none`)}>
-      <span className="ms" aria-hidden="true" style={css(`font-size: 21.0px; color: ${sym.shape === "dev" ? "#16181D" : "#fff"};`)}>{sym.icon}</span>
+      <span className="ms" aria-hidden="true" style={css(`font-size: 21.0px; color: ${sym.shape === "dev" ? "var(--ind)" : "#fff"};`)}>{sym.icon}</span>
     </span>
   );
 }
@@ -153,7 +153,7 @@ export function Library({ devices, cmds, onAdd, target }: { devices: CanvasDevic
           <>
             <GroupHead
               mark={
-                <span style={css("width: 34px; height: 34px; border-radius: 50%; background: #16181D; display: inline-flex; align-items: center; justify-content: center; flex: none")}>
+                <span style={css("width: 34px; height: 34px; border-radius: 50%; background: var(--ind); display: inline-flex; align-items: center; justify-content: center; flex: none")}>
                   <span className="ms" aria-hidden="true" style={css("font-size: 17.0px; color: #fff;")}>{"call_split"}</span>
                 </span>
               }

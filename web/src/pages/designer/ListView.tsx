@@ -48,7 +48,7 @@ function Guides({ depth }: { depth: number }) {
 function Computer() {
   return (
     <span style={css("display: inline-flex; align-items: center; gap: 8px; color: var(--muted)")}>
-      <span style={css("width: 22px; height: 22px; border-radius: 50%; background: #16181D; display: inline-flex; align-items: center; justify-content: center; flex: none")}>
+      <span style={css("width: 22px; height: 22px; border-radius: 50%; background: var(--ind); display: inline-flex; align-items: center; justify-content: center; flex: none")}>
         <span className="ms" aria-hidden="true" style={css("font-size: 11.0px; color: #fff;")}>{"memory"}</span>
       </span>
       {tt("电脑")}
@@ -78,7 +78,7 @@ export function ListView({
         <span></span>
         <span></span>
         <div style={css("position: relative; display: flex; align-items: center; gap: 10px; padding-left: 0px; min-width: 0; align-self: stretch")}>
-          <span style={css("width: 30px; height: 30px; border-radius: 50%; background: #16181D; display: inline-flex; align-items: center; justify-content: center; flex: none")}>
+          <span style={css("width: 30px; height: 30px; border-radius: 50%; background: var(--ind); display: inline-flex; align-items: center; justify-content: center; flex: none")}>
             <span className="ms" aria-hidden="true" style={css("font-size: 15.0px; color: #fff;")}>{"play_arrow"}</span>
           </span>
           <span style={css("font-weight: 600; white-space: nowrap")}>{tt("开始")}</span>
