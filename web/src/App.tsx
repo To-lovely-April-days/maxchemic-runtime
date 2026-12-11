@@ -4,7 +4,7 @@ import { useRoute } from "./app/router";
 import { refreshSettings, useSettings } from "./app/settings";
 import { LockScreen, useIdleLock, useLocked } from "./app/lock";
 import { useMe, refreshMe } from "./app/permissions";
-import { lazy, Suspense, useEffect } from "react";
+import { lazy, Suspense, useEffect, useLayoutEffect } from "react";
 import { Login } from "./pages/Login";
 import { Projects } from "./pages/Projects";
 import { AlarmBell } from "./app/AlarmBell";
@@ -74,7 +74,7 @@ export default function App() {
   // 大屏用「观察员」账号登录时不自动锁屏（墙上的屏幕没人碰）；别的账号照常锁
   useIdleLock(inside && !(route === "screen" && me?.user.role === "Viewer"));
   // 桌面外壳：登录时是一个小窗口（只有登录卡片那么大），进来以后放大
-  useEffect(() => { if (inShell) shellMode(inside ? "app" : "login"); }, [inside]);
+  useLayoutEffect(() => { if (inShell) shellMode(inside ? "app" : "login"); }, [inside]);   // 画出来之前就藏好，不闪一下
   useEffect(() => {
     if (!inside) return;
     preloadPages();

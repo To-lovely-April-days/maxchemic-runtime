@@ -85,3 +85,7 @@ html, body { overflow: hidden; width: 100%; height: 100%; }
   .mc-shell .top .brand { gap: 8px; }
   .mc-shell .top .brand img { width: 38px; }
 }
+
+/* 外壳换窗口大小（登录 ↔ 进来）的那一下：页面先藏着，换好了再淡入（app/shell.tsx 的 shellMode） */
+#root { transition: opacity 0.26s ease-out; }
+html.mc-switching #root { opacity: 0; transition: none; }

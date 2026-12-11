@@ -59,9 +59,9 @@ public partial class MainWindow : Window
             }
             await SplashStatusAsync("正在打开界面…");
             // 动画放完一遍再换（Runtime 本来就在跑时也不会一闪而过）
-            var left = TimeSpan.FromMilliseconds(1900) - (DateTime.UtcNow - shown);
+            var left = TimeSpan.FromMilliseconds(2500) - (DateTime.UtcNow - shown);
             if (left > TimeSpan.Zero) await Task.Delay(left);
-            try { await Web.CoreWebView2.ExecuteScriptAsync("finish()"); await Task.Delay(190); } catch (Exception) { /* 动画淡不出去不要紧 */ }
+            try { await Web.CoreWebView2.ExecuteScriptAsync("finish()"); await Task.Delay(280); } catch (Exception) { /* 动画淡不出去不要紧 */ }
             if (!await NavigateAsync(() => Web.CoreWebView2.Navigate(_options.Url))) throw new ShellException("界面没打开。Runtime 可能刚停了。");
         }
         catch (ShellException ex) { Fail(ex.Message); }
@@ -183,8 +183,8 @@ public partial class MainWindow : Window
                     case "max": if (!_compact) WindowState = WindowState == WindowState.Maximized ? WindowState.Normal : WindowState.Maximized; break;
                     case "close": Close(); break;
                     case "drag": BeginDrag(); break;
-                    case "mode:login": SetCompact(true); break;    // 登录页：小窗口
-                    case "mode:app": SetCompact(false); break;     // 登录进去了：放大
+                    case "mode:login": _ = SwitchAsync(true); break;    // 登录页：小窗口
+                    case "mode:app": _ = SwitchAsync(false); break;     // 登录进去了：放大
                 }
             };
             Web.CoreWebView2.NavigationCompleted += (_, e) =>
@@ -200,6 +200,44 @@ public partial class MainWindow : Window
     }
 
     // ---------------- 小窗口 / 大窗口 ----------------
+
+    /// <summary>
+    /// 换窗口大小不让人看见过程：先把窗口藏起来（DWM 的 cloak：窗口还在、照常画，只是不显示，也没有系统的放大动画），
+    /// 换好大小、等界面按新大小排好，再亮出来，然后告诉网页「好了」，网页自己淡入。
+    /// 直接换的话看到的是小窗口猛地撑成全屏、里面的内容跟着跳。
+    /// </summary>
+    private async Task SwitchAsync(bool compact)
+    {
+        try
+        {
+            if (_compact != compact || (!compact && !_everFull))
+            {
+                Cloak(true);
+                SetCompact(compact);
+                await Task.Delay(240);
+                Cloak(false);
+                Activate();
+            }
+        }
+        finally
+        {
+            Cloak(false);
+            if (_webReady) Web.CoreWebView2.PostWebMessageAsString("shown");
+        }
+    }
+
+    private void Cloak(bool on)
+    {
+        try
+        {
+            var hwnd = new System.Windows.Interop.WindowInteropHelper(this).Handle;
+            var value = on ? 1 : 0;
+            if (hwnd != IntPtr.Zero) DwmSetWindowAttribute(hwnd, 13 /* DWMWA_CLOAK */, ref value, sizeof(int));
+        }
+        catch (Exception ex) when (ex is DllNotFoundException or EntryPointNotFoundException) { /* 没有 DWM 就直接换 */ }
+    }
+
+    [System.Runtime.InteropServices.DllImport("dwmapi.dll")] private static extern int DwmSetWindowAttribute(IntPtr hwnd, int attribute, ref int value, int size);
 
     private bool _compact = true;
     private bool _everFull;

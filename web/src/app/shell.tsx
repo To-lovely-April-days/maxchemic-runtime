@@ -25,8 +25,20 @@ function send(what: "min" | "max" | "close" | "drag" | "mode:login" | "mode:app"
   bridge()?.postMessage(what);
 }
 
-/** 告诉外壳现在是登录（小窗口，只有登录卡片那么大）还是进来了（大窗口）。 */
+/**
+ * 告诉外壳现在是登录（小窗口，只有登录卡片那么大）还是进来了（大窗口）。
+ * 换窗口大小的那一下不让人看见：页面先藏起来（html.mc-switching），外壳把窗口藏起来换好大小、等页面按新大小排好再亮出来，
+ * 然后回一句 "shown"，页面再淡入。不然看到的是小窗口猛地撑大、里面的东西跟着乱跳。
+ */
 export function shellMode(mode: "login" | "app") {
+  const b = bridge();
+  if (!b) return;
+  const el = document.documentElement;
+  el.classList.add("mc-switching");
+  const done = () => { el.classList.remove("mc-switching"); b.removeEventListener("message", on); clearTimeout(timer); };
+  const on = (e: { data: unknown }) => { if (e.data === "shown") done(); };
+  b.addEventListener("message", on);
+  const timer = setTimeout(done, 1500);   // 外壳没回（老版本）也别一直藏着
   send(mode === "login" ? "mode:login" : "mode:app");
 }
 
