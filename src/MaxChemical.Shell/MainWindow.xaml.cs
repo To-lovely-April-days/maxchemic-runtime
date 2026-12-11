@@ -60,6 +60,8 @@ public partial class MainWindow : Window
 
     private void Fail(string why)
     {
+        ShowNativeTitle(true);
+        Web.Visibility = Visibility.Hidden;
         Busy.Visibility = Visibility.Collapsed;
         Actions.Visibility = Visibility.Visible;
         Status.Text = why;
@@ -120,9 +122,28 @@ public partial class MainWindow : Window
             s.AreDefaultContextMenusEnabled = false;   // 右键不出「返回 / 另存为 / 检查」这些浏览器的菜单
             s.IsPasswordAutosaveEnabled = false;
             s.IsGeneralAutofillEnabled = false;
+            // 网页顶栏当标题栏：让网页里标了「能拖」的那一条（CSS app-region: drag）变成系统的拖动区（能拖、双击最大化、贴边分屏）。
+            // 老一点的 WebView2 没有这个开关：告诉网页，它改成自己发「拖」「最大化」的消息过来。
+            var nativeDrag = false;
+            try { s.IsNonClientRegionSupportEnabled = true; nativeDrag = true; }
+            catch (Exception ex) when (ex is NotImplementedException or InvalidCastException or System.Runtime.InteropServices.COMException) { }
+            await Web.CoreWebView2.AddScriptToExecuteOnDocumentCreatedAsync(
+                $"window.__mcShell = {{ nativeDrag: {(nativeDrag ? "true" : "false")}, maximized: {(WindowState == WindowState.Maximized ? "true" : "false")} }};");
+            Web.CoreWebView2.WebMessageReceived += (_, e) =>
+            {
+                string what;
+                try { what = e.TryGetWebMessageAsString(); } catch (ArgumentException) { return; }
+                switch (what)
+                {
+                    case "min": WindowState = WindowState.Minimized; break;
+                    case "max": WindowState = WindowState == WindowState.Maximized ? WindowState.Normal : WindowState.Maximized; break;
+                    case "close": Close(); break;
+                    case "drag": BeginDrag(); break;
+                }
+            };
             Web.CoreWebView2.NavigationCompleted += (_, e) =>
             {
-                if (e.IsSuccess) { Splash.Visibility = Visibility.Collapsed; Web.Visibility = Visibility.Visible; Web.Focus(); }
+                if (e.IsSuccess) { Splash.Visibility = Visibility.Collapsed; Web.Visibility = Visibility.Visible; ShowNativeTitle(false); Web.Focus(); }
                 else Fail($"界面没打开（{e.WebErrorStatus}）。Runtime 可能刚停了。");
             };
             Web.CoreWebView2.ProcessFailed += (_, _) => Fail("界面这一块出错退出了（Runtime 和流程不受影响）。点「再试一次」重新打开。");
@@ -133,13 +154,36 @@ public partial class MainWindow : Window
 
     // ---------------- 标题栏 ----------------
 
+    /// <summary>原生的那一条标题栏：只在还没有网页（启动中、出问题）时出现；界面出来以后收起来，网页顶栏当标题栏。</summary>
+    private void ShowNativeTitle(bool show)
+    {
+        TitleBar.Visibility = show ? Visibility.Visible : Visibility.Collapsed;
+        TitleRow.Height = new GridLength(show ? 36 : 0);
+        Chrome.CaptionHeight = show ? 36 : 0;
+        ApplyState();
+    }
+
+    /// <summary>网页那边按住顶栏空白拖（老的 WebView2 走这条路）：交给系统当成按住标题栏。</summary>
+    private void BeginDrag()
+    {
+        var hwnd = new System.Windows.Interop.WindowInteropHelper(this).Handle;
+        ReleaseCapture();
+        SendMessage(hwnd, 0x00A1 /* WM_NCLBUTTONDOWN */, (IntPtr)2 /* HTCAPTION */, IntPtr.Zero);
+    }
+
+    [System.Runtime.InteropServices.DllImport("user32.dll")] private static extern bool ReleaseCapture();
+    [System.Runtime.InteropServices.DllImport("user32.dll")] private static extern IntPtr SendMessage(IntPtr hWnd, int msg, IntPtr wParam, IntPtr lParam);
+
     private void ApplyState()
     {
         // 最大化时窗口会比屏幕大出一圈边框：用内边距收回来，不然标题栏和右边的按钮被切掉一点
         var max = WindowState == WindowState.Maximized;
         var b = SystemParameters.WindowResizeBorderThickness;
         const double pad = 4;   // 系统在拉大小的边外面另加的一圈（100 % 缩放时 4）
-        Root.Padding = max ? new Thickness(b.Left + pad, b.Top + pad, b.Right + pad, b.Bottom + pad) : new Thickness(0);
+        // 没最大化、界面出来以后：四周留 5 像素给系统拉大小（WebView2 是一块单独的窗口，贴到边上的话边就拉不动了）
+        var grip = TitleBar.Visibility == Visibility.Visible ? 0 : 5;
+        Root.Padding = max ? new Thickness(b.Left + pad, b.Top + pad, b.Right + pad, b.Bottom + pad) : new Thickness(grip);
+        if (_webReady) Web.CoreWebView2.PostWebMessageAsString(WindowState == WindowState.Maximized ? "maximized" : "normal");
         MaxButton.Content = WindowState == WindowState.Maximized ? "" : "";
         MaxButton.ToolTip = WindowState == WindowState.Maximized ? "还原" : "最大化";
     }

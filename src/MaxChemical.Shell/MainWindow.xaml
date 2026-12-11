@@ -6,15 +6,17 @@
         Width="1440" Height="900" MinWidth="1100" MinHeight="680"
         WindowStartupLocation="CenterScreen" WindowState="Maximized"
         Background="{StaticResource Bg}" UseLayoutRounding="True" SnapsToDevicePixels="True">
-    <!-- 自己画标题栏：系统的标题栏拿掉，留下拖动、双击最大化、边上拉大小、贴边分屏这些系统行为 -->
+    <!-- 系统的标题栏拿掉。界面出来以后，网页的顶栏就是标题栏（一行）：拖动、双击最大化由网页那一条交给系统，
+         最小化 / 最大化 / 关闭也画在网页顶栏的最右边（web/src/app/shell.tsx）。
+         下面这一条原生的标题栏只在启动中、出问题时出现（那时候还没有网页），不然窗口挪不了也关不掉。 -->
     <WindowChrome.WindowChrome>
-        <WindowChrome CaptionHeight="36" ResizeBorderThickness="6" GlassFrameThickness="0" CornerRadius="0" UseAeroCaptionButtons="False" />
+        <WindowChrome x:Name="Chrome" CaptionHeight="36" ResizeBorderThickness="6" GlassFrameThickness="0" CornerRadius="0" UseAeroCaptionButtons="False" />
     </WindowChrome.WindowChrome>
 
     <Border x:Name="Root" Background="{StaticResource Bg}">
         <Grid>
             <Grid.RowDefinitions>
-                <RowDefinition Height="36" />
+                <RowDefinition x:Name="TitleRow" Height="36" />
                 <RowDefinition Height="*" />
             </Grid.RowDefinitions>
 

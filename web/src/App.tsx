@@ -11,6 +11,7 @@ import { AlarmBell } from "./app/AlarmBell";
 import { Xiaotong } from "./app/Xiaotong";
 import { ControlCard } from "./app/ControlCard";
 import { useRuntimeLost } from "./api/live";
+import { ShellStrip } from "./app/shell";
 
 // 页面按需加载：启动时只带登录和「我的项目」，别的页面各一个包。登录以后趁空闲把它们都先取回来，点过去时已经在了，不会白一下。
 const loaders = {
@@ -82,12 +83,13 @@ export default function App() {
     window.addEventListener("focus", focus);
     return () => { clearInterval(h); window.removeEventListener("focus", focus); };
   }, [inside]);
-  if (!inside) return <Login />;
+  if (!inside) return <><Login /><ShellStrip /></>;
   if (route === "screen") {
     return (
       <>
         <Suspense fallback={null}><BigScreen /></Suspense>
         {lock ? <LockScreen lock={lock} /> : null}
+        <ShellStrip />
       </>
     );
   }
@@ -108,7 +110,7 @@ export default function App() {
       <AlarmBell route={route} />
       <Xiaotong route={route} />
       <ControlCard route={route} />
-      {lock ? <LockScreen lock={lock} /> : null}
+      {lock ? <><LockScreen lock={lock} /><ShellStrip /></> : null}
     </div>
   );
 }

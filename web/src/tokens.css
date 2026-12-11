@@ -63,3 +63,11 @@ button, .seg, .ms, nav, header { user-select: none; -webkit-user-select: none; }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation-duration: 0.001s !important; transition-duration: 0.001s !important; }
 }
+
+/* ---- 在桌面外壳里：网页顶栏就是窗口的标题栏（app/shell.tsx）。空白处能拖窗口，按钮、菜单照常点。 ---- */
+.mc-shell .mc-drag { -webkit-app-region: drag; app-region: drag; }
+.mc-shell .mc-drag button, .mc-shell .mc-drag a, .mc-shell .mc-drag input, .mc-shell .mc-drag select, .mc-shell .mc-drag textarea,
+.mc-shell .mc-drag [role="button"], .mc-shell .mc-drag [role="menu"], .mc-shell .mc-drag .menu, .mc-shell .mc-drag .mc-nodrag { -webkit-app-region: no-drag; app-region: no-drag; }
+.mc-wb:not(:disabled):hover { background: var(--track); filter: none; }
+.mc-wb:not(:disabled):active { transform: none; background: var(--line); }
+.mc-wb.close:not(:disabled):hover { background: #C42626; color: #fff !important; }
