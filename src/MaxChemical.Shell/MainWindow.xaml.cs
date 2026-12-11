@@ -163,6 +163,8 @@ public partial class MainWindow : Window
             s.AreDevToolsEnabled = false;
             s.IsZoomControlEnabled = false;            // Ctrl + 滚轮不小心把整个界面放大缩小
             s.IsSwipeNavigationEnabled = false;
+            s.IsPinchZoomEnabled = false;              // 触摸屏两指捏也不缩放
+            s.AreBrowserAcceleratorKeysEnabled = false; // F5 刷新、Ctrl+F 查找、Ctrl+P、F12 这些浏览器的快捷键不要；复制粘贴、全选这些打字用的还在
             s.AreDefaultContextMenusEnabled = false;   // 右键不出「返回 / 另存为 / 检查」这些浏览器的菜单
             s.IsPasswordAutosaveEnabled = false;
             s.IsGeneralAutofillEnabled = false;

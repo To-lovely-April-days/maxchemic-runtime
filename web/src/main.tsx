@@ -5,6 +5,9 @@ import "./tokens.css";
 import "./design/design.css";
 import { Gallery } from "./Gallery";
 import App from "./App";
+import { nativeFeel } from "./app/native";
+
+nativeFeel();
 
 createRoot(document.getElementById("root")!).render(
   <StrictMode>
