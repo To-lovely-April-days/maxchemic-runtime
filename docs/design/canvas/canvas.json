@@ -653,6 +653,34 @@
    "w": 1704,
    "h": 1015,
    "title": "排程 4 · 运行页 · 在等机械手、停下来时影响谁"
+  },
+  "Helm-Samples.dc.html": {
+   "x": 0,
+   "y": 23415,
+   "w": 1704,
+   "h": 1015,
+   "title": "样品 1 · 位置 / 架子俯视 / 这个样品（工程化的样子）"
+  },
+  "Helm-RunEng.dc.html": {
+   "x": 1804,
+   "y": 23415,
+   "w": 1704,
+   "h": 1015,
+   "title": "工程化 1 · 运行页 · 步骤表 / 带坐标轴的曲线和读数表 / 这一步"
+  },
+  "Helm-FlowEng.dc.html": {
+   "x": 3608,
+   "y": 23415,
+   "w": 1704,
+   "h": 1015,
+   "title": "工程化 2 · 流程设计 · 指令清单 / 带步号和时间的泳道 / 带范围的参数"
+  },
+  "Helm-FlowLib.dc.html": {
+   "x": 5412,
+   "y": 23415,
+   "w": 1704,
+   "h": 1015,
+   "title": "工程化 3 · 流程设计左边「指令」 · 三个方案（A 线稿组头一行一条 / B 两列小按钮 / C 先挑设备）"
   }
  },
  "order": [
@@ -743,7 +771,11 @@
   "Helm-SetNotify.dc.html",
   "Helm-SetData.dc.html",
   "Helm-SetDrivers.dc.html",
-  "Helm-SetAbout.dc.html"
+  "Helm-SetAbout.dc.html",
+  "Helm-Samples.dc.html",
+  "Helm-RunEng.dc.html",
+  "Helm-FlowEng.dc.html",
+  "Helm-FlowLib.dc.html"
  ],
  "notes": {},
  "designSystems": []

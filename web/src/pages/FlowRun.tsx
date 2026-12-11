@@ -12,12 +12,14 @@ import { css } from "../design/css";
 import { t as tt } from "../i18n";
 import { activeOf, indexFlow, isActive, runLook, stepLook, type StepCtx } from "./run/model";
 import { StepStrip } from "./run/StepStrip";
+import { StepTable } from "./run/StepTable";
 import { Curves } from "./run/Curves";
 import { SidePanel } from "./run/SidePanel";
 import { StopRunDialog } from "./run/StopDialog";
 import { PauseAsk } from "./run/PauseAsk";
 import { useFinishEstimate } from "../app/estimate";
 import { P } from "../app/permissions";
+import { Meta, Plate, Rnd, VSep } from "../design/eng";
 
 /** 流程运行（#/run）：画板 Helm-FlowRun / Helm-FlowPause / Helm-FlowError。 */
 
@@ -46,16 +48,22 @@ export function numberSteps(nodes: FlowNode[]): Record<string, number> {
   return out;
 }
 
-const STAT_ROW = "display: flex; align-items: center; gap: 6px";
+/** 状态牌：RUN / PAU / ERR / END / STP …（画板 Helm-RunEng 名字后面那块） */
+function plateOf(st: string): { text: string; tone: "run" | "warn" | "err" | "idle" } {
+  switch (st) {
+    case "Running": case "Starting": case "Resuming": return { text: "RUN", tone: "run" };
+    case "Pausing": case "Paused": return { text: "PAU", tone: "warn" };
+    case "Recovering": return { text: "REC", tone: "warn" };
+    case "Stopping": return { text: "STP", tone: "warn" };
+    case "Error": return { text: "ERR", tone: "err" };
+    case "Completed": return { text: "END", tone: "idle" };
+    default: return { text: "STP", tone: "idle" };
+  }
+}
 
-function Stat({ icon, name, value, color, title }: { icon: string; name: string; value: string; color?: string; title?: string }) {
-  return (
-    <div style={css(STAT_ROW)} title={title ? tt(title) : undefined}>
-      <span className="ms line" aria-hidden="true" style={css("font-size: 16px; color: var(--muted);")}>{icon}</span>
-      <span className="muted">{tt(name)}</span>
-      <b className="mono" style={css(`color: ${color ?? "var(--text)"}`)}>{value}</b>
-    </div>
-  );
+/** 页头 meta 里的一格，参数和原来的 Stat 一样 */
+function MetaStat({ icon, name, value, color, title }: { icon: string; name: string; value: string; color?: string; title?: string }) {
+  return <Meta icon={icon} name={name} color={color} title={title ? tt(title) : undefined}>{value}</Meta>;
 }
 
 export function FlowRun() {
@@ -159,6 +167,11 @@ export function FlowRun() {
 
   // 「预计做完」（hook 放在提前 return 前面）
   const finish = useFinishEstimate(ctx.run, now);
+  // 步骤用表还是步骤条（记在这台电脑上）
+  const [view, setView] = useState<"table" | "strip">(() => {
+    try { return localStorage.getItem("run.view") === "strip" ? "strip" : "table"; } catch { return "table"; }
+  });
+  const pickView = (v: "table" | "strip") => { setView(v); try { localStorage.setItem("run.view", v); } catch { /* 存不了就算了 */ } };
   if (!loaded) return <main className="page" style={css("flex: 1 1 auto; min-height: 0")}><div className="muted">{tt("正在读取…")}</div></main>;
 
   if (!flow) {
@@ -195,6 +208,7 @@ export function FlowRun() {
   const pendingMine = cs?.request?.status === "Pending" && cs.request.terminalId === control.me?.terminalId ? cs.request : null;
   const holdLeft = remoteHolder ? (remoteHolder.untilRunEnds ? "到流程结束" : `还有 ${leftText(remoteHolder.until, now)}`) : "";
   const grantedBy = cs?.lastChange?.kind === "Granted" ? cs.lastChange.by : null;
+  const pct = r && r.totalNodes > 0 ? Math.min(100, Math.round((r.completedNodes / r.totalNodes) * 100)) : 0;
   const startedMs = r ? new Date(r.startedAt).getTime() : 0;
   const endMs = r?.endedAt ? new Date(r.endedAt).getTime() : now;
 
@@ -220,24 +234,33 @@ export function FlowRun() {
     ? [...deployment.deviceErrors, ...deployment.diagnostics.filter((d) => d.severity === "Error").map((d) => (d.nodeName ? `「${d.nodeName}」${d.message}` : d.message))].join("\n")
     : "";
 
+  const stepsHead = (
+    <div style={css("display: flex; align-items: center; gap: 12px; margin-bottom: 8px; min-width: 0")}>
+      <h3 style={css("margin: 0")}>{tt("步骤")}</h3>
+      <span className="muted" style={css("font-size: 12px; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap")} title={tt(stepLine)}>{tt(stepLine)}</span>
+      <span style={css("flex: 1")}></span>
+      {view === "strip" ? <span className="muted" style={css("font-size: 11.5px; margin-right: 6px; white-space: nowrap")}>{tt("设计时定好的，跑起来不能改")}</span> : null}
+      <div className="seg" style={css("font-size: 12px; flex: none")}>
+        {(["table", "strip"] as const).map((v) => (
+          <button key={v} type="button" className={view === v ? "on" : ""} onClick={() => pickView(v)}
+            style={css(view === v ? "background: var(--text); color: #fff; box-shadow: none" : "")}>{v === "table" ? tt("表") : tt("步骤条")}</button>
+        ))}
+      </div>
+    </div>
+  );
+
   return (
     <main className="page" style={css("flex: 1 1 auto; min-height: 0")}>
       <section className="card" style={css("display: flex; align-items: center; gap: 16px; flex: none")}>
         <button type="button" className="round line" title={tt("返回")} aria-label={tt("返回")} onClick={() => go("canvas")}>
           <span className="ms" aria-hidden="true" style={css("font-size: 20px;")}>{"arrow_back"}</span>
         </button>
-        <div style={css("min-width: 0")}>
+        <div style={css("min-width: 230px; flex: 0 1 auto")}>
           <div className="muted" style={css("font-size: 11px")}>{tt("流程")} / {flow.projectName ?? deployment?.projectName ?? NONE}</div>
           <div style={css("display: flex; align-items: baseline; gap: 10px")}>
-            <span style={css("font-size: 20px; font-weight: 600; white-space: nowrap")}>{flow.name}</span>
+            <span style={css("font-size: 20px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 320px")}>{flow.name}</span>
+            {r ? <Plate {...plateOf(r.state)} /> : null}
             <span style={css(`font-size: 13px; color: ${look.color}; font-weight: 600; white-space: nowrap`)}>{tt(look.text)}</span>
-            {r ? (
-              <span className="muted mono" style={css("font-size: 12px; white-space: nowrap")}>
-                {clock(r.startedAt)} {tt("开始")}
-                {pausedAt ? ` · ${clock(new Date(pausedAt).toISOString())} ${tt("停下")}` : ""}
-                {r.endedAt ? ` · ${clock(r.endedAt)} ${tt("结束")}` : ""}
-              </span>
-            ) : null}
             {remoteView || fieldLocked ? (
               <span style={css("display: inline-flex; align-items: center; gap: 6px; height: 26px; padding: 0 10px 0 6px; border-radius: 99px; background: var(--track); font-size: 12px; color: var(--text-2); margin-left: 4px; align-self: center; white-space: nowrap")}>
                 <span className="ms" aria-hidden="true" style={css("font-size: 15px; color: var(--text);")}>{control.holding ? "touch_app" : "visibility"}</span>
@@ -250,21 +273,32 @@ export function FlowRun() {
             ) : null}
           </div>
         </div>
-        <span style={css("flex: 1")}></span>
-        <div style={css("font-size: 12px; line-height: 1.75")}>
-          <Stat icon="donut_large" name="进度" value={r && r.totalNodes > 0 ? `${Math.min(100, Math.round((r.completedNodes / r.totalNodes) * 100))}%` : NONE} />
-          <Stat icon="timer" name="已运行" value={r ? duration(endMs - startedMs) : NONE} />
-          {finish ? <Stat icon="flag" name="预计做完" value={tt(finish.text)} color={finish.late ? "#BA7517" : undefined} title={finish.title} /> : null}
-        </div>
-        <div style={css("font-size: 12px; line-height: 1.75; margin-right: 8px")}>
+        <VSep h={40} />
+        <div style={css("display: grid; grid-template-columns: repeat(3, auto); column-gap: 24px; row-gap: 3px; min-width: 0")}>
+          <Meta icon="play_circle" name="开始">{r ? clock(r.startedAt, true) : NONE}</Meta>
+          <Meta icon="timer" name="已运行">{r ? duration(endMs - startedMs) : NONE}</Meta>
+          {r?.endedAt ? <Meta icon="flag" name="结束">{clock(r.endedAt, true)}</Meta>
+            : <Meta icon="flag" name="预计做完" color={finish?.late ? "#BA7517" : undefined} title={finish?.title ? tt(finish.title) : undefined}>{finish ? tt(finish.text) : NONE}</Meta>}
+          <Meta icon="format_list_numbered" name="做完">{r && r.totalNodes > 0 ? `${r.completedNodes} / ${r.totalNodes} 步` : NONE}</Meta>
+          <Meta icon="rule" name="要人确认" color={mine.length ? (decision ? "#C42626" : "#BA7517") : undefined}>{mine.length ? `${mine.length} 件` : tt("不用")}</Meta>
+          <Meta icon="tag" name="运行号" title={r?.runId}>{r ? r.runId : NONE}</Meta>
           {r?.waiting ? (
-            <Stat icon="hourglass_top" name="在等" color="#BA7517"
+            <MetaStat icon="hourglass_top" name="在等" color="#BA7517"
               value={`${r.waiting.deviceIds.map((id) => flow.deviceDisplayNames[id] ?? id).join("、")} · ${duration(now - new Date(r.waiting.since).getTime())}`}
               title={`${r.waiting.heldBy.length ? `现在${r.waiting.heldBy.includes("要人看") ? "设备要人看（设备属性里确认）" : `「${r.waiting.heldBy.join("」「")}」在用`}` : "马上轮到"} · 前面还有 ${r.waiting.ahead} 个${r.waiting.maxWaitSeconds ? ` · 最多等 ${Math.round(r.waiting.maxWaitSeconds / 60)} min` : ""}${r.waiting.urgent ? " · 急" : ""}`} />
           ) : null}
-          {paused && pausedAt ? <Stat icon="pause_circle" name="已停" value={duration(now - pausedAt)} color="#BA7517" /> : null}
-          <Stat icon="rule" name="要人确认" value={mine.length ? `${mine.length} 件` : tt("不用")} color={mine.length ? (decision ? "#C42626" : "#BA7517") : undefined} />
+          {paused && pausedAt ? <MetaStat icon="pause_circle" name="已停" value={`${clock(new Date(pausedAt).toISOString())} 起 · ${duration(now - pausedAt)}`} color="#BA7517" /> : null}
         </div>
+        <div style={css("width: 150px; flex: none")}>
+          <div style={css("display: flex; justify-content: space-between; font-size: 11.5px; margin-bottom: 5px")}>
+            <span style={css("color: var(--muted)")}>{tt("进度")}</span>
+            <b className="mono">{r && r.totalNodes > 0 ? `${pct} %` : NONE}</b>
+          </div>
+          <div style={css("height: 6px; border-radius: 3px; background: var(--track); overflow: hidden")}>
+            <div style={css(`width: ${pct}%; height: 100%; background: ${r?.state === "Error" ? "var(--red)" : paused ? "var(--amber)" : "var(--ind)"}`)}></div>
+          </div>
+        </div>
+        <span style={css("flex: 1")}></span>
         <span style={css("width: 1px; height: 28px; background: var(--line); margin: 0 2px")}></span>
         {hint ? (
           <span style={css("font-size: 11.5px; color: var(--muted); text-align: right; line-height: 1.35")} title={cantRunWhy || undefined}>
@@ -304,48 +338,26 @@ export function FlowRun() {
           </>
         ) : (
           <>
-            {paused && r ? (
-              <button type="button" className="orig" disabled={busy || recovery || decision || !!whyPause} title={whyPause ? tt(whyPause) : undefined}
-                style={css(whyPause ? "opacity: .6" : undefined)} onClick={() => void act(() => api.resumeRun(r.runId))}>
-                <span className="od" style={css("background: var(--green)")}>
-                  <span className="ms" aria-hidden="true" style={css("font-size: 15px; color: #fff;")}>{"play_arrow"}</span>
-                </span>
-                {tt("接着跑")}
-                <Lock on={!!whyPause} />
-              </button>
-            ) : (
-              <button type="button" className="orig" disabled={!canStart} title={whyStart ? tt(whyStart) : cantRunWhy || (active ? tt("正在运行") : undefined)}
-                style={css(whyStart ? "opacity: .6" : undefined)} onClick={() => void act(() => api.startRun({ deploymentVersion: deployment?.flowVersion ?? undefined }))}>
-                <span className="od" style={css("background: var(--green)")}>
-                  <span className="ms" aria-hidden="true" style={css("font-size: 15px; color: #fff;")}>{"play_arrow"}</span>
-                </span>
-                {r && !active ? tt("再跑一次") : tt("开始")}
-                <Lock on={!!whyStart} />
-              </button>
-            )}
-            <span style={css("position: relative; display: inline-flex")}>
-              <button type="button" className="orig" disabled={busy || !r || r.state !== "Running" || !!whyPause} title={whyPause ? tt(whyPause) : undefined}
-                style={css(whyPause ? "opacity: .6" : askPause ? "box-shadow: inset 0 0 0 1.5px var(--text)" : undefined)} aria-expanded={askPause}
-                onMouseDown={(e) => e.stopPropagation()} onClick={() => setAskPause((v) => !v)}>
-                <span className="od" style={css("background: var(--amber)")}>
-                  <span className="ms" aria-hidden="true" style={css("font-size: 15px; color: #fff;")}>{"pause"}</span>
-                </span>
-                {tt("暂停")}
-                <Lock on={!!whyPause} />
-              </button>
-              {askPause && r && r.state === "Running" ? (
-                <PauseAsk run={r} flow={flow} ctx={ctx} stepNo={stepNo} onClose={() => setAskPause(false)}
-                  onDone={() => setAskPause(false)} />
-              ) : null}
-            </span>
-            <button type="button" className="orig" disabled={busy || !active || r?.state === "Stopping" || !!whyStop} title={whyStop ? tt(whyStop) : undefined}
-              style={css(whyStop ? "opacity: .6" : undefined)} onClick={() => setConfirmStop(true)}>
-              <span className="od" style={css("background: var(--red)")}>
-                <span className="ms" aria-hidden="true" style={css("font-size: 15px; color: #fff;")}>{"stop"}</span>
+            <div style={css("display: flex; gap: 16px; align-items: flex-start")}>
+              {paused && r ? (
+                <Rnd icon="play_arrow" label="接着跑" tone="primary" disabled={busy || recovery || decision || !!whyPause} locked={!!whyPause}
+                  title={whyPause ? tt(whyPause) : undefined} onClick={() => void act(() => api.resumeRun(r.runId))} />
+              ) : (
+                <Rnd icon="play_arrow" label={r && !active ? "再跑一次" : "开始"} tone={active ? "line" : "primary"} disabled={!canStart} locked={!!whyStart}
+                  title={whyStart ? tt(whyStart) : cantRunWhy || (active ? tt("正在运行") : undefined)}
+                  onClick={() => void act(() => api.startRun({ deploymentVersion: deployment?.flowVersion ?? undefined }))} />
+              )}
+              <span style={css("position: relative; display: inline-flex")} onMouseDown={(e) => e.stopPropagation()}>
+                <Rnd icon="pause" label="暂停" tone={r?.state === "Running" ? "primary" : "line"} disabled={busy || !r || r.state !== "Running" || !!whyPause} locked={!!whyPause}
+                  title={whyPause ? tt(whyPause) : undefined} pressed={askPause} onClick={() => setAskPause((v) => !v)} />
+                {askPause && r && r.state === "Running" ? (
+                  <PauseAsk run={r} flow={flow} ctx={ctx} stepNo={stepNo} onClose={() => setAskPause(false)}
+                    onDone={() => setAskPause(false)} />
+                ) : null}
               </span>
-              {tt("停止")}
-              <Lock on={!!whyStop} />
-            </button>
+              <Rnd icon="stop" label="停止" tone="danger" disabled={busy || !active || r?.state === "Stopping" || !!whyStop} locked={!!whyStop}
+                title={whyStop ? tt(whyStop) : undefined} onClick={() => setConfirmStop(true)} />
+            </div>
           </>
         )}
         {remoteView ? (
@@ -413,22 +425,22 @@ export function FlowRun() {
         </div>
       ) : null}
       <div className="row" style={css("flex: 1 1 auto; min-height: 0; align-items: stretch")}>
-        <div style={css("flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 16px; min-height: 0")}>
-          <section className="card" style={css("flex: none; padding-bottom: 14px")}>
-            <div style={css("display: flex; align-items: center; gap: 12px; margin-bottom: 8px")}>
-              <h3 style={css("margin: 0")}>{tt("步骤")}</h3>
-              <span className="muted" style={css("font-size: 12px")}>{tt(stepLine)}</span>
-              <span style={css("flex: 1")}></span>
-              <span className="muted" style={css("font-size: 11.5px; margin-right: 6px")}>{tt("设计时定好的，跑起来不能改")}</span>
-              <div className="seg" style={css("font-size: 12px")}>
-                <button type="button" className="on" style={css("background: var(--text); color: #fff; box-shadow: none")}>{tt("步骤条")}</button>
-                <button type="button" disabled title={tt("还没做")} style={css("opacity: .5; cursor: default")}>{tt("泳道")}</button>
-              </div>
+        {view === "table" ? (
+          <>
+            <StepTable flow={flow} ctx={ctx} now={now} stepNo={stepNo} head={stepsHead} />
+            <div style={css("flex: 1; min-width: 0; display: flex; flex-direction: column; min-height: 0")}>
+              <Curves flow={flow} ctx={ctx} now={now} />
             </div>
-            <StepStrip flow={flow} ctx={ctx} now={now} pausedAt={pausedAt} />
-          </section>
-          <Curves flow={flow} ctx={ctx} now={now} />
-        </div>
+          </>
+        ) : (
+          <div style={css("flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 16px; min-height: 0")}>
+            <section className="card" style={css("flex: none; padding-bottom: 14px")}>
+              {stepsHead}
+              <StepStrip flow={flow} ctx={ctx} now={now} pausedAt={pausedAt} />
+            </section>
+            <Curves flow={flow} ctx={ctx} now={now} />
+          </div>
+        )}
         <SidePanel flow={flow} ctx={ctx} now={now} pausedAt={pausedAt} stepNo={stepNo} onStop={() => setConfirmStop(true)}
           onPause={r?.state === "Running" && !whyPause ? () => setAskPause(true) : undefined}
           control={<ControlRows />} />

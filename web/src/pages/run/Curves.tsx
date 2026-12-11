@@ -36,6 +36,9 @@ function niceStep(range: number, count: number): number {
   return (f <= 1 ? 1 : f <= 2 ? 2 : f <= 2.5 ? 2.5 : f <= 5 ? 5 : 10) * p;
 }
 
+/** 读数表的列：线 · 读数 · 现在 · 单位 · 每分钟 · 眼睛 */
+const RCOLS = "grid-template-columns: 14px minmax(0,1fr) 80px minmax(64px,auto) 70px 24px";
+
 const X_STEPS = [5, 10, 15, 30, 60, 120, 300, 600, 900, 1800, 3600, 7200].map((s) => s * 1000);
 
 export function Curves({ flow, ctx, now }: { flow: FlowDefinition; ctx: StepCtx; now: number }) {
@@ -47,6 +50,8 @@ export function Curves({ flow, ctx, now }: { flow: FlowDefinition; ctx: StepCtx;
 
   const [sel, setSel] = useState<string | null>(null);
   const [unitSel, setUnitSel] = useState<string | null>(null);
+  // 读数表里点眼睛关掉的线（按 tag）
+  const [hidden, setHidden] = useState<Set<string>>(() => new Set());
   const group = groups.find((g) => g.device.id === sel) ?? groups[0] ?? null;
   const unit = group ? (group.units.includes(unitSel ?? "") ? unitSel! : group.units[0]) : null;
   const deviceTags = group ? group.device.tags.filter(isNum) : [];
@@ -115,7 +120,16 @@ export function Curves({ flow, ctx, now }: { flow: FlowDefinition; ctx: StepCtx;
   const xMax = live ? tEnd + Math.max(30000, span * 0.08) : tEnd;
   const X = (t: number) => L + ((t - t0) / (xMax - t0)) * (R - L);
 
-  const series = shown.map((tg) => ({ tag: tg, color: COLORS[deviceTags.indexOf(tg) % COLORS.length], pts: (hist[tg.tag] ?? []).filter((p) => p.t >= t0) }));
+  const shownSeries = shown.map((tg) => ({ tag: tg, color: COLORS[deviceTags.indexOf(tg) % COLORS.length], pts: (hist[tg.tag] ?? []).filter((p) => p.t >= t0) }));
+  const series = shownSeries.filter((x) => !hidden.has(x.tag.tag));
+  // 每分钟变多少：最近 60 s 里第一个点和最后一个点
+  const perMin = (tag: string): number | null => {
+    const pts = (hist[tag] ?? []).filter((p) => p.v != null && p.t >= tEnd - 60000);
+    if (pts.length < 2) return null;
+    const a = pts[0], b = pts[pts.length - 1];
+    const dt = (b.t - a.t) / 60000;
+    return dt > 0.1 ? (b.v! - a.v!) / dt : null;
+  };
   const vals = series.flatMap((s) => s.pts.map((p) => p.v)).filter((v): v is number => v != null);
   let lo = vals.length ? Math.min(...vals) : 0, hi = vals.length ? Math.max(...vals) : 1;
   if (hi - lo < 1e-9) { lo -= 1; hi += 1; }
@@ -160,22 +174,9 @@ export function Curves({ flow, ctx, now }: { flow: FlowDefinition; ctx: StepCtx;
 
   return (
     <section className="card" style={css("flex: 1; min-height: 0; display: flex; flex-direction: column")}>
-      <div style={css("display: flex; align-items: center; gap: 12px")}>
-        <h3 style={css("margin: 0")}>{tt("曲线")}</h3>
-        <div style={css("display: flex; align-items: center; gap: 16px; font-size: 12px; color: var(--text-2); margin-left: 8px; flex-wrap: wrap; min-width: 0")}>
-          {series.map((s) => {
-            const look = tagLook(tags[s.tag.tag] ?? s.tag, lost);
-            return (
-              <span key={s.tag.tag} style={css("display: inline-flex; align-items: center; gap: 6px; white-space: nowrap")}>
-                <span style={css(`width: 16px; height: 0; border-top: 2px solid ${s.color}`)}></span>
-                {s.tag.displayName}{" "}
-                <b className="mono" style={{ color: look.color }}>{look.text}</b>
-                {" " + s.tag.unit}
-                {look.note && look.note !== "模拟" ? <span style={css("color: var(--amber)")}>{look.note}</span> : null}
-              </span>
-            );
-          })}
-        </div>
+      <div style={css("display: flex; align-items: center; gap: 8px 12px; flex-wrap: wrap")}>
+        <h3 style={css("margin: 0; white-space: nowrap")}>{tt("曲线")}</h3>
+        <span className="muted mono" style={css("font-size: 12px; white-space: nowrap")}>{`${clock(new Date(t0).toISOString())} – ${run?.endedAt ? clock(run.endedAt) : tt("现在")}`}</span>
         <span style={css("flex: 1")}></span>
         {group && group.units.length > 1 ? (
           <div className="seg" style={css("font-size: 12px")}>
@@ -184,7 +185,15 @@ export function Curves({ flow, ctx, now }: { flow: FlowDefinition; ctx: StepCtx;
             ))}
           </div>
         ) : null}
-        {groups.length > 1 ? (
+        {groups.length > 2 ? (
+          <label className="pv" style={css("height: 30px; font-size: 12.5px; gap: 6px; padding: 0 10px; max-width: 220px")}>
+            <span className="ms line" aria-hidden="true" style={css("font-size: 16px; color: var(--muted)")}>{"precision_manufacturing"}</span>
+            <select aria-label={tt("看哪台设备")} value={group?.device.id ?? ""} onChange={(e) => { setSel(e.target.value); setUnitSel(null); }}
+              style={css("border: 0; outline: none; background: none; font: inherit; color: inherit; min-width: 0; cursor: pointer")}>
+              {groups.map((g) => <option key={g.device.id} value={g.device.id}>{g.device.name}</option>)}
+            </select>
+          </label>
+        ) : groups.length > 1 ? (
           <div className="seg" style={css("font-size: 12px")}>
             {groups.map((g) => (
               <button key={g.device.id} type="button" className={g === group ? "on" : undefined}
@@ -197,7 +206,7 @@ export function Curves({ flow, ctx, now }: { flow: FlowDefinition; ctx: StepCtx;
       {fallback && groups.length ? (
         <div className="muted" style={css("font-size: 11.5px; margin-top: 4px")}>{tt("这个流程用到的设备没有能画曲线的读数，下面是工作站上其他设备的")}</div>
       ) : null}
-      <div ref={box} style={css("flex: 1; min-height: 0; margin-top: 6px; position: relative")}>
+      <div ref={box} style={css("flex: 1; min-height: 150px; margin-top: 6px; position: relative")}>
         {!group ? (
           <div className="muted" style={css("position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; font-size: 12.5px")}>{tt("没有能画曲线的读数")}</div>
         ) : (
@@ -208,6 +217,10 @@ export function Curves({ flow, ctx, now }: { flow: FlowDefinition; ctx: StepCtx;
                 <text x={L - 8} y={Y(v) + 3.5} textAnchor="end" fontSize="10.5" fill="#9AA1AC" fontFamily="JetBrains Mono, monospace">{num(v, yDigits)}</text>
               </g>
             ))}
+            <line x1={L} y1={T} x2={L} y2={B} stroke="#9AA1AC" />
+            <line x1={L} y1={B} x2={R} y2={B} stroke="#9AA1AC" />
+            {unit ? <text x={L - 8} y={T - 4} textAnchor="end" fontSize="10" fill="#9AA1AC" fontFamily="JetBrains Mono, monospace">{unit}</text> : null}
+            {xTicks.map((t) => <line key={"k" + t} x1={X(t)} y1={B} x2={X(t)} y2={B + 4} stroke="#9AA1AC" />)}
             {bands.map((b, i) => {
               const w = Math.max(2, b.x1 - b.x0 - 2);
               const [fill, color, weight] = BAND[b.tone];
@@ -255,6 +268,44 @@ export function Curves({ flow, ctx, now }: { flow: FlowDefinition; ctx: StepCtx;
           </svg>
         )}
       </div>
+      {group ? (
+        <div style={css("flex: 0 1 auto; max-height: 30%; min-height: 64px; overflow: auto; margin-top: 8px")}>
+          <div style={css(`display: grid; ${RCOLS}; gap: 10px; padding: 0 8px 5px; font-size: 11.5px; color: var(--muted); border-bottom: 1px solid var(--line); white-space: nowrap`)}>
+            <span></span><span>{tt("读数")}</span><span style={css("text-align: right")}>{tt("现在")}</span><span>{tt("单位")}</span><span style={css("text-align: right")}>{tt("每分钟")}</span><span></span>
+          </div>
+          {deviceTags.map((tg, k) => {
+            const color = COLORS[k % COLORS.length];
+            const here = tg.unit === unit;
+            const off = !here || hidden.has(tg.tag);
+            const look = tagLook(tags[tg.tag] ?? tg, lost);
+            const pm = here ? perMin(tg.tag) : null;
+            return (
+              <div key={tg.tag} style={css(`display: grid; ${RCOLS}; gap: 10px; align-items: center; padding: 5px 8px; border-bottom: 1px solid var(--line-soft); font-size: 12.5px; ${off ? "color: var(--faint);" : ""}`)}>
+                <span style={css(`width: 14px; height: 0; border-top: 2px solid ${color}; opacity: ${off ? 0.3 : 1}`)}></span>
+                <span style={css("white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-weight: 600")} title={tg.tag}>{tg.displayName}</span>
+                <b className="mono" style={{ ...css("text-align: right; font-weight: 700"), color: off ? undefined : look.color }}>{look.text}</b>
+                <span style={css("font-size: 11.5px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis")} title={look.note ?? undefined}>
+                  {tg.unit}
+                  {look.note && look.note !== "模拟" ? <span style={css("color: var(--amber); margin-left: 6px")}>{tt(look.note)}</span> : null}
+                </span>
+                <span className="mono" style={css("text-align: right; font-size: 12px; color: var(--text-2)")}>{pm == null ? "—" : `${pm >= 0 ? "+" : "−"}${num(Math.abs(pm), Math.abs(pm) >= 10 ? 1 : 2)}`}</span>
+                {here ? (
+                  <button type="button" title={hidden.has(tg.tag) ? tt("在曲线上显示") : tt("曲线上不显示")} aria-label={hidden.has(tg.tag) ? tt("在曲线上显示") : tt("曲线上不显示")}
+                    onClick={() => setHidden((h) => { const n = new Set(h); if (n.has(tg.tag)) n.delete(tg.tag); else n.add(tg.tag); return n; })}
+                    style={css("display: inline-flex; justify-content: flex-end; color: var(--muted)")}>
+                    <span className="ms line" aria-hidden="true" style={css("font-size: 17px")}>{hidden.has(tg.tag) ? "visibility_off" : "visibility"}</span>
+                  </button>
+                ) : (
+                  <button type="button" title={tt(`单位是 ${tg.unit}：点一下换到这个单位看`)} onClick={() => setUnitSel(tg.unit)}
+                    style={css("display: inline-flex; justify-content: flex-end; color: var(--faint)")}>
+                    <span className="ms line" aria-hidden="true" style={css("font-size: 17px")}>{"swap_horiz"}</span>
+                  </button>
+                )}
+              </div>
+            );
+          })}
+        </div>
+      ) : null}
       <div style={css("display: flex; align-items: center; gap: 18px; font-size: 12px; color: var(--text-2); padding-top: 6px")}>
         <span className="muted" style={css("font-size: 11.5px")}>{run ? tt("从这次运行开始到现在") : tt("最近 30 分钟")}</span>
         <span style={css("flex: 1")}></span>

@@ -6,9 +6,10 @@ import { api, ApiError } from "../api/rest";
 import { setRun, useActiveRuns, useLive } from "../api/live";
 import { TERMINAL, type DeploymentDto, type FlowDiagnosticDto, type FlowValidationDto, type ProjectReviewDto } from "../api/types";
 import { go, goFlowDiff, useRouteParam } from "../app/router";
-import { clock } from "../app/format";
+import { clock, whenAt } from "../app/format";
+import { Meta, Plate, Rnd, VSep } from "../design/eng";
 import {
-  cloneNode, countNodes, find, insertAfter, insertAt, move, newDeviceCommand, newLogic, parseProject, remove, serializeProject, str, update, walk,
+  cloneNode, countNodes, find, insertAfter, insertAt, move, newDeviceCommand, newLogic, parseProject, remove, serializeProject, str, update, waitMode, walk,
   type EditNode, type Loc, type Raw,
 } from "../flow/archive";
 import { nodeId, readCanvas, title, usedDevices, type CmdState, type Ctx } from "./designer/model";
@@ -18,8 +19,11 @@ import { Lanes, type SlotTarget } from "./designer/Lanes";
 import { ListView } from "./designer/ListView";
 import { Overview, Panel, type Change } from "./designer/Panel";
 import { DesignerStyle } from "./designer/ui";
-import { Lock, useControl } from "../app/control";
+import { useControl } from "../app/control";
 import { FlowTabs } from "./queue/FlowTabs";
+
+/** 节点种类 → 左边「指令」里那一条的 key（数「用了几次」） */
+const LIB_KEY: Record<string, string> = { if: "if", loop: "loop", parallel: "par", hold: "hold", wait: "wait", setVariable: "var", log: "log", notify: "note", sample: "sample", end: "end" };
 
 /**
  * 流程设计器（#/flow/<项目 ID>，画板 Helm-Flow / Helm-FlowList，右边按步骤类型用 Helm-DvFlow / GnWait / LgWait / LgIf / LgRepeat / LgPar / GnVar）。
@@ -251,6 +255,17 @@ function Designer({ id }: { id: string }) {
     setConfirming(false);
     setTarget(null);
   }, []);
+
+  // 每条指令在流程里用了几次（左边「指令」那一栏写「用了 N」）
+  const usage = useMemo(() => {
+    const m = new Map<string, number>();
+    const bump = (k: string) => m.set(k, (m.get(k) ?? 0) + 1);
+    if (ed) walk(ed.nodes, (n) => {
+      if (n.kind === "device") bump(`${str(n.raw.BoundDeviceId)}/${str(n.raw.DeviceCommandName)}`);
+      else bump(`@${n.kind === "wait" && waitMode(n) === "Condition" ? "until" : LIB_KEY[n.kind] ?? n.kind}`);
+    });
+    return m;
+  }, [ed]);
 
   const order = useMemo(() => {
     const out: string[] = [];
@@ -515,109 +530,93 @@ function Designer({ id }: { id: string }) {
         </button>
         <FlowTabs on="flow" onPick={(t) => { if (t !== "flow") { if (dirty) setLeaving(t); else go(t); } }} />
         <span style={css("width: 1px; height: 28px; background: var(--line); flex: none")}></span>
-        <div style={css("min-width: 0")}>
+        <div style={css("min-width: 150px; flex: 0 1 auto")}>
           <div className="muted" style={css("font-size: 11px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis")}>{`流程设计 / ${projectName}`}</div>
           <div style={css("font-size: 20px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis")}>{flowName}</div>
         </div>
-        <span style={css("display: inline-flex; align-items: center; gap: 8px; height: 32px; padding: 0 12px 0 6px; border-radius: 99px; background: var(--track); font-size: 12px; color: var(--text-2); margin-left: 8px; white-space: nowrap")}>
-          <span style={css("width: 22px; height: 22px; border-radius: 50%; background: #fff; display: inline-flex; align-items: center; justify-content: center")}>
-            <span className="ms" aria-hidden="true" style={css("font-size: 14px; color: #16181D;")}>{"account_tree"}</span>
-          </span>
-          {`用的设备来自工艺画布 · ${ctx.devices.length} 台`}
-        </span>
-        <span style={css("flex: 1")}></span>
-        <div style={css("font-size: 12px; line-height: 1.7; position: relative; white-space: nowrap")}>
-          <div style={css("display: flex; align-items: center; gap: 6px")}>
-            <span className="ms line" aria-hidden="true" style={css("font-size: 16px; color: var(--muted);")}>{"format_list_numbered"}</span>
-            <b className="mono">{`${steps} 步`}</b>
-            <span className="muted">{validation ? `· ${validation.variables.length} 个变量` : "· —"}</span>
-          </div>
+        {!review || review.versions.length ? null : <Plate text={tt("草稿")} tone="draft" title={tt("还没发布过：部署时用的是草稿")} />}
+        <VSep />
+        <div style={css("display: grid; grid-template-columns: repeat(3, auto); column-gap: 26px; row-gap: 3px; min-width: 0")}>
+          <Meta icon="format_list_numbered" name="步骤">{steps}</Meta>
+          <Meta icon="data_object" name="变量">{validation ? validation.variables.length : "—"}</Meta>
+          <Meta icon="precision_manufacturing" name="设备" title={tt("用的设备来自工艺画布")}>{`${ctx.devices.length} 台`}</Meta>
+          <div style={css("display: flex; align-items: center; gap: 8px; position: relative; min-width: 0")}>
+            <span className="ms" aria-hidden="true" style={css("font-size: 16px; color: var(--slate)")}>{"fact_check"}</span>
+            <span style={css("color: var(--muted); font-size: 12.5px")}>{tt("检查")}</span>
           {valError ? (
-            <div style={css("display: flex; align-items: center; gap: 6px; color: var(--text-2)")} title={valError}>
-              <span className="ms" aria-hidden="true" style={css("font-size: 16px; color: var(--faint);")}>{"cloud_off"}</span>
-              {tt("检查不了：连不上 Runtime")}
-            </div>
-          ) : !validation ? (
-            <div style={css("display: flex; align-items: center; gap: 6px; color: var(--muted)")}>
-              <span className="ms line" aria-hidden="true" style={css("font-size: 16px;")}>{"hourglass_empty"}</span>
-              {tt("正在检查…")}
-            </div>
-          ) : (
-            <button
-              type="button"
-              onClick={() => {
-                if (firstProblem && ctx.numbers.has(firstProblem)) select(firstProblem);
-                setShowDiags(!showDiags && validation.diagnostics.length > 0);
-              }}
-              title={validation.diagnostics.length ? tt("点一下看是哪几处") : undefined}
-              style={{ ...css("display: flex; align-items: center; gap: 6px; color: var(--text-2)"), opacity: checking ? 0.6 : 1 }}
-            >
-              {errors.length ? (
-                <>
-                  <span className="ms" aria-hidden="true" style={css("font-size: 16px; color: var(--red);")}>{"error"}</span>
-                  <span style={css("color: var(--red); font-weight: 600")}>{`有 ${errors.length} 处要改`}</span>
-                </>
-              ) : (
-                <>
-                  <span className="ms" aria-hidden="true" style={css("font-size: 16px; color: var(--green);")}>{"check_circle"}</span>
-                  {tt("检查通过")}
-                </>
-              )}
-              {warnings.length ? <span style={css("color: var(--amber-deep)")}>{`· ${warnings.length} 处提醒`}</span> : null}
-            </button>
-          )}
-          {showDiags && validation?.diagnostics.length ? (
-            <div className="menu" style={css("position: absolute; right: 0; top: calc(100% + 8px); width: 420px; max-height: 360px; overflow: auto; z-index: 20; white-space: normal")}>
-              {validation.diagnostics.map((d, i) => (
-                <button
-                  key={i}
-                  type="button"
-                  onClick={() => {
-                    if (d.nodeId && ctx.numbers.has(d.nodeId)) select(d.nodeId);
-                    setShowDiags(false);
-                  }}
-                >
-                  <span className="ms" aria-hidden="true" style={{ ...css("font-size: 16px; flex: none"), color: d.severity === "Error" ? "var(--red)" : "var(--amber)" }}>{d.severity === "Error" ? "error" : "warning"}</span>
-                  <span style={css("font-size: 12.5px; line-height: 1.5")}>
-                    {d.nodeId && ctx.numbers.has(d.nodeId) ? <b style={css("font-weight: 600")}>{`第 ${ctx.numbers.get(d.nodeId)} 步「${d.nodeName ?? ""}」 `}</b> : d.nodeName ? <b style={css("font-weight: 600")}>{`「${d.nodeName}」 `}</b> : null}
-                    {d.message}
-                  </span>
-                </button>
-              ))}
-            </div>
-          ) : null}
+              <div style={css("display: flex; align-items: center; gap: 6px; font-size: 12.5px; color: var(--text-2); white-space: nowrap")} title={valError}>
+                <span className="ms" aria-hidden="true" style={css("font-size: 16px; color: var(--faint);")}>{"cloud_off"}</span>
+                {tt("检查不了：连不上 Runtime")}
+              </div>
+            ) : !validation ? (
+              <div style={css("display: flex; align-items: center; gap: 6px; font-size: 12.5px; color: var(--muted); white-space: nowrap")}>
+                <span className="ms line" aria-hidden="true" style={css("font-size: 16px;")}>{"hourglass_empty"}</span>
+                {tt("正在检查…")}
+              </div>
+            ) : (
+              <button
+                type="button"
+                onClick={() => {
+                  if (firstProblem && ctx.numbers.has(firstProblem)) select(firstProblem);
+                  setShowDiags(!showDiags && validation.diagnostics.length > 0);
+                }}
+                title={validation.diagnostics.length ? tt("点一下看是哪几处") : undefined}
+                style={{ ...css("display: flex; align-items: center; gap: 6px; font-size: 12.5px; color: var(--text-2); white-space: nowrap"), opacity: checking ? 0.6 : 1 }}
+              >
+                {errors.length ? (
+                  <>
+                    <span className="ms" aria-hidden="true" style={css("font-size: 16px; color: var(--red);")}>{"error"}</span>
+                    <span style={css("color: var(--red); font-weight: 600")}>{`有 ${errors.length} 处要改`}</span>
+                  </>
+                ) : (
+                  <>
+                    <span className="ms" aria-hidden="true" style={css("font-size: 16px; color: var(--green);")}>{"check_circle"}</span>
+                    {tt("检查通过")}
+                  </>
+                )}
+                {warnings.length ? <span style={css("color: var(--amber-deep)")}>{`· ${warnings.length} 处提醒`}</span> : null}
+              </button>
+            )}
+            {showDiags && validation?.diagnostics.length ? (
+              <div className="menu" style={css("position: absolute; left: 0; top: calc(100% + 8px); width: 420px; max-height: 360px; overflow: auto; z-index: 20; white-space: normal")}>
+                {validation.diagnostics.map((d, i) => (
+                  <button
+                    key={i}
+                    type="button"
+                    onClick={() => {
+                      if (d.nodeId && ctx.numbers.has(d.nodeId)) select(d.nodeId);
+                      setShowDiags(false);
+                    }}
+                  >
+                    <span className="ms" aria-hidden="true" style={{ ...css("font-size: 16px; flex: none"), color: d.severity === "Error" ? "var(--red)" : "var(--amber)" }}>{d.severity === "Error" ? "error" : "warning"}</span>
+                    <span style={css("font-size: 12.5px; line-height: 1.5")}>
+                      {d.nodeId && ctx.numbers.has(d.nodeId) ? <b style={css("font-weight: 600")}>{`第 ${ctx.numbers.get(d.nodeId)} 步「${d.nodeName ?? ""}」 `}</b> : d.nodeName ? <b style={css("font-weight: 600")}>{`「${d.nodeName}」 `}</b> : null}
+                      {d.message}
+                    </span>
+                  </button>
+                ))}
+              </div>
+            ) : null}
+          </div>
+          {(() => {
+            const v = review?.versions.length ? review.versions[review.versions.length - 1] : null;
+            return <Meta icon="history" name="已发布" title={v ? tt(`v${v.version} · ${v.approvedBy} 批准`) : undefined}>{v ? `v${v.version} · ${whenAt(v.publishedAt)}` : tt("还没有")}</Meta>;
+          })()}
+          <Meta icon="save" name="保存" color={dirty ? "var(--amber-deep)" : undefined}>{dirty ? tt("没保存") : savedAt ? `${tt("已保存")} ${clock(savedAt.toISOString())}` : tt("没改过")}</Meta>
         </div>
-        <button type="button" className="round line" title={tt("撤销（Ctrl+Z）")} aria-label={tt("撤销")} disabled={!ed.past.length} onClick={undo} style={ed.past.length ? undefined : css("opacity: .45")}>
-          <span className="ms" aria-hidden="true" style={css("font-size: 20px;")}>{"undo"}</span>
+        <span style={css("flex: 1")}></span>
+        <button type="button" className="round line" title={tt("撤销（Ctrl+Z）")} aria-label={tt("撤销")} disabled={!ed.past.length} onClick={undo} style={css(`width: 34px; height: 34px; ${ed.past.length ? "" : "opacity: .45"}`)}>
+          <span className="ms" aria-hidden="true" style={css("font-size: 18px;")}>{"undo"}</span>
         </button>
-        <button type="button" className="round line" title={tt("重做（Ctrl+Shift+Z）")} aria-label={tt("重做")} disabled={!ed.future.length} onClick={redo} style={ed.future.length ? undefined : css("opacity: .45")}>
-          <span className="ms" aria-hidden="true" style={css("font-size: 20px;")}>{"redo"}</span>
+        <button type="button" className="round line" title={tt("重做（Ctrl+Shift+Z）")} aria-label={tt("重做")} disabled={!ed.future.length} onClick={redo} style={css(`width: 34px; height: 34px; ${ed.future.length ? "" : "opacity: .45"}`)}>
+          <span className="ms" aria-hidden="true" style={css("font-size: 18px;")}>{"redo"}</span>
         </button>
-        <div style={css("display: flex; flex-direction: column; align-items: flex-end; gap: 2px")}>
-          <button type="button" className="btn line" disabled={!dirty || busy != null || !!whyEdit} onClick={() => void doSave()} title={whyEdit ? tt(whyEdit) : tt("存到项目文件（Ctrl+S）")}>
-            <span className="ms" aria-hidden="true" style={css("font-size: 18px;")}>{whyEdit ? "lock" : "save"}</span>
-            {busy === "save" ? tt("正在存…") : tt("保存")}
-          </button>
+        <VSep />
+        <div style={css("display: flex; gap: 16px; align-items: flex-start")}>
+          <Rnd icon="science" label={busy === "run" ? "正在准备…" : runLabel} disabled={runActive || errors.length > 0 || busy != null || !!whyRun} locked={!!whyRun} title={runWhy} onClick={() => void runOnce()} />
+          <Rnd icon="save" label={busy === "save" ? "正在存…" : "保存"} disabled={!dirty || busy != null || !!whyEdit} locked={!!whyEdit} title={whyEdit ? tt(whyEdit) : tt("存到项目文件（Ctrl+S）")} onClick={() => void doSave()} />
+          <Rnd icon="check" tone="primary" label={busy === "back" ? "正在存…" : "保存，回到工艺"} disabled={busy != null || (dirty && !!whyEdit)} title={dirty && whyEdit ? tt(whyEdit) : undefined} onClick={() => void saveAndGo("canvas")} />
         </div>
-        <span style={css("font-size: 11.5px; color: var(--muted); display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; margin-left: -8px")}>
-          {dirty ? (
-            <>
-              <span className="dot" style={css("width: 8px; height: 8px; border-radius: 50%; background: var(--amber)")}></span>
-              {tt("没保存")}
-            </>
-          ) : savedAt ? (
-            `已保存 · ${clock(savedAt.toISOString())}`
-          ) : null}
-        </span>
-        <button type="button" className="btn line" disabled={runActive || errors.length > 0 || busy != null || !!whyRun} title={runWhy} style={css(whyRun ? "opacity: .6" : undefined)} onClick={() => void runOnce()}>
-          <span className="ms" aria-hidden="true" style={css("font-size: 18px;")}>{"science"}</span>
-          {busy === "run" ? tt("正在准备…") : tt(runLabel)}
-          <Lock on={!!whyRun} />
-        </button>
-        <button type="button" className="btn primary" style={css("background: var(--text)")} disabled={busy != null || (dirty && !!whyEdit)} title={dirty && whyEdit ? tt(whyEdit) : undefined} onClick={() => void saveAndGo("canvas")}>
-          <span className="ms" aria-hidden="true" style={css("font-size: 18px;")}>{"check"}</span>
-          {busy === "back" ? tt("正在存…") : tt("保存，回到工艺")}
-        </button>
       </section>
 
       {review ? (
@@ -692,6 +691,7 @@ function Designer({ id }: { id: string }) {
           devices={ctx.devices}
           cmds={cmds}
           onAdd={add}
+          usage={usage}
           target={
             <div style={css("display: flex; align-items: center; gap: 6px; min-height: 26px; font-size: 11.5px; color: var(--muted); padding: 4px 2px 0")}>
               <span className="ms line" aria-hidden="true" style={css("font-size: 15px;")}>{"subdirectory_arrow_right"}</span>

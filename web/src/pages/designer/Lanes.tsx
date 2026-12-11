@@ -19,6 +19,8 @@ const PC_W = 324;
 const DEV_CARD = 162;
 const PC_CARD = 290;
 const PC = "pc";
+/** 左边写步号的那一列 */
+const GUT = 52;
 
 export type SlotTarget = { parentId: string; slot: string } | null;
 
@@ -187,8 +189,30 @@ export function Lanes({
     return { left: Math.min(...xs), right: Math.max(...cells.map((c) => cellX(c.lane, c.sub) + cardW(c.lane))) };
   };
 
+  // 左边一列：每一行是第几步（并排的几步写在一起），行和行之间一条细线
+  const rowNos = new Map<number, number[]>();
+  L.cards.forEach((c) => {
+    if (c.kind !== "node") return;
+    const k = ctx.numbers.get(nodeId(c.node));
+    if (k != null) rowNos.set(c.row, [...(rowNos.get(c.row) ?? []), k]);
+  });
+  const selRow = selected ? L.cards.find((c) => c.kind === "node" && nodeId(c.node) === selected)?.row ?? null : null;
+  const pad = (k: number) => String(k).padStart(2, "0");
+
   return (
-    <div style={css(`position: relative; width: ${W}px; height: ${H}px; margin: 0 auto`)}>
+    <div style={css(`position: relative; width: ${W + GUT}px; height: ${H}px; margin: 0 auto`)}>
+      <div style={css(`position: absolute; left: 0; top: 0; width: ${GUT}px; height: 46px; display: flex; align-items: center; padding-left: 10px; font-size: 11px; color: var(--faint)`)}>#</div>
+      <div style={css(`position: absolute; left: 0; right: 0; top: 46px; height: 1px; background: #E2E4E9`)}></div>
+      {Array.from({ length: L.rows }, (_, r) => (
+        <Fragment key={"r" + r}>
+          {r ? <div style={css(`position: absolute; left: 0; right: 0; top: ${Y(r) - 15}px; height: 1px; background: #F0F1F4`)}></div> : null}
+          {selRow === r ? <div style={css(`position: absolute; left: 0; right: 0; top: ${Y(r) - 14}px; height: ${ROW - 1}px; background: var(--ind-wash); opacity: .55`)}></div> : null}
+          <div className="mono" style={css(`position: absolute; left: 10px; top: ${Y(r) + 12}px; font-size: 11px; color: ${selRow === r ? "var(--ind)" : "var(--muted)"}; ${selRow === r ? "font-weight: 700;" : ""} white-space: nowrap`)}>
+            {r === 0 ? "" : (rowNos.get(r) ?? []).sort((x, y) => x - y).map(pad).join("·")}
+          </div>
+        </Fragment>
+      ))}
+      <div style={css(`position: absolute; left: ${GUT}px; top: 0; width: ${W}px; height: ${H}px; border-left: 1px solid #E2E4E9`)}>
       {lanes.map((l, i) => (
         <div key={l} style={css(`position: absolute; left: ${laneX.get(l)}px; top: 0; width: ${laneW(l) * (L.subs.get(l) ?? 1)}px; height: ${H}px; ${i ? "border-left: 1px dashed #E2E4E9;" : ""}`)}></div>
       ))}
@@ -245,6 +269,7 @@ export function Lanes({
           <div key={"h" + l} title={dev ? undefined : tt("这台设备不在工艺画布上")} style={css(`position: absolute; left: ${left}px; top: 10px; display: flex; align-items: center; gap: 8px; font-size: 12.5px; font-weight: 600; max-width: ${DEV_W - 20}px`)}>
             <DeviceDot image={dev ? deviceImage(dev.type) : null} icon={deviceIcon(dev?.category)} size={26} />
             <span style={{ ...css("white-space: nowrap; overflow: hidden; text-overflow: ellipsis"), color: dev ? undefined : "var(--red)" }}>{dev?.name ?? l}</span>
+            {dev ? <span className="mono" style={css("font-size: 11px; font-weight: 400; color: var(--muted); white-space: nowrap")}>{l}</span> : null}
           </div>
         );
       })}
@@ -323,6 +348,7 @@ export function Lanes({
         <span className="ms" aria-hidden="true" style={css("font-size: 15px;")}>{"add"}</span>
         {tt("加到这里")}
       </button>
+      </div>
     </div>
   );
 }
