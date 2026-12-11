@@ -1067,27 +1067,7 @@ namespace PenMeter_BLE
         private Func<DeviceParameters, Task<DeviceParameters>> AsyncWrapAction(
             string commandName,
             Func<DeviceParameters?, Task<DeviceParameters>> innerAsync)
-        {
-            return async (DeviceParameters parameters) =>
-            {
-                var sw = Stopwatch.StartNew();
-                try
-                {
-                    var output = await innerAsync(parameters).ConfigureAwait(false);
-                    sw.Stop();
-                    _logger.LogInformation(
-                        $"[笔式酸度计命令-完成] Device={Name} Command={commandName} DurationMs={sw.ElapsedMilliseconds}");
-                    return output;
-                }
-                catch (Exception ex)
-                {
-                    sw.Stop();
-                    _logger.LogError(ex,
-                        $"[笔式酸度计命令-异常] Device={Name} Command={commandName} DurationMs={sw.ElapsedMilliseconds}");
-                    throw new DeviceCommandExecutionException(Name, commandName, ex.Message, ex);
-                }
-            };
-        }
+            => WrapCommandAsync(_logger, "[笔式酸度计命令", commandName, innerAsync, logStart: false);
 
         #endregion
     }

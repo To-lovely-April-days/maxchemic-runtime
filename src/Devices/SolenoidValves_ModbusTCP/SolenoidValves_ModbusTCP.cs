@@ -1004,27 +1004,6 @@ namespace SolenoidValves_ModbusTCP
         #endregion
 
         private Func<DeviceParameters, DeviceParameters> WrapAction(string commandName, Func<DeviceParameters, Task<DeviceParameters>> innerAsync)
-        {
-            return (DeviceParameters parameters) =>
-            {
-                _logger.LogInformation($"[ModbusTCP电磁阀命令-开始] Device={Name} Command={commandName}");
-
-                var sw = Stopwatch.StartNew();
-                try
-                {
-                    var output = innerAsync(parameters).GetAwaiter().GetResult();
-                    sw.Stop();
-
-                    _logger.LogInformation($"[ModbusTCP电磁阀命令-完成] Device={Name} Command={commandName} DurationMs={sw.ElapsedMilliseconds}");
-                    return output;
-                }
-                catch (Exception ex)
-                {
-                    sw.Stop();
-                    _logger.LogError(ex, $"[ModbusTCP电磁阀命令-异常] Device={Name} Command={commandName} DurationMs={sw.ElapsedMilliseconds}");
-                    throw new DeviceCommandExecutionException(Name, commandName, ex.Message, ex);
-                }
-            };
-        }
+            => WrapCommand(_logger, "[ModbusTCP电磁阀命令", commandName, innerAsync);
     }
 }

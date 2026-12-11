@@ -906,26 +906,7 @@ namespace SyringePump_Tricontinent_C3000
 
         private Func<DeviceParameters, Task<DeviceParameters>> WrapAction(
             string commandName, Func<DeviceParameters, Task<DeviceParameters>> innerAsync)
-        {
-            return async (DeviceParameters parameters) =>
-            {
-                _logger.LogInformation($"[C3000 命令-开始] Device={Name} Command={commandName}");
-                var sw = Stopwatch.StartNew();
-                try
-                {
-                    var output = await innerAsync(parameters);
-                    sw.Stop();
-                    _logger.LogInformation($"[C3000 命令-完成] Device={Name} Command={commandName} DurationMs={sw.ElapsedMilliseconds}");
-                    return output;
-                }
-                catch (Exception ex)
-                {
-                    sw.Stop();
-                    _logger.LogError(ex, $"[C3000 命令-异常] Device={Name} Command={commandName} DurationMs={sw.ElapsedMilliseconds}");
-                    throw new DeviceCommandExecutionException(Name, commandName, ex.Message, ex);
-                }
-            };
-        }
+            => WrapCommandAsync(_logger, "[C3000 命令", commandName, innerAsync);
 
         #endregion
     }

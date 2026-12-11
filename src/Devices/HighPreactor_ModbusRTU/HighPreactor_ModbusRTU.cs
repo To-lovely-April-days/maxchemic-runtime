@@ -3129,51 +3129,11 @@ namespace HighPreactor_ModbusRTU
         #region 命令包装(日志 + 异常封装)
 
         private Func<DeviceParameters, DeviceParameters> WrapAction(string commandName, Func<DeviceParameters, Task<DeviceParameters>> innerAsync)
-        {
-            return (DeviceParameters parameters) =>
-            {
-                _logger.LogInformation($"[ModbusRTU 微型反应釜-开始] Device={Name} Command={commandName}");
-
-                var sw = Stopwatch.StartNew();
-                try
-                {
-                    var output = innerAsync(parameters).GetAwaiter().GetResult();
-                    sw.Stop();
-
-                    _logger.LogInformation($"[ModbusRTU 微型反应釜-完成] Device={Name} Command={commandName} DurationMs={sw.ElapsedMilliseconds}");
-                    return output;
-                }
-                catch (Exception ex)
-                {
-                    sw.Stop();
-                    _logger.LogError(ex, $"[ModbusRTU 微型反应釜-异常] Device={Name} Command={commandName} DurationMs={sw.ElapsedMilliseconds}");
-                    throw new DeviceCommandExecutionException(Name, commandName, ex.Message, ex);
-                }
-            };
-        }
+            => WrapCommand(_logger, "[ModbusRTU 微型反应釜", commandName, innerAsync);
 
         private Func<DeviceParameters, Task<DeviceParameters>> AsyncWrapAction(
             string commandName, Func<DeviceParameters, Task<DeviceParameters>> innerAsync)
-        {
-            return async (DeviceParameters parameters) =>
-            {
-                _logger.LogInformation($"[ModbusRTU 微型反应釜-开始] Device={Name} Command={commandName}");
-                var sw = Stopwatch.StartNew();
-                try
-                {
-                    var output = await innerAsync(parameters);
-                    sw.Stop();
-                    _logger.LogInformation($"[ModbusRTU 微型反应釜-完成] Device={Name} Command={commandName} DurationMs={sw.ElapsedMilliseconds}");
-                    return output;
-                }
-                catch (Exception ex)
-                {
-                    sw.Stop();
-                    _logger.LogError(ex, $"[ModbusRTU 微型反应釜-异常] Device={Name} Command={commandName} DurationMs={sw.ElapsedMilliseconds}");
-                    throw new DeviceCommandExecutionException(Name, commandName, ex.Message, ex);
-                }
-            };
-        }
+            => WrapCommandAsync(_logger, "[ModbusRTU 微型反应釜", commandName, innerAsync);
 
         #endregion
 

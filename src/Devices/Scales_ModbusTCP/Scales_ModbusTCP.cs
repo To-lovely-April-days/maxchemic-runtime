@@ -1820,25 +1820,6 @@ namespace Scales_ModbusTCP
         private Func<DeviceParameters, DeviceParameters> WrapAction(
             string commandName,
             Func<DeviceParameters, Task<DeviceParameters>> innerAsync)
-        {
-            return (DeviceParameters parameters) =>
-            {
-                _logger.LogInformation($"[天平命令-开始] Device={Name} Command={commandName}");
-                var sw = Stopwatch.StartNew();
-                try
-                {
-                    var output = innerAsync(parameters).GetAwaiter().GetResult();
-                    sw.Stop();
-                    _logger.LogInformation($"[天平命令-完成] Device={Name} Command={commandName} DurationMs={sw.ElapsedMilliseconds}");
-                    return output;
-                }
-                catch (Exception ex)
-                {
-                    sw.Stop();
-                    _logger.LogError(ex, $"[天平命令-异常] Device={Name} Command={commandName} DurationMs={sw.ElapsedMilliseconds}");
-                    throw new DeviceCommandExecutionException(Name, commandName, ex.Message, ex);
-                }
-            };
-        }
+            => WrapCommand(_logger, "[天平命令", commandName, innerAsync);
     }
 }

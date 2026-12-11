@@ -965,26 +965,7 @@ namespace SiphonInfusionPump_ModbusTcp
 
         private Func<DeviceParameters, Task<DeviceParameters>> AsyncWrapAction(
             string commandName, Func<DeviceParameters, Task<DeviceParameters>> innerAsync)
-        {
-            return async (DeviceParameters parameters) =>
-            {
-                _logger.LogInformation($"[ModbusRTU平流输液泵命令-开始] Device={Name} Command={commandName}");
-                var sw = Stopwatch.StartNew();
-                try
-                {
-                    var output = await innerAsync(parameters);
-                    sw.Stop();
-                    _logger.LogInformation($"[ModbusRTU平流输液泵命令-完成] Device={Name} Command={commandName} DurationMs={sw.ElapsedMilliseconds}");
-                    return output;
-                }
-                catch (Exception ex)
-                {
-                    sw.Stop();
-                    _logger.LogError(ex, $"[ModbusRTU平流输液泵命令-异常] Device={Name} Command={commandName} DurationMs={sw.ElapsedMilliseconds}");
-                    throw new DeviceCommandExecutionException(Name, commandName, ex.Message, ex);
-                }
-            };
-        }
+            => WrapCommandAsync(_logger, "[ModbusRTU平流输液泵命令", commandName, innerAsync);
 
         #endregion
 

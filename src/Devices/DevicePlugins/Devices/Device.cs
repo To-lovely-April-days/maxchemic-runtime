@@ -1431,6 +1431,73 @@ namespace DevicePlugins.Devices
             }
         }
 
+        /// <summary>
+        /// 给一条命令包一层：记开始 / 完成 / 出错（带用了多久），出错统一包成 DeviceCommandExecutionException。
+        /// 以前每个驱动各抄一份（AsyncWrapAction / WrapAction），只有日志开头那几个字不一样；现在驱动里只留一行调这里。
+        /// </summary>
+        /// <param name="log">驱动自己的日志（日志的类别不变）</param>
+        /// <param name="head">日志开头到「-开始]」之前的字，比如 "[磁力搅拌器命令"</param>
+        /// <param name="logStart">记不记「开始」那一条（有的驱动原来就不记）</param>
+        /// <param name="requireSuccess">读回里有 Success 且是 false 的当成出错（不让「执行成功」盖住「设置失败」）</param>
+        /// <param name="before">开始之前先做的事（比如两条命令之间隔够时间）</param>
+        protected Func<DeviceParameters, Task<DeviceParameters>> WrapCommandAsync(
+            ILogService log, string head, string commandName, Func<DeviceParameters, Task<DeviceParameters>> inner,
+            bool logStart = true, bool requireSuccess = false, Func<Task>? before = null)
+        {
+            return async (DeviceParameters parameters) =>
+            {
+                if (before != null) await before().ConfigureAwait(false);
+                if (logStart) log.LogInformation($"{head}-开始] Device={Name} Command={commandName}");
+                var sw = System.Diagnostics.Stopwatch.StartNew();
+                try
+                {
+                    var output = await inner(parameters).ConfigureAwait(false);
+                    if (requireSuccess) EnsureCommandSucceeded(output);
+                    sw.Stop();
+                    log.LogInformation($"{head}-完成] Device={Name} Command={commandName} DurationMs={sw.ElapsedMilliseconds}");
+                    return output;
+                }
+                catch (Exception ex)
+                {
+                    sw.Stop();
+                    log.LogError(ex, $"{head}-异常] Device={Name} Command={commandName} DurationMs={sw.ElapsedMilliseconds}");
+                    throw new DeviceCommandExecutionException(Name, commandName, ex.Message, ex);
+                }
+            };
+        }
+
+        /// <summary>同上，给同步的 Action 用：在调用的线程上等命令做完（原来这些驱动就是这么写的）。</summary>
+        protected Func<DeviceParameters, DeviceParameters> WrapCommand(
+            ILogService log, string head, string commandName, Func<DeviceParameters, Task<DeviceParameters>> inner,
+            bool logStart = true, bool requireSuccess = false)
+        {
+            return (DeviceParameters parameters) =>
+            {
+                if (logStart) log.LogInformation($"{head}-开始] Device={Name} Command={commandName}");
+                var sw = System.Diagnostics.Stopwatch.StartNew();
+                try
+                {
+                    var output = inner(parameters).GetAwaiter().GetResult();
+                    if (requireSuccess) EnsureCommandSucceeded(output);
+                    sw.Stop();
+                    log.LogInformation($"{head}-完成] Device={Name} Command={commandName} DurationMs={sw.ElapsedMilliseconds}");
+                    return output;
+                }
+                catch (Exception ex)
+                {
+                    sw.Stop();
+                    log.LogError(ex, $"{head}-异常] Device={Name} Command={commandName} DurationMs={sw.ElapsedMilliseconds}");
+                    throw new DeviceCommandExecutionException(Name, commandName, ex.Message, ex);
+                }
+            };
+        }
+
+        private static void EnsureCommandSucceeded(DeviceParameters output)
+        {
+            if (output.Variables.Any(v => v.Name == "Success") && !output.GetValue<bool>("Success"))
+                throw new InvalidOperationException("设备未确认命令成功,请查看通信日志中的应答和异常码");
+        }
+
         ~Device()
         {
             Dispose(false);

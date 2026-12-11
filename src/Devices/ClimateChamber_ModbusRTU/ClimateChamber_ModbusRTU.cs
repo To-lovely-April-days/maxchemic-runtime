@@ -1137,27 +1137,7 @@ namespace ClimateChamber_ModbusRTU
 
         private Func<DeviceParameters, Task<DeviceParameters>> AsyncWrapAction(
             string commandName, Func<DeviceParameters?, Task<DeviceParameters>> inner)
-        {
-            return async (DeviceParameters parameters) =>
-            {
-                var sw = Stopwatch.StartNew();
-                try
-                {
-                    var output = await inner(parameters).ConfigureAwait(false);
-                    sw.Stop();
-                    _logger.LogInformation(
-                        $"[人工气候箱命令-完成] Device={Name} Command={commandName} DurationMs={sw.ElapsedMilliseconds}");
-                    return output;
-                }
-                catch (Exception ex)
-                {
-                    sw.Stop();
-                    _logger.LogError(ex,
-                        $"[人工气候箱命令-异常] Device={Name} Command={commandName} DurationMs={sw.ElapsedMilliseconds}");
-                    throw new DeviceCommandExecutionException(Name, commandName, ex.Message, ex);
-                }
-            };
-        }
+            => WrapCommandAsync(_logger, "[人工气候箱命令", commandName, inner, logStart: false);
 
         #endregion
     }

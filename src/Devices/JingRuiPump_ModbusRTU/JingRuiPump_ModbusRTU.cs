@@ -1191,26 +1191,7 @@ namespace JingRuiPump_ModbusRTU
 
         private Func<DeviceParameters, Task<DeviceParameters>> AsyncWrapAction(
             string commandName, Func<DeviceParameters, Task<DeviceParameters>> innerAsync)
-        {
-            return async (DeviceParameters parameters) =>
-            {
-                _logger.LogInformation($"[精睿泵命令-开始] Device={Name} Command={commandName}");
-                var sw = Stopwatch.StartNew();
-                try
-                {
-                    var output = await innerAsync(parameters);
-                    sw.Stop();
-                    _logger.LogInformation($"[精睿泵命令-完成] Device={Name} Command={commandName} DurationMs={sw.ElapsedMilliseconds}");
-                    return output;
-                }
-                catch (Exception ex)
-                {
-                    sw.Stop();
-                    _logger.LogError(ex, $"[精睿泵命令-异常] Device={Name} Command={commandName} DurationMs={sw.ElapsedMilliseconds}");
-                    throw new DeviceCommandExecutionException(Name, commandName, ex.Message, ex);
-                }
-            };
-        }
+            => WrapCommandAsync(_logger, "[精睿泵命令", commandName, innerAsync);
 
         #endregion
 

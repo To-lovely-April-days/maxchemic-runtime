@@ -1105,31 +1105,7 @@ namespace ShakingIncubator_ModbusRTU
 
         private Func<DeviceParameters, Task<DeviceParameters>> AsyncWrapAction(
             string commandName, Func<DeviceParameters?, Task<DeviceParameters>> inner)
-        {
-            return async (DeviceParameters parameters) =>
-            {
-                var sw = Stopwatch.StartNew();
-                try
-                {
-                    var output = await inner(parameters).ConfigureAwait(false);
-                    // DeviceCommand.ExecuteAsync 在委托正常返回时把执行结果标成成功。
-                    // 将驱动内部的失败变成异常,避免「执行成功」掩盖「设置失败」。
-                    if (output.Variables.Any(v => v.Name == "Success") && !output.GetValue<bool>("Success"))
-                        throw new InvalidOperationException("设备未确认命令成功,请查看通信日志中的应答和异常码");
-                    sw.Stop();
-                    _logger.LogInformation(
-                        $"[恒温振荡培养箱命令-完成] Device={Name} Command={commandName} DurationMs={sw.ElapsedMilliseconds}");
-                    return output;
-                }
-                catch (Exception ex)
-                {
-                    sw.Stop();
-                    _logger.LogError(ex,
-                        $"[恒温振荡培养箱命令-异常] Device={Name} Command={commandName} DurationMs={sw.ElapsedMilliseconds}");
-                    throw new DeviceCommandExecutionException(Name, commandName, ex.Message, ex);
-                }
-            };
-        }
+            => WrapCommandAsync(_logger, "[恒温振荡培养箱命令", commandName, inner, logStart: false, requireSuccess: true);
 
         #endregion
     }

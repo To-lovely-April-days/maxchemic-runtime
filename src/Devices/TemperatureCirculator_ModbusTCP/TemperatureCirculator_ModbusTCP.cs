@@ -1803,30 +1803,6 @@ namespace TemperatureCirculator_ModbusTCP
         private Func<DeviceParameters, Task<DeviceParameters>> WrapAction(
      string commandName,
      Func<DeviceParameters, Task<DeviceParameters>> innerAsync)
-        {
-            return async (DeviceParameters parameters) =>
-            {
-                // ★ 节流:确保命令之间有最小间隔
-                await EnsureCommandIntervalAsync(commandName).ConfigureAwait(false);
-
-                _logger.LogInformation("[命令-开始] Device={Name} Command={CommandName}", Name, commandName);
-                var sw = Stopwatch.StartNew();
-                try
-                {
-                    var output = await innerAsync(parameters).ConfigureAwait(false);
-                    sw.Stop();
-                    _logger.LogInformation("[命令-完成] Device={Name} Command={CommandName} DurationMs={Ms}",
-                        Name, commandName, sw.ElapsedMilliseconds);
-                    return output;
-                }
-                catch (Exception ex)
-                {
-                    sw.Stop();
-                    _logger.LogError(ex, "[命令-异常] Device={Name} Command={CommandName} DurationMs={Ms}",
-                        Name, commandName, sw.ElapsedMilliseconds);
-                    throw new DeviceCommandExecutionException(Name, commandName, ex.Message, ex);
-                }
-            };
-        }
+            => WrapCommandAsync(_logger, "[命令", commandName, innerAsync, before: () => EnsureCommandIntervalAsync(commandName));
     }
 }

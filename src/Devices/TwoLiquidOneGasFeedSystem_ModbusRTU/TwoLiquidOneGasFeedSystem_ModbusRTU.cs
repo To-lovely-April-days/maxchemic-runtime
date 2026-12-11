@@ -829,26 +829,7 @@ namespace TwoLiquidOneGasFeedSystem_ModbusRTU
         private Func<DeviceParameters, Task<DeviceParameters>> AsyncWrapAction(
             string commandName,
             Func<DeviceParameters, Task<DeviceParameters>> innerAsync)
-        {
-            return async (DeviceParameters parameters) =>
-            {
-                _logger.LogInformation($"[ModbusRTU两液一气-开始] Device={Name} Command={commandName}");
-                var sw = Stopwatch.StartNew();
-                try
-                {
-                    var output = await innerAsync(parameters).ConfigureAwait(false);
-                    sw.Stop();
-                    _logger.LogInformation($"[ModbusRTU两液一气-完成] Device={Name} Command={commandName} DurationMs={sw.ElapsedMilliseconds}");
-                    return output;
-                }
-                catch (Exception ex)
-                {
-                    sw.Stop();
-                    _logger.LogError(ex, $"[ModbusRTU两液一气-异常] Device={Name} Command={commandName} DurationMs={sw.ElapsedMilliseconds}");
-                    throw new DeviceCommandExecutionException(Name, commandName, ex.Message, ex);
-                }
-            };
-        }
+            => WrapCommandAsync(_logger, "[ModbusRTU两液一气", commandName, innerAsync);
 
         #region 通信层 - 命令帧构造
 
