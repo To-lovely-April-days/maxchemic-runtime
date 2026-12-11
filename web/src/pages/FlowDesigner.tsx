@@ -16,6 +16,7 @@ import { DraftPanel } from "./designer/Draft";
 import { Library, type AddWhat } from "./designer/Library";
 import { Lanes, type SlotTarget } from "./designer/Lanes";
 import { ListView } from "./designer/ListView";
+import { TimeView } from "./designer/TimeView";
 import { Overview, Panel, type Change } from "./designer/Panel";
 import { DesignerStyle } from "./designer/ui";
 import { Lock, useControl } from "../app/control";
@@ -113,7 +114,8 @@ function Designer({ id }: { id: string }) {
   const [validation, setValidation] = useState<FlowValidationDto | null>(null);
   const [valError, setValError] = useState<string | null>(null);
   const [checking, setChecking] = useState(false);
-  const [view, setView] = useState<"lanes" | "list">("lanes");
+  const [view, setView] = useState<"lanes" | "list" | "time">("lanes");
+  const [timeTotal, setTimeTotal] = useState("");
   const [selected, setSelected] = useState<string | null>(null);
   const [target, setTarget] = useState<Target | null>(null);
   const [confirming, setConfirming] = useState(false);
@@ -489,12 +491,11 @@ function Designer({ id }: { id: string }) {
 
   const views = (
     <div className="seg" style={css("font-size: 12px")}>
-      {(["lanes", "list"] as const).map((v) => (
+      {(["lanes", "list", "time"] as const).map((v) => (
         <button key={v} type="button" className={view === v ? "on" : ""} onClick={() => setView(v)} style={css(view === v ? "background: var(--text); color: #fff; box-shadow: none" : "")}>
-          {v === "lanes" ? tt("泳道") : tt("列表")}
+          {v === "lanes" ? tt("泳道") : v === "list" ? tt("列表") : tt("时间线")}
         </button>
       ))}
-      <button type="button" disabled title={tt("还没做")}>{tt("时间线")}</button>
     </div>
   );
 
@@ -705,7 +706,7 @@ function Designer({ id }: { id: string }) {
         <section className="card" style={css("flex: 1; min-width: 0; display: flex; flex-direction: column; min-height: 0; padding-bottom: 0")}>
           <div style={css("display: flex; align-items: center; gap: 12px; margin-bottom: 10px")}>
             <h3 style={css("margin: 0")}>{tt("步骤")}</h3>
-            <span className="muted" style={css("font-size: 12px; white-space: nowrap")}>{`开始 → ${steps} 步 → 结束`}</span>
+            <span className="muted" style={css("font-size: 12px; white-space: nowrap")}>{view === "time" && timeTotal ? tt(timeTotal) : `开始 → ${steps} 步 → 结束`}</span>
             <span style={css("flex: 1")}></span>
             {views}
           </div>
@@ -716,11 +717,11 @@ function Designer({ id }: { id: string }) {
             <div style={css("flex: 1; min-height: 0; overflow: auto; border-radius: 12px; background: #fff; box-shadow: inset 0 0 0 1px #ECEEF2; margin-bottom: 16px")}>
               <Lanes {...viewProps} />
             </div>
-          ) : (
+          ) : view === "list" ? (
             <div style={css("flex: 1; min-height: 0; overflow: auto")}>
               <ListView {...viewProps} />
             </div>
-          )}
+          ) : <TimeView ctx={ctx} projectId={id} selected={sel} onSelect={(x) => select(x)} onTotal={setTimeTotal} />}
         </section>
         <section className="card" style={css("width: clamp(340px, 26vw, 430px); flex: none; display: flex; flex-direction: column; min-height: 0; overflow: hidden")}>
           {selHit ? (
