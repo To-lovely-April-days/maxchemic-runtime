@@ -11,7 +11,7 @@
 <style>
   * { box-sizing: border-box; }
   html, body { height: 100%; }
-  body { margin: 0; background: #5B7C99; display: flex; align-items: center; justify-content: center; padding: 18px;
+  body { margin: 0; background: #5B7C99; display: flex; align-items: center; justify-content: center; padding: 12px; overflow: hidden;
     font: 12px/1.35 "Segoe UI", "Microsoft YaHei UI", "Microsoft YaHei", "PingFang SC", Tahoma, sans-serif; color: #1B1B1B; -webkit-font-smoothing: auto; }
   .ms { font-family: "Material Symbols Outlined"; font-weight: normal; font-style: normal; line-height: 1; display: inline-block; white-space: nowrap; font-size: 16px;
     font-variation-settings: "FILL" 0, "wght" 400, "GRAD" 0, "opsz" 20; }
@@ -232,5 +232,17 @@
   </div>
   <div class="status"><span>就绪</span><span><i class="led"></i>设备在线 6/6</span><span>没部署</span><span class="al">报警 1 条没确认</span><span class="sp"></span><span>X 140, Y 180</span><span>100%</span><span>现场工作站</span></div>
 </div>
+<script>
+// 窗口比现在这块地方大就整个缩小（不让它被挤变形）；地方够大就是原样大小
+(function () {
+  var w = document.querySelector('.win');
+  w.style.flex = 'none';
+  function fit() {
+    var k = Math.min(1, (innerWidth - 24) / w.offsetWidth, (innerHeight - 24) / w.offsetHeight);
+    w.style.zoom = k > 0 ? k : 1;
+  }
+  fit(); addEventListener('resize', fit);
+})();
+</script>
 </body>
 </html>
