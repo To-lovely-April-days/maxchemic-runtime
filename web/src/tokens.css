@@ -131,3 +131,11 @@ header.top { padding-left: 20px !important; padding-right: 20px !important; }
 main.page { gap: 10px !important; padding: 12px 12px 16px !important; }
 main.page .row { gap: 10px !important; }
 header.top { padding-left: 12px !important; padding-right: 12px !important; }
+/* 2026-12-12 用户又定：设备库的设备图小一点，按黄金比例（宽 : 高 = 1.618 : 1）；各块之间的空隙再小一点（6）；
+   整个界面都圆一点——顶栏原来是贴边的一整条直角，改成和下面的卡片一样的圆角卡片。 */
+.mc-lib .dc { width: 68px; height: 42px; }
+.mc-lib .dc img { max-width: 64px; max-height: 42px; }
+.mc-lib .dsym { gap: 6px; padding: 10px 2px 8px; }
+main.page { gap: 6px !important; padding: 6px 6px 8px !important; }
+main.page .row { gap: 6px !important; }
+header.top { margin: 6px 6px 0; min-height: 56px; padding: 6px 14px !important; border: 1px solid var(--line); border-radius: 18px; box-shadow: none; }
