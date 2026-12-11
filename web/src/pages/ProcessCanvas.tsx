@@ -1,3 +1,5 @@
+import { readZones, setZones, zoneAt, zoneLabel } from "../canvas/zones";
+import { ZonesPanel } from "./canvas/ZonesPanel";
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { css } from "../design/css";
 import { t as tt } from "../i18n";
@@ -160,6 +162,7 @@ function Editor({ id }: { id: string }) {
   const [typesError, setTypesError] = useState<string | null>(null);
   const [libOpen, setLibOpen] = useState(true);
   const [paletteOpen, setPaletteOpen] = useState(true);
+  const [zonesOpen, setZonesOpen] = useState(false);
   const [zoom, setZoom] = useState(1);
   const [fitKey, setFitKey] = useState(0);
   const [busy, setBusy] = useState<Busy>(null);
@@ -254,6 +257,14 @@ function Editor({ id }: { id: string }) {
   const canvas = draft ?? ed?.canvas ?? null;
   const devicesView = useMemo(() => (canvas ? canvas.devices.map((d) => viewDevice(canvas, d)) : []), [canvas]);
   const pipesView = useMemo(() => (canvas ? canvas.pipes.map(viewPipe) : []), [canvas]);
+  // 工艺区：分成的几块、每一块里有几台设备（设备的中心落在哪块算哪块）
+  const zones = useMemo(() => (canvas ? readZones(canvas) : null), [canvas]);
+  const zoneCounts = useMemo(() => {
+    if (!zones) return [];
+    const n = zones.names.map(() => 0);
+    for (const d of devicesView) n[zoneAt(zones, d.x + d.width / 2, d.y + d.height / 2)]++;
+    return n;
+  }, [zones, devicesView]);
   const selDevice = sel?.kind === "device" ? devicesView.find((d) => d.id === sel.id) : undefined;
   const selPipe = sel?.kind === "pipe" ? pipesView.find((p) => p.id === sel.id) : undefined;
   const hasSel = !!selDevice || !!selPipe;
@@ -767,11 +778,11 @@ function Editor({ id }: { id: string }) {
               <span className="tbtn-l">{tt("删除")}</span>
             </button>{" "}
             <span style={css("width: 1px; height: 24px; background: var(--line)")}></span>{" "}
-            <button type="button" className="tbtn " disabled title={tt("还没做")}>
-              <span className="tbtn-c">
+            <button type="button" className="tbtn " title={tt("把画布分成几块（进料、反应、后处理…），用虚线分开")} aria-pressed={zonesOpen} onClick={() => setZonesOpen((v) => !v)}>
+              <span className="tbtn-c" style={zonesOpen ? css("background: var(--text); color: #fff; box-shadow: 0 0 0 3px rgba(22,24,29,.10)") : undefined}>
                 <span className="ms " aria-hidden="true" style={css("font-size: 18px;")}>{"grid_view"}</span>
               </span>
-              <span className="tbtn-l">{tt("工艺区")}</span>
+              <span className="tbtn-l" style={zonesOpen ? css("font-weight: 600") : undefined}>{tt("工艺区")}</span>
             </button>
             <button type="button" className="tbtn " onClick={() => { setZoom(1); setFitKey((k) => k + 1); }} title={tt("把整张画布放进窗口")}>
               <span className="tbtn-c">
@@ -801,7 +812,10 @@ function Editor({ id }: { id: string }) {
             onOpenPanel={(devId) => { setSel({ kind: "device", id: devId }); setPanel({ id: devId, tab: "show" }); }}
             overlay={
               <>
-                {paletteOpen ? (
+                {zonesOpen ? (
+                  <ZonesPanel zones={zones} counts={zoneCounts} area={() => stage.current?.area() ?? { x0: 0, y0: 0, w: 1000, h: 560 }}
+                    onChange={(z, key) => apply((c) => setZones(c, z), key)} onClose={() => setZonesOpen(false)} />
+                ) : paletteOpen ? (
                   <PipePalette onCollapse={() => setPaletteOpen(false)} onAdd={(k) => { const c = atCenter(); placePipe(k, c.x, c.y, true); }} />
                 ) : (
                   <button type="button" onPointerDown={(e) => e.stopPropagation()} onClick={() => setPaletteOpen(true)} title={tt("展开管道")} style={css("position: absolute; right: 14px; top: 14px; height: 32px; padding: 0 12px 0 8px; display: flex; align-items: center; gap: 6px; border-radius: 99px; background: #fff; font-size: 12.5px; color: var(--text-2); box-shadow: 0 0 0 1px var(--line); z-index: 3")}>
@@ -810,7 +824,7 @@ function Editor({ id }: { id: string }) {
                   </button>
                 )}
                 {selDevice ? (
-                  <DeviceInspector d={selDevice} onRename={(n) => rename(selDevice.id, n)}
+                  <DeviceInspector d={selDevice} zone={zones && (zones.names.length > 1 || zones.names[0]?.trim()) ? zoneLabel(zones, zoneAt(zones, selDevice.x + selDevice.width / 2, selDevice.y + selDevice.height / 2)) : null} onRename={(n) => rename(selDevice.id, n)}
                     onMove={(x, y) => apply((c) => moveDevice(c, selDevice.id, x, y), "insp-move:" + selDevice.id)}
                     onResize={(w, h) => apply((c) => resizeDevice(c, selDevice.id, w, h), "insp-size:" + selDevice.id)}
                     onDelete={removeSelected} onOpenPanel={() => setPanel({ id: selDevice.id, tab: "show" })} />

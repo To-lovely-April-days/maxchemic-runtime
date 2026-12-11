@@ -98,7 +98,9 @@ function DeleteButton({ onClick }: { onClick: () => void }) {
   );
 }
 
-export function DeviceInspector({ d, onRename, onMove, onResize, onDelete, onOpenPanel }: {
+export function DeviceInspector({ d, zone, onRename, onMove, onResize, onDelete, onOpenPanel }: {
+  /** 分了工艺区时：这台设备在哪一块（设备的中心落在哪块算哪块） */
+  zone?: string | null;
   d: CanvasDeviceDto; onRename: (name: string) => string | null; onMove: (x: number, y: number) => void;
   onResize: (w: number, h: number) => void; onDelete: () => void; onOpenPanel: () => void;
 }) {
@@ -141,6 +143,7 @@ export function DeviceInspector({ d, onRename, onMove, onResize, onDelete, onOpe
         <NumField label={tt("宽")} value={d.width} min={40} onApply={(w) => onResize(w, d.height)} />
         <NumField label={tt("高")} value={d.height} min={30} onApply={(h) => onResize(d.width, h)} />
       </div>
+      {zone ? <div style={css("font-size: 11.5px; color: var(--muted)")}>{tt("工艺区：")}<b style={css("color: var(--text); font-weight: 600")}>{zone}</b></div> : null}
       <button type="button" className="btn line" style={css("height: 32px; justify-content: center")} onClick={onOpenPanel}
         title={tt("画布上显示哪些读数、调试、连接设置、设备屏幕（也可以双击设备画）")}>
         <span className="ms" aria-hidden="true" style={css("font-size: 16px;")}>{"tune"}</span>

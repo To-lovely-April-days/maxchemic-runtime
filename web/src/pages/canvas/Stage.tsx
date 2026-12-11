@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState, type MutableRefObject, type ReactNode } from "react";
 import { css } from "../../design/css";
 import { StageView } from "./view";
+import { moveLine, readZones, setZones, zoneAt, zoneCols, zoneLabel, zoneRows } from "../../canvas/zones";
 import { t as tt } from "../../i18n";
 import type { CanvasDeviceDto, CanvasPipeDto, DeviceDto, TagDto } from "../../api/types";
 import { useLive, useRuntimeLost, useTagSubscription } from "../../api/live";
@@ -24,11 +25,12 @@ const EMPTY = { x0: 0, y0: 0, w: 1000, h: 560 };
 
 type Bounds = { x0: number; y0: number; w: number; h: number };
 
-export type StageHandle = { center(): { x: number; y: number } };
+export type StageHandle = { center(): { x: number; y: number }; /** 现在这张图的范围（画布坐标）：新分工艺区时按它等分 */ area(): { x0: number; y0: number; w: number; h: number } };
 export type DeviceDrop = { typeName: string; name: string; category: string };
 
 type Drag = {
-  kind: "device" | "pipe" | "length"; id: string; startX: number; startY: number; base: Canvas;
+  /** zone：拖工艺区的一条虚线（id 是 x1、y2 这样：哪个方向的第几条） */
+  kind: "device" | "pipe" | "length" | "zone"; id: string; startX: number; startY: number; base: Canvas;
   x0: number; y0: number; moved: boolean;
   /** 拖动中最新的鼠标位置（攒到下一帧一起画）和有没有按着 Alt */
   cx: number; cy: number; alt: boolean;
@@ -209,6 +211,7 @@ export function Stage({ canvas, fitKey, zoom, setZoom, sel, onSelect, onDrag, on
       const r = el.getBoundingClientRect();
       return toCanvas(r.left + r.width / 2, r.top + r.height / 2);
     },
+    area: () => ({ ...geo.current.bounds }),
   };
 
   // ---- 拖动 ----
@@ -226,6 +229,14 @@ export function Stage({ canvas, fitKey, zoom, setZoom, sel, onSelect, onDrag, on
       const k = geo.current.s;
       const dx = (d.cx - d.startX) / k, dy = (d.cy - d.startY) / k;
       const at = (v: number) => (final ? snap(v, d.alt) : Math.round(v));
+      if (d.kind === "zone") {
+        const z = readZones(d.base);
+        if (!z) return;
+        const pt = toCanvas(d.cx, d.cy);
+        const axis = d.id[0] === "y" ? "y" : "x";
+        cb.current.onDrag(setZones(d.base, moveLine(z, axis, Number(d.id.slice(1)), at(axis === "x" ? pt.x : pt.y))));
+        return;
+      }
       if (d.kind === "device") cb.current.onDrag(moveDevice(d.base, d.id, at(d.x0 + dx), at(d.y0 + dy)));
       else if (d.kind === "pipe") cb.current.onDrag(updatePipe(d.base, d.id, { X: at(d.x0 + dx), Y: at(d.y0 + dy) }));
       else {
@@ -320,6 +331,50 @@ export function Stage({ canvas, fitKey, zoom, setZoom, sel, onSelect, onDrag, on
   // 浮在画布上的小面板要知道视图变了（平移、缩放、大小、东西挪了）和是不是在拖
   const stageView = useMemo(() => ({ tick: `${pan.x},${pan.y},${s},${box.w},${box.h}`, dragging }), [pan.x, pan.y, s, box.w, box.h, dragging]);
 
+  // ---- 工艺区：虚线和每一块的名字（设计稿 Helm-CanvasZones） ----
+  // 能编辑的画布上虚线画得很长（一直到画布边，外面被裁掉）；只看的画布（能滚动）只画到这张图的范围，免得撑出滚动条
+  const zones = useMemo(() => readZones(canvas), [canvas]);
+  const zoneCounts = useMemo(() => {
+    if (!zones) return [];
+    const n = zones.names.map(() => 0);
+    for (const d of devicesView) n[zoneAt(zones, d.x + d.width / 2, d.y + d.height / 2)]++;
+    return n;
+  }, [zones, devicesView]);
+  const beginLine = (e: React.PointerEvent, id: string) => {
+    if (e.button !== 0 || readOnly) return;
+    e.stopPropagation();
+    drag.current = { kind: "zone", id, startX: e.clientX, startY: e.clientY, base: canvas, x0: 0, y0: 0, moved: false, cx: e.clientX, cy: e.clientY, alt: e.altKey };
+  };
+  const SX = (x: number) => ox + (x - bounds.x0) * s, SY = (y: number) => oy + (y - bounds.y0) * s;
+  const zoneLayer = zones ? (
+    <>
+      {zones.xs.slice(1, -1).map((x, i) => (
+        <div key={"zx" + i} onPointerDown={(e) => beginLine(e, "x" + (i + 1))} title={readOnly ? undefined : tt("拖这条线改两边的大小")}
+          style={{ position: "absolute", left: SX(x) - 6, top: readOnly ? 0 : -6000, width: 12, height: readOnly ? stageH : 12000, cursor: readOnly ? undefined : "col-resize", zIndex: 0 }}>
+          <div style={css("position: absolute; left: 5px; top: 0; bottom: 0; width: 0; border-left: 1.5px dashed #BFC4CC")}></div>
+        </div>
+      ))}
+      {zones.ys.slice(1, -1).map((y, i) => (
+        <div key={"zy" + i} onPointerDown={(e) => beginLine(e, "y" + (i + 1))} title={readOnly ? undefined : tt("拖这条线改上下的大小")}
+          style={{ position: "absolute", top: SY(y) - 6, left: readOnly ? 0 : -6000, height: 12, width: readOnly ? stageW : 12000, cursor: readOnly ? undefined : "row-resize", zIndex: 0 }}>
+          <div style={css("position: absolute; top: 5px; left: 0; right: 0; height: 0; border-top: 1.5px dashed #BFC4CC")}></div>
+        </div>
+      ))}
+      {zones.names.map((_, i) => {
+        const r = Math.floor(i / zoneCols(zones)), c = i % zoneCols(zones);
+        // 只有一块、又没起名字：不写
+        if (zoneRows(zones) === 1 && zoneCols(zones) === 1 && !zones.names[0].trim()) return null;
+        return (
+          <div key={"zl" + i} style={{ ...css("position: absolute; display: inline-flex; align-items: baseline; gap: 8px; white-space: nowrap; pointer-events: none; z-index: 0"), left: SX(zones.xs[c]) + 14, top: SY(zones.ys[r]) + 12 }}>
+            <span className="mono" style={css("font-size: 11px; color: var(--faint)")}>{String(i + 1).padStart(2, "0")}</span>
+            <span style={css("font-size: 13px; font-weight: 600; color: var(--text-2)")}>{zoneLabel(zones, i)}</span>
+            <span style={css("font-size: 11.5px; color: var(--faint)")}>{tt(`${zoneCounts[i] ?? 0} 台`)}</span>
+          </div>
+        );
+      })}
+    </>
+  ) : null;
+
   const selPipe = sel?.kind === "pipe" ? pipesView.find((p) => p.id === sel.id) : undefined;
   const empty = isEmpty;
 
@@ -336,6 +391,7 @@ export function Stage({ canvas, fitKey, zoom, setZoom, sel, onSelect, onDrag, on
         {fit > 0 ? (
           <div style={{ position: "relative", flex: "none", margin: "auto", width: stageW, height: stageH, padding: PAD, boxSizing: "content-box", transform: readOnly ? undefined : `translate(${pan.x}px, ${pan.y}px)` }}>
             <div ref={innerRef} style={{ position: "relative", width: stageW, height: stageH }}>
+              {zoneLayer}
               <svg width={bounds.w * s} height={bounds.h * s} viewBox={`${bounds.x0} ${bounds.y0} ${bounds.w} ${bounds.h}`} style={{ ...css("position: absolute; overflow: visible; pointer-events: none"), left: ox, top: oy }} aria-hidden="true">
                 {pipesView.map((p) => (
                   <PipeItem key={p.id} p={p} s={s} flowing={!!flowing} selected={sel?.kind === "pipe" && sel.id === p.id} onPointerDown={(e) => begin(e, "pipe", p.id)} />
