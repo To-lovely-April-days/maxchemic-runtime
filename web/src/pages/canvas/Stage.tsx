@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState, type MutableRefObject, type ReactNode } from "react";
 import { css } from "../../design/css";
+import { StageView } from "./view";
 import { t as tt } from "../../i18n";
 import type { CanvasDeviceDto, CanvasPipeDto, DeviceDto, TagDto } from "../../api/types";
 import { useLive, useRuntimeLost, useTagSubscription } from "../../api/live";
@@ -29,6 +30,8 @@ export type DeviceDrop = { typeName: string; name: string; category: string };
 type Drag = {
   kind: "device" | "pipe" | "length"; id: string; startX: number; startY: number; base: Canvas;
   x0: number; y0: number; moved: boolean;
+  /** 拖动中最新的鼠标位置（攒到下一帧一起画）和有没有按着 Alt */
+  cx: number; cy: number; alt: boolean;
 };
 
 /**
@@ -152,6 +155,7 @@ export function Stage({ canvas, fitKey, zoom, setZoom, sel, onSelect, onDrag, on
   useEffect(() => { setPan({ x: 0, y: 0 }); }, [viewKey]);
   const panDrag = useRef<{ startX: number; startY: number; x0: number; y0: number } | null>(null);
   const [panning, setPanning] = useState(false);
+  const [dragging, setDragging] = useState(false);
   const zoomRef = useRef(zoom);
   zoomRef.current = zoom;
   useEffect(() => {
@@ -211,6 +215,28 @@ export function Stage({ canvas, fitKey, zoom, setZoom, sel, onSelect, onDrag, on
   const drag = useRef<Drag | null>(null);
 
   useEffect(() => {
+    // 拖动跟着鼠标走（不是 10 格 10 格地跳），松手时再对齐到 10 格（按着 Alt 不对齐）。一帧只画一次。
+    let raf = 0;
+    const paint = (final: boolean) => {
+      raf = 0;
+      const d = drag.current;
+      if (!d || !d.moved) return;
+      const k = geo.current.s;
+      const dx = (d.cx - d.startX) / k, dy = (d.cy - d.startY) / k;
+      const at = (v: number) => (final ? snap(v, d.alt) : Math.round(v));
+      if (d.kind === "device") cb.current.onDrag(moveDevice(d.base, d.id, at(d.x0 + dx), at(d.y0 + dy)));
+      else if (d.kind === "pipe") cb.current.onDrag(updatePipe(d.base, d.id, { X: at(d.x0 + dx), Y: at(d.y0 + dy) }));
+      else {
+        // 直管末端：把鼠标位置投到管子方向上，得到新长度
+        const p = d.base.pipes.find((x) => x.PipeId === d.id);
+        if (!p) return;
+        const o = pipeOrigin(viewPipe(p));
+        const pt = toCanvas(d.cx, d.cy);
+        const r = (o.deg * Math.PI) / 180;
+        const along = (pt.x - o.x) * Math.cos(r) + (pt.y - o.y) * Math.sin(r);
+        cb.current.onDrag(updatePipe(d.base, d.id, { PipeLength: Math.max(20, at(along)) }));
+      }
+    };
     const move = (e: PointerEvent) => {
       const pd = panDrag.current;
       if (pd) { setPan({ x: pd.x0 + e.clientX - pd.startX, y: pd.y0 + e.clientY - pd.startY }); return; }
@@ -219,28 +245,22 @@ export function Stage({ canvas, fitKey, zoom, setZoom, sel, onSelect, onDrag, on
       if (!d.moved) {
         if (Math.hypot(e.clientX - d.startX, e.clientY - d.startY) < 3) return;
         d.moved = true;
+        setDragging(true);
       }
-      const k = geo.current.s;
-      const dx = (e.clientX - d.startX) / k, dy = (e.clientY - d.startY) / k;
-      if (d.kind === "device") cb.current.onDrag(moveDevice(d.base, d.id, snap(d.x0 + dx, e.altKey), snap(d.y0 + dy, e.altKey)));
-      else if (d.kind === "pipe") cb.current.onDrag(updatePipe(d.base, d.id, { X: snap(d.x0 + dx, e.altKey), Y: snap(d.y0 + dy, e.altKey) }));
-      else {
-        // 直管末端：把鼠标位置投到管子方向上，得到新长度
-        const p = d.base.pipes.find((x) => x.PipeId === d.id);
-        if (!p) return;
-        const o = pipeOrigin(viewPipe(p));
-        const pt = toCanvas(e.clientX, e.clientY);
-        const r = (o.deg * Math.PI) / 180;
-        const along = (pt.x - o.x) * Math.cos(r) + (pt.y - o.y) * Math.sin(r);
-        cb.current.onDrag(updatePipe(d.base, d.id, { PipeLength: Math.max(20, snap(along, e.altKey)) }));
-      }
+      d.cx = e.clientX; d.cy = e.clientY; d.alt = e.altKey;
+      if (!raf) raf = requestAnimationFrame(() => paint(false));
     };
     const up = () => {
       if (panDrag.current) { panDrag.current = null; setPanning(false); }
       const d = drag.current;
       if (!d) return;
+      if (raf) { cancelAnimationFrame(raf); raf = 0; }
+      if (d.moved) {
+        paint(true);
+        cb.current.onDragEnd();
+        setDragging(false);
+      }
       drag.current = null;
-      if (d.moved) cb.current.onDragEnd();
     };
     window.addEventListener("pointermove", move);
     window.addEventListener("pointerup", up);
@@ -268,7 +288,7 @@ export function Stage({ canvas, fitKey, zoom, setZoom, sel, onSelect, onDrag, on
       x0 = p?.x ?? 0;
       y0 = p?.y ?? 0;
     }
-    drag.current = { kind, id, startX: e.clientX, startY: e.clientY, base: canvas, x0, y0, moved: false };
+    drag.current = { kind, id, startX: e.clientX, startY: e.clientY, base: canvas, x0, y0, moved: false, cx: e.clientX, cy: e.clientY, alt: e.altKey };
   };
 
   // ---- 从设备库 / 管道卡片拖进来 ----
@@ -294,6 +314,9 @@ export function Stage({ canvas, fitKey, zoom, setZoom, sel, onSelect, onDrag, on
     const kind = e.dataTransfer.getData(DND_PIPE);
     if (kind === "Straight" || kind === "Elbow" || kind === "ZShape") onDropPipe(kind, pt.x, pt.y);
   };
+
+  // 浮在画布上的小面板要知道视图变了（平移、缩放、大小、东西挪了）和是不是在拖
+  const stageView = useMemo(() => ({ tick: `${pan.x},${pan.y},${s},${box.w},${box.h}`, dragging }), [pan.x, pan.y, s, box.w, box.h, dragging]);
 
   const selPipe = sel?.kind === "pipe" ? pipesView.find((p) => p.id === sel.id) : undefined;
   const empty = isEmpty;
@@ -351,7 +374,7 @@ export function Stage({ canvas, fitKey, zoom, setZoom, sel, onSelect, onDrag, on
       {empty ? (
         <span style={css("position: absolute; font-size: 13px; color: var(--faint); pointer-events: none")}>{tt("把左边的设备拖到这里")}</span>
       ) : null}{" "}
-      {overlay}{" "}
+      <StageView.Provider value={stageView}>{overlay}</StageView.Provider>{" "}
       {curve ? <CurvePop key={curve.tag} tag={curve.tag} device={curve.device} at={curve.at} onClose={() => setCurve(null)} /> : null}
       {readOnly ? null : <div onPointerDown={(e) => e.stopPropagation()} style={css("position: absolute; right: 14px; bottom: 42px; display: flex; align-items: center; gap: 8px; padding: 4px; border-radius: 99px; background: #fff; box-shadow: 0 0 0 1px var(--line); z-index: 3")}>
         <button type="button" className="round line" style={css("width: 32px; height: 32px")} title={tt("缩小")} aria-label={tt("缩小")} disabled={zoom <= 0.4} onClick={() => setZoom(Math.max(0.4, Math.round((zoom - 0.1) * 10) / 10))}>
@@ -374,7 +397,7 @@ function PipeItem({ p, s, selected, onPointerDown }: { p: CanvasPipeDto; s: numb
     <g data-pipe={p.id}>
       {selected ? <path d={d} transform={pipeTransform(p)} fill="none" style={{ stroke: "var(--ind)", strokeWidth: base + 3 / s }} /> : null}
       <Pipe pipe={p} />
-      <path d={d} transform={pipeTransform(p)} fill="none" stroke="transparent" strokeWidth={Math.max(base, 16 / s)} style={{ pointerEvents: "stroke", cursor: "move" }} onPointerDown={onPointerDown} />
+      <path d={d} transform={pipeTransform(p)} fill="none" data-pipe={p.id} stroke="transparent" strokeWidth={Math.max(base, 16 / s)} style={{ pointerEvents: "stroke", cursor: "move" }} onPointerDown={onPointerDown} />
     </g>
   );
 }

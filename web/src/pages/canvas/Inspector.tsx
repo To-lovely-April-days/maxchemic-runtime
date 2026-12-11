@@ -1,14 +1,44 @@
-import { useEffect, useState, type ReactNode } from "react";
+import { useContext, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { css } from "../../design/css";
 import { t as tt } from "../../i18n";
 import type { CanvasDeviceDto, CanvasPipeDto } from "../../api/types";
 import { PIPE_NAMES, pipeKind } from "./model";
+import { StageView } from "./view";
 
 /**
  * 选中一台设备 / 一段管道时，画布左下角的小卡片：改名字、位置、大小 / 长度，转 90°，删掉；设备的卡片上能打开设备面板。
  * 数字都是画布上的长度（不是真实尺寸）。输入框回车或点开以后才改（一次改动算一步撤销）。
  */
 const CARD = "position: absolute; left: 14px; bottom: 14px; width: 272px; padding: 12px 14px; background: #fff; border-radius: 16px; box-shadow: 0 16px 40px -12px rgba(16,24,40,0.28), 0 0 0 1px rgba(16,24,40,0.06); display: flex; flex-direction: column; gap: 10px; z-index: 3";
+/**
+ * 选中设备 / 管道的小面板：摆在选中的那个旁边（右边放得下放右边，不然放左边；上下不出画布），
+ * 画布平移、缩放时跟着走，拖东西的时候先藏起来。原来固定在画布左下角，离选中的东西很远。
+ */
+function Anchored({ selector, children }: { selector: string; children: ReactNode }) {
+  const view = useContext(StageView);
+  const ref = useRef<HTMLDivElement>(null);
+  const [pos, setPos] = useState<{ left: number; top: number } | null>(null);
+  useLayoutEffect(() => {
+    const el = ref.current;
+    const board = el?.closest(".board");
+    const target = board?.querySelector(selector);
+    if (!el || !board || !target) { setPos(null); return; }
+    const B = board.getBoundingClientRect(), T = target.getBoundingClientRect();
+    const W = el.offsetWidth, H = el.offsetHeight, gap = 16, edge = 14;
+    let left = T.right - B.left + gap;
+    if (left + W > B.width - edge) left = T.left - B.left - W - gap;
+    left = Math.round(Math.min(Math.max(edge, left), Math.max(edge, B.width - W - edge)));
+    const top = Math.round(Math.min(Math.max(edge, T.top - B.top), Math.max(edge, B.height - H - edge)));
+    setPos((p) => (p && p.left === left && p.top === top ? p : { left, top }));
+  });
+  return (
+    <div ref={ref} onPointerDown={(e) => e.stopPropagation()}
+      style={{ ...css(CARD), ...(pos ? { left: pos.left, top: pos.top, bottom: "auto" } : {}), visibility: view.dragging || !pos ? "hidden" : undefined }}>
+      {children}
+    </div>
+  );
+}
+
 const LABEL = "font-size: 11px; color: var(--muted)";
 
 function NumField({ label, value, min, onApply }: { label: string; value: number; min?: number; onApply: (v: number) => void }) {
@@ -80,7 +110,7 @@ export function DeviceInspector({ d, onRename, onMove, onResize, onDelete, onOpe
     setWhy(onRename(name));
   };
   return (
-    <div style={css(CARD)} onPointerDown={(e) => e.stopPropagation()}>
+    <Anchored selector={`[data-device="${CSS.escape(d.id)}"]`}>
       <Head icon="precision_manufacturing" title={d.name} sub={d.typeName}>
         <DeleteButton onClick={onDelete} />
       </Head>
@@ -109,7 +139,7 @@ export function DeviceInspector({ d, onRename, onMove, onResize, onDelete, onOpe
         <span className="ms" aria-hidden="true" style={css("font-size: 16px;")}>{"tune"}</span>
         {tt("打开设备面板")}
       </button>
-    </div>
+    </Anchored>
   );
 }
 
@@ -118,7 +148,7 @@ export function PipeInspector({ p, onPatch, onRotate, onDelete }: {
 }) {
   const kind = pipeKind(p);
   return (
-    <div style={css(CARD)} onPointerDown={(e) => e.stopPropagation()}>
+    <Anchored selector={`[data-pipe="${CSS.escape(p.id)}"]`}>
       <Head icon="open_in_full" title={tt(PIPE_NAMES[kind])} sub={`朝向 ${Math.round(p.rotation)}° · 画布上的长度`}>
         <button type="button" className="tbtn" title={tt("转 90°（R）")} aria-label={tt("转 90°")} onClick={onRotate}>
           <span className="tbtn-c" style={css("width: 28px; height: 28px")}>
@@ -148,7 +178,7 @@ export function PipeInspector({ p, onPatch, onRotate, onDelete }: {
         <NumField label={tt("纵向位置")} value={p.y} onApply={(y) => onPatch({ Y: y })} />
       </div>
       {kind === "Straight" ? <div style={css("font-size: 11px; color: var(--muted)")}>{tt("也可以拖管子末端的小圆点改长度。")}</div> : null}
-    </div>
+    </Anchored>
   );
 }
 
