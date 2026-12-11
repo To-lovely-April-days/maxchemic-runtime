@@ -174,15 +174,48 @@ public partial class MainWindow : Window
     [System.Runtime.InteropServices.DllImport("user32.dll")] private static extern bool ReleaseCapture();
     [System.Runtime.InteropServices.DllImport("user32.dll")] private static extern IntPtr SendMessage(IntPtr hWnd, int msg, IntPtr wParam, IntPtr lParam);
 
-    private void ApplyState()
+    /// <summary>
+    /// 最大化 / 还原时窗口四周要留的边不一样。原来等窗口状态变完（StateChanged）才改，界面先按旧的边排一遍、再按新的排一遍，
+    /// 看着就是跳一下。改成在系统告诉窗口「大小变了」（WM_SIZE）的那一刻、WPF 排版之前就改好，只排一遍。
+    /// </summary>
+    protected override void OnSourceInitialized(EventArgs e)
     {
-        // 最大化时窗口会比屏幕大出一圈边框：用内边距收回来，不然标题栏和右边的按钮被切掉一点
-        var max = WindowState == WindowState.Maximized;
+        base.OnSourceInitialized(e);
+        var source = System.Windows.Interop.HwndSource.FromHwnd(new System.Windows.Interop.WindowInteropHelper(this).Handle);
+        source?.AddHook((IntPtr hwnd, int msg, IntPtr wParam, IntPtr lParam, ref bool handled) =>
+        {
+            const int WM_SIZE = 0x0005, SIZE_RESTORED = 0, SIZE_MAXIMIZED = 2;
+            if (msg == WM_SIZE)
+            {
+                var kind = wParam.ToInt32();
+                if (kind == SIZE_MAXIMIZED) ApplyPadding(true);
+                else if (kind == SIZE_RESTORED) ApplyPadding(false);
+            }
+            return IntPtr.Zero;
+        });
+    }
+
+    private bool? _paddedForMax;
+
+    private void ApplyPadding(bool max)
+    {
+        var titleShown = TitleBar.Visibility == Visibility.Visible;
+        if (_paddedForMax == max && _paddedTitle == titleShown) return;
+        _paddedForMax = max;
+        _paddedTitle = titleShown;
+        // 最大化时窗口会比屏幕大出一圈边框：用内边距收回来，不然顶栏和右边的按钮被切掉一点。
+        // 没最大化、界面出来以后：四周留 5 像素给系统拉大小（WebView2 是一块单独的窗口，贴到边上的话边就拉不动了）。
         var b = SystemParameters.WindowResizeBorderThickness;
         const double pad = 4;   // 系统在拉大小的边外面另加的一圈（100 % 缩放时 4）
-        // 没最大化、界面出来以后：四周留 5 像素给系统拉大小（WebView2 是一块单独的窗口，贴到边上的话边就拉不动了）
-        var grip = TitleBar.Visibility == Visibility.Visible ? 0 : 5;
+        var grip = titleShown ? 0 : 5;
         Root.Padding = max ? new Thickness(b.Left + pad, b.Top + pad, b.Right + pad, b.Bottom + pad) : new Thickness(grip);
+    }
+
+    private bool _paddedTitle;
+
+    private void ApplyState()
+    {
+        if (WindowState != WindowState.Minimized) ApplyPadding(WindowState == WindowState.Maximized);
         if (_webReady) Web.CoreWebView2.PostWebMessageAsString(WindowState == WindowState.Maximized ? "maximized" : "normal");
         MaxButton.Content = WindowState == WindowState.Maximized ? "" : "";
         MaxButton.ToolTip = WindowState == WindowState.Maximized ? "还原" : "最大化";
