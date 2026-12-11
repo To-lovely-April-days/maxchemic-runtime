@@ -308,7 +308,11 @@ function Designer({ id }: { id: string }) {
     } else {
       const moving = find(ed.nodes, what.node);
       if (!moving) return;
-      apply((ns) => { const without = remove(ns, what.node); const loc = locOf(without); return loc ? insertAt(without, loc, moving.node) : ns; });
+      // 放回原来的地方：不算改
+      const without = remove(ed.nodes, what.node);
+      const to = locOf(without);
+      if (!to || (to.parentId === moving.loc.parentId && to.slot === moving.loc.slot && to.index === moving.loc.index)) { setSelected(what.node); return; }
+      apply((ns) => { const w = remove(ns, what.node); const loc = locOf(w); return loc ? insertAt(w, loc, moving.node) : ns; });
       setSelected(what.node);
     }
     setTarget(null);

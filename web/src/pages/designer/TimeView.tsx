@@ -32,7 +32,11 @@ const UNIT_SEC: Record<string, number> = { Milliseconds: 0.001, Seconds: 1, Minu
 
 function estimate(n: EditNode, hist: Hist | null): Est {
   const limit = timeLimitOf(n);
-  const cap = (e: Est): Est => (limit != null ? { ...e, max: e.max != null ? Math.min(e.max, limit) : limit } : e);
+  // 「最多做多久」、等条件的「最多等」比估的还短：估的不能比它长
+  const cap = (e: Est): Est => {
+    const max = limit != null ? (e.max != null ? Math.min(e.max, limit) : limit) : e.max;
+    return max != null && e.sec > max ? { ...e, sec: max, max } : { ...e, max };
+  };
   const p = props(n);
   const h = hist?.sec.get(nodeId(n));
   if (n.kind === "wait") {
@@ -169,7 +173,8 @@ function pack<T>(list: T[], extent: (x: T) => [number, number]): { level: Map<T,
 
 function ticksFor(totalSec: number): { step: number; unit: "s" | "min" | "h" } {
   const steps = [10, 30, 60, 120, 300, 600, 900, 1800, 3600, 7200, 14400, 28800, 86400];
-  const step = steps.find((s) => totalSec / s <= 9) ?? 86400;
+  // 再长（十天以上）按整天放大，刻度不超过十来个
+  const step = steps.find((s) => totalSec / s <= 9) ?? Math.ceil(totalSec / 9 / 86400) * 86400;
   return { step, unit: step < 60 ? "s" : totalSec > 5 * 3600 ? "h" : "min" };
 }
 
@@ -191,7 +196,7 @@ export function TimeView({ ctx, projectId, selected, onSelect, onTotal }: {
     let live = true;
     (async () => {
       try {
-        const page = await api.experiments({ state: "Completed", limit: 100 });
+        const page = await api.experiments({ state: "Completed", projectId, limit: 20 });
         const mine = page.items.filter((e) => e.projectId === projectId).sort((a, b) => Date.parse(b.startedAt) - Date.parse(a.startedAt));
         const last = mine.find((e) => !e.simulation) ?? mine[0];
         if (!last) { if (live) { setHist(null); setHistWhy("这个项目还没有做完的运行"); } return; }
@@ -212,7 +217,7 @@ export function TimeView({ ctx, projectId, selected, onSelect, onTotal }: {
 
   const plan = useMemo(() => schedule(ctx.nodes, ctx, hist, false), [ctx, hist]);
   const longest = useMemo(() => schedule(ctx.nodes, ctx, hist, true).end, [ctx, hist]);
-  const span = Math.max(plan.end, ...plan.items.map((i) => i.max ?? i.t1), ...plan.brackets.map((b) => b.t1), 60);
+  const span = Math.min(Math.max(plan.end, ...plan.items.map((i) => i.max ?? i.t1), ...plan.brackets.map((b) => b.t1), 60), 3650 * 86400);
   const pps = (w - LABEL_W - RIGHT) / span;
   const X = (t: number) => LABEL_W + t * pps;
 

@@ -294,7 +294,7 @@ export type HistoryStatusDto = {
   store: "MySql" | "Local"; where: string; healthy: boolean; queued: number; spooled: number; dropped: number;
   lastError: string | null; lastErrorAt: string | null; lastWriteAt: string | null;
 };
-export type ExperimentQuery = { from?: string; to?: string; flow?: string; state?: string; who?: string; q?: string; offset?: number; limit?: number };
+export type ExperimentQuery = { from?: string; to?: string; flow?: string; state?: string; who?: string; q?: string; projectId?: string; offset?: number; limit?: number };
 export type ReportRequest = {
   format: "excel" | "pdf"; summary?: boolean; parameters?: boolean; curves?: boolean; steps?: boolean; operations?: boolean; alarms?: boolean;
   audit?: boolean; rawData?: boolean; watermark?: string | null; tags?: string[] | null; signatures?: boolean;

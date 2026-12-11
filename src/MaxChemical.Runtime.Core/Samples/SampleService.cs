@@ -207,13 +207,7 @@ public sealed class SampleService : ISampleBook, Microsoft.Extensions.Hosting.IH
             {
                 if (r.PlateRows < 1 || r.PlateRows > MaxRows || r.PlateCols < 1 || r.PlateCols > MaxCols) throw FlowRuntimeException.BadRequest($"孔板最多 {MaxRows} 行 × {MaxCols} 列");
             }
-            saved = AddSample(r.Code, container, content, loc?.Id, slot, by, null, null, null, null, false, Text(r.Note, "备注", 200));
-            if (r.PlateRows > 0)
-            {
-                var plate = saved with { PlateRows = r.PlateRows, PlateCols = r.PlateCols };
-                Replace(saved, plate);
-                saved = plate;
-            }
+            saved = AddSample(r.Code, container, content, loc?.Id, slot, by, null, null, null, null, false, Text(r.Note, "备注", 200), plateRows: r.PlateRows, plateCols: r.PlateCols);
         }
         Changed?.Invoke(this, EventArgs.Empty);
         return saved;
@@ -391,7 +385,7 @@ public sealed class SampleService : ISampleBook, Microsoft.Extensions.Hosting.IH
     }
 
     private SampleDto AddSample(string? code, string container, string content, string? locationId, string? slot, string by,
-        string? runId, string? flowName, string? nodeId, string? step, bool simulation, string? note, string? stepKey = null)
+        string? runId, string? flowName, string? nodeId, string? step, bool simulation, string? note, string? stepKey = null, int plateRows = 0, int plateCols = 0)
     {
         var now = _time.GetLocalNow();
         var day = now.ToString("MMdd", CultureInfo.InvariantCulture);
@@ -411,7 +405,7 @@ public sealed class SampleService : ISampleBook, Microsoft.Extensions.Hosting.IH
             do id = $"S-{day}-{++_data.SampleSeq:000}";
             while (_data.Samples.Any(s => string.Equals(s.Id, id, StringComparison.OrdinalIgnoreCase)));
         }
-        var s = new SampleDto(id, container, content, locationId, slot, "here", by, now, now, runId, flowName, nodeId, step, simulation, note, stepKey);
+        var s = new SampleDto(id, container, content, locationId, slot, "here", by, now, now, runId, flowName, nodeId, step, simulation, note, stepKey, plateRows, plateCols);
         _data.Samples.Add(s);
         try
         {

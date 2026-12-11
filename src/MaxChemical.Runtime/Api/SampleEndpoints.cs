@@ -57,10 +57,13 @@ public static class SampleEndpoints
         api.MapPost("/{id}/wells", (string id, FillWellsRequest body, HttpContext http, SampleService s) => Guard(() =>
         {
             Need(http, Permissions.SampleMove);
+            var before = s.Get().Samples.FirstOrDefault(x => string.Equals(x.Id, id?.Trim(), StringComparison.OrdinalIgnoreCase))?.Wells?.Count ?? 0;
             var saved = s.FillWells(id, body ?? throw FlowRuntimeException.BadRequest("没有内容"), Who(http));
             http.Target(saved.Id);
-            var n = body.Wells?.Count ?? 0;
-            http.Change(string.IsNullOrWhiteSpace(body.Content) && string.IsNullOrWhiteSpace(body.FromSampleId) ? $"清掉 {n} 个孔" : $"{n} 个孔：{(string.IsNullOrWhiteSpace(body.Content) ? "从 " + body.FromSampleId : body.Content!.Trim())}");
+            var n = (body.Wells ?? Array.Empty<string>()).Select(w => w?.Trim().ToUpperInvariant()).Distinct().Count();
+            var after = saved.Wells?.Count ?? 0;
+            var clear = string.IsNullOrWhiteSpace(body.Content) && string.IsNullOrWhiteSpace(body.FromSampleId);
+            http.Change(clear ? (before == after ? "要清的孔本来就是空的，没动" : $"清掉 {before - after} 个孔") : $"{n} 个孔：{(string.IsNullOrWhiteSpace(body.Content) ? "从 " + body.FromSampleId : body.Content!.Trim())}");
             return saved;
         }));
 

@@ -124,9 +124,12 @@ export function DoeDetail({ id }: { id: string }) {
     saveBlob(new Blob(["﻿" + [head.map(q).join(","), ...lines].join("\n")], { type: "text/csv;charset=utf-8" }), `${d.name}.csv`);
   };
 
+  const exporting = useRef(false);   // 连点两下只导一次（每导一次记一条审计）
   const exportPdf = () => {
+    if (exporting.current || printing) return;
+    exporting.current = true;
     setActErr(null);
-    api.doeReport(id).then(setPrinting, (e: Error) => setActErr(e.message));
+    api.doeReport(id).then(setPrinting, (e: Error) => setActErr(e.message)).finally(() => { exporting.current = false; });
   };
 
   const cols = `40px 60px repeat(${d.variables.length}, minmax(64px, 1fr)) 120px minmax(150px, 1.4fr)`;

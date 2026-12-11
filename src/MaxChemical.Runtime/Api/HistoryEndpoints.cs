@@ -19,12 +19,12 @@ public static class HistoryEndpoints
 
         api.MapGet("/history/status", (HistoryWriter writer) => writer.Status());
 
-        // 列表：from / to 按开始时间（含 from、不含 to），flow 流程名，state 结果，who 谁开始的，q 搜运行编号 / 流程 / 人 / 说明
-        api.MapGet("/experiments", (DateTimeOffset? from, DateTimeOffset? to, string? flow, string? state, string? who, string? q, int? offset, int? limit,
+        // 列表：from / to 按开始时间（含 from、不含 to），flow 流程名，state 结果，who 谁开始的，q 搜运行编号 / 流程 / 人 / 说明，projectId 只要这个项目的
+        api.MapGet("/experiments", (DateTimeOffset? from, DateTimeOffset? to, string? flow, string? state, string? who, string? q, string? projectId, int? offset, int? limit,
                 HistoryWriter writer, HistoryRecorder recorder, CancellationToken ct) =>
             Db(writer, async () =>
             {
-                var page = await writer.Store.ListAsync(new HistoryStore.Query(from, to, flow, state, who, q), offset ?? 0, limit ?? 50, ct);
+                var page = await writer.Store.ListAsync(new HistoryStore.Query(from, to, flow, state, who, q, string.IsNullOrWhiteSpace(projectId) ? null : projectId), offset ?? 0, limit ?? 50, ct);
                 return Results.Ok(page with { Items = page.Items.Select(e => recorder.Fix(recorder.Live(e.RunId) ?? e) with { Results = e.Results, Pauses = null, Limits = null }).ToList() });
             }));
 
