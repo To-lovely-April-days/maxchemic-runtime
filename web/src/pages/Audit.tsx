@@ -192,7 +192,7 @@ export function Audit() {
       <section className="card" style={css("display: flex; align-items: center; gap: 16px; flex: none")}>
         <div style={css("min-width: 0")}>
           <div className="muted" style={css("font-size: 11px")}>{tt("系统")}</div>
-          <div style={css("font-size: 20px; font-weight: 600")}>{tt("审计记录")}</div>
+          <div style={css("font-size: 20px; font-weight: 700")}>{tt("审计记录")}</div>
         </div>
         <span className="muted" style={css("font-size: 12px; margin-left: 8px")}>{tt("谁、什么时候、在哪、做了什么、为什么 · 只能看")}</span>
         <span style={css("flex: 1")}></span>

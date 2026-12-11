@@ -78,7 +78,7 @@ export function Materials() {
         <div>
           <div className="muted" style={css("font-size: 11px")}>{tt("流程设计 / 原料")}</div>
           <div style={css("display: flex; align-items: baseline; gap: 10px")}>
-            <span style={css("font-size: 20px; font-weight: 600")}>{tt("原料和试剂")}</span>
+            <span style={css("font-size: 20px; font-weight: 700")}>{tt("原料和试剂")}</span>
             {low.length ? <span style={css("font-size: 13px; color: #BA7517; font-weight: 600")}>{tt(`${low.length} 种低于提醒线`)}</span> : null}
             {expired.length ? <span style={css("font-size: 13px; color: #C42626; font-weight: 600")}>{tt(`${expired.length} 种过期了`)}</span> : null}
           </div>

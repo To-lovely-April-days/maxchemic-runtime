@@ -566,7 +566,7 @@ function Designer({ id }: { id: string }) {
         <span style={css("width: 1px; height: 28px; background: var(--line); flex: none")}></span>
         <div style={css("min-width: 0")}>
           <div className="muted" style={css("font-size: 11px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis")}>{`流程设计 / ${projectName}`}</div>
-          <div style={css("font-size: 20px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis")}>{flowName}</div>
+          <div style={css("font-size: 20px; font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis")}>{flowName}</div>
         </div>
         <span style={css("display: inline-flex; align-items: center; gap: 8px; height: 32px; padding: 0 12px 0 6px; border-radius: 99px; background: var(--track); font-size: 12px; color: var(--text-2); margin-left: 8px; white-space: nowrap")}>
           <span style={css("width: 22px; height: 22px; border-radius: 50%; background: #fff; display: inline-flex; align-items: center; justify-content: center")}>

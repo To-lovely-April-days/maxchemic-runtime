@@ -95,3 +95,31 @@ div.board { background: #fff; box-shadow: none; }
 
 /* 工艺区的右键菜单 */
 .mc-mi:hover { background: var(--track); filter: none; }
+
+/* ---- 配色（2026-12-12 用户定）：照他给的 Lane-steps 那一页（Helm 原来的配色）——主色从品牌红换回靛蓝，绿、琥珀、红用那一页的；
+   品牌红只留在标志上。布局不动。design.css 是从画板汇总出来的、在这个文件后面加载，所以用 html:root 盖它的 :root。 ---- */
+html:root {
+  --bg: #EEF0F3;
+  --ind: #3B33A6;
+  --ind-deep: #28227A;
+  --ind-wash: #F3F2FC;
+  --ind-soft: #F3F2FC;
+  --ind-line: #CFCBF1;
+  --green: #087A45;
+  --amber: #B7791F;
+  --red: #C8262B;
+}
+/* 主色的光晕原来写死成红的 */
+html .nav button.on .ic { box-shadow: 0 4px 10px -4px rgba(59, 51, 166, 0.55); }
+html .pv:focus-within { box-shadow: inset 0 0 0 1.5px var(--ind), 0 0 0 3px rgba(59, 51, 166, 0.14); }
+html .round.primary { box-shadow: 0 0 0 4px rgba(59, 51, 166, 0.14); }
+html .tbtn.primary .tbtn-c { box-shadow: 0 0 0 3px rgba(59, 51, 166, 0.14); }
+/* 主按钮：主色是红的时候各页把它改成了黑的（红按钮太冲）；换回靛蓝以后主按钮就用主色 */
+.btn.primary[style*="background: var(--text)"] { background: var(--ind) !important; }
+::selection { background: rgba(59, 51, 166, 0.18); }
+:focus-visible { outline-color: rgba(59, 51, 166, 0.6); }
+/* 间距（同一天，照那一页）：页面四边 20（原来上 18、左右 24），顶栏左右跟着对齐；页面标题 20 号加到 700（各页里直接改了）。 */
+main.page { padding: 20px 20px 24px !important; }
+header.top { padding-left: 20px !important; padding-right: 20px !important; }
+/* 分段选择里选中的那一格：各页把它改成了黑底白字；照那一页改回白底、加粗、一点点阴影。 */
+.seg button.on[style*="background: var(--text)"] { background: #FFFFFF !important; color: var(--text) !important; font-weight: 600; box-shadow: 0 1px 2px rgba(16, 24, 40, 0.12) !important; }

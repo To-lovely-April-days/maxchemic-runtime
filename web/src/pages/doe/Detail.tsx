@@ -146,7 +146,7 @@ export function DoeDetail({ id }: { id: string }) {
             {d.parentId ? <> · <button type="button" className="link" style={css("color: var(--muted); font-size: 11px")} onClick={() => goDoe(d.parentId)}>{tt("上一轮")}</button></> : null}
           </div>
           <div style={css("display: flex; align-items: baseline; gap: 10px")}>
-            <span style={css("font-size: 20px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis")}>{d.name}</span>
+            <span style={css("font-size: 20px; font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis")}>{d.name}</span>
             <span style={{ ...css("font-size: 13px; font-weight: 600; white-space: nowrap"), color: look.color }}>{tt(look.text.split(" · ")[0])}</span>
             <span className="muted" style={css("font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis")}>
               {tt(ended ? `${made} / ${d.maxTrials} 次${d.held ? ` · ${d.held}` : ""} · 用了 ${usedTime(d)}${d.writtenBack ? ` · 写回：${d.writtenBack}` : ""}` : `第 ${runningN > 1 ? `${made + 1}–${Math.min(made + runningN, d.maxTrials)}` : Math.min(made + runningN, d.maxTrials)} / ${d.maxTrials} 次${d.startedAt ? ` · ${whenAt(d.startedAt)} 开始` : ""}`)}

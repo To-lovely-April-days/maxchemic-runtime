@@ -612,7 +612,7 @@ function Editor({ id }: { id: string }) {
             <a href="#/projects" style={css("color: inherit")} onClick={(e) => { e.preventDefault(); guard("去我的项目", () => go("projects")); }}>{tt("我的项目")}</a>
           </div>{" "}
           <div style={css("display: flex; align-items: baseline; gap: 10px; min-width: 0")}>
-            <span style={css("font-size: 20px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0")} title={projectName}>{projectName}</span>{" "}
+            <span style={css("font-size: 20px; font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0")} title={projectName}>{projectName}</span>{" "}
             <span className="muted" style={css("font-size: 12px; white-space: nowrap; display: inline-flex; align-items: center; gap: 6px")}>
               {what}
               {" · "}

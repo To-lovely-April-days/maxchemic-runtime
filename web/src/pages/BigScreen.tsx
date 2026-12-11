@@ -155,7 +155,7 @@ export function BigScreen() {
           <div style={css("font-size: 14px; color: var(--muted)")}>{tt(`工艺 · ${flow.projectName ?? dep?.projectName ?? "—"}`)}</div>
           <div style={css("display: flex; align-items: baseline; gap: 14px")}>
             <span style={css("font-size: 30px; font-weight: 600; white-space: nowrap")}>{flow.name}</span>
-            <span style={{ ...css("font-size: 20px; font-weight: 600; white-space: nowrap"), color: look.color }}>{tt(look.text)}</span>
+            <span style={{ ...css("font-size: 20px; font-weight: 700; white-space: nowrap"), color: look.color }}>{tt(look.text)}</span>
           </div>
         </div>
         <span style={css("flex: 1")}></span>
@@ -196,7 +196,7 @@ export function BigScreen() {
         <div style={css("flex: 1 1 auto; display: flex; gap: 16px; min-height: 0")}>
           <section style={css("flex: 1; min-width: 0; position: relative; overflow: hidden; background: #fff; border-radius: 22px; display: flex; flex-direction: column")}>
             <div style={css("flex: none; display: flex; align-items: baseline; gap: 12px; padding: 18px 24px 0")}>
-              <span style={css("font-size: 20px; font-weight: 600")}>{tt("工艺画布")}</span>
+              <span style={css("font-size: 20px; font-weight: 700")}>{tt("工艺画布")}</span>
               <span style={css("flex: 1")}></span>
               <span style={css("font-size: 14px; color: var(--muted)")}>{tt(`画面更新 ${fresh == null ? "—" : fresh + " s 前"} · ${who}`)}</span>
             </div>
@@ -211,7 +211,7 @@ export function BigScreen() {
           </section>
           <section className="card" style={css("width: 440px; flex: none; display: flex; flex-direction: column; padding: 22px 26px; min-height: 0; overflow: hidden")}>
             <div style={css("display: flex; align-items: baseline; gap: 10px")}>
-              <span style={css("font-size: 20px; font-weight: 600")}>{tt("需要注意")}</span>
+              <span style={css("font-size: 20px; font-weight: 700")}>{tt("需要注意")}</span>
               <span style={css("font-size: 15px; color: var(--muted)")}>{tt(`${attention.act.length + attention.down.length} 条`)}</span>
             </div>
             {attention.act.slice(0, 4).map((a) => <AlarmRow key={a.id} a={a} now={now} />)}
@@ -228,7 +228,7 @@ export function BigScreen() {
         </div>
         <section className="card" style={css("flex: none; display: flex; align-items: center; gap: 24px; padding: 14px 26px")}>
           <div style={css("flex: none; width: 150px")}>
-            <div style={css("font-size: 20px; font-weight: 600")}>{tt("流程")}</div>
+            <div style={css("font-size: 20px; font-weight: 700")}>{tt("流程")}</div>
             <div style={css("font-size: 14px; color: var(--muted); margin-top: 2px")}>{tt(!r ? `共 ${steps} 步` : r.state === "Completed" ? `都做完了 · 共 ${steps} 步` : isActive(r) ? `做完 ${done} 步 · 还剩 ${Math.max(0, steps - done)} 步` : `做了 ${done} 步 · 没做完`)}</div>
           </div>
           <Fit>

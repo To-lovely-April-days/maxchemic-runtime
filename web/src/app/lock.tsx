@@ -202,7 +202,7 @@ export function LockScreen({ lock }: { lock: LockInfo }) {
         <div style={css("display: flex; align-items: center; gap: 14px; margin-top: 18px")}>
           <span style={css("width: 60px; height: 60px; border-radius: 50%; background: var(--text); color: #fff; display: inline-flex; align-items: center; justify-content: center; font-weight: 600; font-size: 23px; flex: none")}>{me.displayName.slice(0, 1)}</span>
           <div>
-            <div style={css("font-size: 20px; font-weight: 600")}>{me.user.name}</div>
+            <div style={css("font-size: 20px; font-weight: 700")}>{me.user.name}</div>
             <div style={css("font-size: 12.5px; color: var(--muted)")}>
               {tt(`${ROLE_NAMES[me.user.role]} ·`)}{" "}
               <span className="mono">{clock(lock.at)}</span>

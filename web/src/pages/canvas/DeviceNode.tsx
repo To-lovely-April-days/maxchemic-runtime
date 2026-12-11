@@ -82,7 +82,7 @@ export function DeviceNode({ d, x, y, w, h, live, tagsOn, lost, mode, display, p
 
   return (
     <div style={{ ...css("position: absolute; cursor: move; touch-action: none"), left: x, top: y, width: w, height: h }} onPointerDown={onPointerDown} data-device={d.id}>
-      {selected ? <div aria-hidden="true" style={css("position: absolute; inset: -6px; border-radius: 12px; box-shadow: 0 0 0 1.5px var(--ind); background: rgba(164,22,38,0.04); pointer-events: none")}></div> : null}
+      {selected ? <div aria-hidden="true" style={css("position: absolute; inset: -6px; border-radius: 12px; box-shadow: 0 0 0 1.5px var(--ind); background: rgba(59, 51, 166,0.04); pointer-events: none")}></div> : null}
       {img ? (
         <img src={img} alt="" draggable={false} title={tt("双击打开设备面板")} onDoubleClick={(e) => { e.stopPropagation(); onOpenPanel?.(); }} style={{ ...css("object-fit: contain; display: block; position: relative"), width: w, height: h, ...(down ? css("opacity: .45; filter: grayscale(1);") : {}) }} />
       ) : (
@@ -143,7 +143,7 @@ function RenameBox({ name, onRename, onCancel }: { name: string; onRename: (name
           else if (e.key === "Escape") { done.current = true; onCancel(); }
         }}
         onBlur={commit}
-        style={css("width: 150px; height: 26px; padding: 0 8px; border: 0; outline: none; border-radius: 8px; background: #fff; box-shadow: inset 0 0 0 1.5px var(--ind), 0 0 0 3px rgba(164,22,38,0.14); font: inherit; font-size: 12px; text-align: center")} />
+        style={css("width: 150px; height: 26px; padding: 0 8px; border: 0; outline: none; border-radius: 8px; background: #fff; box-shadow: inset 0 0 0 1.5px var(--ind), 0 0 0 3px rgba(59, 51, 166,0.14); font: inherit; font-size: 12px; text-align: center")} />
       {why ? <div style={css("font-size: 10.5px; color: var(--red); white-space: nowrap")}>{why}</div> : null}
     </div>
   );

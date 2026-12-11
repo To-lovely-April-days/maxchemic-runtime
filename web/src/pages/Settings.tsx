@@ -31,7 +31,7 @@ export function Settings() {
         <div>
           <div className="muted" style={css("font-size: 11px")}>{tt("头像菜单 / 设置")}</div>
           <div style={css("display: flex; align-items: baseline; gap: 10px")}>
-            <span style={css("font-size: 20px; font-weight: 600")}>{tt("设置")}</span>
+            <span style={css("font-size: 20px; font-weight: 700")}>{tt("设置")}</span>
             <span className="muted" style={css("font-size: 12px")}>{tt(cur.title)}</span>
           </div>
         </div>

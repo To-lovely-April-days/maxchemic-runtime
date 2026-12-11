@@ -156,7 +156,7 @@ export function DoeNew({ id }: { id: string }) {
           <div className="muted" style={css("font-size: 11px")}>{tt(draft ? "DOE / 草稿" : "DOE / 新建")}</div>
           <div style={css("display: flex; align-items: center; gap: 6px")}>
             <input value={name} onChange={(e) => setName(e.target.value)} aria-label={tt("名字")} placeholder={tt("给这个 DOE 起个名字")}
-              style={css("font-size: 20px; font-weight: 600; border: none; background: transparent; outline: none; min-width: 0; flex: 1; font-family: inherit; color: var(--text)")} />
+              style={css("font-size: 20px; font-weight: 700; border: none; background: transparent; outline: none; min-width: 0; flex: 1; font-family: inherit; color: var(--text)")} />
             <span className="ms line" aria-hidden="true" style={css("font-size: 18px; color: var(--muted)")}>{"edit"}</span>
           </div>
         </div>

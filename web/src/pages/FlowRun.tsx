@@ -229,7 +229,7 @@ export function FlowRun() {
         <div style={css("min-width: 0")}>
           <div className="muted" style={css("font-size: 11px")}>{tt("流程")} / {flow.projectName ?? deployment?.projectName ?? NONE}</div>
           <div style={css("display: flex; align-items: baseline; gap: 10px")}>
-            <span style={css("font-size: 20px; font-weight: 600; white-space: nowrap")}>{flow.name}</span>
+            <span style={css("font-size: 20px; font-weight: 700; white-space: nowrap")}>{flow.name}</span>
             <span style={css(`font-size: 13px; color: ${look.color}; font-weight: 600; white-space: nowrap`)}>{tt(look.text)}</span>
             {r ? (
               <span className="muted mono" style={css("font-size: 12px; white-space: nowrap")}>

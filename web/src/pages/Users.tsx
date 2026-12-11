@@ -126,7 +126,7 @@ export function Users() {
       <section className="card" style={css("display: flex; align-items: center; gap: 16px; flex: none")}>
         <div style={css("min-width: 0")}>
           <div className="muted" style={css("font-size: 11px")}>{tt("系统")}</div>
-          <div style={css("font-size: 20px; font-weight: 600")}>{tt("用户和权限")}</div>
+          <div style={css("font-size: 20px; font-weight: 700")}>{tt("用户和权限")}</div>
         </div>
         <span className="muted" style={css("font-size: 12px; margin-left: 8px")}>
           {users ? tt(`${users.filter((u) => !u.disabled).length} 人在用 · ${online} 人在线 · 4 种角色`) : tt("正在取…")}

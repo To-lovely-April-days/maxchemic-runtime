@@ -154,7 +154,7 @@ export function Queue() {
         <div style={css("min-width: 0")}>
           <div className="muted" style={css("font-size: 11px")}>{tt("流程设计 / 排队")}</div>
           <div style={css("display: flex; align-items: baseline; gap: 10px")}>
-            <span style={css("font-size: 20px; font-weight: 600")}>{tt("队列")}</span>
+            <span style={css("font-size: 20px; font-weight: 700")}>{tt("队列")}</span>
             {running ? <span style={css("font-size: 13px; color: #1D9E75; font-weight: 600")}>{tt(running.kind === "rinse" ? "在冲洗管路" : `在跑第 ${runningIdx} / ${openRuns.length} 个`)}</span> : null}
             <span className="muted" style={css("font-size: 12px")}>{tt(q ? (q.on ? "· 队列开着，一个做完接下一个" : open.length ? "· 队列停着" : "· 队列是空的") : "")}</span>
           </div>

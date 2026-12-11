@@ -148,7 +148,7 @@ export function History() {
       <section className="card" style={css("display: flex; align-items: center; gap: 16px; flex: none")}>
         <div style={css("min-width: 0")}>
           <div className="muted" style={css("font-size: 11px")}>{tt("历史实验")}</div>
-          <div style={css("font-size: 20px; font-weight: 600")}>{tt("每一次运行")}</div>
+          <div style={css("font-size: 20px; font-weight: 700")}>{tt("每一次运行")}</div>
         </div>
         <span className="muted" style={css("font-size: 12px; margin-left: 8px")}>{tt(sub)}</span>
         <span style={css("flex: 1")}></span>

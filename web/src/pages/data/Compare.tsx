@@ -210,7 +210,7 @@ export function Compare({ runIds, initial }: { runIds: string[]; initial: string
         </button>
         <div style={css("min-width: 0")}>
           <div className="muted" style={css("font-size: 11px")}>{tt("数据")}</div>
-          <div style={css("font-size: 20px; font-weight: 600")}>{tt(runIds.length > 2 ? `${runIds.length} 次运行对比` : "两次运行对比")}</div>
+          <div style={css("font-size: 20px; font-weight: 700")}>{tt(runIds.length > 2 ? `${runIds.length} 次运行对比` : "两次运行对比")}</div>
         </div>
         <span style={css("flex: 1")}></span>
         <RunPicker label="再加一次运行" exclude={runIds} align="right" onPick={(e) => add(e.runId)}>

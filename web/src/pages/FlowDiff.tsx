@@ -86,7 +86,7 @@ export function FlowDiff() {
         </button>
         <div style={css("min-width: 0")}>
           <div className="muted" style={css("font-size: 11px")}>{tt(`流程设计 / ${id} / 版本`)}</div>
-          <div style={css("font-size: 20px; font-weight: 600")}>{d ? tt(`${d.left ? label(d.left) : "空的"} 和 ${label(d.right)} 对比`) : tt("版本对比")}</div>
+          <div style={css("font-size: 20px; font-weight: 700")}>{d ? tt(`${d.left ? label(d.left) : "空的"} 和 ${label(d.right)} 对比`) : tt("版本对比")}</div>
         </div>
         <span className="muted" style={css("font-size: 12px")}>{tt("左边旧的，右边新的")}</span>
         <span style={css("flex: 1")}></span>

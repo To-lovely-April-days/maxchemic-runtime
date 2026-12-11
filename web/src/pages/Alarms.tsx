@@ -101,7 +101,7 @@ export function Alarms() {
         <div style={css("min-width: 0")}>
           <div className="muted" style={css("font-size: 11px")}>{tt("报警")}</div>
           <div style={css("display: flex; align-items: baseline; gap: 10px")}>
-            <span style={css("font-size: 20px; font-weight: 600")}>{tt("报警中心")}</span>
+            <span style={css("font-size: 20px; font-weight: 700")}>{tt("报警中心")}</span>
             {unacked ? <span style={css("font-size: 13px; color: #C42626; font-weight: 600")}>{`${unacked} 条没确认`}</span>
               : <span className="muted" style={css("font-size: 13px; font-weight: 600")}>{alarms.length ? tt("都确认了") : tt("没有报警")}</span>}
             <span className="muted" style={css("font-size: 12px")}>{`· ${ackedStill} 条已确认还在 · ${shelved.length} 条屏蔽中`}</span>

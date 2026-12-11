@@ -125,7 +125,7 @@ export function Schedule() {
         <div style={css("min-width: 0")}>
           <div className="muted" style={css("font-size: 11px")}>{tt("流程设计 / 排程")}</div>
           <div style={css("display: flex; align-items: baseline; gap: 10px; flex-wrap: wrap")}>
-            <span style={css("font-size: 20px; font-weight: 600")}>{tt("现在")}</span>
+            <span style={css("font-size: 20px; font-weight: 700")}>{tt("现在")}</span>
             <span style={css("font-size: 13px; color: #1D9E75; font-weight: 600")}>{tt(`${runs.length} 个在跑`)}</span>
             {waitingN ? <span style={css("font-size: 13px; color: #BA7517; font-weight: 600")}>{tt(`· ${waitingN} 个在等设备`)}</span> : null}
             <span className="muted" style={css("font-size: 12px")}>{tt(`· ${planned.length} 个排着`)}</span>

@@ -124,7 +124,7 @@ export function Interlocks() {
         <div style={css("min-width: 0")}>
           <div className="muted" style={css("font-size: 11px")}>{tt(`工艺设计 / ${projectName ?? "—"}`)}</div>
           <div style={css("display: flex; align-items: baseline; gap: 12px")}>
-            <span style={css("font-size: 20px; font-weight: 600")}>{tt("联锁")}</span>
+            <span style={css("font-size: 20px; font-weight: 700")}>{tt("联锁")}</span>
             <span className="muted" style={css("font-size: 12px")}>{tt(`${rules.length} 条${tripped.length ? ` · ${tripped.length} 条已触发` : ""}${bypassed.length ? ` · ${bypassed.length} 条旁路中` : ""}`)}</span>
           </div>
         </div>

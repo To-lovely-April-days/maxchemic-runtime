@@ -66,7 +66,7 @@ export function Kinetics() {
         <div style={css("min-width: 0")}>
           <div className="muted" style={css("font-size: 11px")}>{tt("动力学和热安全")}</div>
           <div style={css("display: flex; align-items: baseline; gap: 10px; flex-wrap: wrap")}>
-            <span style={css("font-size: 20px; font-weight: 600")}>{tt("反应动力学")}</span>
+            <span style={css("font-size: 20px; font-weight: 700")}>{tt("反应动力学")}</span>
             {status}
           </div>
         </div>

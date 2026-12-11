@@ -322,7 +322,7 @@ export function Together({ runId, initial }: { runId: string; initial: string[] 
       <section className="card" style={css("display: flex; align-items: center; gap: 16px; flex: none")}>
         <div style={css("min-width: 0")}>
           <div className="muted" style={css("font-size: 11px")}>{tt("数据")}</div>
-          <div style={css("font-size: 20px; font-weight: 600")}>{tt("一起看")}</div>
+          <div style={css("font-size: 20px; font-weight: 700")}>{tt("一起看")}</div>
         </div>
         <RunPicker label="看哪一次运行" onPick={(x) => goData({ run: x.runId })}>
           {(open) => (

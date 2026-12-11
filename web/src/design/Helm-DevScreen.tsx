@@ -465,7 +465,7 @@ export function View(v: any) {
                 </div>
               </div>
               <div style={css("position: absolute; left: 650px; top: 271px; width: 180px; height: 158px")}>
-                <span style={css("position: absolute; left: -10px; top: -10px; right: -10px; bottom: -10px; border-radius: 14px; box-shadow: inset 0 0 0 1.5px var(--ind), 0 0 0 3px rgba(164,22,38,0.12)")}></span>
+                <span style={css("position: absolute; left: -10px; top: -10px; right: -10px; bottom: -10px; border-radius: 14px; box-shadow: inset 0 0 0 1.5px var(--ind), 0 0 0 3px rgba(59, 51, 166,0.12)")}></span>
                 <img src="/design/sic-reactor.png" alt={tt("碳化硅微反应器")} style={css("width: 100%; height: 100%; object-fit: contain;")} />
                 <div style={css("position: absolute; left: 50%; top: calc(100% + 10px); transform: translateX(-50%); white-space: nowrap; text-align: center")}>
                   <div style={css("display: flex; align-items: center; justify-content: center; gap: 6px; font-size: 12px; color: var(--text-2)")}>

@@ -55,7 +55,7 @@ export function DoeList() {
       <section className="card" style={css("display: flex; align-items: center; gap: 16px; flex: none")}>
         <div>
           <div className="muted" style={css("font-size: 11px")}>{"DOE"}</div>
-          <div style={css("font-size: 20px; font-weight: 600")}>{tt("我的 DOE")}</div>
+          <div style={css("font-size: 20px; font-weight: 700")}>{tt("我的 DOE")}</div>
         </div>
         <span className="muted" style={css("font-size: 12px")}>{tt(list ? `${list.length} 个 · ${running} 个在跑 · ${waiting} 个等人处理` : "")}</span>
         <span style={css("flex: 1")}></span>

@@ -132,7 +132,7 @@ export function Samples() {
         <span style={css("width: 1px; height: 30px; background: var(--line)")}></span>
         <div>
           <div className="muted" style={css("font-size: 11px")}>{tt("流程设计 / 样品")}</div>
-          <div style={css("font-size: 20px; font-weight: 600")}>{tt("样品和位置")}</div>
+          <div style={css("font-size: 20px; font-weight: 700")}>{tt("样品和位置")}</div>
         </div>
         <div style={css("display: flex; flex-direction: column; gap: 3px; margin-left: 12px")}>
           <Meta icon="inventory_2" k="放着" v={String(here.length - nOut)} />

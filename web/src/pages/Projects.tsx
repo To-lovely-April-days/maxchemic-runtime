@@ -189,7 +189,7 @@ export function Projects() {
       <section className="card" style={css("display: flex; align-items: center; gap: 16px; flex: none")}>
         <div style={css("min-width: 0")}>
           <div className="muted" style={css("font-size: 11px")}>{tt("工艺设计")}</div>
-          <div style={css("font-size: 20px; font-weight: 600")}>{tt("我的项目")}</div>
+          <div style={css("font-size: 20px; font-weight: 700")}>{tt("我的项目")}</div>
         </div>
         <span className="muted" style={css("font-size: 12px; margin-left: 8px")}>{subtitle}</span>
         <span style={css("flex: 1")}></span>
