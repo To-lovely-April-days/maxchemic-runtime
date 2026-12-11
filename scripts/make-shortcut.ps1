@@ -11,8 +11,10 @@ $s = $shell.CreateShortcut($lnk)
 $s.TargetPath = "$env:SystemRoot\System32\WindowsPowerShell\v1.0\powershell.exe"
 $s.Arguments = "-NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File `"$start`""
 $s.WorkingDirectory = $root
+# 图标：桌面外壳编出来了用它的（软件自己的标志），没有就借 Edge 的
+$shellExe = Join-Path $root "src\MaxChemical.Shell\bin\Release\net8.0-windows\MaxChemic.exe"
 $edge = @("${env:ProgramFiles(x86)}\Microsoft\Edge\Application\msedge.exe", "$env:ProgramFiles\Microsoft\Edge\Application\msedge.exe") | Where-Object { Test-Path $_ } | Select-Object -First 1
-if ($edge) { $s.IconLocation = "$edge,0" }
+if (Test-Path $shellExe) { $s.IconLocation = "$shellExe,0" } elseif ($edge) { $s.IconLocation = "$edge,0" }
 $s.Description = "启动 MaxChemic Runtime 并打开界面"
 $s.Save()
 Write-Host "桌面上放好了：$lnk"

@@ -85,9 +85,10 @@ powershell -ExecutionPolicy Bypass -File scripts\build.ps1
 powershell -ExecutionPolicy Bypass -File scripts\start.ps1
 ```
 
-- Runtime 没在跑就把它带起来（任务栏上多一个最小化的黑窗口，那就是 Runtime，**别关它**），等它好了，自动用 Edge 开一个界面窗口。
+- Runtime 没在跑就把它带起来（任务栏上多一个最小化的黑窗口，那就是 Runtime，**别关它**），等它好了，自动打开界面窗口（桌面外壳 `MaxChemic.exe`：自己的标题栏和图标）。
 - Runtime 已经在跑，就只开界面窗口。
-- 想用平常的浏览器开：后面加 `-Browser`；只启动 Runtime 不开界面：加 `-NoUi`。
+- 想用平常的浏览器开：后面加 `-Browser`；桌面外壳打不开时用 Edge 的应用窗口：加 `-Edge`；只启动 Runtime 不开界面：加 `-NoUi`。
+- 界面窗口里右上角第一个按钮是「重新加载界面」。窗口提示没装 WebView2 时：Windows 11 自带；老一点的 Windows 10 到微软官网搜「WebView2 Runtime」装常青版，或者先用 `-Edge` / `-Browser`。
 
 ### 第一次打开
 

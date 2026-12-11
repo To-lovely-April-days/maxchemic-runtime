@@ -1,8 +1,9 @@
 ﻿# 启动：Runtime 没在跑就在后台把它带起来，等它好了，用 Edge 的应用窗口打开界面（像桌面程序一样，没有地址栏）。
 # 用法：powershell -ExecutionPolicy Bypass -File scripts\start.ps1
-#   -Browser   用默认浏览器开普通网页，不用 Edge 应用窗口
+#   -Browser   用默认浏览器开普通网页
+#   -Edge      用 Edge 的应用窗口开（没有自己的标题栏和图标；桌面外壳打不开时用）
 #   -NoUi      只启动 Runtime，不开界面
-param([switch]$Browser, [switch]$NoUi)
+param([switch]$Browser, [switch]$Edge, [switch]$NoUi)
 $ErrorActionPreference = "Stop"
 $root = Split-Path -Parent $PSScriptRoot
 $bin = Join-Path $root "src\MaxChemical.Runtime\bin\Release\net8.0-windows"
@@ -26,6 +27,13 @@ if (-not (Test-Up)) {
 }
 Write-Host "Runtime 在跑：$url"
 if ($NoUi) { return }
+
+# 桌面外壳（自己的标题栏和图标）：编出来了就用它
+$shell = Join-Path $root "src\MaxChemical.Shell\bin\Release\net8.0-windows\MaxChemic.exe"
+if (-not $Browser -and -not $Edge -and (Test-Path $shell)) {
+    Start-Process -FilePath $shell -ArgumentList "--runtime", "`"$bin`""
+    return
+}
 
 $edge = @(
     "${env:ProgramFiles(x86)}\Microsoft\Edge\Application\msedge.exe",

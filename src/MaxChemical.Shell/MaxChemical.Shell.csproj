@@ -1,0 +1,29 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!-- 桌面外壳：自己的标题栏和图标，里面用 WebView2（Edge 内核）显示 Runtime 的界面。
+       只是一个窗口：流程、设备都在 Runtime 里，关掉这个窗口不影响正在跑的流程。 -->
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net8.0-windows</TargetFramework>
+    <UseWPF>true</UseWPF>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <AssemblyName>MaxChemic</AssemblyName>
+    <RootNamespace>MaxChemical.Shell</RootNamespace>
+    <ApplicationIcon>app.ico</ApplicationIcon>
+    <Product>智能流程控制系统</Product>
+    <AssemblyTitle>智能流程控制系统</AssemblyTitle>
+    <EnableWindowsTargeting>true</EnableWindowsTargeting>
+    <SatelliteResourceLanguages>zh-Hans</SatelliteResourceLanguages>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Microsoft.Web.WebView2" Version="1.0.2792.45" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <Resource Include="app.ico" />
+    <Resource Include="logo.png" />
+  </ItemGroup>
+
+</Project>

@@ -18,6 +18,11 @@ Write-Host "== 编译 Runtime 和驱动（Release）"
 dotnet build MaxChemic.Runtime.sln -c Release
 if ($LASTEXITCODE -ne 0) { throw "dotnet build 失败" }
 
+# 2b. 桌面外壳（自己的标题栏和图标；解决方案是早先生成的话里面没有它，所以单独编一次）
+Write-Host "== 编译桌面外壳"
+dotnet build src\MaxChemical.Shell\MaxChemical.Shell.csproj -c Release
+if ($LASTEXITCODE -ne 0) { throw "桌面外壳编译失败" }
+
 # 3. 界面：打包进程序文件夹的 wwwroot
 Write-Host "== 打包界面"
 Push-Location web
