@@ -45,7 +45,19 @@ const listeners = new Set<() => void>();
 let pinned: string | null = null;
 function set(patch: Partial<LiveState> | ((s: LiveState) => Partial<LiveState>)) {
   state = { ...state, ...(typeof patch === "function" ? patch(state) : patch) };
-  listeners.forEach((l) => l());
+  notify();
+}
+
+// 一帧里来多少条消息（读数一批、节点状态、进度……）界面只重画一次：状态马上改，通知攒到下一帧发。
+// 窗口被挡住、在后台时浏览器会把动画帧降到很慢甚至不给，所以同时放一个 100 ms 的定时器，谁先到算谁。
+let notifyQueued = false;
+function notify() {
+  if (notifyQueued) return;
+  notifyQueued = true;
+  let done = false;
+  const run = () => { if (done) return; done = true; notifyQueued = false; listeners.forEach((l) => l()); };
+  if (typeof requestAnimationFrame === "function") requestAnimationFrame(run);
+  setTimeout(run, 100);
 }
 
 // ---- Tag 订阅（引用计数：页面挂上时订阅，卸下时取消） ----

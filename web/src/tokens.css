@@ -30,3 +30,36 @@ body {
 /* 左下角的小桐、右下角的报警铃浮在页面上，不给它们留一条高度（画板里留了 78px，2026-12-11 用户定：不要占高度）。
    design.css 是从画板汇总出来的，不改它，在这里盖掉。 */
 main.page { padding-bottom: 24px !important; }
+
+/* ---- 手感（2026-12-11）：点了、移上去马上有反应；切页不硬切；滚动条细一点。只加反馈，不改画板定的样子。 ---- */
+button, [role="button"], .btn, .round, .seg button, select, input, textarea {
+  transition: background-color 0.12s ease, box-shadow 0.12s ease, color 0.12s ease, border-color 0.12s ease, opacity 0.12s ease, transform 0.06s ease;
+}
+button:not(:disabled):active, [role="button"]:active { transform: scale(0.975); }
+button.round:not(:disabled):hover, .rnd button:not(:disabled):hover { filter: brightness(0.97); }
+button.btn:not(:disabled):hover { filter: brightness(0.97); }
+button.link:not(:disabled):hover { opacity: 0.72; }
+:focus-visible { outline: 2px solid rgba(22, 24, 29, 0.55); outline-offset: 2px; border-radius: 6px; }
+input:focus-visible, textarea:focus-visible, select:focus-visible { outline: none; }
+
+/* 切页：新页面淡进来（很短），不是一下子换掉 */
+@keyframes mc-page-in { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: none; } }
+main.page { animation: mc-page-in 0.14s ease-out; }
+
+/* 滚动条：细、圆、平时很淡 */
+* { scrollbar-width: thin; scrollbar-color: #C9CDD5 transparent; }
+::-webkit-scrollbar { width: 10px; height: 10px; }
+::-webkit-scrollbar-track { background: transparent; }
+::-webkit-scrollbar-thumb { background: #D3D7DE; border-radius: 6px; border: 2px solid transparent; background-clip: content-box; }
+::-webkit-scrollbar-thumb:hover { background: #A9AFBA; background-clip: content-box; border: 2px solid transparent; }
+
+/* 字：Windows 上细字发虚，按子像素渲染、开连字和字距 */
+html { -webkit-font-smoothing: auto; text-rendering: optimizeLegibility; }
+/* 选中的字用品牌里的冷灰，不用系统的亮蓝 */
+::selection { background: rgba(22, 24, 29, 0.16); }
+/* 不让按钮、标签上的字被拖选（像网页的地方） */
+button, .seg, .ms, nav, header { user-select: none; -webkit-user-select: none; }
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation-duration: 0.001s !important; transition-duration: 0.001s !important; }
+}
