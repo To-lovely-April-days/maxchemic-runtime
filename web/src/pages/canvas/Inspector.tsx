@@ -176,6 +176,7 @@ export function PipeInspector({ p, onPatch, onRotate, onDelete }: {
       <div style={css("display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px")}>
         <NumField label={tt("横向位置")} value={p.x} onApply={(x) => onPatch({ X: x })} />
         <NumField label={tt("纵向位置")} value={p.y} onApply={(y) => onPatch({ Y: y })} />
+        <NumField label={tt("粗细")} value={p.width > 0 ? p.width : 10} min={4} onApply={(v) => onPatch({ PipeWidth: Math.min(40, v) })} />
       </div>
       {kind === "Straight" ? <div style={css("font-size: 11px; color: var(--muted)")}>{tt("也可以拖管子末端的小圆点改长度。")}</div> : null}
     </Anchored>
