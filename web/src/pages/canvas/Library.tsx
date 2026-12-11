@@ -28,7 +28,7 @@ export function Library({ types, error, onCollapse, onAdd }: { types: DeviceType
   const searching = q.trim() !== "";
 
   return (
-    <section className="card" aria-labelledby="h-lib" style={css("width: 356px; flex: none; display: flex; flex-direction: column; min-height: 0; padding-bottom: 0")}>
+    <section className="card mc-lib" aria-labelledby="h-lib" style={css("width: 356px; flex: none; display: flex; flex-direction: column; min-height: 0; padding-bottom: 0")}>
       <div style={css("display: flex; align-items: center; gap: 8px; margin-bottom: 10px")}>
         <h3 id="h-lib" style={css("margin: 0; flex: 1")}>{tt("设备库")}</h3>{" "}
         <span className="muted" style={css("font-size: 12px")}>{types ? `${types.length} 种` : ""}</span>{" "}
@@ -36,7 +36,7 @@ export function Library({ types, error, onCollapse, onAdd }: { types: DeviceType
           <span className="ms line" aria-hidden="true" style={css("font-size: 18px;")}>{"left_panel_close"}</span>
         </button>
       </div>{" "}
-      <div className="pv" style={css("margin-bottom: 6px")}>
+      <div className="pv" style={css("margin-bottom: 8px; height: 42px; flex: none")}>
         <span className="ms line" aria-hidden="true" style={css("font-size: 18px; color: var(--muted)")}>{"search"}</span>
         <input placeholder={tt("搜设备")} aria-label={tt("搜设备")} style={css("font-family: inherit; font-weight: 400")} value={q} onChange={(e) => setQ(e.target.value)} />
       </div>{" "}

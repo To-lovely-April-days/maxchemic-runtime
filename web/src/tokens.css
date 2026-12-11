@@ -123,3 +123,11 @@ main.page { padding: 20px 20px 24px !important; }
 header.top { padding-left: 20px !important; padding-right: 20px !important; }
 /* 分段选择里选中的那一格：各页把它改成了黑底白字；照那一页改回白底、加粗、一点点阴影。 */
 .seg button.on[style*="background: var(--text)"] { background: #FFFFFF !important; color: var(--text) !important; font-weight: 600; box-shadow: 0 1px 2px rgba(16, 24, 40, 0.12) !important; }
+/* 设备库（2026-12-12 用户定）：设备图大一点、不要外面那个圆圈；搜索框高一点（在 Library.tsx 里）。 */
+.mc-lib .dc { width: 92px; height: 76px; border-radius: 0; background: none; box-shadow: none; }
+.mc-lib .dc img { max-width: 88px; max-height: 72px; }
+.mc-lib .dsym { gap: 6px; padding: 10px 2px 8px; }
+/* 每一块之间的空隙（同一天）：原来 16，太大，收到 10。 */
+main.page { gap: 10px !important; padding: 12px 12px 16px !important; }
+main.page .row { gap: 10px !important; }
+header.top { padding-left: 12px !important; padding-right: 12px !important; }
