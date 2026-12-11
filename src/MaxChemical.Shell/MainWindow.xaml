@@ -3,9 +3,9 @@
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:wv2="clr-namespace:Microsoft.Web.WebView2.Wpf;assembly=Microsoft.Web.WebView2.Wpf"
         Title="智能流程控制系统" Icon="app.ico"
-        Width="1440" Height="900" MinWidth="1100" MinHeight="680"
-        WindowStartupLocation="CenterScreen" WindowState="Maximized"
-        Background="{StaticResource Bg}" UseLayoutRounding="True" SnapsToDevicePixels="True">
+        Width="960" Height="600" ResizeMode="NoResize"
+        WindowStartupLocation="CenterScreen" WindowState="Normal"
+        Background="White" UseLayoutRounding="True" SnapsToDevicePixels="True">
     <!-- 系统的标题栏拿掉。界面出来以后，网页的顶栏就是标题栏（一行）：拖动、双击最大化由网页那一条交给系统，
          最小化 / 最大化 / 关闭也画在网页顶栏的最右边（web/src/app/shell.tsx）。
          下面这一条原生的标题栏只在启动中、出问题时出现（那时候还没有网页），不然窗口挪不了也关不掉。 -->
@@ -13,7 +13,8 @@
         <WindowChrome x:Name="Chrome" CaptionHeight="36" ResizeBorderThickness="6" GlassFrameThickness="0" CornerRadius="0" UseAeroCaptionButtons="False" />
     </WindowChrome.WindowChrome>
 
-    <Border x:Name="Root" Background="{StaticResource Bg}">
+    <!-- 刚打开和登录时是一个小窗口（960 × 600，和登录卡片一样大），登录进去以后才放大（MainWindow.SetCompact）。 -->
+    <Border x:Name="Root" Background="White">
         <Grid>
             <Grid.RowDefinitions>
                 <RowDefinition x:Name="TitleRow" Height="36" />
@@ -43,11 +44,12 @@
             </Border>
 
             <!-- 界面 -->
-            <wv2:WebView2 x:Name="Web" Grid.Row="1" DefaultBackgroundColor="#ECEDF1" Visibility="Hidden" />
+            <wv2:WebView2 x:Name="Web" Grid.Row="1" DefaultBackgroundColor="White" Visibility="Hidden" />
 
             <!-- 启动中 / 出问题时盖在上面 -->
-            <Grid x:Name="Splash" Grid.Row="1" Background="{StaticResource Bg}">
-                <StackPanel VerticalAlignment="Center" HorizontalAlignment="Center" Margin="0,0,0,60">
+            <!-- 平时是一块白的（界面那一块准备好之前的一瞬间），出了问题才把里面的字和按钮显示出来 -->
+            <Grid x:Name="Splash" Grid.Row="1" Background="White">
+                <StackPanel x:Name="SplashBody" VerticalAlignment="Center" HorizontalAlignment="Center" Margin="0,0,0,40" Visibility="Hidden">
                     <Image Source="logo.png" Width="84" Height="84" RenderOptions.BitmapScalingMode="HighQuality" />
                     <TextBlock Text="智能流程控制系统" Margin="0,14,0,0" FontSize="22" FontWeight="SemiBold" Foreground="{StaticResource Text}" HorizontalAlignment="Center" />
                     <TextBlock x:Name="Status" Text="正在启动…" Margin="0,10,0,0" FontSize="13" Foreground="{StaticResource Muted}" HorizontalAlignment="Center" TextAlignment="Center" TextWrapping="Wrap" MaxWidth="560" />

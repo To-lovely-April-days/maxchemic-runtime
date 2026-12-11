@@ -21,8 +21,13 @@ function info(): ShellInfo {
 export const inShell = !!bridge() || (import.meta.env.DEV && location.search.includes("shell-preview"));
 if (inShell) document.documentElement.classList.add("mc-shell");
 
-function send(what: "min" | "max" | "close" | "drag") {
+function send(what: "min" | "max" | "close" | "drag" | "mode:login" | "mode:app") {
   bridge()?.postMessage(what);
+}
+
+/** 告诉外壳现在是登录（小窗口，只有登录卡片那么大）还是进来了（大窗口）。 */
+export function shellMode(mode: "login" | "app") {
+  send(mode === "login" ? "mode:login" : "mode:app");
 }
 
 /** 外壳不支持系统拖动区（老的 WebView2）时：自己把「按住顶栏空白拖」「双击最大化」告诉外壳。 */
@@ -35,7 +40,7 @@ export function dragHandlers() {
   };
 }
 
-export function WindowControls({ dark }: { dark?: boolean }) {
+export function WindowControls({ dark, compact }: { dark?: boolean; compact?: boolean }) {
   const [max, setMax] = useState(info().maximized ?? true);
   useEffect(() => {
     const b = bridge();
@@ -55,9 +60,11 @@ export function WindowControls({ dark }: { dark?: boolean }) {
       <button type="button" className="mc-wb" aria-label={tt("最小化")} title={tt("最小化")} onClick={() => send("min")} style={{ ...css(btn), color }}>
         <span className="ms line" aria-hidden="true" style={css("font-size: 18px")}>{"remove"}</span>
       </button>
-      <button type="button" className="mc-wb" aria-label={tt(max ? "还原" : "最大化")} title={tt(max ? "还原" : "最大化")} onClick={() => send("max")} style={{ ...css(btn), color }}>
-        <span className="ms line" aria-hidden="true" style={css("font-size: 15px")}>{max ? "filter_none" : "crop_square"}</span>
-      </button>
+      {compact ? null : (
+        <button type="button" className="mc-wb" aria-label={tt(max ? "还原" : "最大化")} title={tt(max ? "还原" : "最大化")} onClick={() => send("max")} style={{ ...css(btn), color }}>
+          <span className="ms line" aria-hidden="true" style={css("font-size: 15px")}>{max ? "filter_none" : "crop_square"}</span>
+        </button>
+      )}
       <button type="button" className="mc-wb close" aria-label={tt("关掉界面")} title={tt("关掉界面（流程照常跑）")} onClick={() => send("close")} style={{ ...css(btn), color }}>
         <span className="ms line" aria-hidden="true" style={css("font-size: 18px")}>{"close"}</span>
       </button>
@@ -66,11 +73,11 @@ export function WindowControls({ dark }: { dark?: boolean }) {
 }
 
 /** 没有顶栏的页面（登录、大屏）：最上面一条透明的能拖，右上角放窗口按钮。 */
-export function ShellStrip({ dark }: { dark?: boolean }) {
+export function ShellStrip({ dark, compact }: { dark?: boolean; compact?: boolean }) {
   if (!inShell) return null;
   return (
-    <div className="mc-drag" {...dragHandlers()} style={css("position: fixed; left: 0; right: 0; top: 0; height: 36px; z-index: 90; display: flex; justify-content: flex-end; padding: 8px 24px")}>
-      <WindowControls dark={dark} />
+    <div className="mc-drag" {...dragHandlers()} style={css("position: fixed; left: 0; right: 0; top: 0; height: 44px; z-index: 90; display: flex; justify-content: flex-end; align-items: center; padding: 0 20px")}>
+      <WindowControls dark={dark} compact={compact} />
     </div>
   );
 }

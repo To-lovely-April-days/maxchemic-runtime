@@ -1,3 +1,4 @@
+import { inShell } from "../app/shell";
 import { useEffect, useState, type ReactNode } from "react";
 import { css } from "../design/css";
 import { t as tt } from "../i18n";
@@ -202,8 +203,8 @@ export function Login() {
   }
 
   return (
-    <div style={css("min-height: 100vh; display: flex; align-items: center; justify-content: center; background: var(--bg); padding: 24px")}>
-      <div style={{ ...css("position: relative; width: 960px; max-width: 100%; overflow: hidden; background: #FFFFFF; color: #16181D; border-radius: 14px; box-shadow: 0 0 0 1px #E2E4E9; font-family: Poppins, 'Noto Sans SC', system-ui, sans-serif; font-size: 13px; line-height: 1.45; font-variant-numeric: tabular-nums; display: flex; flex-direction: column"), minHeight: 600 }}>
+    <div style={css(inShell ? "min-height: 100vh; display: flex; background: #FFFFFF" : "min-height: 100vh; display: flex; align-items: center; justify-content: center; background: var(--bg); padding: 24px")}>
+      <div style={{ ...css("position: relative; width: 960px; max-width: 100%; overflow: hidden; background: #FFFFFF; color: #16181D; border-radius: 14px; box-shadow: 0 0 0 1px #E2E4E9; font-family: Poppins, 'Noto Sans SC', system-ui, sans-serif; font-size: 13px; line-height: 1.45; font-variant-numeric: tabular-nums; display: flex; flex-direction: column"), minHeight: 600, ...(inShell ? { width: "100%", minHeight: "100vh", borderRadius: 0, boxShadow: "none" } : {}) }}>
         <img src="/design/robot-arm.jpg" alt="" aria-hidden="true" style={css("position: absolute; right: -40px; top: -10px; height: 640px; filter: grayscale(1); mix-blend-mode: multiply; opacity: .09; pointer-events: none")} />
         <div style={css("position: relative; flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; padding: 40px 0")}>
           <div style={{ width: wide ? 560 : 340 }}>
@@ -232,7 +233,7 @@ export function Login() {
             </>
           )}
         </div>
-        <div style={css("position: absolute; right: 10px; top: 10px; display: flex; gap: 2px; align-items: center; z-index: 2")}>
+        <div style={{ ...css("position: absolute; right: 10px; top: 10px; display: flex; gap: 2px; align-items: center; z-index: 2"), ...(inShell ? { right: 104, top: 8, zIndex: 91 } : {}) }}>
           <button type="button" disabled title={tt("切换语言（还没做）")} aria-label={tt("切换语言，现在是中文")} style={css("height: 28px; padding: 0 8px 0 10px; border-radius: 8px; display: inline-flex; align-items: center; gap: 5px; color: #6B7280; font-size: 12.5px; box-shadow: inset 0 0 0 1px #DADDE3; opacity: .45; cursor: default")}>
             <span className="ms line" aria-hidden="true" style={css("font-size: 16px;")}>{"translate"}</span>
             {tt("中文")}

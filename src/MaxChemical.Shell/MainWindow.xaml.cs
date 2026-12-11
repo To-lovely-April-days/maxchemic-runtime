@@ -29,16 +29,26 @@ public partial class MainWindow : Window
 
     // ---------------- 启动 ----------------
 
+    /// <summary>
+    /// 打开的顺序：小窗口 → 界面那一块准备好 → 启动画面（标志动画，splash.html）→ 本机 Runtime 没在跑就带起来、等它好
+    /// → 动画至少放完一遍 → 换成真正的界面（先到登录页，还是小窗口；登录进去以后网页告诉外壳放大）。
+    /// </summary>
     private async Task StartAsync()
     {
         Actions.Visibility = Visibility.Collapsed;
+        SplashBody.Visibility = Visibility.Hidden;
         Busy.Visibility = Visibility.Visible;
+        ShowNativeTitle(false);
+        SetCompact(true);
         try
         {
+            await EnsureWebAsync();
+            var shown = DateTime.UtcNow;
+            await NavigateAsync(() => Web.CoreWebView2.NavigateToString(SplashHtml()));
             if (!await IsUpAsync())
             {
                 if (_options.Remote) throw new ShellException($"连不上 {_options.Url}：那台电脑上的 Runtime 没在跑，或者网络不通。");
-                Status.Text = "正在启动 Runtime…";
+                await SplashStatusAsync("正在启动 Runtime…");
                 StartRuntime();
                 var deadline = DateTime.UtcNow.AddSeconds(60);
                 while (!await IsUpAsync())
@@ -47,8 +57,12 @@ public partial class MainWindow : Window
                     await Task.Delay(500);
                 }
             }
-            Status.Text = "正在打开界面…";
-            await ShowWebAsync();
+            await SplashStatusAsync("正在打开界面…");
+            // 动画放完一遍再换（Runtime 本来就在跑时也不会一闪而过）
+            var left = TimeSpan.FromMilliseconds(1900) - (DateTime.UtcNow - shown);
+            if (left > TimeSpan.Zero) await Task.Delay(left);
+            try { await Web.CoreWebView2.ExecuteScriptAsync("finish()"); await Task.Delay(190); } catch (Exception) { /* 动画淡不出去不要紧 */ }
+            if (!await NavigateAsync(() => Web.CoreWebView2.Navigate(_options.Url))) throw new ShellException("界面没打开。Runtime 可能刚停了。");
         }
         catch (ShellException ex) { Fail(ex.Message); }
         catch (WebView2RuntimeNotFoundException)
@@ -58,10 +72,40 @@ public partial class MainWindow : Window
         catch (Exception ex) { Fail("打不开界面：" + ex.Message); }
     }
 
+    private static string? _splash;
+
+    private static string SplashHtml()
+    {
+        if (_splash != null) return _splash;
+        using var stream = typeof(MainWindow).Assembly.GetManifestResourceStream("splash.html") ?? throw new ShellException("启动画面的文件没打进程序里");
+        using var reader = new StreamReader(stream, System.Text.Encoding.UTF8);
+        return _splash = reader.ReadToEnd();
+    }
+
+    private async Task SplashStatusAsync(string text)
+    {
+        try { await Web.CoreWebView2.ExecuteScriptAsync($"setStatus({System.Text.Json.JsonSerializer.Serialize(text)})"); }
+        catch (Exception) { /* 只是一行字，换不了不影响启动 */ }
+    }
+
+    private TaskCompletionSource<bool>? _navigating;
+
+    /// <summary>打开一个页面并等它加载完（成功 true）。</summary>
+    private async Task<bool> NavigateAsync(Action go)
+    {
+        var done = _navigating = new TaskCompletionSource<bool>();
+        go();
+        var ok = await done.Task;
+        if (ok) { Splash.Visibility = Visibility.Collapsed; Web.Visibility = Visibility.Visible; Web.Focus(); }
+        return ok;
+    }
+
     private void Fail(string why)
     {
+        SetCompact(true);
         ShowNativeTitle(true);
         Web.Visibility = Visibility.Hidden;
+        SplashBody.Visibility = Visibility.Visible;
         Busy.Visibility = Visibility.Collapsed;
         Actions.Visibility = Visibility.Visible;
         Status.Text = why;
@@ -106,7 +150,7 @@ public partial class MainWindow : Window
         });
     }
 
-    private async Task ShowWebAsync()
+    private async Task EnsureWebAsync()
     {
         if (!_webReady)
         {
@@ -136,20 +180,58 @@ public partial class MainWindow : Window
                 switch (what)
                 {
                     case "min": WindowState = WindowState.Minimized; break;
-                    case "max": WindowState = WindowState == WindowState.Maximized ? WindowState.Normal : WindowState.Maximized; break;
+                    case "max": if (!_compact) WindowState = WindowState == WindowState.Maximized ? WindowState.Normal : WindowState.Maximized; break;
                     case "close": Close(); break;
                     case "drag": BeginDrag(); break;
+                    case "mode:login": SetCompact(true); break;    // 登录页：小窗口
+                    case "mode:app": SetCompact(false); break;     // 登录进去了：放大
                 }
             };
             Web.CoreWebView2.NavigationCompleted += (_, e) =>
             {
-                if (e.IsSuccess) { Splash.Visibility = Visibility.Collapsed; Web.Visibility = Visibility.Visible; ShowNativeTitle(false); Web.Focus(); }
-                else Fail($"界面没打开（{e.WebErrorStatus}）。Runtime 可能刚停了。");
+                var waiting = _navigating;
+                _navigating = null;
+                if (waiting != null) waiting.TrySetResult(e.IsSuccess);
+                else if (!e.IsSuccess) Fail($"界面没打开（{e.WebErrorStatus}）。Runtime 可能刚停了。");   // 用着用着（比如点了重新加载）打不开了
             };
             Web.CoreWebView2.ProcessFailed += (_, _) => Fail("界面这一块出错退出了（Runtime 和流程不受影响）。点「再试一次」重新打开。");
             _webReady = true;
         }
-        Web.CoreWebView2.Navigate(_options.Url);
+    }
+
+    // ---------------- 小窗口 / 大窗口 ----------------
+
+    private bool _compact = true;
+    private bool _everFull;
+
+    /// <summary>
+    /// 小窗口：启动画面和登录页，960 × 600（和登录卡片一样大），放在屏幕中间，不能拉大小。
+    /// 大窗口：登录进去以后，最大化，能拉。
+    /// </summary>
+    private void SetCompact(bool compact)
+    {
+        if (_compact == compact && (compact || _everFull)) return;
+        _compact = compact;
+        _paddedForMax = null;   // 四周的边要重新算
+        if (compact)
+        {
+            MinWidth = 0; MinHeight = 0;
+            ResizeMode = ResizeMode.NoResize;
+            WindowState = WindowState.Normal;
+            Width = 960; Height = 600;
+            var area = SystemParameters.WorkArea;
+            Left = area.Left + (area.Width - Width) / 2;
+            Top = area.Top + (area.Height - Height) / 2;
+        }
+        else
+        {
+            _everFull = true;
+            ResizeMode = ResizeMode.CanResize;
+            MinWidth = 1100; MinHeight = 680;
+            Width = Math.Min(1440, SystemParameters.WorkArea.Width); Height = Math.Min(900, SystemParameters.WorkArea.Height);   // 还原（不最大化）时的大小
+            WindowState = WindowState.Maximized;
+        }
+        ApplyState();
     }
 
     // ---------------- 标题栏 ----------------
@@ -207,7 +289,7 @@ public partial class MainWindow : Window
         // 没最大化、界面出来以后：四周留 5 像素给系统拉大小（WebView2 是一块单独的窗口，贴到边上的话边就拉不动了）。
         var b = SystemParameters.WindowResizeBorderThickness;
         const double pad = 4;   // 系统在拉大小的边外面另加的一圈（100 % 缩放时 4）
-        var grip = titleShown ? 0 : 5;
+        var grip = titleShown || _compact ? 0 : 5;
         Root.Padding = max ? new Thickness(b.Left + pad, b.Top + pad, b.Right + pad, b.Bottom + pad) : new Thickness(grip);
     }
 

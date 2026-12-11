@@ -42,9 +42,7 @@ button.link:not(:disabled):hover { opacity: 0.72; }
 :focus-visible { outline: 2px solid rgba(22, 24, 29, 0.55); outline-offset: 2px; border-radius: 6px; }
 input:focus-visible, textarea:focus-visible, select:focus-visible { outline: none; }
 
-/* 切页：新页面淡进来（很短），不是一下子换掉 */
-@keyframes mc-page-in { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: none; } }
-main.page { animation: mc-page-in 0.14s ease-out; }
+/* 切页不加动画：原来每换一页整页淡入、往上挪 4 像素，从「流程」点到「排队」时上面那排不该动的也跟着动（2026-12-11 用户指出）。 */
 
 /* 滚动条：细、圆、平时很淡 */
 * { scrollbar-width: thin; scrollbar-color: #C9CDD5 transparent; }

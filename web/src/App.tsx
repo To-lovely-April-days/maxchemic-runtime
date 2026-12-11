@@ -11,7 +11,7 @@ import { AlarmBell } from "./app/AlarmBell";
 import { Xiaotong } from "./app/Xiaotong";
 import { ControlCard } from "./app/ControlCard";
 import { useRuntimeLost } from "./api/live";
-import { ShellStrip } from "./app/shell";
+import { inShell, shellMode, ShellStrip } from "./app/shell";
 
 // 页面按需加载：启动时只带登录和「我的项目」，别的页面各一个包。登录以后趁空闲把它们都先取回来，点过去时已经在了，不会白一下。
 const loaders = {
@@ -73,6 +73,8 @@ export default function App() {
   const inside = route !== "login" && !!me && !me.user.mustChangePassword;
   // 大屏用「观察员」账号登录时不自动锁屏（墙上的屏幕没人碰）；别的账号照常锁
   useIdleLock(inside && !(route === "screen" && me?.user.role === "Viewer"));
+  // 桌面外壳：登录时是一个小窗口（只有登录卡片那么大），进来以后放大
+  useEffect(() => { if (inShell) shellMode(inside ? "app" : "login"); }, [inside]);
   useEffect(() => {
     if (!inside) return;
     preloadPages();
@@ -83,7 +85,7 @@ export default function App() {
     window.addEventListener("focus", focus);
     return () => { clearInterval(h); window.removeEventListener("focus", focus); };
   }, [inside]);
-  if (!inside) return <><Login /><ShellStrip /></>;
+  if (!inside) return <><Login /><ShellStrip compact /></>;
   if (route === "screen") {
     return (
       <>

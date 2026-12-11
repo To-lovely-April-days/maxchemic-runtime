@@ -24,6 +24,8 @@
   <ItemGroup>
     <Resource Include="app.ico" />
     <Resource Include="logo.png" />
+    <!-- 启动画面（标志动画）：一个独立的网页，Runtime 还没起来时先显示它 -->
+    <EmbeddedResource Include="splash.html" LogicalName="splash.html" />
   </ItemGroup>
 
 </Project>
