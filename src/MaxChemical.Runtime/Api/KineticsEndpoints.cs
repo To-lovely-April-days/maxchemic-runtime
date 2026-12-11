@@ -64,6 +64,15 @@ public static class KineticsEndpoints
             return s;
         }));
 
+        // 报告内容（界面排版、浏览器打印成 PDF）：登录了就能导，带校验码、记审计
+        api.MapPost("/report", (KinReportRequest body, HttpContext http, KineticsService k, MaxChemical.Runtime.Core.Settings.SystemSettingsStore settings) => Guard(() =>
+        {
+            var r = k.Report(body, Who(http), settings.StationName);
+            http.Target(r.Title);
+            http.Change($"PDF · 校验码 {r.Fingerprint}");
+            return r;
+        }));
+
         return app;
     }
 

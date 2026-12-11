@@ -593,3 +593,7 @@ export type KinSafetyDto = {
   alternative: { doseMin: number; xMax: number; mtsrC: number; stoessel: number | null } | null; at: string; by: string; fitAt: string | null;
 };
 export type KineticsDto = { datasets: KinDatasetDto[]; fit: KinFitDto | null; safety: KinSafetyDto | null; safetyInput: KinSafetyInputDto | null; fitStale?: boolean };
+export type KinReportDto = {
+  title: string; note: string | null; datasets: KinDatasetDto[]; fit: KinFitDto | null; safety: KinSafetyDto | null; fitStale: boolean;
+  generatedBy: string; generatedAt: string; station: string; fingerprint: string;
+};

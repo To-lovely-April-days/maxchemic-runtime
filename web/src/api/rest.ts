@@ -10,7 +10,7 @@ import type {
   MaterialsDto, MaterialDto, MaterialLogDto, RefillMaterialRequest, RunQueueDto,
   AssistantModelDto, AssistantSettingsDto, AssistantStatusDto, AssistantReplyDto, AssistantTestResultDto,
   DoeDto, DoeEngineStatusDto, DoeSummaryDto, DoeCandidatesDto, DoeSuggestionDto, DoeSurfaceDto, EditDoeRequest, DoePreviewDto, DoeVariableDto, DoeSummaryReportDto, WriteBackPreviewDto, SamplesDto, SampleScanDto, SampleMoveDto, SampleDto, SampleLocationDto, RegisterSampleRequest,
-  KineticsDto, KinSeriesDto, KinPreviewDto, KinImportRequest, KinDatasetDto, KinFitDto, KinModel, KinSafetyInputDto, KinSafetyDto } from "./types";
+  KineticsDto, KinSeriesDto, KinPreviewDto, KinImportRequest, KinDatasetDto, KinFitDto, KinModel, KinSafetyInputDto, KinSafetyDto, KinReportDto } from "./types";
 
 /**
  * Runtime 返回的错误：message 是给人看的一句话（Runtime 里已经写成人话），code 给界面分辨要做什么：
@@ -260,6 +260,7 @@ export const api = {
   kinDelete: (id: string) => call<{ ok: boolean }>("DELETE", `/kinetics/datasets/${encodeURIComponent(id)}`),
   kinFit: (datasetIds: string[], model: KinModel) => call<KinFitDto>("POST", "/kinetics/fit", { datasetIds, model }),
   kinSafety: (input: KinSafetyInputDto) => call<KinSafetyDto>("POST", "/kinetics/safety", input),
+  kinReport: (title: string | null, note: string | null) => call<KinReportDto>("POST", "/kinetics/report", { title, note }),
   // 小桐
   notifyChannelsBrief: () => call<NotifyChannelBriefDto[]>("GET", "/notify/channels/brief"),
   notifySettings: () => call<NotifySettingsDto>("GET", "/notify/settings"),

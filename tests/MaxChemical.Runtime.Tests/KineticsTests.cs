@@ -128,6 +128,11 @@ public class KineticsTests
              "friedman":[{"alpha":0.5,"eaKJmol":68.9}],"friedmanEaKJmol":68.9,"others":[{"model":"zero","r2":0.7}],"notes":["零级明显比这个模型差"]}
             """);
         var f = await s.FitAsync(new KinFitRequest(new[] { a.Id, b.Id }, "nth"), "王工", default);
+        // 报告：用到的数据 + 拟合，校验码跟着内容变
+        var rep = s.Report(new KinReportRequest(null, "给客户的"), "王工", "现场工作站");
+        Assert.Equal(("反应动力学和热安全报告", 2, "王工"), (rep.Title, rep.Datasets.Count, rep.GeneratedBy));
+        Assert.Matches(@"^[0-9A-F]{4}-[0-9A-F]{4}-[0-9A-F]{4}$", rep.Fingerprint);
+        Assert.NotEqual(rep.Fingerprint, s.Report(new KinReportRequest("另一个标题", null), "王工", "现场工作站").Fingerprint);
         Assert.False(s.Get().FitStale);
         // 拟合用到的数据改了段：拟合还在，但标成要重新拟合
         s.Save(s.Dataset(b.Id)! with { EndS = 3600 });
@@ -153,6 +158,7 @@ public class KineticsTests
     public async Task Safety_uses_the_fit_and_decomposition_scans()
     {
         var (s, py, _) = New();
+        Assert.Contains("还没有结果", Assert.Throws<FlowRuntimeException>(() => s.Report(new KinReportRequest(null, null), "王工", "站")).Message);
         var input = new KinSafetyInputDto(70, 1.9, "semibatch", 120, 118, true, Array.Empty<string>(), null);
         Assert.Contains("还没拟合", (await Assert.ThrowsAsync<FlowRuntimeException>(() => s.SafetyAsync(input, "王工", default))).Message);
         Assert.Contains("MTT", (await Assert.ThrowsAsync<FlowRuntimeException>(() => s.SafetyAsync(input with { MttC = 60 }, "王工", default))).Message);

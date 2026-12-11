@@ -404,6 +404,7 @@ public static class ApiGate
                     _ => "排队",
                 });
             case "kinetics":
+                if (p == "kinetics/report") return R(Permissions.View, WriteKind.None, "导出动力学报告");
                 if (p == "kinetics/preview") return R(Permissions.View, WriteKind.None, "看要导入的表格", audit: false);   // 只看一眼文件，不存东西
                 return R(Permissions.KineticsEdit, WriteKind.None, p == "kinetics/fit" ? "拟合动力学" : p == "kinetics/safety" ? "算安全参数" : delete ? "删动力学数据" : "导入 / 改动力学数据");
             case "samples":

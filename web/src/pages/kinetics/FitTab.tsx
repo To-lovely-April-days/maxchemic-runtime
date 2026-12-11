@@ -4,6 +4,7 @@ import type { KinDatasetDto, KinFitDto, KinModel, KineticsDto } from "../../api/
 import { whenAt } from "../../app/format";
 import { css } from "../../design/css";
 import { t as tt } from "../../i18n";
+import { ReportDialog } from "./Report";
 import { Chart, COLORS, FieldLabel, fix, MODEL_NAME, Rnd, sci, SegPick, thin } from "./ui";
 
 /** 「拟合」（画板 Helm-KinFit）：选几组等温数据和模型 → 实测（点）和拟合（线）、阿伦尼乌斯图、残差 → 参数和 95 % 置信区间、核对。 */
@@ -82,6 +83,7 @@ export function FitTab({ k, why, reload, onSafety }: { k: KineticsDto; why: stri
 
 function Result({ f, view, setView, onSafety, stale }: { f: KinFitDto; view: "alpha" | "heat"; setView: (v: "alpha" | "heat") => void; onSafety: () => void; stale: boolean }) {
   const [copied, setCopied] = useState(false);
+  const [report, setReport] = useState(false);
   const R = 8.314462618;
   const series = f.datasets.flatMap((d, i) => {
     const c = COLORS[i % COLORS.length];
@@ -199,9 +201,11 @@ function Result({ f, view, setView, onSafety, stale }: { f: KinFitDto; view: "al
         </div>
         <div style={css("display: flex; justify-content: space-around; padding-top: 14px; border-top: 1px solid var(--line-soft)")}>
           <Rnd icon={copied ? "check" : "content_copy"} label={copied ? "复制好了" : "复制参数"} onClick={() => void copy()} />
-          <Rnd icon="download" label="导出" onClick={exportCsv} />
+          <Rnd icon="download" label="导出数据" onClick={exportCsv} />
+          <Rnd icon="picture_as_pdf" label="导出报告" onClick={() => setReport(true)} />
           <Rnd icon="shield" label="算安全参数" primary onClick={onSafety} />
         </div>
+        {report ? <ReportDialog onClose={() => setReport(false)} /> : null}
       </section>
     </>
   );

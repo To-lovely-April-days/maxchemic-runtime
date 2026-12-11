@@ -301,7 +301,8 @@ uvicorn app.main:app --port 5090
      - 安全参数：工艺温度、一次加完 / 滴加、比热、MTT → 绝热温升、积累度曲线和 MTSR、Kissinger 算分解动力学、TD24、TMRad、Stoessel 危险度 1–5 级，几个温度的先后图；滴加时间减半会怎样。
      - 算在 Python 服务里（services/doe，和 DOE 的 Ax 同一个，只用 numpy / scipy，没有新下载的包）：`POST /kinetics/fit`、`/kinetics/safety`。Runtime 管导入、存（`State/kinetics`）、积分。看要登录，改和算要工艺员。
      - 算例：`python samples/kinetics/make_example.py` 拿已知参数造 6 个文件（60 / 70 / 80 ℃ 等温，2 / 5 / 10 K/min DSC），导进来算回去：Ea 68.1（已知 68.4）、n 0.99（1）、ΔHr −111.4（−112）kJ/mol；结果表见说明第 5 节。
-     - 没做的：接设备直接采（热流法，要 UA 标定）、自催化 / 连串反应、导出 PDF 报告、ARC 数据。
+     - 导出报告（「拟合」「安全参数」底下的「导出报告」）：和实验报告一样，界面排版、交给浏览器打印成 PDF（A4）；内容是用到的数据、拟合参数和置信区间、核对、曲线、安全参数和分级、公式，带校验码，导出记进审计。接口 `POST kinetics/report`（登录了就能导）。
+     - 没做的：接设备直接采（热流法，要 UA 标定）、自催化 / 连串反应、ARC 数据。
    - 下一批：资源调度第 6 批剩下的（SiLA 2 接口、给商业调度软件的对接，看客户）。
 
 ## 调度

@@ -80,3 +80,11 @@ public sealed record KinSafetyDto(KinSafetyInputDto Input, [property: JsonProper
 public sealed record KineticsDto(IReadOnlyList<KinDatasetDto> Datasets, KinFitDto? Fit, KinSafetyDto? Safety, KinSafetyInputDto? SafetyInput,
     // 拟合以后用到的数据改过、删过：拟合结果还在，但要重新拟合
     bool FitStale = false);
+
+/// <summary>
+/// 报告（界面排版、用浏览器打印成 PDF，和实验报告一样）：这次拟合用到的数据、拟合结果、安全参数。
+/// Fingerprint 是内容的校验码（「7F3A-91C2-E04B」），导出这件事连同校验码记在审计里。
+/// </summary>
+public sealed record KinReportRequest(string? Title, string? Note);
+public sealed record KinReportDto(string Title, string? Note, IReadOnlyList<KinDatasetDto> Datasets, KinFitDto? Fit, KinSafetyDto? Safety, bool FitStale,
+    string GeneratedBy, DateTimeOffset GeneratedAt, string Station, string Fingerprint);

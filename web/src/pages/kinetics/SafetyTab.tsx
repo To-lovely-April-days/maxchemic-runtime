@@ -4,6 +4,7 @@ import type { KinSafetyDto, KineticsDto } from "../../api/types";
 import { whenAt } from "../../app/format";
 import { css } from "../../design/css";
 import { t as tt } from "../../i18n";
+import { ReportDialog } from "./Report";
 import { Chart, FieldLabel, fix, MODEL_NAME, NUM, NumField, numOrNull, Rnd, SegPick, STOESSEL, str } from "./ui";
 
 /**
@@ -91,6 +92,7 @@ export function SafetyTab({ k, why, reload }: { k: KineticsDto; why: string | nu
 
 function Result({ s, stale }: { s: KinSafetyDto; stale: boolean }) {
   const [copied, setCopied] = useState(false);
+  const [report, setReport] = useState(false);
   const i = s.input;
   const cls = s.stoessel;
   const tpAd = i.tpC + s.dTadK;
@@ -205,8 +207,10 @@ function Result({ s, stale }: { s: KinSafetyDto; stale: boolean }) {
         </div>
         <div style={css("display: flex; justify-content: space-around; padding-top: 14px; border-top: 1px solid var(--line-soft)")}>
           <Rnd icon={copied ? "check" : "content_copy"} label={copied ? "复制好了" : "复制结果"} onClick={() => void copy()} />
-          <Rnd icon="download" label="导出" primary onClick={exportCsv} />
+          <Rnd icon="download" label="导出数据" onClick={exportCsv} />
+          <Rnd icon="picture_as_pdf" label="导出报告" primary onClick={() => setReport(true)} />
         </div>
+        {report ? <ReportDialog onClose={() => setReport(false)} /> : null}
       </section>
     </>
   );

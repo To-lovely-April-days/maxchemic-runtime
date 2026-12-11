@@ -97,6 +97,26 @@ public sealed class KineticsService
         return new KinSeriesDto(id, idx.Select(i => s.T[i]).ToList(), idx.Select(i => s.Temp[i]).ToList(), idx.Select(i => s.Q[i]).ToList(), b0, b1, s.T[a], s.T[b]);
     }
 
+    /// <summary>报告：拟合、安全参数和它们用到的数据，带校验码（内容的 SHA-256 前 12 位）。至少要拟合过或算过安全参数。</summary>
+    public KinReportDto Report(KinReportRequest r, string by, string station)
+    {
+        lock (_gate)
+        {
+            EnsureLoaded();
+            if (_index.Fit == null && _index.Safety == null) throw FlowRuntimeException.Conflict("还没有结果：先拟合，或者算一次安全参数");
+            var used = new HashSet<string>(_index.Fit?.Datasets.Select(d => d.DatasetId) ?? Enumerable.Empty<string>());
+            foreach (var id in _index.Safety?.Input.DecompositionIds ?? Array.Empty<string>()) used.Add(id);
+            var title = string.IsNullOrWhiteSpace(r.Title) ? "反应动力学和热安全报告" : r.Title.Trim();
+            if (title.Length > 80) throw FlowRuntimeException.BadRequest("标题最多 80 个字");
+            var note = string.IsNullOrWhiteSpace(r.Note) ? null : r.Note.Trim();
+            if (note is { Length: > 500 }) throw FlowRuntimeException.BadRequest("备注最多 500 个字");
+            var report = new KinReportDto(title, note, _index.Datasets.Where(d => used.Contains(d.Id)).ToList(), _index.Fit, _index.Safety, _index.FitStale,
+                by, _time.GetLocalNow(), station, "");
+            var hex = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(Encoding.UTF8.GetBytes(JsonSerializer.Serialize(report, JsonData))))[..12];
+            return report with { Fingerprint = $"{hex[..4]}-{hex[4..8]}-{hex[8..12]}" };
+        }
+    }
+
     // ================= 导入、改、删 =================
 
     public KinPreviewDto Preview(KinFileRequest r) => KineticsTable.Preview(r.FileName, Bytes(r.ContentBase64));
