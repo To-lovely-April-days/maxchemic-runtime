@@ -247,6 +247,60 @@ public class DoeTests
         Assert.Throws<FlowRuntimeException>(() => queue.Start("李娜"));
     }
 
+    /// <summary>「设变量」设成固定数的可以当 DOE 变量：每一次换一个数，后面用这个变量的步骤跟着变；设成读数、文字的不行。</summary>
+    [Fact]
+    public async Task A_flow_variable_set_to_a_number_can_be_a_doe_variable()
+    {
+        await using var h = new Harness();
+        var seen = new List<string>();
+        h.Devices.Add("pump1").Command("Start", c => { seen.Add(Convert.ToDouble(c.Variables.First(v => v.Name == "speed").Value, System.Globalization.CultureInfo.InvariantCulture).ToString("F1", System.Globalization.CultureInfo.InvariantCulture)); return Task.FromResult(FakeDevice.Output()); }, "speed");
+        var alarms = new AlarmService(h.Tags, new NoDevices(), h.Runtime, h.Time,
+            new TestOptions<AlarmOptions>(new AlarmOptions { File = Path.Combine(h.Dir, "alarms.json"), RulesFile = Path.Combine(h.Dir, "rules.json") }), NullLogger<AlarmService>.Instance);
+        var audit = new AuditLog(h.Time, new TestOptions<AuditOptions>(new AuditOptions { Folder = Path.Combine(h.Dir, "audit") }), NullLogger<AuditLog>.Instance);
+        var projects = new ProjectStore(new TestOptions<ProjectOptions>(new ProjectOptions { Folder = Path.Combine(h.Dir, "projects") }), NullLogger<ProjectStore>.Instance);
+        var reviews = new FlowReviewStore(projects, h.Time, NullLogger<FlowReviewStore>.Instance);
+        var deployer = new ProjectDeployer(projects, reviews, h.Runtime, new TestOptions<DeviceHostOptions>(new DeviceHostOptions { Simulation = true })) { LoadDevices = false };
+        var hopts = new HistoryOptions { LocalFile = Path.Combine(h.Dir, "history.db"), SpoolFolder = Path.Combine(h.Dir, "spool") };
+        var writer = new HistoryWriter(Microsoft.Extensions.Options.Options.Create(hopts), alarms, h.Time, NullLogger<HistoryWriter>.Instance);
+        var recorder = new HistoryRecorder(h.Runtime, h.Tags, alarms, writer, h.Time, Microsoft.Extensions.Options.Options.Create(hopts), NullLogger<HistoryRecorder>.Instance);
+        var queue = new RunQueueService(h.Runtime, deployer, projects, writer, recorder, alarms, audit, h.Time,
+            new TestOptions<RunQueueOptions>(new RunQueueOptions { File = Path.Combine(h.Dir, "queue.json") }), NullLogger<RunQueueService>.Instance);
+        var doe = new DoeService(h.Runtime, deployer, projects, reviews, null, writer, recorder, queue, alarms, audit, h.Time,
+            new TestOptions<DoeOptions>(new DoeOptions { Folder = Path.Combine(h.Dir, "doe") }), NullLogger<DoeService>.Instance);
+        projects.Save("p", Project(new[] { "pump1" },
+            Logic("v", "SetVariable", new() { ["VariableName"] = "${rate}", ["VariableValue"] = "30.0", ["VariableType"] = "Number" }),
+            Logic("n", "SetVariable", new() { ["VariableName"] = "遍数", ["VariableValue"] = "4", ["VariableType"] = "Integer" }),
+            Logic("r", "SetVariable", new() { ["VariableName"] = "读数", ["VariableValue"] = "pump1.Read.flow", ["VariableType"] = "Number" }),
+            Logic("t", "SetVariable", new() { ["VariableName"] = "批号", ["VariableValue"] = "12", ["VariableType"] = "String" }),
+            Dev("a", "pump1", "Start", new() { ["speed"] = "${rate}" })));
+
+        var cands = doe.Candidates("p").Candidates;
+        Assert.Equal(new[] { "v.VariableValue", "n.VariableValue" }, cands.Select(c => c.Key));
+        var rate = cands[0];
+        Assert.Equal(("变量 rate", 30.0, 1, 21.0, 39.0), (rate.Label, rate.Current, rate.Decimals, rate.Min!.Value, rate.Max!.Value));
+        Assert.Equal(("变量 遍数", 4.0, 0), (cands[1].Label, cands[1].Current, cands[1].Decimals));
+
+        var d = doe.SaveDraft(Draft(rate with { Min = 10, Max = 50 }), "李娜");
+        queue.AddDoe(d.Id, null, 2, "李娜");
+        queue.Start("李娜");
+        var deadline = DateTime.UtcNow.AddSeconds(5);
+        while (queue.Get().Items.Any(i => i.Status != "Done"))
+        {
+            await queue.TickAsync(CancellationToken.None);
+            await doe.TickAsync(CancellationToken.None);
+            if (DateTime.UtcNow > deadline) throw new TimeoutException("等不到队列跑完：" + string.Join(",", queue.Get().Items.Select(i => i.Status + " " + i.Result)));
+            await Task.Delay(10);
+        }
+        await doe.TickAsync(CancellationToken.None);
+        d = doe.Get(d.Id);
+        var ran = d.Trials.Where(t => t.Status == "AwaitResult").ToList();
+        Assert.Equal(2, ran.Count);
+        // 泵收到的转速就是这一次给变量的数
+        Assert.Equal(ran.Select(t => t.Params["v.VariableValue"].ToString("F1", System.Globalization.CultureInfo.InvariantCulture)), seen);
+        Assert.All(ran, t => Assert.InRange(t.Params["v.VariableValue"], 10, 50));
+        Assert.NotEqual(seen[0], seen[1]);
+    }
+
     [Fact]
     public async Task Several_trials_run_side_by_side_on_copies_of_the_flow()
     {

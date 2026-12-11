@@ -261,6 +261,19 @@ public sealed class DoeService : BackgroundService
             }
             else if (n.LogicCommandType is { } lt)
             {
+                // 「设变量」设成一个固定的数：这个变量可以当 DOE 变量（每一次换一个数，后面用到它的步骤跟着变）。
+                // 设成别的变量、算式、设备读数的是运行中算出来的，不行；文字、是 / 否的也不行。
+                if (lt.Equals("SetVariable", StringComparison.OrdinalIgnoreCase))
+                {
+                    var vn = ExpressionEvaluator.ExtractActualVariableName(n.LogicProperties.GetValueOrDefault("VariableName")?.ToString() ?? "");
+                    var vt = n.LogicProperties.GetValueOrDefault("VariableType")?.ToString() ?? "String";
+                    var raw = n.LogicProperties.GetValueOrDefault("VariableValue")?.ToString()?.Trim();
+                    if (vn.Length == 0 || vt is not ("Number" or "Integer" or "Double") || !TryNum(raw, out var cur)) continue;
+                    var dec = vt == "Integer" ? 0 : Decimals(raw!);
+                    list.Add(new DoeVariableDto($"{n.NodeId}.VariableValue", $"变量 {vn}", where, null, "range", Around(cur, null, null, -1, dec), Around(cur, null, null, 1, dec),
+                        Array.Empty<double>(), cur, dec, null, null));
+                    continue;
+                }
                 foreach (var (key, label) in LogicNumbers(lt))
                 {
                     // 按一张表的重复：次数是表的行数，LoopCount 不起作用，不拿来当 DOE 变量

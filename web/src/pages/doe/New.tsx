@@ -13,7 +13,7 @@ import { EngineLine, fmt, localInput, SpreadPreview, StopAtPick, stopAtIso } fro
 
 /**
  * 新建 DOE / 改草稿（#/doe/new、#/doe/<草稿 ID>，画板 Helm-DoeNew）：左边从流程里挑变量，中间定范围、限制、目标，右边定怎么试。
- * 变量只能是流程某一步里的数（设备命令的参数、等待时长、重复次数）；流程变量是运行中算出来的，不能当 DOE 变量。
+ * 变量只能是流程某一步里的数（设备命令的参数、等待时长、重复次数、「设变量」设成的固定数）；运行中算出来的流程变量不能当 DOE 变量。
  */
 
 type VarForm = { v: DoeVariableDto; kind: "range" | "choice"; min: string; max: string; choices: string[] };
@@ -193,7 +193,7 @@ export function DoeNew({ id }: { id: string }) {
           </div>
           <div style={css("flex: 1; min-height: 0; overflow: auto; margin-top: 10px")}>
             <div style={css("font-size: 12px; color: var(--text-2); margin: 4px 0")}>{tt("步骤里写的数")}</div>
-            {cand && !groups.length ? <div className="muted" style={css("font-size: 12px")}>{tt("这个流程里没有能改的数（设备命令的数字参数、等待时长、重复次数）")}</div> : null}
+            {cand && !groups.length ? <div className="muted" style={css("font-size: 12px")}>{tt("这个流程里没有能改的数（设备命令的数字参数、等待时长、重复次数、「设变量」设成的固定数）")}</div> : null}
             {groups.map((v) => {
               const on = !!picked(v.key);
               return (
@@ -212,7 +212,7 @@ export function DoeNew({ id }: { id: string }) {
             })}
           </div>
           <div className="muted" style={css("font-size: 11.5px; padding-top: 8px; border-top: 1px solid var(--line-soft)")}>
-            {tt("没勾的照流程里写的跑。变量越多要做的次数越多，一般 2–6 个比较合适。流程变量是运行中算出来的，不能当变量。")}
+            {tt("没勾的照流程里写的跑。变量越多要做的次数越多，一般 2–6 个比较合适。流程变量要是「设变量」设成固定数的才能当变量，运行中算出来的不行。")}
           </div>
         </section>
         {/* 范围、限制、目标 */}
