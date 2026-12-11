@@ -1,7 +1,6 @@
 import { useEffect, useState, type ReactNode } from "react";
 import { api } from "../../api/rest";
 import { css } from "../../design/css";
-import { Rnd } from "../../design/eng";
 import { t as tt } from "../../i18n";
 import { deviceIcon, deviceImage } from "../../app/deviceImages";
 import type { CommandParameterDto, DeviceUsageDto, NotifyChannelBriefDto, NotifyPersonDto, SampleLocationDto } from "../../api/types";
@@ -480,6 +479,20 @@ function DevicePanel({ ctx, node, change }: { ctx: Ctx; node: EditNode; change: 
   const setP = (name: string, v: string | null) => change((n) => setParam(n, name, v), "p:" + name);
   return (
     <>
+      <div style={css("display: flex; align-items: center; gap: 6px; font-size: 11.5px; color: var(--muted); padding: 7px 0 0")}>
+        <span className="ms line" aria-hidden="true" style={css("font-size: 14px; color: var(--muted);")}>{"memory"}</span>
+        <span style={css("min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap")}>
+          {tt("来自驱动")}{" "}
+          <b style={css("color: var(--text-2); font-weight: 500")}>{dev?.driverName || dev?.type || "—"}</b>
+          {" "}{tt("· 命令")}{" "}
+          <span className="mono">{cmdName}</span>
+        </span>
+        <span style={css("flex: 1")}></span>
+        {cmd?.helpText ? (
+          <button type="button" className="link" onClick={() => setHelp(!help)} style={css("color: var(--text); font-size: 11.5px")}>{help ? tt("收起") : tt("说明")}</button>
+        ) : null}
+      </div>
+      {help && cmd?.helpText ? <div style={css("margin-top: 8px; padding: 8px 10px; border-radius: 10px; background: var(--well); font-size: 12px; color: var(--text-2)")}>{cmd.helpText}</div> : null}
       {!dev ? (
         <div className="check err" style={css("margin-top: 12px")}>
           <span className="ms" aria-hidden="true">{"error"}</span>
@@ -519,19 +532,6 @@ function DevicePanel({ ctx, node, change }: { ctx: Ctx; node: EditNode; change: 
       ) : null}
       <Label hint={tt("· 驱动没有给别的判断")}>{tt("什么时候算做完")}</Label>
       <div style={css("font-size: 12.5px")}>{tt("命令返回就算做完")}</div>
-      <Section title={tt("设备那边")}>
-        <div style={css("margin-top: 6px")}>
-          <KV k={tt("设备")}><span>{dev ? `${dev.name} · ` : ""}<span className="mono" style={css("font-size: 11.5px")}>{str(node.raw.BoundDeviceId) || "—"}</span></span></KV>
-          <KV k={tt("驱动")}><span style={css("font-size: 12px")}>{dev?.driverName || dev?.type || "—"}</span></KV>
-          <KV k={tt("命令")}>
-            <span style={css("display: inline-flex; align-items: center; gap: 8px")}>
-              <span className="mono" style={css("font-size: 11.5px")}>{cmdName}</span>
-              {cmd?.helpText ? <button type="button" className="link" onClick={() => setHelp(!help)} style={css("color: var(--text); font-size: 11.5px")}>{help ? tt("收起说明") : tt("说明")}</button> : null}
-            </span>
-          </KV>
-          {help && cmd?.helpText ? <div style={css("margin-top: 8px; padding: 8px 10px; border-radius: 10px; background: var(--well); font-size: 12px; color: var(--text-2)")}>{cmd.helpText}</div> : null}
-        </div>
-      </Section>
     </>
   );
 }
@@ -1180,11 +1180,24 @@ export function Panel(pr: Props) {
           <button type="button" className="btn primary" onClick={pr.onDelete} style={css("background: var(--red)")}>{tt("删掉")}</button>
         </div>
       ) : (
-        <div style={css("display: flex; justify-content: space-around; align-items: flex-start; padding-top: 12px; border-top: 1px solid var(--line-soft)")}>
-          <Rnd icon="arrow_upward" label="上移" disabled={!pr.canUp} onClick={() => pr.onMove(-1)} />
-          <Rnd icon="arrow_downward" label="下移" disabled={!pr.canDown} onClick={() => pr.onMove(1)} />
-          <Rnd icon="content_copy" label="复制一份" onClick={pr.onCopy} />
-          <Rnd icon="delete" label="删掉" tone="danger" onClick={() => pr.setConfirming(true)} />
+        <div style={css("display: flex; align-items: center; gap: 14px; padding-top: 10px; border-top: 1px solid var(--line-soft); font-size: 12.5px")}>
+          <button type="button" className="link" disabled={!pr.canUp} onClick={() => pr.onMove(-1)} style={css("color: var(--text)")}>
+            <span className="ms" aria-hidden="true" style={css("font-size: 15px;")}>{"arrow_upward"}</span>
+            {tt("上移")}
+          </button>
+          <button type="button" className="link" disabled={!pr.canDown} onClick={() => pr.onMove(1)} style={css("color: var(--text)")}>
+            <span className="ms" aria-hidden="true" style={css("font-size: 15px;")}>{"arrow_downward"}</span>
+            {tt("下移")}
+          </button>
+          <button type="button" className="link" onClick={pr.onCopy} style={css("color: var(--text)")}>
+            <span className="ms" aria-hidden="true" style={css("font-size: 15px;")}>{"content_copy"}</span>
+            {tt("复制一份")}
+          </button>
+          <span style={css("flex: 1")}></span>
+          <button type="button" className="link" onClick={() => pr.setConfirming(true)} style={css("color: var(--red)")}>
+            <span className="ms" aria-hidden="true" style={css("font-size: 15px;")}>{"delete"}</span>
+            {tt("删掉")}
+          </button>
         </div>
       )}
     </>
