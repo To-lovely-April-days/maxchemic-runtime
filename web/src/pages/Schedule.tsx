@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import type { ScheduleBarDto, ScheduleDto, ScheduleJobDto } from "../api/types";
+import type { FlowRunDto, ScheduleBarDto, ScheduleDto, ScheduleJobDto } from "../api/types";
 import { api } from "../api/rest";
-import { focusRun } from "../api/live";
+import { focusRun, useActiveRuns } from "../api/live";
 import { clock, duration } from "../app/format";
 import { go } from "../app/router";
 import { css } from "../design/css";
@@ -25,7 +25,9 @@ const STATE: Record<string, { text: string; color: string }> = {
 export function Schedule() {
   const [s, setS] = useState<ScheduleDto | null>(null);
   const [err, setErr] = useState<string | null>(null);
-  const [span, setSpan] = useState<"6h" | "all">("all");
+  const [span, setSpan] = useState<"6h" | "today" | "all">("all");
+  // 在跑的做到第几步（进度条用）
+  const active = useActiveRuns();
   useEffect(() => {
     let off = false;
     const load = () => api.schedule().then((x) => { if (!off) { setS(x); setErr(null); } }, (e: Error) => { if (!off) setErr(e.message); });
@@ -56,8 +58,10 @@ export function Schedule() {
   const lastEnd = s?.jobs.length ? Math.max(...s.jobs.map((j) => new Date(j.end).getTime())) : now + 3600e3;
   // 到全部做完：从最早开始的那个（最多往前 1 h、至少往前 5 min）画到全部做完，后面留一成
   const firstStart = s?.jobs.length ? Math.min(...s.jobs.map((j) => new Date(j.start).getTime())) : now;
-  const t0 = span === "6h" ? now - 60 * 60e3 : Math.max(now - 60 * 60e3, Math.min(firstStart, now - 5 * 60e3));
-  const t1 = span === "6h" ? now + 5 * 3600e3 : Math.min(now + 48 * 3600e3, Math.max(now + 10 * 60e3, lastEnd + (lastEnd - t0) * 0.1));
+  // 今天：从今天 0 点到明天 0 点
+  const dayStart = new Date(now); dayStart.setHours(0, 0, 0, 0);
+  const t0 = span === "6h" ? now - 60 * 60e3 : span === "today" ? dayStart.getTime() : Math.max(now - 60 * 60e3, Math.min(firstStart, now - 5 * 60e3));
+  const t1 = span === "6h" ? now + 5 * 3600e3 : span === "today" ? dayStart.getTime() + 24 * 3600e3 : Math.min(now + 48 * 3600e3, Math.max(now + 10 * 60e3, lastEnd + (lastEnd - t0) * 0.1));
   const x = (t: number) => ((Math.min(Math.max(t, t0), t1) - t0) / (t1 - t0)) * width;
   const ticks = useMemo(() => {
     const out: number[] = [];
@@ -147,7 +151,7 @@ export function Schedule() {
             <span className="muted" style={css("font-size: 12px")}>{tt(`${clock(new Date(t0).toISOString())} – ${clock(new Date(t1).toISOString())} · 竖线是现在 · 斜线的是估的`)}</span>
             <span style={css("flex: 1")}></span>
             <div className="seg" style={css("font-size: 12px")}>
-              {([["all", "到全部做完"], ["6h", "6 小时"]] as const).map(([v, l]) => (
+              {([["6h", "6 小时"], ["today", "今天"], ["all", "到全部做完"]] as const).map(([v, l]) => (
                 <button key={v} type="button" className={span === v ? "on" : ""} style={css(span === v ? "background: var(--text); color: #fff; box-shadow: none" : "")} onClick={() => setSpan(v)}>{tt(l)}</button>
               ))}
             </div>
@@ -214,7 +218,7 @@ export function Schedule() {
             <h3 style={css("margin: 0")}>{tt("在跑的")}</h3>
             <span className="muted" style={css("font-size: 12px")}>{tt(`${runs.length} 个`)}</span>
           </div>
-          {runs.length ? runs.map((j) => <JobRow key={j.key} j={j} color={color.get(j.key)!} now={now} />) : <div className="muted" style={css("font-size: 12.5px; padding: 8px 0")}>{tt("没有")}</div>}
+          {runs.length ? runs.map((j) => <JobRow key={j.key} j={j} color={color.get(j.key)!} now={now} run={active.find((r) => r.runId === j.runId) ?? null} />) : <div className="muted" style={css("font-size: 12.5px; padding: 8px 0")}>{tt("没有")}</div>}
           <div style={css("display: flex; align-items: center; gap: 10px; margin: 14px 0 4px")}>
             <h3 style={css("margin: 0")}>{tt("排着的")}</h3>
             <span className="muted" style={css("font-size: 12px")}>{tt(`${planned.length} 个 · 队列里的`)}</span>
@@ -226,16 +230,32 @@ export function Schedule() {
   );
 }
 
-function JobRow({ j, color, now }: { j: ScheduleJobDto; color: string; now: number }) {
+function JobRow({ j, color, now, run }: { j: ScheduleJobDto; color: string; now: number; run?: FlowRunDto | null }) {
   const st = STATE[j.state] ?? STATE.planned;
   const open = j.runId ? () => { void focusRun(j.runId!); go("run"); } : undefined;
+  const running = j.state !== "planned";
+  const pct = run && run.totalNodes > 0 ? Math.min(100, Math.round((run.completedNodes / run.totalNodes) * 100)) : null;
   return (
     <button type="button" onClick={open} disabled={!open}
-      style={css("display: grid; grid-template-columns: 12px minmax(0, 1fr) auto; gap: 10px; align-items: center; width: 100%; padding: 10px 4px; border-bottom: 1px solid var(--line-soft); text-align: left; cursor: " + (open ? "pointer" : "default"))}>
-      <span style={css(`width: 10px; height: 10px; border-radius: 50%; background: ${color}`)}></span>
+      style={css("display: grid; grid-template-columns: 36px minmax(0, 1fr) auto; gap: 12px; align-items: center; width: 100%; padding: 11px 10px; border-radius: 12px; text-align: left; cursor: " + (open ? "pointer" : "default"))}>
+      <span style={css(running
+        ? `width: 36px; height: 36px; border-radius: 50%; background: ${color}; box-shadow: 0 0 0 5px ${color}2E; display: inline-flex; align-items: center; justify-content: center; flex: none`
+        : `width: 36px; height: 36px; border-radius: 50%; background: #fff; box-shadow: inset 0 0 0 1.5px ${color}; display: inline-flex; align-items: center; justify-content: center; flex: none`)}>
+        <span className="ms" aria-hidden="true" style={css(`font-size: 18px; color: ${running ? "#fff" : color};`)}>{j.kind === "rinse" ? "water_drop" : "experiment"}</span>
+      </span>
       <span style={css("min-width: 0")}>
-        <span style={css("display: block; font-size: 13.5px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis")}>{j.name}</span>
-        <span style={css(`display: block; font-size: 12px; color: ${st.color}`)}>{tt(j.waiting ?? st.text)}{j.kind === "rinse" ? tt(" · 换下一个之前冲洗管路") : ""}</span>
+        <span style={css("display: block; font-size: 14px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis")}>{j.name}</span>
+        <span style={css(`display: block; font-size: 12px; color: ${st.color}`)}>
+          {run && run.totalNodes > 0 ? tt(`第 ${run.completedNodes} / ${run.totalNodes} 步 · `) : ""}{tt(j.waiting ?? st.text)}{j.kind === "rinse" ? tt(" · 换下一个之前冲洗管路") : ""}
+        </span>
+        {pct != null ? (
+          <span style={css("display: flex; align-items: center; gap: 8px; margin-top: 6px")}>
+            <span style={css("flex: 1; height: 4px; border-radius: 2px; background: #EEF0F3; position: relative")}>
+              <span style={css(`position: absolute; left: 0; top: 0; bottom: 0; width: ${pct}%; background: #1D9E75; border-radius: 2px`)}></span>
+            </span>
+            <span className="mono" style={css("font-size: 11.5px; color: #1D9E75")}>{`${pct}%`}</span>
+          </span>
+        ) : null}
       </span>
       <span style={css("text-align: right; font-size: 12.5px")}>
         <b className="mono">{`${j.state === "planned" ? "约 " : ""}${clock(j.start)} – ${clock(j.end)}`}</b>

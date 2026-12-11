@@ -334,7 +334,7 @@ export function Projects() {
                 </button>
                 <button type="button" role="menuitem" aria-haspopup="menu" aria-expanded={menu.sub} style={css(menu.sub ? MI_ON : MI)} onClick={() => setMenu({ ...menu, sub: true })} onMouseEnter={() => setMenu({ ...menu, sub: true })}>
                   <span className="ms line" aria-hidden="true" style={css("font-size: 18px; color: #6B7280;")}>{"schema"}</span>
-                  <span style={css("flex: 1")}>{tt("打开其中的流程")}</span>
+                  <span style={css("flex: 1")}>{tt("打开其中一个流程")}</span>
                   <span className="ms" aria-hidden="true" style={css("font-size: 16px; color: var(--muted);")}>{"chevron_right"}</span>
                 </button>
                 <MenuTodo icon="tab" label="在新窗口打开" />

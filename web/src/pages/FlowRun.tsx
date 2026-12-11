@@ -254,9 +254,9 @@ export function FlowRun() {
         <div style={css("font-size: 12px; line-height: 1.75")}>
           <Stat icon="donut_large" name="进度" value={r && r.totalNodes > 0 ? `${Math.min(100, Math.round((r.completedNodes / r.totalNodes) * 100))}%` : NONE} />
           <Stat icon="timer" name="已运行" value={r ? duration(endMs - startedMs) : NONE} />
-          {finish ? <Stat icon="flag" name="预计做完" value={tt(finish.text)} color={finish.late ? "#BA7517" : undefined} title={finish.title} /> : null}
         </div>
         <div style={css("font-size: 12px; line-height: 1.75; margin-right: 8px")}>
+          {finish ? <Stat icon="flag" name="预计做完" value={tt(finish.text)} color={finish.late ? "#BA7517" : undefined} title={finish.title} /> : null}
           {r?.waiting ? (
             <Stat icon="hourglass_top" name="在等" color="#BA7517"
               value={`${r.waiting.deviceIds.map((id) => flow.deviceDisplayNames[id] ?? id).join("、")} · ${duration(now - new Date(r.waiting.since).getTime())}`}
