@@ -89,3 +89,6 @@ html, body { overflow: hidden; width: 100%; height: 100%; }
 /* 外壳换窗口大小（登录 ↔ 进来）的那一下：页面先藏着，换好了再淡入（app/shell.tsx 的 shellMode） */
 #root { transition: opacity 0.26s ease-out; }
 html.mc-switching #root { opacity: 0; transition: none; }
+
+/* 工艺画布不要里面那块灰底和细边（2026-12-11 用户定）：直接是卡片的白底。design.css 是画板汇总的，不改它，在这里盖掉。 */
+div.board { background: #fff; box-shadow: none; }
