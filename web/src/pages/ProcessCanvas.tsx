@@ -608,13 +608,15 @@ function Editor({ id }: { id: string }) {
                 </>
               ) : null}
             </span>
+            {/* 「没部署」「改过要重新部署」这句话接在同一行后面（放不下省略，鼠标移上去看全）：
+                原来另起一行，一出现、一消失整页就上下跳一下（拖一下设备、点一下保存都会）。 */}
+            {status ? (
+              <span title={status.text} style={{ ...css("font-size: 12px; flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis"), color: status.tone === "warn" ? "var(--amber-deep, var(--amber))" : "var(--muted)" }}>
+                <span className="ms line" aria-hidden="true" style={css("font-size: 15px; vertical-align: -3px; margin-right: 4px")}>{status.tone === "warn" ? "sync_problem" : "info"}</span>
+                {status.text}
+              </span>
+            ) : null}
           </div>
-          {status ? (
-            <div style={{ ...css("font-size: 12px; margin-top: 4px; display: flex; align-items: center; gap: 6px"), color: status.tone === "warn" ? "var(--amber-deep, var(--amber))" : "var(--muted)" }}>
-              <span className="ms line" aria-hidden="true" style={css("font-size: 15px")}>{status.tone === "warn" ? "sync_problem" : "info"}</span>
-              {status.text}
-            </div>
-          ) : null}
           {problems.length ? (
             <div style={css("font-size: 12px; color: var(--red); margin-top: 4px")} role="alert">{problems.join("；")}</div>
           ) : null}
@@ -700,11 +702,14 @@ function Editor({ id }: { id: string }) {
         </div>
       ) : null}
       {restored ? (
-        <div className="check info" style={css("flex: none; align-items: center")}>
+        /* 浮在画布上面，不占一行：点保存、点「知道了」它消失时下面的东西不跟着往上跳 */
+        <div style={css("flex: none; position: relative; height: 0; margin-bottom: -16px; z-index: 5")}>
+        <div className="check info" style={css("position: absolute; left: 0; right: 0; top: 0; align-items: center; box-shadow: 0 10px 24px -14px rgba(16,24,40,.35)")}>
           <span className="ms" aria-hidden="true">{"history"}</span>
           <span style={css("flex: 1")}>{tt("上次离开时画布改的还没保存，接着用的是那些改动。")}</span>
           <button type="button" className="link" style={css("color: var(--text)")} onClick={() => { if (saved) setEd({ ...ed, canvas: saved, past: [], future: [], lastKey: null }); setRestored(false); setSel(null); }}>{tt("不要了，用文件里的")}</button>
           <button type="button" className="link" style={css("color: var(--text)")} onClick={() => setRestored(false)}>{tt("知道了")}</button>
+        </div>
         </div>
       ) : null}
       {actionError ? (
