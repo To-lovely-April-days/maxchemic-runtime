@@ -143,6 +143,8 @@ namespace TwoLiquidOneGasFeedSystem_ModbusRTU
             Parameters.Variables.Add(new StringParameter("DTU序列号", "HTRWEGE9VWQ9", "DTU 登录包(序列号)，需与云服务器侧该设备的 DTU 一致"));
 
             InitializeCommands();
+            // 这几条单读的，读回来的东西「获取所有数据」里都有：收起来，指令库里只留全读的（Device.FoldReadsInto），老流程不受影响
+            FoldReadsInto("获取所有数据", "获取MFC过程值", "获取泵1过程值", "获取泵2过程值", "获取MFC配置参数", "获取泵压力报警设置", "获取运行状态", "获取所有报警");
         }
 
         /// <summary>

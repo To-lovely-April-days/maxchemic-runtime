@@ -71,13 +71,17 @@ public static class DriverRunner
             return sections;
         }
 
-        sections.Add(("设备", new List<string>
+        var header = new List<string>
         {
             $"名称：{template.Name}",
             $"分类：{template.Category}",
             $"设备参数：{Format.Parameters(template.Parameters)}",
             $"命令：{string.Join("、", template.Commands.Select(c => c.Name))}",
-        }));
+        };
+        // 并进别的指令、指令库里不再列的（还能执行；下面照样每条都录）
+        var hidden = template.Commands.Where(c => c.Hidden).Select(c => $"{c.Name}→{c.MergedInto}").ToList();
+        if (hidden.Count > 0) header.Add($"指令库里不再列的：{string.Join("、", hidden)}");
+        sections.Add(("设备", header));
 
         // 连接
         if (TryCreate(driverType, sections, "连接") is { } device0)

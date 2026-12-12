@@ -112,6 +112,8 @@ namespace HighTempFurnace_ModbusRTU
             InitializeCommands();
             // 只差「做哪一个」的几条指令并成一条（Device.MergeCommands）：原来的还在、还能执行，老流程不受影响
             MergeCommands("启停", "开启或者停止高温炉", "动作", ("开启", "开启"), ("停止", "停止"));
+            // 这几条单读的，读回来的东西「获取可视化数据」里都有：收起来，指令库里只留全读的（Device.FoldReadsInto），老流程不受影响
+            FoldReadsInto("获取可视化数据", "获取实时温度");
         }
 
         /// <summary>声明本驱动支持通过 ZLAN 网关通信。</summary>

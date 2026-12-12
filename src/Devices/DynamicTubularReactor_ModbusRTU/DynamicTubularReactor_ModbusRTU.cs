@@ -103,6 +103,8 @@ namespace DynamicTubularReactor_ModbusRTU
             });
 
             InitializeCommands();
+            // 这几条单读的，读回来的东西「获取所有数据」里都有：收起来，指令库里只留全读的（Device.FoldReadsInto），老流程不受影响
+            FoldReadsInto("获取所有数据", "获取搅拌 SV", "获取搅拌 PV", "获取反应釜温度", "获取反应釜压力", "获取搅拌 ON/OFF");
         }
 
 

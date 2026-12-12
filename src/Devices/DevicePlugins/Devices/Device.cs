@@ -1510,6 +1510,24 @@ namespace DevicePlugins.Devices
             foreach (var (_, old) in olds) { old.Hidden = true; old.MergedInto = name; }
         }
 
+        /// <summary>
+        /// 几条「只读其中一样」的指令，读回来的东西在一条「全读」的指令里都有（输出的名字也一样）：把它们收起来，指令库里只留全读的那条（2026-12-12）。
+        /// 被收起来的还在、还能执行，老流程不受影响。只在「输出全都包含在全读里」时用；全读里没有的（报警明细、上下限……）不收。
+        /// 全读那条发的帧比单读的多，读得慢一点——在意这一点的老流程可以继续用单读的。
+        /// </summary>
+        protected void FoldReadsInto(string readAllCommand, params string[] singleReads)
+        {
+            if (Commands.All(c => c.Name != readAllCommand))
+                throw new InvalidOperationException($"要收进去的全读指令「{readAllCommand}」不存在");
+            foreach (var name in singleReads)
+            {
+                var old = Commands.FirstOrDefault(c => c.Name == name)
+                          ?? throw new InvalidOperationException($"要收进「{readAllCommand}」的指令「{name}」不存在");
+                old.Hidden = true;
+                old.MergedInto = readAllCommand;
+            }
+        }
+
         protected Func<DeviceParameters, Task<DeviceParameters>> WrapCommandAsync(
             ILogService log, string head, string commandName, Func<DeviceParameters, Task<DeviceParameters>> inner,
             bool logStart = true, bool requireSuccess = false, Func<Task>? before = null)

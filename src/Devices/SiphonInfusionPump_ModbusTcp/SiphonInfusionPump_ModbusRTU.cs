@@ -83,6 +83,8 @@ namespace SiphonInfusionPump_ModbusTcp
             InitializeCommands();
             // 只差「做哪一个」的几条指令并成一条（Device.MergeCommands）：原来的还在、还能执行，老流程不受影响
             MergeCommands("启停泵", "启动或者停止泵", "动作", ("启动", "启动泵"), ("停止", "停止泵"));
+            // 这几条单读的，读回来的东西「获取所有数据」里都有：收起来，指令库里只留全读的（Device.FoldReadsInto），老流程不受影响
+            FoldReadsInto("获取所有数据", "获取实时压力", "获取流量");
         }
 
 

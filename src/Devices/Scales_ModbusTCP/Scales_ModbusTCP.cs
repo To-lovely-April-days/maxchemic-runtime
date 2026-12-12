@@ -234,6 +234,8 @@ namespace Scales_ModbusTCP
             });
 
             InitializeCommands();
+            // 这几条单读的，读回来的东西「天平全部数据」里都有：收起来，指令库里只留全读的（Device.FoldReadsInto），老流程不受影响
+            FoldReadsInto("天平全部数据", "获取天平称重", "获取天平累计");
         }
 
         private void InitializeCommands()

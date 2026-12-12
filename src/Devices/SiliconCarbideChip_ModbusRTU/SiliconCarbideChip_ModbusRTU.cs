@@ -98,6 +98,8 @@ namespace SiliconCarbideChip_ModbusRTU
             Parameters.Variables.Add(new StringParameter("DTU序列号", "HT4M6YBAMKW2", "DTU 登录包(序列号)，需与云服务器侧该设备的 DTU 一致"));
 
             InitializeCommands();
+            // 这几条单读的，读回来的东西「获取所有数据」里都有：收起来，指令库里只留全读的（Device.FoldReadsInto），老流程不受影响
+            FoldReadsInto("获取所有数据", "获取温度", "获取背压阀压力P", "获取背压阀模式", "获取背压阀SV%", "获取背压阀P SV", "获取背压阀ON/OFF");
         }
 
 
