@@ -201,22 +201,24 @@ html, body, #root { overscroll-behavior: none; }
 .mc-pcard.open { box-shadow: 0 0 0 2px var(--text); }
 .mc-pcard:active { transform: none; }
 
-/* ---- 配色（2026-12-12）。用户先要「照旧 WPF 软件的配色再配一下」，看了说：WPF 是照标志来的（品牌红），但这样红色太多、很丑；
-   要的是「用主题色点一下主题」。所以现在是：
-   · 界面本身是中性的——字、选中、图标、主按钮、边线都是旧软件那套暖一点的黑和灰（原来到处用的「主色」换成墨色）；
-   · 品牌红 #A41626 只点在几处：标志、顶栏里正在看的那一页的圆点、每页左上角的小栏目名、选中分类前面的图标和数字、
-     「新建项目」的加号、输入框拿到焦点时的一圈。一屏里红色就这几个小点，不成片。要多点一处，用 var(--brand)，不要再把 --ind 改回红的。
-   · 状态色（绿 / 琥珀 / 红）是旧软件的，只表示状态。
-   颜色抄自旧仓库 MaxChemical.Shell/Resources/ThemeColors.xaml；旧软件没有的几档（--text-2、--muted）是插出来的；青色（设备、压力线）没动。 ---- */
+/* ---- 配色（2026-12-12，和用户来回了几轮定下来的方向）：
+   1. 先照旧 WPF 软件整套换成品牌红 —— 用户：WPF 是照标志来的，但这样红色太多、很丑；要的是「用主题色点一下主题」。
+   2. 界面换成中性的墨色、红只点几处 —— 用户：黑色的按钮和图标太重。
+   3. 画了两轮更轻的（线框、细线图标）—— 用户：太素，没有重点；颜色选了钢蓝。
+   所以现在是两种颜色各管各的：
+   · 钢蓝 #2E5E8C 干活：主按钮、图标、选中、进度、焦点圈（就是原来到处用的 --ind）。
+   · 品牌红 #A41626 点题，只有三处：标志、顶栏里正在看的那一页的圆点、每页左上角的小栏目名。要多点一处用 var(--brand)，不要把 --ind 改成红的。
+   · 字和灰是旧软件那套偏暖的（ThemeColors.xaml）；状态色（绿 / 琥珀 / 红）也是旧软件的，只表示状态。
+   旧软件没有的：钢蓝这一组、--text-2、--muted 是这里配的；青色（设备、压力线）没动。 ---- */
 html:root {
   --brand: #A41626;
   --brand-deep: #8E121F;
   --brand-wash: #FCEAEC;
-  --ind: #2B2A27;
-  --ind-deep: #1A1A1A;
-  --ind-wash: #F4F3EF;
-  --ind-soft: #F4F3EF;
-  --ind-line: #D3D1C7;
+  --ind: #2E5E8C;
+  --ind-deep: #234A70;
+  --ind-wash: #EEF3F8;
+  --ind-soft: #EEF3F8;
+  --ind-line: #C5D5E5;
   --text: #1A1A1A;
   --text-2: #45443F;
   --slate: #5F5E5A;
@@ -236,10 +238,10 @@ html:root {
 }
 /* 顶栏：正在看的那一页，图标的圆点是品牌红（整个界面里最显眼的一点红） */
 html .nav button.on .ic { background: var(--brand); box-shadow: 0 4px 10px -5px rgba(164, 22, 38, 0.5); }
-/* 输入框拿到焦点：品牌红的一圈 */
-html .pv:focus-within { box-shadow: inset 0 0 0 1.5px var(--brand), 0 0 0 3px rgba(164, 22, 38, 0.10); }
-:focus-visible { outline-color: rgba(164, 22, 38, 0.5); }
-::selection { background: rgba(164, 22, 38, 0.14); }
-/* 主按钮是墨色的（不是红的：红的主按钮太冲）；光晕也跟着是灰的 */
-html .round.primary { box-shadow: 0 0 0 4px rgba(26, 26, 26, 0.10); }
-html .tbtn.primary .tbtn-c { box-shadow: 0 0 0 3px rgba(26, 26, 26, 0.10); }
+/* 钢蓝的光晕和焦点圈（原来写死成靛蓝的那几处） */
+html .pv:focus-within { box-shadow: inset 0 0 0 1.5px var(--ind), 0 0 0 3px rgba(46, 94, 140, 0.14); }
+html .round.primary { box-shadow: 0 0 0 4px rgba(46, 94, 140, 0.14); }
+html .tbtn.primary .tbtn-c { box-shadow: 0 0 0 3px rgba(46, 94, 140, 0.14); }
+html .btn.primary:not(:disabled):hover { background: var(--ind-deep) !important; filter: none; }
+::selection { background: rgba(46, 94, 140, 0.18); }
+:focus-visible { outline-color: rgba(46, 94, 140, 0.6); }

@@ -211,9 +211,9 @@ export function Projects() {
       <div className="row" style={css("flex: 1 1 auto; min-height: 0; align-items: stretch")}>
         <section className="card mc-home-side" style={css("width: 230px; flex: none; display: flex; flex-direction: column; gap: 2px; min-height: 0")}>
           <button type="button" style={css(SIDE_ON)} aria-current="page">
-            <span className="ms" aria-hidden="true" style={css("font-size: 18px; color: var(--brand)")}>{"folder"}</span>
+            <span className="ms" aria-hidden="true" style={css("font-size: 18px; color: var(--ind)")}>{"folder"}</span>
             <span style={css("flex: 1")}>{tt("我的项目")}</span>
-            <span className="mono" style={css("font-size: 11.5px; color: var(--brand); font-weight: 600")}>{list ? String(count) : ""}</span>
+            <span className="mono" style={css("font-size: 11.5px; color: var(--ind); font-weight: 600")}>{list ? String(count) : ""}</span>
           </button>
           {([["star", "收藏"], ["group", "共享给我的"], ["dashboard", "模板"]] as const).map(([ic, name]) => (
             <button key={name} type="button" style={css(SIDE)} disabled title={TODO}>
@@ -299,7 +299,7 @@ export function Projects() {
               ))}
               <button type="button" onClick={create} disabled={busy || !!whyEdit} title={whyEdit ? tt(whyEdit) : undefined}
                 style={css(whyEdit ? "border-radius: 16px; border: 1.5px dashed #C9CDD3; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px; color: var(--faint); font-size: 13px; min-height: 280px; cursor: default" : "border-radius: 16px; border: 1.5px dashed #C9CDD3; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px; color: var(--text-2); font-size: 13px; min-height: 280px")}>
-                <span className="ms" aria-hidden="true" style={css(whyEdit ? "font-size: 24px;" : "font-size: 22px; width: 40px; height: 40px; border-radius: 50%; display: inline-flex; align-items: center; justify-content: center; background: var(--brand-wash); color: var(--brand)")}>{whyEdit ? "lock" : "add"}</span>
+                <span className="ms" aria-hidden="true" style={css(whyEdit ? "font-size: 24px;" : "font-size: 22px; width: 40px; height: 40px; border-radius: 50%; display: inline-flex; align-items: center; justify-content: center; background: var(--ind-wash); color: var(--ind)")}>{whyEdit ? "lock" : "add"}</span>
                 {tt("新建项目")}
                 <span style={css("font-size: 11.5px; color: var(--faint)")}>{whyEdit ? tt(control.isField ? "要工艺员以上才能新建" : "远程只能看") : tt("一张空画布")}</span>
               </button>
