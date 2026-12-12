@@ -86,7 +86,8 @@ export type SampleNode = NodeBase & {
   from: string | null; maxWaitMinutes: number | null; onTimeout: "error" | "continue";
 };
 /** 控制回路的三步：开始调节 / 改目标 / 停止调节（回路在项目里定义） */
-export type RegulateNode = NodeBase & ({ kind: "regulateStart" | "regulateSet"; loopId: string; target: string } | { kind: "regulateStop"; loopId: string });
+export type RegulateNode = NodeBase & ({ kind: "regulateStart" | "regulateSet"; loopId: string; target: string } | { kind: "regulateStop"; loopId: string }
+  | { kind: "regulateWait"; loopId: string; tolerance: number; holdSeconds: number; timeoutSeconds: number | null });
 export type FlowNode = DeviceCommandNode | IfNode | LoopNode | ParallelNode | WaitNode | SetVariableNode | EndNode | LogNode | NotifyNode | HoldNode | SampleNode | RegulateNode;
 
 export type FlowDefinition = {

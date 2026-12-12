@@ -273,6 +273,60 @@ public class ControlLoopTests
         await h.Runtime.StopAsync(run.RunId);
     }
 
+    private static Dictionary<string, object?> UntilStable(string id, object? tolerance, object? hold, string? timeout = null)
+    {
+        var props = new Dictionary<string, object?> { ["LoopId"] = "feed" };
+        if (tolerance != null) props["Tolerance"] = tolerance;
+        if (hold != null) props["HoldSeconds"] = hold;
+        if (timeout != null) props["TimeoutSeconds"] = timeout;
+        return Logic(id, "RegulateWait", props);
+    }
+
+    [Fact]
+    public async Task 等到稳定_进到范围里保持够久才往下走_中间出去过重新数()
+    {
+        await using var h = NewHarness();
+        await h.DeployAsync(WithLoops(Project(new[] { "pump1" }, Start("s", "5"), UntilStable("u", 0.5, 3), Wait("w", 1, "Hours")), Loop()));
+        var run = await h.StartAsync();
+        await h.WaitInteractionAsync(InteractionKind.StabilityWait);
+        bool Passed() => h.Interactions.GetPending().Any(i => i.Kind == InteractionKind.Countdown);
+        async Task Seconds(int n, double measured)
+        {
+            for (var i = 0; i < n; i++)
+            {
+                Measure(h, measured);
+                await h.Runtime.Loops.TickAllAsync();
+                h.Time.Advance(TimeSpan.FromSeconds(1));
+                await Task.Delay(30);
+            }
+        }
+
+        await Seconds(5, 2);                            // 离目标 3：等多久都不算
+        Assert.False(Passed());
+        await Seconds(2, 4.8);                          // 进来了，才 2 秒
+        Assert.False(Passed());
+        await Seconds(1, 3);                            // 又出去了：前面的不算
+        await Seconds(2, 5.2);
+        Assert.False(Passed());
+        await Seconds(4, 5.2);                          // 这回连着够 3 秒了
+        await Harness.Until(Passed, "等到稳定做完，走到后面的等待");
+
+        await h.Runtime.StopAsync(run.RunId);
+    }
+
+    [Fact]
+    public async Task 等到稳定_没写多近算到了_没写保持多久_不让部署()
+    {
+        await using var h = NewHarness();
+        var d = await h.DeployAsync(WithLoops(Project(new[] { "pump1" }, Start("s", "5"), UntilStable("u", null, null, "很久")), Loop()));
+
+        Assert.False(d.CanRun);
+        var text = string.Join("\n", d.Diagnostics.Select(x => x.Message));
+        Assert.Contains("多近算到了", text);
+        Assert.Contains("保持多久", text);
+        Assert.Contains("最多等多久", text);
+    }
+
     [Fact]
     public async Task 回路定义不全_部署时就说清楚缺什么()
     {

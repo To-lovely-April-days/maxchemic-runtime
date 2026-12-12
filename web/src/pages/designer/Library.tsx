@@ -91,6 +91,7 @@ function GroupHead({ mark, name, sub }: { mark: ReactNode; name: string; sub: st
 const REGULATE: Item[] = [
   { key: "reg-start", label: "开始调节", sym: { shape: "logic", icon: "play_arrow" }, what: { logic: "regulateStart" }, title: "让一个回路开始调：定目标是多少。这一步做完马上往下走，回路在后台一直调（旧程序打不开带这一步的流程）" },
   { key: "reg-set", label: "改目标", sym: { shape: "logic", icon: "adjust" }, what: { logic: "regulateSet" }, title: "给正在调的回路换一个目标" },
+  { key: "reg-wait", label: "等到稳定", sym: { shape: "logic", icon: "hourglass_top" }, what: { logic: "regulateWait" }, title: "等回路的实际值到了目标附近、并且保持住一会儿，再往下走" },
   { key: "reg-stop", label: "停止调节", sym: { shape: "logic", icon: "stop" }, what: { logic: "regulateStop" }, title: "回路停下来，输出写成它的安全输出。流程结束时没停的回路也会自己停" },
 ];
 

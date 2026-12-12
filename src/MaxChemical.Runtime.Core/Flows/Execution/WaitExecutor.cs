@@ -19,8 +19,8 @@ namespace MaxChemical.Runtime.Core.Flows.Execution;
 /// </summary>
 internal sealed class WaitExecutor : INodeExecutor
 {
-    private const string Skip = "skip";
-    private const string Stop = "stop";
+    internal const string Skip = "skip";
+    internal const string Stop = "stop";
     private const string Continue = "continue";
 
     public async Task<IReadOnlyDictionary<string, object?>?> ExecuteAsync(NodeExecution x)
@@ -287,7 +287,7 @@ internal sealed class WaitExecutor : INodeExecutor
         return true;
     }
 
-    private static async Task OnChoiceAsync(NodeExecution x, string? choice, string where)
+    internal static async Task OnChoiceAsync(NodeExecution x, string? choice, string where)
     {
         if (choice == Stop)
         {

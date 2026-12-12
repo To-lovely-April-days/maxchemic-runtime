@@ -50,7 +50,7 @@ export function kindOf(raw: Raw): NodeKind {
     case "notify": return "notify";
     case "hold": return "hold";
     case "sample": return "sample";
-    case "regulatestart": case "regulateset": case "regulatestop": return "regulate";
+    case "regulatestart": case "regulateset": case "regulatestop": case "regulatewait": return "regulate";
     default: return "unknown";
   }
 }
@@ -160,7 +160,7 @@ const WAIT_DEFAULTS: Raw = {
   Description: "等待指定时间", WaitForStability: false, StabilityDeviceIds: [], StabilityTimeoutSeconds: 600.0, IsResidenceTimeWait: false,
 };
 
-export type LogicTemplate = "wait" | "waitUntil" | "if" | "loop" | "parallel" | "setVariable" | "end" | "log" | "notify" | "hold" | "sample" | "regulateStart" | "regulateSet" | "regulateStop";
+export type LogicTemplate = "wait" | "waitUntil" | "if" | "loop" | "parallel" | "setVariable" | "end" | "log" | "notify" | "hold" | "sample" | "regulateStart" | "regulateSet" | "regulateStop" | "regulateWait";
 
 export function newLogic(t: LogicTemplate): EditNode {
   const logic = (type: string, name: string, props: Raw, kind: NodeKind, slots: Slot[] = []): EditNode => ({
@@ -203,6 +203,8 @@ export function newLogic(t: LogicTemplate): EditNode {
       return logic("RegulateStart", "开始调节", { LoopId: "", Target: "", Description: "回路开始调，这一步做完马上往下走" }, "regulate");
     case "regulateSet":
       return logic("RegulateSet", "改目标", { LoopId: "", Target: "", Description: "给正在调的回路换一个目标" }, "regulate");
+    case "regulateWait":
+      return logic("RegulateWait", "等到稳定", { LoopId: "", Tolerance: "", HoldSeconds: "", TimeoutSeconds: "", Description: "等回路的实际值到了目标附近并保持住，再往下走" }, "regulate");
     case "regulateStop":
       return logic("RegulateStop", "停止调节", { LoopId: "", Description: "回路停下来，输出写成安全输出" }, "regulate");
     // 连着用：里面用到的轮流用设备开始前一起借、做完一起还（旧程序打不开）

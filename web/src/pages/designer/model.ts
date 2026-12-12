@@ -79,16 +79,16 @@ export function symbolOf(n: EditNode): Sym {
     case "end": return { shape: "general", icon: "flag" };
     case "log": return { shape: "general", icon: "edit_note" };
     case "notify": return { shape: "general", icon: "notifications" };
-    case "regulate": { const k = regulateKind(n); return { shape: "logic", icon: k === "start" ? "play_arrow" : k === "set" ? "adjust" : "stop" }; }
+    case "regulate": { const k = regulateKind(n); return { shape: "logic", icon: k === "start" ? "play_arrow" : k === "set" ? "adjust" : k === "wait" ? "hourglass_top" : "stop" }; }
     case "sample": return str(props(n).SampleAction) === "wait" ? { shape: "logic", icon: "hourglass_top" } : { shape: "general", icon: "science" };
     default: return { shape: "general", icon: "help" };
   }
 }
 
 /** 调节的三步里是哪一步：开始调节 / 改目标 / 停止调节 */
-export function regulateKind(n: EditNode): "start" | "set" | "stop" {
+export function regulateKind(n: EditNode): "start" | "set" | "stop" | "wait" {
   const t = str(n.raw.LogicCommandType).toLowerCase();
-  return t === "regulatestart" ? "start" : t === "regulateset" ? "set" : "stop";
+  return t === "regulatestart" ? "start" : t === "regulateset" ? "set" : t === "regulatewait" ? "wait" : "stop";
 }
 
 /** 谁来做：设备命令 = 那台设备；其它 = 电脑（逻辑是「电脑判断」，通用是「电脑做」） */
@@ -307,6 +307,10 @@ export function summary(ctx: Ctx, n: EditNode): Part[] {
       const loop = ctx.loops.find((l) => l.id === str(p.LoopId));
       if (!loop) return [{ text: str(p.LoopId) ? "选的回路画布里没有了" : "还没选回路", muted: true }];
       if (regulateKind(n) === "stop") return [{ text: `「${loop.name}」停下来`, muted: false }];
+      if (regulateKind(n) === "wait") {
+        const tol = str(p.Tolerance).trim(), hold = str(p.HoldSeconds).trim();
+        return [{ text: tol && hold ? `等「${loop.name}」到目标 ± ${tol}，保持 ${hold} s` : `等「${loop.name}」稳定 · 还没填完`, muted: !(tol && hold) }];
+      }
       const t = str(p.Target).trim();
       return [{ text: t ? `「${loop.name}」目标 ${isExpr(t) ? operand(t) : t}` : `「${loop.name}」还没写目标`, muted: !t }];
     }
@@ -417,7 +421,7 @@ function doneWhenBase(ctx: Ctx, n: EditNode): string {
     case "end": return "流程到这里结束";
     case "log": return "立刻";
     case "notify": return "交出去就算（不等发完）";
-    case "regulate": return regulateKind(n) === "start" ? "立刻（回路在后台接着调）" : regulateKind(n) === "set" ? "立刻" : "立刻（输出写成安全输出）";
+    case "regulate": return regulateKind(n) === "start" ? "立刻（回路在后台接着调）" : regulateKind(n) === "set" ? "立刻" : regulateKind(n) === "wait" ? "实际值到了目标附近并保持够久" : "立刻（输出写成安全输出）";
     case "sample": return str(props(n).SampleAction) === "wait" ? "样品放到了（人扫完码）" : "立刻（只记、不搬）";
     case "hold": return "里面几步做完、借的设备还回去";
     default: return "";

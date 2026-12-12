@@ -412,6 +412,7 @@ public sealed class HistoryRecorder : BackgroundService
         RegulateStartNode => "regulateStart",
         RegulateSetNode => "regulateSet",
         RegulateStopNode => "regulateStop",
+        RegulateWaitNode => "regulateWait",
         _ => "unknown",
     };
 

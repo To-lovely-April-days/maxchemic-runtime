@@ -132,6 +132,7 @@ internal sealed class FlowExecutor
             [typeof(RegulateStartNode)] = new RegulateStartExecutor(),
             [typeof(RegulateSetNode)] = new RegulateSetExecutor(),
             [typeof(RegulateStopNode)] = new RegulateStopExecutor(),
+            [typeof(RegulateWaitNode)] = new RegulateWaitExecutor(),
         };
     }
 

@@ -247,6 +247,7 @@ public sealed class FlowCompiler
             case "sample": return CompileSample(props, ctx, id, name, policy);
             case "regulatestart":
             case "regulateset":
+            case "regulatewait":
             case "regulatestop": return CompileRegulate(a.LogicCommandType!.Trim().ToLowerInvariant(), props, ctx, id, name, policy);
             default:
                 ctx.Error(id, name, $"不认识的节点类型「{a.LogicCommandType}」");
@@ -739,7 +740,7 @@ public sealed class FlowCompiler
     /// <summary>开始调节 / 改目标 / 停止调节。回路要调的那台设备算这个流程用到的设备（开始时分给这次运行，别的运行不能同时动它）。</summary>
     private static FlowNode? CompileRegulate(string kind, Dictionary<string, object?> props, Ctx ctx, string id, string name, ErrorPolicy? policy)
     {
-        var what = kind switch { "regulatestart" => "开始调节", "regulateset" => "改目标", _ => "停止调节" };
+        var what = kind switch { "regulatestart" => "开始调节", "regulateset" => "改目标", "regulatewait" => "等到稳定", _ => "停止调节" };
         var loopId = Values.Str(props, "LoopId", "")?.Trim() ?? "";
         if (loopId.Length == 0) { ctx.Error(id, name, $"「{what}」没选回路"); return null; }
         if (!ctx.Loops.TryGetValue(loopId, out var loop))
@@ -749,6 +750,23 @@ public sealed class FlowCompiler
         }
         ctx.UsedDevices.Add(loop.OutputDeviceId);
         if (kind == "regulatestop") return new RegulateStopNode(id, name, policy, loopId);
+        if (kind == "regulatewait")
+        {
+            // 这三个数没有默认值：多近算到了、要保持多久，是工艺上的事，不替人定
+            var tolerance = Values.ToDouble(props.GetValueOrDefault("Tolerance"), double.NaN);
+            var hold = Values.ToDouble(props.GetValueOrDefault("HoldSeconds"), double.NaN);
+            var timeoutText = Values.Str(props, "TimeoutSeconds", "")?.Trim() ?? "";
+            double? timeout = null;
+            var bad = false;
+            if (double.IsNaN(tolerance) || !(tolerance > 0)) { ctx.Error(id, name, "「等到稳定」没写离目标多近算到了（要大于 0）"); bad = true; }
+            if (double.IsNaN(hold) || hold < 0) { ctx.Error(id, name, "「等到稳定」没写要保持多久（秒，0 = 一进到范围里就算）"); bad = true; }
+            if (timeoutText.Length > 0)
+            {
+                if (!CommandParameters.TryParseNumber(timeoutText, out var t) || !(t > 0)) { ctx.Error(id, name, $"「等到稳定」的最多等多久「{timeoutText}」要是大于 0 的秒数，或者空着（一直等）"); bad = true; }
+                else timeout = t;
+            }
+            return bad ? null : new RegulateWaitNode(id, name, policy, loopId, tolerance, hold, timeout);
+        }
 
         var target = Values.Str(props, "Target", "")?.Trim() ?? "";
         if (target.Length == 0) { ctx.Error(id, name, $"「{what}」没写目标值"); return null; }

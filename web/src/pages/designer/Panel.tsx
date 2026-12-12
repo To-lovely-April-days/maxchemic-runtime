@@ -1006,7 +1006,18 @@ function RegulatePanel({ ctx, node, change }: { ctx: Ctx; node: EditNode; change
           {bad.length ? <Hint>{`这个回路还没填完（${bad.join("；")}），先到工艺画布里填完。`}</Hint> : <Hint>{tt("回路自己的设置在「工艺设计」的画布里改。")}</Hint>}
         </>
       ) : null}
-      {kind === "stop" ? (
+      {kind === "wait" ? (
+        <>
+          <Label hint={tt("· 和测的那个读数一个单位")}>{tt("离目标 ± 多少以内算到了？")}</Label>
+          <Box value={str(p.Tolerance)} bad={!(Number(str(p.Tolerance)) > 0)} width="140px" placeholder={tt("比如 0.05")} onChange={(v) => set({ Tolerance: v.trim() }, "tol")} />
+          <Label hint={tt("· 中间出去过就重新数；0 = 一到就算")}>{tt("要保持多久？")}</Label>
+          <Box value={str(p.HoldSeconds)} bad={str(p.HoldSeconds).trim() === "" || !(Number(str(p.HoldSeconds)) >= 0)} unit="s" width="140px" placeholder={tt("比如 30")} onChange={(v) => set({ HoldSeconds: v.trim() }, "hold")} />
+          <Label hint={tt("· 到了还没稳，这一步算出错")}>{tt("最多等多久？")}</Label>
+          <Box value={str(p.TimeoutSeconds)} unit="s" width="140px" placeholder={tt("空着 = 一直等")} onChange={(v) => set({ TimeoutSeconds: v.trim() }, "timeout")} />
+          <Label>{tt("这一步做完")}</Label>
+          <Hint>{tt("实际值进到「目标 ± 上面那个数」里，并且连着保持够久，才往下走。回路没在调的话这一步会出错，不会一直等。运行的时候可以点「跳过等待」。")}</Hint>
+        </>
+      ) : kind === "stop" ? (
         <>
           <Label>{tt("这一步做完")}</Label>
           <Hint>{tt("回路停下来，输出写成上面「停下来时」的那个数，然后往下走。没写这一步的话，流程结束时回路也会自己停。")}</Hint>
@@ -1021,7 +1032,7 @@ function RegulatePanel({ ctx, node, change }: { ctx: Ctx; node: EditNode; change
           {kind === "start" ? (
             <>
               <Label>{tt("要等它稳了再往下？")}</Label>
-              <Hint>{tt("专门的「等到稳定」还没做。现在可以在后面加一步「等待」，等够时间再往下。")}</Hint>
+              <Hint>{tt("在后面加一步「等到稳定」（指令库「调节」这一组里）。")}</Hint>
             </>
           ) : null}
         </>

@@ -72,6 +72,7 @@ public sealed record VariableDefinition(string Name, string Type, string Defined
 [JsonDerivedType(typeof(RegulateStartNode), "regulateStart")]
 [JsonDerivedType(typeof(RegulateSetNode), "regulateSet")]
 [JsonDerivedType(typeof(RegulateStopNode), "regulateStop")]
+[JsonDerivedType(typeof(RegulateWaitNode), "regulateWait")]
 public abstract record FlowNode(string NodeId, string DisplayName, ErrorPolicy? OnError)
 {
     /// <summary>这一步最多做多久（秒，暂停的时间也算）；到了还没做完就当这一步出错，按出错策略处理。null = 不限。新设计器加的。</summary>
@@ -515,4 +516,12 @@ public sealed record RegulateSetNode(string NodeId, string DisplayName, ErrorPol
 
 /// <summary>停止调节：停掉一个回路，把输出写成它的安全输出。回路没在调不算错。</summary>
 public sealed record RegulateStopNode(string NodeId, string DisplayName, ErrorPolicy? OnError, string LoopId)
+    : FlowNode(NodeId, DisplayName, OnError);
+
+/// <summary>
+/// 等到稳定：等这个回路的实际值进到「目标 ± Tolerance」里，并且连着 HoldSeconds 秒没出去，才往下走。
+/// TimeoutSeconds：最多等多久，到了还没稳算这一步出错（按这一步的出错策略办）；null = 一直等。
+/// 回路没在调（没开始、停了、自己出问题停了）时这一步直接出错，不会一直等下去。
+/// </summary>
+public sealed record RegulateWaitNode(string NodeId, string DisplayName, ErrorPolicy? OnError, string LoopId, double Tolerance, double HoldSeconds, double? TimeoutSeconds)
     : FlowNode(NodeId, DisplayName, OnError);

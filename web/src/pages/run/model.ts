@@ -156,6 +156,7 @@ export function nodeIcon(n: FlowNode): { icon: string; shape: Shape; form?: Comm
     case "regulateStart": return { icon: "play_arrow", shape: "dark" };
     case "regulateSet": return { icon: "adjust", shape: "dark" };
     case "regulateStop": return { icon: "stop", shape: "dark" };
+    case "regulateWait": return { icon: "hourglass_top", shape: "dark" };
     case "sample": return n.action === "wait" ? { icon: "hourglass_top", shape: "dark" } : { icon: "science", shape: "square" };
     case "end": return { icon: "flag", shape: "dark" };
     case "deviceCommand": return { icon: commandIcon(n.commandName), shape: "line", form: commandForm(n.commandName) };
@@ -208,6 +209,7 @@ export function defSub(n: FlowNode): string {
     case "regulateStart": return `开始调节 · 目标 ${n.target}`;
     case "regulateSet": return `目标改成 ${n.target}`;
     case "regulateStop": return "停止调节";
+    case "regulateWait": return `等到目标 ± ${n.tolerance}，保持 ${n.holdSeconds} s`;
     case "sample": return n.action === "wait" ? "等样品到位" : n.action === "move" ? "样品移到…（只记）" : n.action === "used" ? "样品用完了" : `新建样品「${n.content ?? n.displayName}」`;
     case "if": return condText(n.condition);
     case "end": return "";
