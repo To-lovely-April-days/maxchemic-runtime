@@ -175,8 +175,10 @@ function Designer({ id }: { id: string }) {
     });
   }, [canvasTypes]);
 
-  // ---- 检查（每次改完停 0.4 秒） ----
+  // ---- 检查（每次改完停 0.4 秒；刚打开的第一次不等，马上查：
+  //      等的话检查结果比页面晚 0.4 秒才出来，看着是页面出来以后又蹦出一块。换页面时会等它，见 app/router.ts） ----
   const valSeq = useRef(0);
+  const checkedOnce = useRef(false);
   const nodes = ed?.nodes;
   useEffect(() => {
     if (!doc || !nodes) return;
@@ -185,6 +187,7 @@ function Designer({ id }: { id: string }) {
     const timer = setTimeout(() => {
       api.validateFlow(serializeProject({ doc, nodes })).then(
         (r) => {
+          checkedOnce.current = true;   // 有过一次结果以后才开始「停 0.4 秒再查」（打开时流程是分几步装进来的，每一步都会走到这里）
           if (seq !== valSeq.current) return;
           setValidation(r);
           setValError(null);
@@ -196,7 +199,7 @@ function Designer({ id }: { id: string }) {
           setChecking(false);
         },
       );
-    }, 400);
+    }, checkedOnce.current ? 400 : 0);
     return () => clearTimeout(timer);
   }, [doc, nodes]);
 

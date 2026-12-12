@@ -107,12 +107,13 @@ async function send(method: string, url: string, body?: unknown, raw = false): P
   return res;
 }
 
-// 正在取的数据有几个（只数「取」，不数「改」）。换页面时等它们回来再把新的一页亮出来（app/router.ts），
+// 正在取的数据有几个（只数「取」，不数「改」；流程检查算取）。换页面时等它们回来再把新的一页亮出来（app/router.ts），
 // 不然看到的是页面先出来一个空架子，里面的东西再一块一块蹦出来。
 let reading = 0;
 
 async function call<T>(method: string, url: string, body?: unknown, raw = false): Promise<T> {
-  const counts = method === "GET";
+  // 流程检查虽然是 POST，其实也是「取」（把流程发过去，拿检查结果回来画在页面上）
+  const counts = method === "GET" || url === "/flows/validate";
   if (counts) reading++;
   try {
     const res = await send(method, url, body, raw);
