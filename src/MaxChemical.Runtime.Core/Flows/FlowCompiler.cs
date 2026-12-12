@@ -728,7 +728,7 @@ public sealed class FlowCompiler
                 if (l.MpcHorizonSeconds is { } horizon && !(horizon > 0)) Bad("MPC 往前看多远要大于 0，或者不写");
                 if (l.MeasuredMin is { } lo && l.MeasuredMax is { } hi && lo >= hi) Bad($"测量不许超过的范围不对：下限 {lo} 不小于上限 {hi}");
             }
-            else if (!string.Equals(l.Algorithm, "pid", StringComparison.OrdinalIgnoreCase)) Bad($"算法「{l.Algorithm}」这一版还没有（现在有 pid、mpc）");
+            else if (l.Algorithm.ToLowerInvariant() is not ("pid" or "feedpid")) Bad($"算法「{l.Algorithm}」这一版还没有（现在有 pid、feedpid 防超调 PID、mpc）");
             if (l.RateWindowSeconds is { } window && !(window >= 3 && window <= 3600)) Bad("算变化速度时「平均多久」要在 3 秒到 1 小时之间");
             if (!(l.PeriodSeconds > 0)) Bad("周期（PeriodSeconds）要大于 0");
             if (double.IsNaN(l.OutputMin) || double.IsNaN(l.OutputMax)) Bad("没写输出范围（OutputMin / OutputMax）");

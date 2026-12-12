@@ -239,6 +239,7 @@ function Editor({ l, loops, devices, types, problems, reading, onBack, onPatch, 
 
   const [tuning, setTuning] = useState(false);
   const isMpc = l.algorithm === "mpc";
+  const isFeed = l.algorithm === "feedpid";
   // 这台 Runtime 现在能不能用 MPC（没装 MPC 的 Python 环境就不能）：不能时写明原因
   const [mpcWhy, setMpcWhy] = useState<string | null>(null);
   useEffect(() => { api.loopMpcStatus().then((s) => setMpcWhy(s.available ? null : s.why ?? "用不了"), () => { /* 问不到：先当能用，部署时 Runtime 还会查 */ }); }, []);
@@ -344,8 +345,9 @@ function Editor({ l, loops, devices, types, problems, reading, onBack, onPatch, 
 
       <Row label={tt("算法")}>
         <div style={css("flex: 1")}>
-          <Seg value={isMpc ? "mpc" : "pid"} onChange={(v) => onPatch({ Algorithm: v }, "algorithm")}
+          <Seg value={isMpc ? "mpc" : isFeed ? "feedpid" : "pid"} onChange={(v) => onPatch({ Algorithm: v }, "algorithm")}
             options={[{ value: "pid", label: "PID", title: tt("比例、积分、微分：看现在差多少来调") },
+              { value: "feedpid", label: tt("防超调"), title: tt("防超调 PID：称重反馈加料用的，从天平驱动原样搬过来。越接近目标调得越小心，超过目标就不许再加") },
               { value: "mpc", label: "MPC", disabled: !isMpc && !!mpcWhy, title: mpcWhy ? tt(mpcWhy) : tt("模型预测控制：按设备怎么响应的模型往前算着调。要先有模型") }]} />
         </div>
       </Row>
@@ -380,11 +382,21 @@ function Editor({ l, loops, devices, types, problems, reading, onBack, onPatch, 
           <div style={css("font-size: 11px; color: var(--muted); line-height: 1.5")}>{tt("这是按模型提前收，模型不准时还是可能超，不是保证。一定不能超的要靠联锁。")}</div>
         </>
       ) : (
-        <Row label={tt("比例 · 积分 · 微分")}>
-          <Num value={l.kp} label={tt("比例")} width={56} onChange={(v) => onPatch({ Kp: v ?? 0 }, "kp")} />
-          <Num value={l.ki} label={tt("积分")} width={56} onChange={(v) => onPatch({ Ki: v ?? 0 }, "ki")} />
-          <Num value={l.kd} label={tt("微分")} width={56} onChange={(v) => onPatch({ Kd: v ?? 0 }, "kd")} />
-        </Row>
+        <>
+          <Row label={tt("比例 · 积分 · 微分")}>
+            <Num value={l.kp} label={tt("比例")} width={56} onChange={(v) => onPatch({ Kp: v ?? 0 }, "kp")} />
+            <Num value={l.ki} label={tt("积分")} width={56} onChange={(v) => onPatch({ Ki: v ?? 0 }, "ki")} />
+            <Num value={l.kd} label={tt("微分")} width={56} onChange={(v) => onPatch({ Kd: v ?? 0 }, "kd")} />
+          </Row>
+          {isFeed ? (
+            <div style={css("font-size: 11px; color: var(--muted); line-height: 1.5")}>
+              {tt("天平驱动里原来用的是 1.5 · 0.10 · 0.08，20 秒调一次。这三个数是「每个周期」的，周期改了要跟着重调。只管往上加料的情况（测得比目标高就减小输出）。")}
+              {l.kp === 1.5 && l.ki === 0.1 && l.kd === 0.08 ? null : (
+                <button type="button" className="link" style={css("margin-left: 6px; color: var(--ind); font-weight: 600")} onClick={() => onPatch({ Kp: 1.5, Ki: 0.1, Kd: 0.08, PeriodSeconds: 20 }, "feed-defaults")}>{tt("用原来的数")}</button>
+              )}
+            </div>
+          ) : null}
+        </>
       )}
       <button type="button" className="btn line" style={css("height: 30px; justify-content: center; width: 100%; font-size: 12.5px")}
         disabled={!l.measureTag || !l.outputDeviceId || !l.outputCommand || !l.outputParameter} onClick={() => setTuning(true)}
@@ -403,7 +415,7 @@ function Editor({ l, loops, devices, types, problems, reading, onBack, onPatch, 
           }}
           onApply={(pid) => { onPatch({ Algorithm: "pid", Kp: pid.kp, Ki: pid.ki, Kd: pid.kd, Reverse: pid.reverse }, "tune"); setTuning(false); }} />
       ) : null}
-      {isMpc ? null : (
+      {isMpc || isFeed ? null : (
         <Row label={tt("测得比目标高时")}>
           <div style={css("flex: 1")}>
             <Seg value={l.reverse ? "up" : "down"} onChange={(v) => onPatch({ Reverse: v === "up" }, "reverse")}

@@ -394,6 +394,7 @@ public sealed class ControlLoopService
     private IControlAlgorithm Create(ControlLoopDefinition def, string runId) => def.Algorithm.ToLowerInvariant() switch
     {
         "pid" => new PidAlgorithm(def.Kp, def.Ki, def.Kd, def.Reverse),
+        "feedpid" => new FeedPidAlgorithm(def.Kp, def.Ki, def.Kd),
         "mpc" => new MpcAlgorithm(Mpc ?? throw new InvalidOperationException($"回路「{def.Name}」选了 MPC，但这个 Runtime 没有接 MPC 小程序"), def, runId + ":" + def.Id),
         _ => throw new InvalidOperationException($"回路「{def.Name}」用的算法「{def.Algorithm}」这一版还没有"),
     };

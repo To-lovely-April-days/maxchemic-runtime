@@ -57,8 +57,8 @@ public sealed class SafeStateService : ISafeStateRunner
         var driverReason = Map(reason);
 
         // 先把「别的设备的驱动里正在控制这些设备的回路」停掉，再让设备进安全态。顺序不能反：不然设备刚停下来，回路下一个周期又把它打开。
-        await StopLoopsDrivingAsync(targets, reason, timeout).ConfigureAwait(false);
-        // Runtime 自己管的控制回路也一样：往这些设备写的先停（不写设备），再让设备进安全态
+        // 控制回路往这些设备写的先停（只停回路、不写设备），再让设备进安全态。
+        // （原来天平、微反应器的驱动里自己带回路、直接写泵和循环器，也要先停；2026-12-12 那些回路都从驱动里拿走了，只剩 Runtime 这一种。）
         if (_loops != null)
         {
             try { await _loops.StopLoopsWritingAsync(targets.Select(t => t.Id).ToList(), "设备进安全态：" + reason).ConfigureAwait(false); }
@@ -72,70 +72,6 @@ public sealed class SafeStateService : ISafeStateRunner
             _logger.LogError("设备 {Id} 没能进入安全态（{Method}）：{Error}", r.DeviceId, r.Method, r.Error);
         _logger.LogWarning("安全态处理完成：{Ok}/{Total} 台成功", done.Count(r => r.Succeeded), done.Length);
         return results;
-    }
-
-    /// <summary>
-    /// 天平按重量调泵速、微反应器按物料温度调高低温循环器：这种回路写在天平、微反应器的驱动里，直接写泵、循环器在 PLC 上的点位
-    /// （IDrivesOtherDevices）。泵、循环器要进安全态时，先叫那边把回路停掉（只停回路，不写设备）。
-    /// 过渡的做法，见 docs/architecture/控制回路设计.md 第 12 节第 0 批。
-    /// </summary>
-    private async Task StopLoopsDrivingAsync(IReadOnlyList<DeviceSlot> targets, SafeStateRequestReason reason, TimeSpan timeout)
-    {
-        var targetPlcIds = targets.Select(t => PlcIdOf(t.Device)).Where(id => id != null).Select(id => id!).ToList();
-        if (targetPlcIds.Count == 0) return;
-        var drivers = _registry.Slots.Where(s => s.Device is IDrivesOtherDevices).Select(s => (s.Id, (IDrivesOtherDevices)s.Device));
-        var loops = LoopsToStop(drivers, targetPlcIds);
-        if (loops.Count == 0) return;
-
-        await Task.WhenAll(loops.Select(async loop =>
-        {
-            _logger.LogWarning("设备 {Plc} 要进安全态：先停掉 {Driver} 里正在控制它的回路", loop.PlcId, loop.DriverId);
-            try
-            {
-                var work = loop.Driver.StopDrivingAsync(loop.PlcId, "安全态：" + reason);
-                if (await Task.WhenAny(work, Task.Delay(timeout)).ConfigureAwait(false) != work)
-                {
-                    _ = work.ContinueWith(t => _ = t.Exception, TaskContinuationOptions.OnlyOnFaulted);
-                    _logger.LogError("{Driver} 里控制 {Plc} 的回路 {Seconds} 秒没停下来：设备照样进安全态，但回路可能又去写它", loop.DriverId, loop.PlcId, timeout.TotalSeconds);
-                    return;
-                }
-                await work.ConfigureAwait(false);
-            }
-            catch (Exception ex)
-            {
-                _logger.LogError(ex, "{Driver} 里控制 {Plc} 的回路没能停掉：设备照样进安全态，但回路可能又去写它", loop.DriverId, loop.PlcId);
-            }
-        })).ConfigureAwait(false);
-    }
-
-    /// <summary>这台设备在 PLC 上的编号：设备参数「DeviceId」里填的（P0101、TC0101…）。没有这个参数就是 null。</summary>
-    internal static string? PlcIdOf(IDevice device)
-    {
-        try
-        {
-            var id = device.Parameters?.GetValue<string>("DeviceId");
-            return string.IsNullOrWhiteSpace(id) ? null : id.Trim();
-        }
-        catch (Exception) { return null; }
-    }
-
-    /// <summary>要进安全态的这些设备（PLC 编号），现在有哪些回路在控制它们。</summary>
-    internal static List<(string DriverId, IDrivesOtherDevices Driver, string PlcId)> LoopsToStop(
-        IEnumerable<(string Id, IDrivesOtherDevices Driver)> drivers, IReadOnlyCollection<string> targetPlcIds)
-    {
-        var result = new List<(string, IDrivesOtherDevices, string)>();
-        foreach (var (id, driver) in drivers)
-        {
-            IReadOnlyCollection<string> driven;
-            try { driven = driver.DrivenPlcIds ?? Array.Empty<string>(); }
-            catch (Exception) { continue; }   // 问不出来就当它没在控制：不能因为一个驱动出错，别的设备进不了安全态
-            foreach (var plc in driven)
-            {
-                if (string.IsNullOrWhiteSpace(plc)) continue;
-                if (targetPlcIds.Any(t => string.Equals(t, plc.Trim(), StringComparison.OrdinalIgnoreCase))) result.Add((id, driver, plc.Trim()));
-            }
-        }
-        return result;
     }
 
     private async Task<SafeStateResultDto> EnterOneAsync(DeviceSlot slot, SafeStateReason reason, TimeSpan timeout, CancellationToken ct)
