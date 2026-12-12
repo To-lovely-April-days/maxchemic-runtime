@@ -239,7 +239,8 @@ function Editor({ l, loops, devices, types, problems, reading, onBack, onPatch, 
 
   const [tuning, setTuning] = useState(false);
   const isMpc = l.algorithm === "mpc";
-  const isFeed = l.algorithm === "feedpid";
+  const isFlow = l.algorithm === "flowpid";
+  const isFeed = l.algorithm === "feedpid" || isFlow;
   const isCascade = l.algorithm === "cascadepid";
   // 这台 Runtime 现在能不能用 MPC（没装 MPC 的 Python 环境就不能）：不能时写明原因
   const [mpcWhy, setMpcWhy] = useState<string | null>(null);
@@ -346,10 +347,11 @@ function Editor({ l, loops, devices, types, problems, reading, onBack, onPatch, 
 
       <Row label={tt("算法")}>
         <div style={css("flex: 1")}>
-          <select value={isMpc ? "mpc" : isFeed ? "feedpid" : isCascade ? "cascadepid" : "pid"} aria-label={tt("算法")} onChange={(e) => onPatch({ Algorithm: e.target.value }, "algorithm")}
+          <select value={isMpc ? "mpc" : isFlow ? "flowpid" : isFeed ? "feedpid" : isCascade ? "cascadepid" : "pid"} aria-label={tt("算法")} onChange={(e) => onPatch({ Algorithm: e.target.value }, "algorithm")}
             title={isMpc && mpcWhy ? tt(mpcWhy) : undefined} style={css(FIELD + "; width: 100%; border: 0; outline: 0")}>
             <option value="pid">{tt("PID（通用）")}</option>
             <option value="feedpid">{tt("防超调 PID（称重加料）")}</option>
+            <option value="flowpid">{tt("防超调 PID（流量计加料）")}</option>
             <option value="cascadepid">{tt("控温 PID（调循环器的设定温度）")}</option>
             <option value="mpc" disabled={!isMpc && !!mpcWhy}>{mpcWhy && !isMpc ? tt("MPC（这台机器没装，用不了）") : tt("MPC（按模型往前算）")}</option>
           </select>
@@ -402,9 +404,12 @@ function Editor({ l, loops, devices, types, problems, reading, onBack, onPatch, 
           ) : null}
           {isFeed ? (
             <div style={css("font-size: 11px; color: var(--muted); line-height: 1.5")}>
-              {tt("天平驱动里原来用的是 1.5 · 0.10 · 0.08，20 秒调一次。这三个数是「每个周期」的，周期改了要跟着重调。只管往上加料的情况（测得比目标高就减小输出）。")}
-              {l.kp === 1.5 && l.ki === 0.1 && l.kd === 0.08 ? null : (
-                <button type="button" className="link" style={css("margin-left: 6px; color: var(--ind); font-weight: 600")} onClick={() => onPatch({ Kp: 1.5, Ki: 0.1, Kd: 0.08, PeriodSeconds: 20 }, "feed-defaults")}>{tt("用原来的数")}</button>
+              {isFlow
+                ? tt("流量计驱动里原来用的是 1.8 · 0.15 · 0.12，20 秒调一次。这三个数是「每个周期」的，周期改了要跟着重调。只管往上加料的情况（测得比目标高就减小输出）。")
+                : tt("天平驱动里原来用的是 1.5 · 0.10 · 0.08，20 秒调一次。这三个数是「每个周期」的，周期改了要跟着重调。只管往上加料的情况（测得比目标高就减小输出）。")}
+              {(isFlow ? l.kp === 1.8 && l.ki === 0.15 && l.kd === 0.12 : l.kp === 1.5 && l.ki === 0.1 && l.kd === 0.08) ? null : (
+                <button type="button" className="link" style={css("margin-left: 6px; color: var(--ind); font-weight: 600")}
+                  onClick={() => onPatch(isFlow ? { Kp: 1.8, Ki: 0.15, Kd: 0.12, PeriodSeconds: 20 } : { Kp: 1.5, Ki: 0.1, Kd: 0.08, PeriodSeconds: 20 }, "feed-defaults")}>{tt("用原来的数")}</button>
               )}
             </div>
           ) : null}

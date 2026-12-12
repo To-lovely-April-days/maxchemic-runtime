@@ -48,6 +48,23 @@ public class FeedPidTests
     }
 
     [Fact]
+    public void 流量计那一组门槛更紧_同样的偏差天平不动流量计要调()
+    {
+        var weight = New();
+        weight.Applied(weight.Step(20, 0, 0));
+        var flow = new FeedPidAlgorithm(1.8, 0.15, 0.12, FeedPidAlgorithm.Profile.FlowMeter);
+        flow.Reset(0);
+        flow.Applied(flow.Step(20, 0, 0));
+        // 偏差 0.4 %：天平的死区是 ±0.5 %（不动），流量计的死区是 ±0.3 %（要调）
+        Assert.Equal(19.6, weight.Step(20, 19.92, 20), 6);
+        Assert.NotEqual(19.6, flow.Step(20, 19.92, 20), 6);
+        // 超过目标 0.6 %：流量计进超调保护（门槛 0.5 %），天平还没有（门槛 0.8 %）
+        weight.Step(20, 20.12, 20); flow.Step(20, 20.12, 20);
+        Assert.False(weight.InOvershootProtection);
+        Assert.True(flow.InOvershootProtection);
+    }
+
+    [Fact]
     public void 偏差在半个百分点以内_不动()
     {
         var a = New();

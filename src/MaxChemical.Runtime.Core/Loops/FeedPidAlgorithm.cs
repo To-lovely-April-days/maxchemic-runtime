@@ -1,7 +1,8 @@
 namespace MaxChemical.Runtime.Core.Loops;
 
 /// <summary>
-/// 防超调 PID（称重反馈加料用）：从天平驱动（Scales_ModbusTCP 的「设置目标流量」）里原样搬过来的，2026-12-12。
+/// 防超调 PID（反馈加料用）：从天平驱动（Scales_ModbusTCP 的「设置目标流量」）和流量计驱动（FlowMeter_ModbusTCP 的「设置基准流量」）里原样搬过来的，2026-12-12。
+/// 两边是同一套规则，只有四个门槛数不一样，见 Profile。
 /// 那边在真设备上调出来的规则一条没改，只是换了个地方：读重量、算流量、写泵、定时现在是回路这一层的事。
 ///
 /// 和普通 PID 不一样的地方：
@@ -19,12 +20,22 @@ namespace MaxChemical.Runtime.Core.Loops;
 /// </summary>
 public sealed class FeedPidAlgorithm : IControlAlgorithm
 {
-    private const double DeadZonePercent = 0.5;
-    private const double TolerancePercent = 1.5;
     private const int StableCyclesRequired = 3;
-    private const double UpperProtectionPercent = 0.8;
-    private const double MaxSpeedChangePerCycle = 1.5;
     private const double SpeedFilterFactor = 0.85;
+
+    /// <summary>
+    /// 两个驱动里的规则一模一样，只有四个门槛数不一样（逐个函数比过）：
+    /// 天平（称重，流量是从重量算出来的，噪声大，门槛宽一些）和流量计（直接读流量，门槛紧一些）。
+    /// </summary>
+    public sealed record Profile(double DeadZonePercent, double TolerancePercent, double UpperProtectionPercent, double MaxSpeedChangePerCycle)
+    {
+        /// <summary>天平驱动原来的：死区 ±0.5 %、容差 ±1.5 %、超过目标 0.8 % 进超调保护、每次最多变 1.5。原来的增益 1.5 / 0.10 / 0.08。</summary>
+        public static readonly Profile Weight = new(0.5, 1.5, 0.8, 1.5);
+        /// <summary>流量计驱动原来的：死区 ±0.3 %、容差 ±0.8 %、超过目标 0.5 % 进超调保护、每次最多变 1.8。原来的增益 1.8 / 0.15 / 0.12。</summary>
+        public static readonly Profile FlowMeter = new(0.3, 0.8, 0.5, 1.8);
+    }
+
+    private readonly double DeadZonePercent, TolerancePercent, UpperProtectionPercent, MaxSpeedChangePerCycle;
 
     private readonly double _kp, _ki, _kd;
     private double _integralError, _previousError;
@@ -33,9 +44,12 @@ public sealed class FeedPidAlgorithm : IControlAlgorithm
     private double _current;          // 上一次实际写出去的输出
     private bool _first = true;
 
-    public FeedPidAlgorithm(double kp, double ki, double kd)
+    public FeedPidAlgorithm(double kp, double ki, double kd, Profile? profile = null)
     {
         _kp = kp; _ki = ki; _kd = kd;
+        var p = profile ?? Profile.Weight;
+        DeadZonePercent = p.DeadZonePercent; TolerancePercent = p.TolerancePercent;
+        UpperProtectionPercent = p.UpperProtectionPercent; MaxSpeedChangePerCycle = p.MaxSpeedChangePerCycle;
     }
 
     /// <summary>现在是不是在超调保护里（测试、排查用）。</summary>

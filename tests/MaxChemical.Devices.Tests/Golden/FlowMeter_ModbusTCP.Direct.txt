@@ -3,8 +3,8 @@
 ## 设备
 名称：流量计
 分类：Flowmeter
-设备参数：DeviceId="FT0101"; PumpDeviceId="P0101"
-命令：获取基准流量、设置基准流量、停止流量控制、获取控制状态、设置液体密度
+设备参数：DeviceId="FT0101"
+命令：获取基准流量、设置液体密度
 
 ## 连接
 结果：True，驱动状态 Connected
@@ -13,23 +13,6 @@
 输入：（无）
 结果：失败 设备 流量计 命令 获取基准流量 执行失败: 设备未配置为ModbusTCP模式且非模拟模式
 输出：（无）
-
-## 命令 设置基准流量
-输入：TargetFlow=50; Density=1; EnableAutoControl=true
-[管理器] 读 P0101.P0101启动 <Boolean> → false
-[管理器] 写 P0101.P0101启动 <Boolean> = true
-结果：成功
-输出：Success=false; SetFlow=50; SetDensity=1; RequiredVolumeFlow=50; CalculatedSpeed=49; AutoControlStarted=false
-
-## 命令 停止流量控制
-输入：（无）
-结果：成功
-输出：Success=false
-
-## 命令 获取控制状态
-输入：（无）
-结果：成功
-输出：AutoControlEnabled=false; TargetFlow=0; CurrentFlow=0; FlowDeviation=0; DeviationPercent=0; CurrentDensity=1; TargetVolumeFlow=0; CurrentVolumeFlow=0; CurrentPumpSpeed=0; OvershootMode=false; ControlStatus="手动模式"
 
 ## 命令 设置液体密度
 输入：Density=1

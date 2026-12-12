@@ -3,8 +3,8 @@
 ## 设备
 名称：流量计
 分类：Flowmeter
-设备参数：DeviceId="FT0101"; PumpDeviceId="P0101"
-命令：获取基准流量、设置基准流量、停止流量控制、获取控制状态、设置液体密度
+设备参数：DeviceId="FT0101"
+命令：获取基准流量、设置液体密度
 
 ## 连接
 [管理器] 连接 FT0101
@@ -15,29 +15,6 @@
 [管理器] 读 FT0101._FT0101_g_m <Double> → 0
 结果：成功
 输出：BaseFlow=0; CurrentDensity=1
-
-## 命令 设置基准流量
-输入：TargetFlow=50; Density=1; EnableAutoControl=true
-[管理器] 读 P0101.P0101启动 <Boolean> → false
-[管理器] 写 P0101.P0101启动 <Boolean> = true
-[管理器] 写 P0101.P0101泵基准模式 <Boolean> = true
-[管理器] 写 P0101.P0101泵基准泵速 <Single> = 49
-结果：成功
-输出：Success=true; SetFlow=50; SetDensity=1; RequiredVolumeFlow=50; CalculatedSpeed=49; AutoControlStarted=true
-
-## 命令 停止流量控制
-输入：（无）
-[管理器] 写 P0101.P0101泵基准模式 <Boolean> = true
-[管理器] 写 P0101.P0101泵基准泵速 <Single> = 0
-结果：成功
-输出：Success=true
-
-## 命令 获取控制状态
-输入：（无）
-[管理器] 读 FT0101._FT0101_g_m <Double> → 0
-[管理器] 读 P0101.P0101泵速 <Double> → 0
-结果：成功
-输出：AutoControlEnabled=false; TargetFlow=0; CurrentFlow=0; FlowDeviation=0; DeviationPercent=0; CurrentDensity=1; TargetVolumeFlow=0; CurrentVolumeFlow=0; CurrentPumpSpeed=0; OvershootMode=false; ControlStatus="手动模式"
 
 ## 命令 设置液体密度
 输入：Density=1

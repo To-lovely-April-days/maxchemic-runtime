@@ -395,6 +395,7 @@ public sealed class ControlLoopService
     {
         "pid" => new PidAlgorithm(def.Kp, def.Ki, def.Kd, def.Reverse),
         "feedpid" => new FeedPidAlgorithm(def.Kp, def.Ki, def.Kd),
+        "flowpid" => new FeedPidAlgorithm(def.Kp, def.Ki, def.Kd, FeedPidAlgorithm.Profile.FlowMeter),
         "cascadepid" => new CascadePidAlgorithm(def.Kp, def.Ki, def.Kd),      // 这里 Ki、Kd 是积分时间、微分时间（秒）
         "mpc" => new MpcAlgorithm(Mpc ?? throw new InvalidOperationException($"回路「{def.Name}」选了 MPC，但这个 Runtime 没有接 MPC 小程序"), def, runId + ":" + def.Id),
         _ => throw new InvalidOperationException($"回路「{def.Name}」用的算法「{def.Algorithm}」这一版还没有"),
