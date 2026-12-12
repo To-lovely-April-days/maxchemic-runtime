@@ -1090,7 +1090,7 @@ namespace Scales_ModbusTCP
                         Encoding.UTF8);
                 }
             }
-            catch { }
+            catch { /* 这是另外写的一份明细日志，写不进去不能影响控制 */ }
         }
 
         private void StartCycleLog()

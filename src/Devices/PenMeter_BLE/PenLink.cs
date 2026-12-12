@@ -185,12 +185,12 @@ namespace PenMeter_BLE
             _rxThread = null;
             // 接收线程最长阻塞一个 ReadTimeout(200ms),给 1 秒足够它自己退出。
             // join 不成也不强杀 —— 强杀会让串口句柄悬着,下次打开报"拒绝访问"。
-            try { t?.Join(1000); } catch { }
+            try { t?.Join(1000); } catch { /* 收尾：关不掉、停不了也不影响后面，不用管 */ }
 
             lock (_lock)
             {
-                try { _port?.Close(); } catch { }
-                try { _port?.Dispose(); } catch { }
+                try { _port?.Close(); } catch { /* 收尾：关不掉、停不了也不影响后面，不用管 */ }
+                try { _port?.Dispose(); } catch { /* 收尾：关不掉、停不了也不影响后面，不用管 */ }
                 _port = null;
             }
         }

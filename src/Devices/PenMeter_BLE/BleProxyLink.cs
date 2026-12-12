@@ -110,7 +110,7 @@ namespace PenMeter_BLE
             searched = string.Join("\r\n  ", candidates);
             foreach (var c in candidates)
             {
-                try { if (File.Exists(c)) return Path.GetFullPath(c); } catch { }
+                try { if (File.Exists(c)) return Path.GetFullPath(c); } catch { /* 这个候选路径不合法：看下一个 */ }
             }
             return null;
         }
@@ -375,7 +375,7 @@ namespace PenMeter_BLE
             _closing = true;
             _open = false;
 
-            try { Send("QUIT"); } catch { }
+            try { Send("QUIT"); } catch { /* 收尾：关不掉、停不了也不影响后面，不用管 */ }
 
             try
             {
@@ -384,10 +384,10 @@ namespace PenMeter_BLE
                 if (_proc is not null && !_proc.WaitForExit(2000))
                     _proc.Kill(entireProcessTree: true);
             }
-            catch { }
+            catch { /* 收尾：关不掉、停不了也不影响后面，不用管 */ }
 
-            try { _stdin?.Dispose(); } catch { }
-            try { _proc?.Dispose(); } catch { }
+            try { _stdin?.Dispose(); } catch { /* 收尾：关不掉、停不了也不影响后面，不用管 */ }
+            try { _proc?.Dispose(); } catch { /* 收尾：关不掉、停不了也不影响后面，不用管 */ }
             _stdin = null;
             _proc = null;
         }

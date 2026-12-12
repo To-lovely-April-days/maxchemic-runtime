@@ -28,3 +28,19 @@
 结果：成功
 输出：ValveId="SV0101"; ValveState=false; StateDescription="关闭"; Success=true
 
+## 控制 打开电磁阀
+执行完在运行的：ValveOpen_SV0101（停 关闭电磁阀 / 暂停 关闭电磁阀 / 恢复 打开电磁阀）
+[暂停全部]
+[管理器] 写 SV0101.SV0101手动启停 <Boolean> = false
+结果：true
+之后在运行的：（无）
+[恢复全部]
+[管理器] 写 SV0101.SV0101手动启停 <Boolean> = true
+结果：true
+之后在运行的：ValveOpen_SV0101（停 关闭电磁阀 / 暂停 关闭电磁阀 / 恢复 打开电磁阀）；ValveOpen_SV0101（停 关闭电磁阀 / 暂停 关闭电磁阀 / 恢复 打开电磁阀）
+[停止全部]
+[管理器] 写 SV0101.SV0101手动启停 <Boolean> = false
+[管理器] 写 SV0101.SV0101手动启停 <Boolean> = false
+结果：true
+之后在运行的：（无）
+

@@ -200,7 +200,7 @@ namespace MicroReactor_ModbusTCP.MpcCore
             if (_controlTask != null)
             {
                 try { await _controlTask; }
-                catch (OperationCanceledException) { }
+                catch (OperationCanceledException) { /* 被取消是正常结束 */ }
             }
 
             _isRunning = false;

@@ -52,3 +52,15 @@
 结果：成功
 输出：AutoControlEnabled=false; TargetFlowRate=0; CalculatedFlowRate=0; FlowDeviation=0; DeviationPercent=0; CurrentDensity=1; CurrentWeight=0; CurrentPumpSpeed=0; OvershootMode=false; ControlStatus="手动/停止"
 
+## 控制 设置目标流量
+执行完在运行的：ScaleFlowControlActive（停 停止流量控制 / 暂停 停止流量控制 / 恢复 设置目标流量）
+[暂停全部]
+结果：true
+之后在运行的：（无）
+[恢复全部]
+结果：true
+之后在运行的：ScaleFlowControlActive（停 停止流量控制 / 暂停 停止流量控制 / 恢复 设置目标流量）
+[停止全部]
+结果：true
+之后在运行的：（无）
+

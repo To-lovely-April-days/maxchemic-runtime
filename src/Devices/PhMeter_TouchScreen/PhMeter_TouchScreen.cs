@@ -322,7 +322,7 @@ namespace PhMeter_TouchScreen
         {
             // 请求断开包不是必需的(手册原话),但发了之后仪器屏幕右上角的电脑
             // 图标会消失,对操作员更友好。仪器不回应答,发完直接关。
-            try { WriteRaw(TouchPhProtocol.BuildDisconnect()); } catch { }
+            try { WriteRaw(TouchPhProtocol.BuildDisconnect()); } catch { /* 收尾：关不掉、停不了也不影响后面，不用管 */ }
 
             CloseInternal();
             return Task.FromResult(true);
@@ -363,12 +363,12 @@ namespace PhMeter_TouchScreen
             _rxThread = null;
             // 接收线程最长阻塞一个 ReadTimeout(200ms),给 1 秒足够它自己退出。
             // join 不成也不强杀 —— 强杀会让串口句柄悬着,下次打开报"拒绝访问"。
-            try { thread?.Join(1000); } catch { }
+            try { thread?.Join(1000); } catch { /* 收尾：关不掉、停不了也不影响后面，不用管 */ }
 
             lock (_portLock)
             {
-                try { _port?.Close(); } catch { }
-                try { _port?.Dispose(); } catch { }
+                try { _port?.Close(); } catch { /* 收尾：关不掉、停不了也不影响后面，不用管 */ }
+                try { _port?.Dispose(); } catch { /* 收尾：关不掉、停不了也不影响后面，不用管 */ }
                 _port = null;
             }
             if (_ownedPortName != null && _ownedBy != null)

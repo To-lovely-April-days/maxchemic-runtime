@@ -280,7 +280,7 @@ namespace WaterQualityMeter_UART
         protected override Task<bool> OnDisconnectAsync()
         {
             // 断开命令不回应答,发完直接关串口(文档 6.2)。仪器会清联机图标并恢复自动关机计时。
-            try { WriteRaw(WqProtocol.BuildDisconnect()); } catch { }
+            try { WriteRaw(WqProtocol.BuildDisconnect()); } catch { /* 收尾：关不掉、停不了也不影响后面，不用管 */ }
             CloseInternal();
             return Task.FromResult(true);
         }
@@ -320,9 +320,9 @@ namespace WaterQualityMeter_UART
             {
                 if (_port is not null)
                 {
-                    try { _port.ErrorReceived -= OnPortErrorReceived; } catch { }
-                    try { _port.Close(); } catch { }
-                    try { _port.Dispose(); } catch { }
+                    try { _port.ErrorReceived -= OnPortErrorReceived; } catch { /* 收尾：关不掉、停不了也不影响后面，不用管 */ }
+                    try { _port.Close(); } catch { /* 收尾：关不掉、停不了也不影响后面，不用管 */ }
+                    try { _port.Dispose(); } catch { /* 收尾：关不掉、停不了也不影响后面，不用管 */ }
                 }
                 _port = null;
             }
@@ -486,7 +486,7 @@ namespace WaterQualityMeter_UART
                                        .ConfigureAwait(false);
                     if (hs is { Ok: true })
                     {
-                        try { _info = WqProtocol.ParseDeviceInfo(hs.Param); } catch { }
+                        try { _info = WqProtocol.ParseDeviceInfo(hs.Param); } catch (Exception ex) { _logger.LogWarning($"{Tag} 设备信息读回来了但解析不了（型号、已启用的模式会是空的）：{ex.Message}"); }
                         _logger.LogInformation($"{Tag} 重新联机成功,已启用模式={_info?.EnabledModesText}");
                         resp = await Task.Run(() => TransactCore(cmd, param, ResponseTimeoutMs, 1))
                                          .ConfigureAwait(false);

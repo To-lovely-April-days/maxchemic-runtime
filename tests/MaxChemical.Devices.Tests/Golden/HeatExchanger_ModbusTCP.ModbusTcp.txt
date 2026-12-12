@@ -17,3 +17,15 @@
 结果：成功
 输出：DeviceId="H0101"; PT0113_Pressure=0; TT0113_Temperature=0; Success=true
 
+## 控制 换热器数据
+执行完在运行的：ReadingHeatExchangerData_H0101（停 停止读取 / 暂停 停止读取 / 恢复 获取换热器数据）
+[暂停全部]
+结果：true
+之后在运行的：（无）
+[恢复全部]
+结果：true
+之后在运行的：ReadingHeatExchangerData_H0101（停 停止读取 / 暂停 停止读取 / 恢复 获取换热器数据）
+[停止全部]
+结果：true
+之后在运行的：（无）
+

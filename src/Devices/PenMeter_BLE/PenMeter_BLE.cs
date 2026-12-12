@@ -315,7 +315,7 @@ namespace PenMeter_BLE
             {
                 link.BytesReceived -= OnBytes;
                 link.Closed -= OnLinkClosed;
-                try { link.Dispose(); } catch { }
+                try { link.Dispose(); } catch { /* 收尾：关不掉、停不了也不影响后面，不用管 */ }
             }
 
             lock (_rxLock) _rxLen = 0;

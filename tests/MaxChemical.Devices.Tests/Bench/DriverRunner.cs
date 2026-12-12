@@ -135,8 +135,64 @@ public static class DriverRunner
             Abandon(device);
         }
 
+        await RecordControl(driverType, template, sections);
         return sections;
     }
+
+    /// <summary>
+    /// 暂停 / 恢复 / 停止（2026-12-12 加的，重构「活动状态」之前的安全网）。
+    /// Runtime 暂停、停止流程时是通过 IControllableDevice 叫这三个方法的，原来的基线只录每条命令，这三个方法做什么没有录。
+    /// 做法：对每条命令用一台新实例，连接、执行这条命令（不录），如果执行完设备上有「正在运行的状态」，
+    /// 就依次录 暂停全部 → 恢复全部 → 停止全部 各发了什么帧、返回什么、之后还剩哪些状态。执行完没有状态的命令不出段落。
+    /// 走的是接口（和 Runtime 一样）：驱动自己写了这三个方法就是它自己的，没写就是基类的。
+    /// </summary>
+    private static async Task RecordControl(Type driverType, IDevice template, List<(string, List<string>)> sections)
+    {
+        if (template is not IControllableDevice) return;
+        foreach (var name in template.Commands.Select(c => c.Name).Distinct())
+        {
+            if (TimeDependent(name)) continue;
+            IDevice device;
+            try { device = Create(driverType); } catch (Exception) { continue; }
+            await WaitCapped(SafeStart(() => device.ConnectAsync()));
+            var cmd = device.Commands.FirstOrDefault(c => c.Name == name);
+            var ctl = (IControllableDevice)device;
+            if (cmd == null) { Abandon(device); continue; }
+            await WaitCapped(SafeStart(() => cmd.ExecuteAsync(Format.Clone(cmd.InputParameters))));
+
+            List<DeviceActiveState> before;
+            try { before = ctl.ActiveStates ?? new List<DeviceActiveState>(); } catch (Exception) { before = new List<DeviceActiveState>(); }
+            if (before.Count == 0) { Abandon(device); continue; }
+
+            var lines = new List<string> { "执行完在运行的：" + States(before) };
+            foreach (var (what, call) in new (string, Func<Task<bool>>)[]
+            {
+                ("暂停全部", () => ctl.PauseAllActiveStatesAsync()),
+                ("恢复全部", () => ctl.ResumeAllPausedStatesAsync()),
+                ("停止全部", () => ctl.StopAllActiveStatesAsync()),
+            })
+            {
+                var rec = new TraceRecorder();
+                Task<bool> run;
+                using (rec.Activate()) run = SafeStart(call);
+                var finished = await WaitCapped(run);
+                lines.Add($"[{what}]");
+                lines.AddRange(rec.Close());
+                lines.Add(!finished ? "（等待上限内没结束，不再等）"
+                    : !run.IsCompletedSuccessfully ? "结果：异常 " + Describe(run.Exception!)
+                    : "结果：" + (run.Result ? "true" : "false"));
+                string after;
+                try { after = States(ctl.ActiveStates ?? new List<DeviceActiveState>()); } catch (Exception ex) { after = "读不到：" + Describe(ex); }
+                lines.Add("之后在运行的：" + after);
+            }
+            sections.Add(($"控制 {name}", lines));
+            Abandon(device);
+        }
+    }
+
+    private static string States(List<DeviceActiveState> states)
+        => states.Count == 0 ? "（无）"
+            : string.Join("；", states.Select(s => $"{s.StateName}（停 {s.DeactivateCommand ?? "-"} / 暂停 {s.PauseCommand ?? "-"} / 恢复 {s.ResumeCommand ?? "-"}{(s.IsPaused ? " / 已暂停" : "")}）"));
 
     private static IDevice Create(Type t)
     {

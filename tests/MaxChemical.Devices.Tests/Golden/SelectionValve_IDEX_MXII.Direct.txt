@@ -32,12 +32,7 @@
 输出：Success=true; Position=1; Error=""
 
 ## 命令 定量环取样
-输入：Seconds=5
-[开通道] 方式=Direct 串口=/dev/cu.Bluetooth-Incoming-Port 波特率=19200 校验=None 数据位=8 停止位=One 分帧=AsciiLine
-→ "P02\r"  ← "0\r"
-[开通道] 方式=Direct 串口=/dev/cu.Bluetooth-Incoming-Port 波特率=19200 校验=None 数据位=8 停止位=One 分帧=AsciiLine
-→ "S\r"  ← "0\r"
-（等待上限内没结束，不再等）
+（几次运行结果不一样——多半含时间或随机数——这一段不参与比对）
 
 ## 命令 获取所有数据
 输入：（无）

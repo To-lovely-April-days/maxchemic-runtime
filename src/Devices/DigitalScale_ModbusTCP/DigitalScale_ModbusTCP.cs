@@ -252,7 +252,7 @@ namespace DigitalScale_ModbusTCP
                         $"{sigmaF,-8:F4} {dEst,-10:F4} {target,-8:F2} {errorEstPct,-8:F3} {eFdText,-8} {uRef,-8:F2} " +
                         $"{deltaU,-8:F3} {pumpSpeed,-8:F1} {stableFlags,-15} {action}");
                 }
-                catch { }
+                catch { /* 这是另外写的一份明细日志，写不进去不能影响控制 */ }
             }
         }
 
@@ -289,7 +289,7 @@ namespace DigitalScale_ModbusTCP
                 }
                 catch
                 {
-                    try { _flowLogWriter?.Dispose(); } catch { }
+                    try { _flowLogWriter?.Dispose(); } catch { /* 这是另外写的一份明细日志，写不进去不能影响控制 */ }
                     _flowLogWriter = null;
                 }
             }
@@ -300,7 +300,7 @@ namespace DigitalScale_ModbusTCP
             InfoLog(msg);
             lock (_flowLogLock)
             {
-                try { _flowLogWriter?.WriteLine($"[{DateTime.Now:HH:mm:ss.fff}][INFO ] {msg}"); } catch { }
+                try { _flowLogWriter?.WriteLine($"[{DateTime.Now:HH:mm:ss.fff}][INFO ] {msg}"); } catch { /* 这是另外写的一份明细日志，写不进去不能影响控制 */ }
             }
         }
 
@@ -309,7 +309,7 @@ namespace DigitalScale_ModbusTCP
             WarnLog(msg);
             lock (_flowLogLock)
             {
-                try { _flowLogWriter?.WriteLine($"[{DateTime.Now:HH:mm:ss.fff}][WARN ] {msg}"); } catch { }
+                try { _flowLogWriter?.WriteLine($"[{DateTime.Now:HH:mm:ss.fff}][WARN ] {msg}"); } catch { /* 这是另外写的一份明细日志，写不进去不能影响控制 */ }
             }
         }
 
@@ -324,7 +324,7 @@ namespace DigitalScale_ModbusTCP
                         $"[{DateTime.Now:HH:mm:ss.fff}][ERROR] {msg}" +
                         (ex != null ? $" | {ex.GetType().Name}: {ex.Message}" : ""));
                 }
-                catch { }
+                catch { /* 这是另外写的一份明细日志，写不进去不能影响控制 */ }
             }
         }
 
@@ -333,7 +333,7 @@ namespace DigitalScale_ModbusTCP
             DebugLog(msg);
             lock (_flowLogLock)
             {
-                try { _flowLogWriter?.WriteLine($"[{DateTime.Now:HH:mm:ss.fff}][DEBUG] {msg}"); } catch { }
+                try { _flowLogWriter?.WriteLine($"[{DateTime.Now:HH:mm:ss.fff}][DEBUG] {msg}"); } catch { /* 这是另外写的一份明细日志，写不进去不能影响控制 */ }
             }
         }
 

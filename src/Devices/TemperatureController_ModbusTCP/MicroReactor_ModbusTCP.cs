@@ -1140,7 +1140,7 @@ namespace MicroReactor_ModbusTCP
                             _logWriter.WriteLine("=".PadRight(80, '='));
                             _logWriter.Dispose();
                         }
-                        catch { }
+                        catch { /* 这是另外写的一份明细日志，写不进去不能影响控制 */ }
                         _logWriter = null;
                     }
                     _isInitialized = false;

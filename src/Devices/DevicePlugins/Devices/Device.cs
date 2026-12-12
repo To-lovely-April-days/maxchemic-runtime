@@ -267,7 +267,7 @@ namespace DevicePlugins.Devices
                     return mode;
                 }
             }
-            catch { }
+            catch { /* 参数里没有或者读不了「通信方式」：用连接配置里的 */ }
             return DeviceConnectionConfig.CommunicationMode;
         }
 

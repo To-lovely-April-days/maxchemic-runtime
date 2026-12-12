@@ -19,3 +19,6 @@
 结果：成功
 输出：ArmId="RA0101"; IsIdle=true; ActiveTaskCount=0; Success=true
 
+## 控制 搬运
+（几次运行结果不一样——多半含时间或随机数——这一段不参与比对）
+
