@@ -88,12 +88,19 @@ function GroupHead({ mark, name, sub }: { mark: ReactNode; name: string; sub: st
   );
 }
 
-export function Library({ devices, cmds, onAdd, target }: { devices: CanvasDevice[]; cmds: Record<string, CmdState>; onAdd: (w: AddWhat) => void; target: ReactNode }) {
+const REGULATE: Item[] = [
+  { key: "reg-start", label: "开始调节", sym: { shape: "logic", icon: "play_arrow" }, what: { logic: "regulateStart" }, title: "让一个回路开始调：定目标是多少。这一步做完马上往下走，回路在后台一直调（旧程序打不开带这一步的流程）" },
+  { key: "reg-set", label: "改目标", sym: { shape: "logic", icon: "adjust" }, what: { logic: "regulateSet" }, title: "给正在调的回路换一个目标" },
+  { key: "reg-stop", label: "停止调节", sym: { shape: "logic", icon: "stop" }, what: { logic: "regulateStop" }, title: "回路停下来，输出写成它的安全输出。流程结束时没停的回路也会自己停" },
+];
+
+export function Library({ devices, cmds, onAdd, target, loops }: { devices: CanvasDevice[]; cmds: Record<string, CmdState>; onAdd: (w: AddWhat) => void; target: ReactNode; /** 工艺画布里定义了几个回路 */ loops: number }) {
   const [q, setQ] = useState("");
   const query = q.trim().toLowerCase();
   const match = (s: string) => !query || s.toLowerCase().includes(query);
   const logic = LOGIC.filter((i) => match(i.label));
   const general = GENERAL.filter((i) => match(i.label));
+  const regulate = REGULATE.filter((i) => match(i.label)).map((i) => (loops ? i : { ...i, disabled: true, title: "这个项目还没有回路。先到工艺画布里点「回路」加一个" }));
 
   return (
     <section className="card" style={css("width: 330px; flex: none; display: flex; flex-direction: column; min-height: 0; padding-bottom: 0")}>
@@ -112,6 +119,20 @@ export function Library({ devices, cmds, onAdd, target }: { devices: CanvasDevic
       </div>
       {target}
       <div style={css("flex: 1; min-height: 0; overflow: auto; padding-bottom: 14px")}>
+        {regulate.length ? (
+          <>
+            <GroupHead
+              mark={
+                <span style={css("width: 34px; height: 34px; border-radius: 50%; background: var(--ind); display: inline-flex; align-items: center; justify-content: center; flex: none")}>
+                  <span className="ms" aria-hidden="true" style={css("font-size: 17.0px; color: #fff;")}>{"tune"}</span>
+                </span>
+              }
+              name={tt("调节")}
+              sub={loops ? `用工艺画布里的回路 · ${loops} 个` : tt("工艺画布里还没有回路")}
+            />
+            <Grid items={regulate} onAdd={onAdd} />
+          </>
+        ) : null}
         {devices.length === 0 ? (
           <div style={css("font-size: 12px; color: var(--muted); padding: 12px 4px 0")}>{tt("工艺画布上还没有设备，先去工艺画布里放设备。")}</div>
         ) : null}

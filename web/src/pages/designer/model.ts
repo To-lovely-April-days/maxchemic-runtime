@@ -13,6 +13,7 @@ export type CanvasDevice = { id: string; type: string; name: string; category: s
 /** 一种驱动的命令表：还在读 / 读到了 / 读不出来 */
 export type CmdState = { list: DeviceCommandDto[] | null; error: string | null };
 
+import type { LoopView } from "../../canvas/loops";
 export type Ctx = {
   devices: CanvasDevice[];
   deviceById: Map<string, CanvasDevice>;
@@ -23,6 +24,8 @@ export type Ctx = {
   numbers: Map<string, number>;
   nodes: EditNode[];
   validation: FlowValidationDto | null;
+  /** 这个项目在工艺画布里定义的控制回路 */
+  loops: LoopView[];
 };
 
 export function readCanvas(doc: Raw, categories: Record<string, { category: string; name: string }>): CanvasDevice[] {
@@ -53,7 +56,7 @@ export function title(n: EditNode): string {
 }
 
 export const KIND_NAME: Record<EditNode["kind"], string> = {
-  device: "设备命令", if: "如果", loop: "重复", parallel: "两路同时", wait: "等待", setVariable: "设变量", end: "结束", log: "记一笔", notify: "发通知", hold: "连着用", sample: "样品", unknown: "不认识的步骤",
+  device: "设备命令", if: "如果", loop: "重复", parallel: "两路同时", wait: "等待", setVariable: "设变量", end: "结束", log: "记一笔", notify: "发通知", hold: "连着用", sample: "样品", regulate: "调节", unknown: "不认识的步骤",
 };
 
 // ---- 图标 ----
@@ -76,14 +79,22 @@ export function symbolOf(n: EditNode): Sym {
     case "end": return { shape: "general", icon: "flag" };
     case "log": return { shape: "general", icon: "edit_note" };
     case "notify": return { shape: "general", icon: "notifications" };
+    case "regulate": { const k = regulateKind(n); return { shape: "logic", icon: k === "start" ? "play_arrow" : k === "set" ? "adjust" : "stop" }; }
     case "sample": return str(props(n).SampleAction) === "wait" ? { shape: "logic", icon: "hourglass_top" } : { shape: "general", icon: "science" };
     default: return { shape: "general", icon: "help" };
   }
 }
 
+/** 调节的三步里是哪一步：开始调节 / 改目标 / 停止调节 */
+export function regulateKind(n: EditNode): "start" | "set" | "stop" {
+  const t = str(n.raw.LogicCommandType).toLowerCase();
+  return t === "regulatestart" ? "start" : t === "regulateset" ? "set" : "stop";
+}
+
 /** 谁来做：设备命令 = 那台设备；其它 = 电脑（逻辑是「电脑判断」，通用是「电脑做」） */
 export function whoDoes(n: EditNode): string {
   if (n.kind === "device") return "";
+  if (n.kind === "regulate") return "调节";
   return symbolOf(n).shape === "general" ? "电脑做" : "电脑判断";
 }
 
@@ -292,6 +303,13 @@ export function summary(ctx: Ctx, n: EditNode): Part[] {
       if (a === "used") return [{ text: from ? `${from}记成用完了` : "还没选是哪一步新建的样品", muted: !from }];
       return [{ text: at ? `新建「${str(p.Content) || "样品"}」放到 ${at}` : "还没选放到哪", muted: !at }];
     }
+    case "regulate": {
+      const loop = ctx.loops.find((l) => l.id === str(p.LoopId));
+      if (!loop) return [{ text: str(p.LoopId) ? "选的回路画布里没有了" : "还没选回路", muted: true }];
+      if (regulateKind(n) === "stop") return [{ text: `「${loop.name}」停下来`, muted: false }];
+      const t = str(p.Target).trim();
+      return [{ text: t ? `「${loop.name}」目标 ${isExpr(t) ? operand(t) : t}` : `「${loop.name}」还没写目标`, muted: !t }];
+    }
     case "notify": {
       const t = str(p.Title).trim();
       const k = notifyChannels(n).length;
@@ -399,6 +417,7 @@ function doneWhenBase(ctx: Ctx, n: EditNode): string {
     case "end": return "流程到这里结束";
     case "log": return "立刻";
     case "notify": return "交出去就算（不等发完）";
+    case "regulate": return regulateKind(n) === "start" ? "立刻（回路在后台接着调）" : regulateKind(n) === "set" ? "立刻" : "立刻（输出写成安全输出）";
     case "sample": return str(props(n).SampleAction) === "wait" ? "样品放到了（人扫完码）" : "立刻（只记、不搬）";
     case "hold": return "里面几步做完、借的设备还回去";
     default: return "";

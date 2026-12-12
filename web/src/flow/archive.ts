@@ -13,7 +13,7 @@
 
 export type Raw = Record<string, unknown>;
 
-export type NodeKind = "device" | "if" | "loop" | "parallel" | "wait" | "setVariable" | "end" | "log" | "notify" | "hold" | "sample" | "unknown";
+export type NodeKind = "device" | "if" | "loop" | "parallel" | "wait" | "setVariable" | "end" | "log" | "notify" | "hold" | "sample" | "regulate" | "unknown";
 
 /** 一组子节点：If 的「是 / 否」、循环体、并行的每一路。 */
 export type Slot = { key: string; label: string; nodes: EditNode[] };
@@ -50,6 +50,7 @@ export function kindOf(raw: Raw): NodeKind {
     case "notify": return "notify";
     case "hold": return "hold";
     case "sample": return "sample";
+    case "regulatestart": case "regulateset": case "regulatestop": return "regulate";
     default: return "unknown";
   }
 }
@@ -159,7 +160,7 @@ const WAIT_DEFAULTS: Raw = {
   Description: "等待指定时间", WaitForStability: false, StabilityDeviceIds: [], StabilityTimeoutSeconds: 600.0, IsResidenceTimeWait: false,
 };
 
-export type LogicTemplate = "wait" | "waitUntil" | "if" | "loop" | "parallel" | "setVariable" | "end" | "log" | "notify" | "hold" | "sample";
+export type LogicTemplate = "wait" | "waitUntil" | "if" | "loop" | "parallel" | "setVariable" | "end" | "log" | "notify" | "hold" | "sample" | "regulateStart" | "regulateSet" | "regulateStop";
 
 export function newLogic(t: LogicTemplate): EditNode {
   const logic = (type: string, name: string, props: Raw, kind: NodeKind, slots: Slot[] = []): EditNode => ({
@@ -197,6 +198,13 @@ export function newLogic(t: LogicTemplate): EditNode {
       return logic("Sample", "样品", { SampleAction: "create", LocationId: "", Slot: "", Container: "2 mL 样品瓶", Content: "", Description: "样品：新建 / 等到位 / 移到 / 用完" }, "sample");
     case "notify":
       return logic("Notify", "发通知", { Title: "", Text: "", Level: "info", ChannelIds: [], Description: "按设置 · 通知发一条" }, "notify");
+    // 控制回路的三步（回路在工艺画布里定义，存档最外层的 ControlLoops；旧程序打不开）
+    case "regulateStart":
+      return logic("RegulateStart", "开始调节", { LoopId: "", Target: "", Description: "回路开始调，这一步做完马上往下走" }, "regulate");
+    case "regulateSet":
+      return logic("RegulateSet", "改目标", { LoopId: "", Target: "", Description: "给正在调的回路换一个目标" }, "regulate");
+    case "regulateStop":
+      return logic("RegulateStop", "停止调节", { LoopId: "", Description: "回路停下来，输出写成安全输出" }, "regulate");
     // 连着用：里面用到的轮流用设备开始前一起借、做完一起还（旧程序打不开）
     case "hold":
       return logic("Hold", "连着用", { MaxWaitMinutes: "5", OnTimeout: "pause", Urgent: false, Description: "这几步连着做，借的设备中间不让给别的实验" }, "hold", [

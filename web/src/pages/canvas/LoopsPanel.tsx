@@ -291,7 +291,7 @@ function Editor({ l, loops, devices, types, problems, reading, onBack, onPatch, 
         </div>
       ) : (
         <div style={css("font-size: 11.5px; color: var(--muted); line-height: 1.55; margin-top: 6px")}>
-          {`填完了。目标是多少${reading?.unit ? "（" + reading.unit + "）" : ""}、什么时候开始调，由流程里的「开始调节」那一步定——流程设计页里这一步的界面还没做，做好以前这个回路还用不起来。`}
+          {`填完了。目标是多少${reading?.unit ? "（" + reading.unit + "）" : ""}、什么时候开始调，到「流程设计」里加「开始调节」那一步来定。`}
         </div>
       )}
     </div>

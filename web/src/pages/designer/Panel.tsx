@@ -7,10 +7,11 @@ import type { CommandParameterDto, DeviceUsageDto, NotifyChannelBriefDto, Notify
 import { combineOf, execOf, moreConds, policyOf, props, setExec, setParam, setPolicy, setProps, setTimeLimit, str, timeLimitOf, walk, waitMode, type EditNode, type MoreCond, type Policy, type Raw } from "../../flow/archive";
 import {
   cleanVar, commandOf, deviceName, deviceOf, isExpr, mentions, nodeId, OPS, overrides, suggestions, symbolOf, TIME_UNITS, title, whoDoes, type Ctx,
-  logItems, notifyChannels,
+  logItems, notifyChannels, regulateKind,
 } from "./model";
 import { Box, Check, DeviceDot, Hint, KV, Label, NOT_YET, Section, Seg, Select, StepSym, UnitSelect } from "./ui";
 import type { SlotTarget } from "./Lanes";
+import { loopProblems } from "../../canvas/loops";
 
 /**
  * 右边的属性面板：按选中那一步的类型，照对应的画板（Helm-DvFlow / GnWait / LgWait / LgIf / LgRepeat / LgPar / GnVar）摆，
@@ -974,6 +975,61 @@ function VarPanel({ ctx, node, change, onSelect }: { ctx: Ctx; node: EditNode; c
   );
 }
 
+/** 调节的三步：开始调节 / 改目标 / 停止调节。回路自己的设置在工艺画布里改，这里只选哪个回路、目标是多少。 */
+function RegulatePanel({ ctx, node, change }: { ctx: Ctx; node: EditNode; change: Change }) {
+  const p = props(node);
+  const set = (q: Raw, key?: string) => change((n) => setProps(n, q), key);
+  const kind = regulateKind(node);
+  const loopId = str(p.LoopId);
+  const loop = ctx.loops.find((l) => l.id === loopId);
+  const bad = loop ? loopProblems(loop, new Set(ctx.devices.map((d) => d.id))) : [];
+  const name = (id: string) => ctx.deviceById.get(id)?.name ?? "？";
+  const reading = loop ? loop.measureTag.slice(loop.measureDeviceId.length + 1) : "";
+  const PAUSE: Record<string, string> = { hold: "保持输出", safe: "写成安全输出", continue: "照常调" };
+  const target = str(p.Target);
+  return (
+    <>
+      <Label>{tt("哪个回路？")}</Label>
+      {ctx.loops.length === 0 ? <Hint>{tt("这个项目还没有回路。先到工艺画布里点「回路」加一个。")}</Hint> : (
+        <Select value={loopId} onChange={(v) => set({ LoopId: v })}
+          options={[...(loopId ? [] : [{ value: "", label: "选一个回路" }]), ...ctx.loops.map((l) => ({ value: l.id, label: l.tagNo ? `${l.name} · ${l.tagNo}` : l.name }))]} />
+      )}
+      {loopId && !loop ? <Hint>{tt("选的这个回路画布里没有了，换一个。")}</Hint> : null}
+      {loop ? (
+        <>
+          <div style={css("margin-top: 8px")}>
+            <KV k={tt("测")}>{loop.measureTag ? `${name(loop.measureDeviceId)} · ${reading}` : "—"}</KV>
+            <KV k={tt("调")}>{loop.outputDeviceId ? `${name(loop.outputDeviceId)} · ${loop.outputCommand || "—"}` : "—"}</KV>
+            <KV k={tt("停下来时输出")}>{loop.safe == null ? "—" : String(loop.safe)}</KV>
+            <KV k={tt("流程暂停时")}>{PAUSE[loop.onPause] ?? "—"}</KV>
+          </div>
+          {bad.length ? <Hint>{`这个回路还没填完（${bad.join("；")}），先到工艺画布里填完。`}</Hint> : <Hint>{tt("回路自己的设置在「工艺设计」的画布里改。")}</Hint>}
+        </>
+      ) : null}
+      {kind === "stop" ? (
+        <>
+          <Label>{tt("这一步做完")}</Label>
+          <Hint>{tt("回路停下来，输出写成上面「停下来时」的那个数，然后往下走。没写这一步的话，流程结束时回路也会自己停。")}</Hint>
+        </>
+      ) : (
+        <>
+          <Label hint={tt("· 写数，或者 $变量")}>{kind === "set" ? tt("新目标") : tt("目标")}</Label>
+          <Box value={target} bad={!target.trim()} list="fd-sugg" placeholder={tt("比如 1.2")} onChange={(v) => set({ Target: v }, "target")} />
+          <Hint>{tt("单位和测的那个读数一样。")}</Hint>
+          <Label>{tt("这一步做完")}</Label>
+          <Hint>{kind === "set" ? tt("马上往下走，回路按新目标接着调。回路没在调的话这一步会出错。") : tt("马上往下走，回路在后台一直调，直到「停止调节」或者流程结束。")}</Hint>
+          {kind === "start" ? (
+            <>
+              <Label>{tt("要等它稳了再往下？")}</Label>
+              <Hint>{tt("专门的「等到稳定」还没做。现在可以在后面加一步「等待」，等够时间再往下。")}</Hint>
+            </>
+          ) : null}
+        </>
+      )}
+    </>
+  );
+}
+
 function LogPanel({ ctx, node, change }: { ctx: Ctx; node: EditNode; change: Change }) {
   const p = props(node);
   const items = logItems(node);
@@ -1159,6 +1215,7 @@ export function Panel(pr: Props) {
     case "end": body = <Hint>{tt("流程走到这里就结束，后面的步骤不再做。")}</Hint>; break;
     case "log": body = <LogPanel ctx={ctx} node={node} change={change} />; break;
     case "notify": body = <NotifyPanel node={node} change={change} />; break;
+    case "regulate": body = <RegulatePanel ctx={ctx} node={node} change={change} />; break;
     case "sample": body = <SamplePanel ctx={ctx} node={node} change={change} />; break;
     default: body = <Hint>{tt("这一步在存档里的类型这里还不认识，保存时原样留着。")}</Hint>;
   }

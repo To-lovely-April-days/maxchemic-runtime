@@ -7,6 +7,7 @@ import { setRun, useActiveRuns, useLive } from "../api/live";
 import { TERMINAL, type DeploymentDto, type FlowDiagnosticDto, type FlowValidationDto, type ProjectReviewDto } from "../api/types";
 import { go, goFlowDiff, useRouteParam, forgetOpenProject } from "../app/router";
 import { clock } from "../app/format";
+import { viewLoop } from "../canvas/loops";
 import {
   cloneNode, countNodes, find, insertAfter, insertAt, move, newDeviceCommand, newLogic, parseProject, remove, serializeProject, str, update, walk,
   type EditNode, type Loc, type Raw,
@@ -231,7 +232,8 @@ function Designer({ id }: { id: string }) {
     const numbers = new Map<string, number>();
     let k = 0;
     walk(ed.nodes, (n) => numbers.set(nodeId(n), ++k));
-    return { devices, deviceById: new Map(devices.map((d) => [d.id, d])), cmds, diag, numbers, nodes: ed.nodes, validation };
+    const loops = (Array.isArray(ed.doc.ControlLoops) ? (ed.doc.ControlLoops as Raw[]) : []).map(viewLoop);
+    return { devices, deviceById: new Map(devices.map((d) => [d.id, d])), cmds, diag, numbers, nodes: ed.nodes, validation, loops };
   }, [ed, categories, cmds, validation]);
 
   // ---- 改 ----
@@ -270,9 +272,17 @@ function Designer({ id }: { id: string }) {
     return out;
   }, [ed]);
 
+  /** 新做一步。调节的三步：项目里只有一个回路时直接选上它 */
+  const make = (w: AddWhat): EditNode => {
+    if ("device" in w) return newDeviceCommand(w.device.id, w.device.name, w.command.name);
+    const n = newLogic(w.logic);
+    const only = n.kind === "regulate" && ctx?.loops.length === 1 ? ctx.loops[0].id : null;
+    return only ? { ...n, raw: { ...n.raw, LogicCommandProperties: { ...((n.raw.LogicCommandProperties ?? {}) as Raw), LoopId: only } } } : n;
+  };
+
   const add = (w: AddWhat) => {
     if (!ed) return;
-    const node = "device" in w ? newDeviceCommand(w.device.id, w.device.name, w.command.name) : newLogic(w.logic);
+    const node = make(w);
     const t = target;
     apply((ns) => {
       if (t && t !== "end") {
@@ -311,7 +321,7 @@ function Designer({ id }: { id: string }) {
       return hit ? { ...hit.loc, index: hit.loc.index + ("after" in dest ? 1 : 0) } : null;
     };
     if ("add" in what) {
-      const node = "device" in what.add ? newDeviceCommand(what.add.device.id, what.add.device.name, what.add.command.name) : newLogic(what.add.logic);
+      const node = make(what.add);
       apply((ns) => { const loc = locOf(ns); return loc ? insertAt(ns, loc, node) : ns; });
       setSelected(nodeId(node));
     } else {
@@ -768,7 +778,7 @@ function Designer({ id }: { id: string }) {
       ) : null}
 
       <div className="row" style={css("flex: 1 1 auto; min-height: 0; align-items: stretch")}>
-        <Library
+        <Library loops={ctx?.loops.length ?? 0}
           devices={ctx.devices}
           cmds={cmds}
           onAdd={add}

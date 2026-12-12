@@ -153,6 +153,9 @@ export function nodeIcon(n: FlowNode): { icon: string; shape: Shape; form?: Comm
     case "setVariable": return { icon: "edit_note", shape: "square" };
     case "log": return { icon: "edit_note", shape: "square" };
     case "notify": return { icon: "notifications", shape: "square" };
+    case "regulateStart": return { icon: "play_arrow", shape: "dark" };
+    case "regulateSet": return { icon: "adjust", shape: "dark" };
+    case "regulateStop": return { icon: "stop", shape: "dark" };
     case "sample": return n.action === "wait" ? { icon: "hourglass_top", shape: "dark" } : { icon: "science", shape: "square" };
     case "end": return { icon: "flag", shape: "dark" };
     case "deviceCommand": return { icon: commandIcon(n.commandName), shape: "line", form: commandForm(n.commandName) };
@@ -202,6 +205,9 @@ export function defSub(n: FlowNode): string {
     case "setVariable": return `记到 ${n.variable}`;
     case "log": return n.items.length ? `记 ${n.items.length} 样 → 运行记录` : "记备注";
     case "notify": return `发通知「${n.title}」`;
+    case "regulateStart": return `开始调节 · 目标 ${n.target}`;
+    case "regulateSet": return `目标改成 ${n.target}`;
+    case "regulateStop": return "停止调节";
     case "sample": return n.action === "wait" ? "等样品到位" : n.action === "move" ? "样品移到…（只记）" : n.action === "used" ? "样品用完了" : `新建样品「${n.content ?? n.displayName}」`;
     case "if": return condText(n.condition);
     case "end": return "";
