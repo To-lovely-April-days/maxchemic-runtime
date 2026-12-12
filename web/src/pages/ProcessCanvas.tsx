@@ -13,6 +13,7 @@ import {
   setDeviceParams, setDisplay, stepsUsingDevice, stepsUsingLoop, updateLoop, updatePipe, writeCanvas, type Canvas, type PipeKind, type Raw,
 } from "../canvas/archive";
 import { viewLoop } from "../canvas/loops";
+import { useLoopLive } from "../canvas/loopLive";
 import { LoopsPanel } from "./canvas/LoopsPanel";
 import { Library } from "./canvas/Library";
 import { Stage, type DeviceDrop, type StageHandle } from "./canvas/Stage";
@@ -283,6 +284,8 @@ function Editor({ id }: { id: string }) {
   const loopsView = useMemo(() => (canvas ? canvas.loops.map(viewLoop) : []), [canvas]);
   const selLoop = sel?.kind === "loop" ? loopsView.find((l) => l.id === sel.id) : undefined;
   const hasSel = !!selDevice || !!selPipe || !!selLoop;
+  // 部署着的项目：回路在调的时候画布上显示实际 / 目标
+  const loopLive = useLoopLive(loopsView, !!info?.summary?.deployed);
 
   /** 放在 (x, y) 附近；那里已经有东西就往右下错开一点，免得叠在一起 */
   const freeSpot = (x: number, y: number) => {
@@ -849,7 +852,7 @@ function Editor({ id }: { id: string }) {
             onDropDevice={(t, x, y) => placeDevice(t, x, y, false)}
             onDropPipe={(k, x, y) => placePipe(k, x, y, false)}
             onRename={rename} liveOn={isDeployed} handle={stage}
-            loops={loopsView}
+            loops={loopsView} loopLive={loopLive}
             onZoneMenu={(index, x, y) => setZoneMenu({ index, x, y })} zonePick={zoneMenu?.index ?? null}
             flowing={isDeployed && !!run && run.state === "Running"}
             onOpenPanel={(devId) => { setSel({ kind: "device", id: devId }); setPanel({ id: devId, tab: "show" }); }}
@@ -858,7 +861,7 @@ function Editor({ id }: { id: string }) {
                 {zoneMenu ? <ZoneMenu key={zoneMenu.index + ":" + zoneMenu.x + ":" + zoneMenu.y} at={zoneMenu} zones={zones ?? makeZones(zoneArea(), 1, 1)} onPick={(n) => nameZone(zoneMenu.index, n)}
                   onJoin={(other) => editZones((z) => joinZones(z, zoneMenu.index, other))} onSplit={() => editZones((z) => splitZone(z, zoneMenu.index))} onClose={closeZoneMenu} /> : null}
                 {selLoop || loopsOpen ? (
-                  <LoopsPanel loops={loopsView} sel={selLoop?.id ?? null} devices={devicesView} types={types}
+                  <LoopsPanel live={loopLive} loops={loopsView} sel={selLoop?.id ?? null} devices={devicesView} types={types}
                     onSelect={(loopId) => { setLoopsOpen(true); setSel(loopId ? { kind: "loop", id: loopId } : null); }}
                     onAdd={() => { if (!ed) return; const r = addLoop(edRef.current?.canvas ?? ed.canvas); apply(() => r.canvas); setSel({ kind: "loop", id: r.id }); }}
                     onPatch={(loopId, patch, key) => apply((c) => updateLoop(c, loopId, patch), "loop:" + loopId + ":" + key)}

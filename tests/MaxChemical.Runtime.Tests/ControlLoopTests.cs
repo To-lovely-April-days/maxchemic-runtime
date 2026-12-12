@@ -94,6 +94,28 @@ public class ControlLoopTests
     }
 
     [Fact]
+    public async Task 模拟运行的读数也能用来调()
+    {
+        // 模拟运行时设备读数的质量是 Simulated，不是 Good。原来只认 Good：模拟跑带回路的流程，回路三个周期就自己停了。
+        await using var h = NewHarness();
+        await h.DeployAsync(WithLoops(Project(new[] { "pump1" }, Start("s", "5"), Wait("w", 1, "Hours")), Loop()));
+        var run = await h.StartAsync();
+        await h.WaitInteractionAsync(InteractionKind.Countdown);
+
+        for (var i = 0; i < 4; i++)
+        {
+            Measure(h, 2, TagQuality.Simulated);
+            await h.Runtime.Loops.TickAllAsync();
+        }
+
+        Assert.Equal("running", h.Tags.Get("loop.feed.state")!.Value);
+        Assert.Equal(2.0, h.Tags.Get("loop.feed.measured")!.Value);
+        Assert.NotEmpty(Calls(h));
+
+        await h.Runtime.StopAsync(run.RunId);
+    }
+
+    [Fact]
     public async Task 输出不出范围_一次最多变这么多()
     {
         await using var h = NewHarness();

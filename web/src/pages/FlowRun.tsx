@@ -1,3 +1,4 @@
+import { LoopStrip } from "./run/LoopStrip";
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { DeploymentDto, FlowDefinition, FlowNode } from "../api/types";
 import { TERMINAL } from "../api/types";
@@ -429,6 +430,7 @@ export function FlowRun() {
                 <button type="button" className={stepView === "lanes" ? "on" : ""} onClick={() => pickStepView("lanes")}>{tt("泳道")}</button>
               </div>
             </div>
+            {active && flow.controlLoops?.length ? <LoopStrip loops={flow.controlLoops} /> : null}
             {stepView === "lanes" ? <RunLanes flow={flow} ctx={ctx} now={now} pausedAt={pausedAt} /> : <StepStrip flow={flow} ctx={ctx} now={now} pausedAt={pausedAt} />}
           </section>
           <Curves flow={flow} ctx={ctx} now={now} />

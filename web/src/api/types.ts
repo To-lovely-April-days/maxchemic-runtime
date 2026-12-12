@@ -94,6 +94,8 @@ export type FlowDefinition = {
   nodes: FlowNode[]; deviceIds: string[]; deviceDisplayNames: Record<string, string>;
   variables: { name: string; type: string; definedByNodeId: string }[]; defaultErrorPolicy: ErrorPolicy; nodeCount: number;
   parameterOverrides: Record<string, string>;
+  /** 这个流程能用的控制回路（项目里定义的） */
+  controlLoops?: { id: string; name: string; measureTag: string }[];
 };
 export type FlowDiagnosticDto = { severity: "Warning" | "Error"; nodeId: string | null; nodeName: string | null; message: string };
 export type FlowValidationDto = { canRun: boolean; nodeCount: number; variables: { name: string; type: string; definedByNodeId: string }[]; diagnostics: FlowDiagnosticDto[] };

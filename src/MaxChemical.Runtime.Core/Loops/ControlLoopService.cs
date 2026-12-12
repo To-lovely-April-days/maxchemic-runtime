@@ -283,7 +283,8 @@ public sealed class ControlLoopService
 
             // 1. 读测量
             var tag = _tags.Get(def.MeasureTag);
-            if (tag == null || tag.Quality != TagQuality.Good || !Values.TryToDouble(tag.Value, out var measured) || double.IsNaN(measured) || double.IsInfinity(measured))
+            // 模拟运行时设备读数的质量是 Simulated：也是能用的数（不然模拟跑不了带回路的流程）
+            if (tag == null || tag.Quality is not (TagQuality.Good or TagQuality.Simulated) || !Values.TryToDouble(tag.Value, out var measured) || double.IsNaN(measured) || double.IsInfinity(measured))
             {
                 instance.MissedReads++;
                 instance.Message = tag == null ? $"读不到测量 {def.MeasureTag}" : $"测量 {def.MeasureTag} 现在不能用（{tag.Quality}）";

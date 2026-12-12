@@ -11,6 +11,7 @@ import { CurvePop } from "./panel/CurvePop";
 import { Pipe, geometry, pipeExtent, pipeOrigin, pipeThickness, pipeTransform } from "./Pipe";
 import { LoopLines } from "./LoopLines";
 import type { LoopView } from "../../canvas/loops";
+import type { LoopLive } from "../../canvas/loopLive";
 import { DND_DEVICE, DND_PIPE, pipeKind, snap, viewDevice, viewPipe, type Sel } from "./model";
 
 /** 读数挂在设备下面，缩放时给它们留的高度（像素，不跟着缩放）。 */
@@ -43,7 +44,8 @@ type Drag = {
  * 编辑：点选、拖动设备和管道（拖的过程中画布范围不变，松手算一步撤销）、拖直管末端改长度、从设备库 / 管道卡片拖进来放下。
  * 鼠标位置换算成画布坐标：(屏幕坐标 − 画布左上角) ÷ 缩放 + 画布范围的起点。
  */
-export function Stage({ canvas, fitKey, zoom, setZoom, sel, onSelect, onDrag, onDragEnd, onDropDevice, onDropPipe, onRename, onOpenPanel, liveOn, flowing, handle, overlay, readOnly, badges, minFit = MIN_FIT, onZoneMenu, zonePick, loops }: {
+export function Stage({ canvas, fitKey, zoom, setZoom, sel, onSelect, onDrag, onDragEnd, onDropDevice, onDropPipe, onRename, onOpenPanel, liveOn, flowing, handle, overlay, readOnly, badges, minFit = MIN_FIT, onZoneMenu, zonePick, loops, loopLive }: {
+  loopLive?: Record<string, LoopLive>;
   /** 画布上的控制回路（不传就不画） */
   loops?: LoopView[];
   canvas: Canvas; zoom: number; setZoom: (z: number) => void;
@@ -457,7 +459,7 @@ export function Stage({ canvas, fitKey, zoom, setZoom, sel, onSelect, onDrag, on
                   }} />
               ))}
               {loops?.length ? (
-                <LoopLines loops={loops} place={place} width={stageW} height={stageH} selected={sel?.kind === "loop" ? sel.id : null}
+                <LoopLines loops={loops} live={loopLive} place={place} width={stageW} height={stageH} selected={sel?.kind === "loop" ? sel.id : null}
                   rects={new Map(devicesView.map((d) => [d.id, { x: ox + (d.x - bounds.x0) * s, y: oy + (d.y - bounds.y0) * s, w: d.width * s, h: d.height * s }]))}
                   onSelect={readOnly ? undefined : (id) => { setRenaming(null); onSelect({ kind: "loop", id }); }} />
               ) : null}

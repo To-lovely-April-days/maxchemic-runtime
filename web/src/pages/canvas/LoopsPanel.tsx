@@ -7,6 +7,7 @@ import type { Raw } from "../../canvas/archive";
 import { loopProblems, nextTagNo, splitTagNo, tagLetter, type LoopView } from "../../canvas/loops";
 import { Seg } from "../designer/ui";
 import { typeOf } from "./panel/common";
+import { LOOP_STATE, loopNum, loopShown, type LoopLive } from "../../canvas/loopLive";
 
 /**
  * 画布右上角的「回路」面板（设计稿 docs/design/loop/画布上定义回路）：
@@ -84,7 +85,57 @@ function TagBubble({ tagNo }: { tagNo: string }) {
   );
 }
 
-export function LoopsPanel({ loops, sel, devices, types, onSelect, onAdd, onPatch, onDelete, onClose }: {
+/** 回路在调的时候，设置上面的一块：状态、目标、实际、输出和最近 10 分钟的曲线（实际是实线，目标是虚线）。 */
+function LiveBlock({ id, v, outUnit }: { id: string; v: LoopLive; outUnit: string }) {
+  const [pts, setPts] = useState<{ m: number[]; t: number[] } | null>(null);
+  useEffect(() => {
+    let alive = true;
+    const get = () => {
+      Promise.all([api.tagHistory(`loop.${id}.measured`, 10, 120), api.tagHistory(`loop.${id}.target`, 10, 120)]).then(([m, t]) => {
+        if (!alive) return;
+        const vals = (h: { points: { v: number | null }[] }) => h.points.map((p) => p.v).filter((x): x is number => x != null);
+        setPts({ m: vals(m), t: vals(t) });
+      }, () => { /* 曲线读不出来：只是不画，上面的数照样看 */ });
+    };
+    get();
+    const timer = setInterval(get, 5000);
+    return () => { alive = false; clearInterval(timer); };
+  }, [id]);
+  const st = LOOP_STATE[v.state] ?? LOOP_STATE.stopped;
+  const all = pts ? [...pts.m, ...pts.t] : [];
+  const lo = Math.min(...all), hi = Math.max(...all), span = hi - lo || 1;
+  const line = (a: number[]) => a.map((y, i) => `${(i / Math.max(1, a.length - 1)) * 240},${60 - ((y - lo) / span) * 52 - 4}`).join(" ");
+  const KV = ({ k, children }: { k: string; children: ReactNode }) => (
+    <div style={css("display: flex; justify-content: space-between; align-items: baseline; padding: 4px 0; border-bottom: 1px solid var(--line-soft); font-size: 12px")}>
+      <span style={css("color: var(--muted)")}>{k}</span><span className="mono">{children}</span>
+    </div>
+  );
+  return (
+    <div style={css("margin: 2px 0 8px; padding: 8px 10px 10px; border-radius: 10px; background: var(--well)")}>
+      <div style={css("display: flex; align-items: center; gap: 7px; font-size: 12px; font-weight: 600; margin-bottom: 2px")}>
+        <span style={{ ...css("width: 8px; height: 8px; border-radius: 50%"), background: st.color }}></span>
+        <span style={{ color: st.color }}>{st.word}</span>
+      </div>
+      <KV k={tt("目标")}>{`${loopNum(v.target)}${v.unit ? " " + v.unit : ""}`}</KV>
+      <KV k={tt("实际")}><b style={css("font-weight: 600; font-size: 13.5px")}>{`${loopNum(v.measured)}${v.unit ? " " + v.unit : ""}`}</b></KV>
+      <KV k={tt("输出")}>{`${loopNum(v.output)}${outUnit ? " " + outUnit : ""}`}</KV>
+      {pts && pts.m.length > 1 ? (
+        <>
+          <svg viewBox="0 0 240 60" preserveAspectRatio="none" style={css("width: 100%; height: 60px; margin-top: 8px; display: block")} role="img">
+            <title>{tt("最近 10 分钟的目标和实际")}</title>
+            {pts.t.length > 1 ? <polyline points={line(pts.t)} fill="none" vectorEffect="non-scaling-stroke" style={{ stroke: "var(--faint)", strokeWidth: 1, strokeDasharray: "4 3" }} /> : null}
+            <polyline points={line(pts.m)} fill="none" vectorEffect="non-scaling-stroke" style={{ stroke: "var(--ind)", strokeWidth: 1.6 }} />
+          </svg>
+          <div style={css("display: flex; justify-content: space-between; font-size: 10.5px; color: var(--muted); margin-top: 2px")}><span>{tt("最近 10 min")}</span><span>{tt("虚线 目标 · 实线 实际")}</span></div>
+        </>
+      ) : null}
+      <div style={css("font-size: 11px; color: var(--muted); line-height: 1.5; margin-top: 6px")}>{tt("现在改下面的设置，要保存、重新部署以后才生效。")}</div>
+    </div>
+  );
+}
+
+export function LoopsPanel({ loops, sel, devices, types, onSelect, onAdd, onPatch, onDelete, onClose, live }: {
+  live?: Record<string, LoopLive>;
   loops: LoopView[]; sel: string | null; devices: CanvasDeviceDto[]; types: DeviceTypeDto[] | null;
   onSelect: (id: string | null) => void; onAdd: () => void;
   /** key：同一项连着改（一个字一个字输）算一步撤销 */
@@ -103,7 +154,7 @@ export function LoopsPanel({ loops, sel, devices, types, onSelect, onAdd, onPatc
   if (cur) {
     return (
       <div onPointerDown={(e) => e.stopPropagation()} style={css(PANEL)}>
-        <Editor key={cur.id} l={cur} loops={loops} devices={devices} types={types} problems={loopProblems(cur, ids)} reading={readingOf(cur)}
+        <Editor key={cur.id} live={live?.[cur.id]} l={cur} loops={loops} devices={devices} types={types} problems={loopProblems(cur, ids)} reading={readingOf(cur)}
           onBack={() => onSelect(null)} onPatch={(patch, key) => onPatch(cur.id, patch, key)} onDelete={() => onDelete(cur.id)} />
       </div>
     );
@@ -150,7 +201,8 @@ export function LoopsPanel({ loops, sel, devices, types, onSelect, onAdd, onPatc
   );
 }
 
-function Editor({ l, loops, devices, types, problems, reading, onBack, onPatch, onDelete }: {
+function Editor({ l, loops, devices, types, problems, reading, onBack, onPatch, onDelete, live }: {
+  live?: LoopLive;
   l: LoopView; loops: LoopView[]; devices: CanvasDeviceDto[]; types: DeviceTypeDto[] | null; problems: string[];
   reading: { name: string; displayName: string; unit: string } | null;
   onBack: () => void; onPatch: (patch: Raw, key: string) => void; onDelete: () => void;
@@ -213,6 +265,7 @@ function Editor({ l, loops, devices, types, problems, reading, onBack, onPatch, 
         </button>
       </div>
 
+      {loopShown(live) ? <LiveBlock id={l.id} v={live} outUnit={unit} /> : null}
       <Row label={tt("名字")}><Text value={l.name} label={tt("回路的名字")} onChange={(v) => onPatch({ Name: v }, "name")} /></Row>
       <Row label={tt("位号")}>
         <Text value={l.tagNo} label={tt("位号")} mono width={110} onChange={(v) => onPatch({ TagNo: v }, "tagno")} />

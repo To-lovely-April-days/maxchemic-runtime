@@ -1,4 +1,5 @@
 import { splitTagNo, type LoopView } from "../../canvas/loops";
+import { LOOP_STATE, loopNum, loopShown, type LoopLive } from "../../canvas/loopLive";
 
 /**
  * 画布上的控制回路（设计稿 docs/design/loop，用户定的 A 画法：工艺流程图的画法）：
@@ -43,7 +44,9 @@ export function route(a: Rect, b: Rect, aAbove: boolean, bAbove: boolean, same: 
   return { pts, bubble: [(A.riser + B.riser) / 2, y] };
 }
 
-export function LoopLines({ loops, rects, place, width, height, selected, onSelect }: {
+export function LoopLines({ loops, rects, place, width, height, selected, onSelect, live }: {
+  /** 回路现在的样子（部署着的时候）：在调的圆圈上面多一个状态点和一行「实际 / 目标」 */
+  live?: Record<string, LoopLive>;
   loops: LoopView[]; rects: Map<string, Rect>; place: Record<string, "below" | "above">;
   width: number; height: number; selected: string | null; onSelect?: (id: string) => void;
 }) {
@@ -76,7 +79,22 @@ export function LoopLines({ loops, rects, place, width, height, selected, onSele
             {bottom ? <line x1={bubble[0] - R} y1={bubble[1]} x2={bubble[0] + R} y2={bubble[1]} style={{ stroke: INK, strokeWidth: 1.2 }} /> : null}
             <text x={bubble[0]} y={bubble[1] + (bottom ? -4.5 : 3.5)} textAnchor="middle" style={{ fontFamily: "var(--mono)", fontSize: 9.5, fontWeight: 600, fill: INK }}>{top}</text>
             {bottom ? <text x={bubble[0]} y={bubble[1] + 10.5} textAnchor="middle" style={{ fontFamily: "var(--mono)", fontSize: 9.5, fill: INK }}>{bottom}</text> : null}
-            <text x={bubble[0]} y={bubble[1] - R - 8} textAnchor="middle" style={{ fontSize: 11.5, fontWeight: 600, fill: "var(--ind-deep)", stroke: "#fff", strokeWidth: 3, paintOrder: "stroke" }}>{l.name}</text>
+            {(() => {
+              const v = live?.[l.id];
+              const halo = { stroke: "#fff", strokeWidth: 3, paintOrder: "stroke" } as const;
+              if (!loopShown(v)) return <text x={bubble[0]} y={bubble[1] - R - 8} textAnchor="middle" style={{ fontSize: 11.5, fontWeight: 600, fill: "var(--ind-deep)", ...halo }}>{l.name}</text>;
+              const st = LOOP_STATE[v.state] ?? LOOP_STATE.stopped;
+              return (
+                <>
+                  <text x={bubble[0]} y={bubble[1] - R - 23} textAnchor="middle" style={{ fontSize: 11.5, fontWeight: 600, fill: "var(--ind-deep)", ...halo }}>
+                    <tspan style={{ fill: st.color }}>{"● "}</tspan>{l.name}
+                  </text>
+                  <text x={bubble[0]} y={bubble[1] - R - 8} textAnchor="middle" style={{ fontFamily: "var(--mono)", fontSize: 11, fill: "var(--muted)", ...halo }}>
+                    <tspan style={{ fontWeight: 600, fill: "var(--text)" }}>{loopNum(v.measured)}</tspan>{` / ${loopNum(v.target)}${v.unit ? " " + v.unit : ""}`}
+                  </text>
+                </>
+              );
+            })()}
           </g>
         );
       })}
