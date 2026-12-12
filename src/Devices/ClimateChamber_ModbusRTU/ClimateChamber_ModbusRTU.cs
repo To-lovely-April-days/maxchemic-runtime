@@ -243,6 +243,9 @@ namespace ClimateChamber_ModbusRTU
             });
 
             InitializeCommands();
+            // 只差「做哪一个」的几条指令并成一条（Device.MergeCommands）：原来的还在、还能执行，老流程不受影响
+            MergeCommands("启停设备", "启动或者停止设备", "动作", ("启动", "启动设备"), ("停止", "停止设备"));
+            MergeCommands("电机启停", "启动或者停止电机", "动作", ("启动", "电机启动"), ("停止", "电机停止"));
         }
 
         public override bool SupportsZLanGateway => true;

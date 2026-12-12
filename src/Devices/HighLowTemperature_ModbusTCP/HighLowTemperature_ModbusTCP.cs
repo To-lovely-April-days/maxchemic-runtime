@@ -43,6 +43,9 @@ namespace HighLowTemperature_ModbusTCP
             });
 
             InitializeCommands();
+            // 只差「做哪一个」的几条指令并成一条（Device.MergeCommands）：原来的还在、还能执行，老流程不受影响
+            MergeCommands("定值刷新画面", "定值模式刷新画面：启动或者停止", "动作", ("启动", "定值刷新画面启动"), ("停止", "定值刷新画面停止"));
+            MergeCommands("程式刷新画面", "程式模式刷新画面：启动或者停止", "动作", ("启动", "程式刷新画面启动"), ("停止", "程式刷新画面停止"));
         }
 
         /// <summary>

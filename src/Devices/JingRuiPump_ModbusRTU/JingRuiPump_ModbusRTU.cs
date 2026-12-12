@@ -174,6 +174,8 @@ namespace JingRuiPump_ModbusRTU
                 "泵本体最大压力,用于界面刻度与输入限幅", false, "MPa"));
 
             InitializeCommands();
+            // 只差「做哪一个」的几条指令并成一条（Device.MergeCommands）：原来的还在、还能执行，老流程不受影响
+            MergeCommands("启停泵", "启动或者停止泵", "动作", ("启动", "启动泵"), ("停止", "停止泵"));
         }
 
         /// <summary>声明本驱动支持通过 ZLAN 网关通信(网口转 485)。</summary>

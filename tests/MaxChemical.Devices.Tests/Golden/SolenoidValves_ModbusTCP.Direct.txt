@@ -4,10 +4,15 @@
 名称：电磁阀
 分类：Valves
 设备参数：DeviceId="SV0101"; IsLogicReversed=false
-命令：打开电磁阀、关闭电磁阀、获取电磁阀状态
+命令：开关电磁阀、打开电磁阀、关闭电磁阀、获取电磁阀状态
 
 ## 连接
 结果：True，驱动状态 Connected
+
+## 命令 开关电磁阀
+输入：Action="打开"
+结果：成功
+输出：Success=false; ValveId="SV0101"
 
 ## 命令 打开电磁阀
 输入：（无）

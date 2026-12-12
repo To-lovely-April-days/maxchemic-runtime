@@ -98,7 +98,8 @@ export function DebugTab({ d, deployed, live, values, active, onClose }: {
   useEffect(() => {
     if (!d.typeName) return;
     api.commands(d.typeName).then(
-      (c) => { setCmds(c); setSelName((s) => s ?? c[0]?.name ?? null); },
+      // 已经并进别的指令里的不再列（合并出来的那条发的帧和它们一样）
+      (all) => { const c = all.filter((x) => !x.hidden); setCmds(c); setSelName((s) => s ?? c[0]?.name ?? null); },
       (e) => setCmdError(errText(e)),
     );
   }, [d.typeName]);

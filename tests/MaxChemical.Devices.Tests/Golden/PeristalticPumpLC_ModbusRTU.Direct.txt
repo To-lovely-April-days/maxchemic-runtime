@@ -4,7 +4,7 @@
 名称：LC 蠕动泵
 分类：Pumps
 设备参数：DeviceId="LCP0001"; 串口号="/dev/cu.Bluetooth-Incoming-Port"; 波特率="9600"; 校验位="None"; 数据位="8"; 停止位="One"; 通信方式="Direct"; Modbus站号=1; DTU序列号="HTQK3GBNNWWK"
-命令：获取所有数据、启动、停止、设置流速、按流速启动、设置灌装量、设置灌装时间、设置运转模式、设置方向、设置全速、设置回吸速度、设置回吸角度、设置泵头、设置泵管、设置校准液量、设置实测液量、启用485控制、禁用485控制
+命令：获取所有数据、启停、启动、停止、设置流速、按流速启动、设置灌装量、设置灌装时间、设置运转模式、设置方向、设置全速、设置回吸速度、设置回吸角度、设置泵头、设置泵管、设置校准液量、设置实测液量、485控制、启用485控制、禁用485控制
 
 ## 连接
 [开通道] 方式=Direct 串口=/dev/cu.Bluetooth-Incoming-Port 波特率=9600 校验=None 数据位=8 停止位=One 分帧=ModbusRtu
@@ -22,6 +22,16 @@
 → 01 03 00 FC 00 03 C5 FB  ← 01 03 06 00 00 00 00 00 00 21 75
 结果：成功
 输出：RUNNING=false; FILL_VOLUME=0; FILL_TIME=0; FLOW=0; HEAD_CODE=-1; HEAD_RAW=0; HEAD_NAME="未知泵头(-1)"; TUBE_CODE=-1; TUBE_RAW=0; MODE=0; MODE_TEXT="传输模式"; DIRECTION=0; DIRECTION_TEXT="逆时针"; FULL_SPEED=false; BACK_SPEED=0; BACK_ANGLE=0; EXT_ENABLE=false; EXT_STARTSTOP="无外控启停"; EXT_DIRECTION="无外控方向"; EXT_SPEED="无外控模拟量"; CAL_VOLUME=0; CAL_ACTUAL=0; K_VALUE=0; RS485_ENABLED=false; Success=true
+
+## 命令 启停
+输入：Action="启动"
+[开通道] 方式=Direct 串口=/dev/cu.Bluetooth-Incoming-Port 波特率=9600 校验=None 数据位=8 停止位=One 分帧=ModbusRtu
+→ 01 03 00 FE 00 01 E5 FA  ← 01 03 02 00 00 B8 44
+[开通道] 方式=Direct 串口=/dev/cu.Bluetooth-Incoming-Port 波特率=9600 校验=None 数据位=8 停止位=One 分帧=ModbusRtu
+→ 01 06 00 FE 00 03 A8 3B  ← 01 06 00 FE 00 03 A8 3B
+…（之后开始重复，不再记录）
+结果：成功
+输出：Success=false
 
 ## 命令 启动
 输入：（无）
@@ -172,6 +182,13 @@
 …（之后开始重复，不再记录）
 结果：成功
 输出：Success=false; Verified=false; ReadBack=0; Message="485 未使能,未写入"
+
+## 命令 485控制
+输入：Action="启用"
+[开通道] 方式=Direct 串口=/dev/cu.Bluetooth-Incoming-Port 波特率=9600 校验=None 数据位=8 停止位=One 分帧=ModbusRtu
+→ 01 06 00 FE 00 03 A8 3B  ← 01 06 00 FE 00 03 A8 3B
+结果：成功
+输出：Success=true
 
 ## 命令 启用485控制
 输入：（无）

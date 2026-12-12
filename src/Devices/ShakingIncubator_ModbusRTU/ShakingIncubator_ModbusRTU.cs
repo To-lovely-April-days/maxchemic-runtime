@@ -222,6 +222,8 @@ namespace ShakingIncubator_ModbusRTU
                 "编辑窗口读写标志后的等待时间;协议未规定,默认 300ms,设备响应慢时可增大", false, "ms"));
 
             InitializeCommands();
+            // 只差「做哪一个」的几条指令并成一条（Device.MergeCommands）：原来的还在、还能执行，老流程不受影响
+            MergeCommands("启停", "启动或者停止培养箱", "动作", ("启动", "启动"), ("停止", "停止"));
         }
 
         public override bool SupportsZLanGateway => true;

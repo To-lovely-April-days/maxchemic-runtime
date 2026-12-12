@@ -139,7 +139,8 @@ export function Library({ devices, cmds, onAdd, target, loops }: { devices: Canv
         ) : null}
         {devices.map((d) => {
           const st = cmds[d.type];
-          const list = (st?.list ?? []).filter((c) => match(c.name) || match(d.name));
+          // 已经并进别的指令里的不再列（老流程里用着的步骤照样能跑）
+          const list = (st?.list ?? []).filter((c) => !c.hidden && (match(c.name) || match(d.name)));
           if (query && st?.list && list.length === 0) return null;
           return (
             <div key={d.id}>

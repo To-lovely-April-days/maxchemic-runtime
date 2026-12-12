@@ -200,6 +200,9 @@ namespace PeristalticPumpLC_ModbusRTU
             Parameters.Variables.Add(new NumberParameter("Modbus站号", 1, 254, 1, "泵的 485 地址,出厂 1,可在泵菜单查看"));
             Parameters.Variables.Add(new StringParameter("DTU序列号", "HTQK3GBNNWWK", "DTU 登录包(序列号)，需与云服务器侧该设备的 DTU 一致"));
             InitializeCommands();
+            // 只差「做哪一个」的几条指令并成一条（Device.MergeCommands）：原来的还在、还能执行，老流程不受影响
+            MergeCommands("启停", "启动或者停止泵", "动作", ("启动", "启动"), ("停止", "停止"));
+            MergeCommands("485控制", "启用或者禁用 485 控制", "动作", ("启用", "启用485控制"), ("禁用", "禁用485控制"));
         }
 
         public override bool SupportsZLanGateway => true;

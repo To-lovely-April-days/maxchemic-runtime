@@ -1454,6 +1454,62 @@ namespace DevicePlugins.Devices
         /// <param name="logStart">记不记「开始」那一条（有的驱动原来就不记）</param>
         /// <param name="requireSuccess">读回里有 Success 且是 false 的当成出错（不让「执行成功」盖住「设置失败」）</param>
         /// <param name="before">开始之前先做的事（比如两条命令之间隔够时间）</param>
+        /// <summary>合并出来的指令里，「做哪一个」那个参数的名字。</summary>
+        public const string MergedChoiceParameter = "Action";
+
+        /// <summary>
+        /// 把几条只差「做哪一个」的指令（启动 / 停止、打开 / 关闭……）并成一条，多一个选项参数（2026-12-12）。
+        /// 新指令不自己发帧：按选的那一项去执行原来那条指令，所以发给设备的东西一个字节都不变。
+        /// 原来那几条标成 Hidden：指令库里不再列，但还在、还能执行——老流程里写着旧名字的步骤照样能跑。
+        /// 只合并「同一件事的两个方向」这种；读和写、不相干的设置不往一起凑。在驱动注册完自己的指令以后叫。
+        /// </summary>
+        /// <param name="name">合并以后叫什么（「启停」「开关电磁阀」）</param>
+        /// <param name="choiceLabel">选项参数给人看的名字（「动作」）</param>
+        /// <param name="choices">每个选项叫什么、对应原来哪条指令；第一个是默认的</param>
+        protected void MergeCommands(string name, string helpText, string choiceLabel, params (string Option, string Command)[] choices)
+        {
+            var olds = new List<(string Option, DeviceCommand Command)>();
+            foreach (var (option, commandName) in choices)
+            {
+                var old = Commands.FirstOrDefault(c => c.Name == commandName)
+                          ?? throw new InvalidOperationException($"要合并成「{name}」的指令「{commandName}」不存在");
+                olds.Add((option, old));
+            }
+
+            var inputs = new DeviceParameters();
+            inputs.Variables.Add(new StringParameter(MergedChoiceParameter, olds[0].Option, choiceLabel)
+            {
+                Options = new System.Collections.ObjectModel.ObservableCollection<string>(olds.Select(o => o.Option)),
+            });
+            var outputs = new DeviceParameters();
+            foreach (var (_, old) in olds)
+            {
+                foreach (var v in old.InputParameters?.Variables ?? new System.Collections.ObjectModel.ObservableCollection<ParameterBase>())
+                    if (v != null && inputs.Variables.All(x => x.Name != v.Name)) inputs.Variables.Add(v);
+                foreach (var v in old.OutputParameters?.Variables ?? new System.Collections.ObjectModel.ObservableCollection<ParameterBase>())
+                    if (v != null && outputs.Variables.All(x => x.Name != v.Name)) outputs.Variables.Add(v);
+            }
+
+            var merged = new DeviceCommand
+            {
+                Name = name, HelpText = helpText, ImageLocation = olds[0].Command.ImageLocation,
+                InputParameters = inputs, OutputParameters = outputs,
+                AsyncAction = async parameters =>
+                {
+                    var option = (parameters?.GetValue<string>(MergedChoiceParameter) ?? "").Trim();
+                    if (option.Length == 0) option = olds[0].Option;
+                    var hit = olds.FirstOrDefault(o => o.Option == option);
+                    if (hit.Command == null)
+                        throw new ArgumentException($"「{name}」的「{choiceLabel}」只能是：{string.Join(" / ", olds.Select(o => o.Option))}，现在是「{option}」");
+                    if (hit.Command.AsyncAction != null) return await hit.Command.AsyncAction(parameters!);
+                    if (hit.Command.Action != null) return await Task.Run(() => hit.Command.Action(parameters!));
+                    throw new InvalidOperationException($"指令「{hit.Command.Name}」没有实现");
+                },
+            };
+            Commands.Insert(Commands.IndexOf(olds[0].Command), merged);
+            foreach (var (_, old) in olds) { old.Hidden = true; old.MergedInto = name; }
+        }
+
         protected Func<DeviceParameters, Task<DeviceParameters>> WrapCommandAsync(
             ILogService log, string head, string commandName, Func<DeviceParameters, Task<DeviceParameters>> inner,
             bool logStart = true, bool requireSuccess = false, Func<Task>? before = null)

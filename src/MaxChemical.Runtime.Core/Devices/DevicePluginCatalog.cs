@@ -194,7 +194,7 @@ public sealed class DeviceTypeEntry
     /// <summary>命令和参数表（来自模板实例，只读）。</summary>
     public IReadOnlyList<DeviceCommandDto> Commands()
         => (Template.Commands ?? new List<DeviceCommand>()).Where(c => c != null).Select(c => new DeviceCommandDto(
-            c.Name, c.HelpText ?? "", Params(c.InputParameters), Params(c.OutputParameters))).ToList();
+            c.Name, c.HelpText ?? "", Params(c.InputParameters), Params(c.OutputParameters), c.Hidden, c.MergedInto)).ToList();
 
     private static IReadOnlyList<CommandParameterDto> Params(DeviceParameters? p)
         => (p?.Variables ?? new System.Collections.ObjectModel.ObservableCollection<ParameterBase>()).Where(v => v != null).Select(v => v switch
@@ -228,7 +228,7 @@ public sealed class DeviceTypeEntry
         Type.Assembly.GetName().Name ?? "",
         Template.SupportsZLanGateway,
         typeof(ISafeStateCapable).IsAssignableFrom(Type),
-        Template.Commands?.Select(c => c.Name).ToList() ?? new List<string>(),
+        Template.Commands?.Where(c => !c.Hidden).Select(c => c.Name).ToList() ?? new List<string>(),
         (Template as Device)?.CollectableParameters.Select(p => new CollectableParameterDto(p.Name, p.DisplayName, p.Unit)).ToList()
             ?? new List<CollectableParameterDto>(),
         Type.Assembly.GetName().Version?.ToString(),

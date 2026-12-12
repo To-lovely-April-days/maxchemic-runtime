@@ -1040,6 +1040,10 @@ namespace TemperatureCirculator_ModbusTCP
             });
 
             InitializeCommands();
+            // 只差「做哪一个」的几条指令并成一条（Device.MergeCommands）：原来的还在、还能执行，老流程不受影响
+            MergeCommands("循环", "启动或者停止循环", "动作", ("启动", "启动循环"), ("停止", "停止循环"));
+            MergeCommands("加热", "启动或者停止加热", "动作", ("启动", "启动加热"), ("停止", "停止加热"));
+            MergeCommands("制冷", "启动或者停止制冷", "动作", ("启动", "启动制冷"), ("停止", "停止制冷"));
         }
 
         private void InitializeCommands()

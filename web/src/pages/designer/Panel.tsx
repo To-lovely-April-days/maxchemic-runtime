@@ -512,7 +512,7 @@ function DevicePanel({ ctx, node, change }: { ctx: Ctx; node: EditNode; change: 
           <span>{`驱动里没有「${cmdName}」这个命令。`}</span>
         </div>
       ) : cmd.inputs.length === 0 ? (
-        <Hint>{tt("这个命令不用填参数。")}</Hint>
+        <Hint>{cmd.hidden && cmd.mergedInto ? `这个命令不用填参数。它现在并进了「${cmd.mergedInto}」，指令库里不再单独列；这一步照样能跑，不用改。` : tt("这个命令不用填参数。")}</Hint>
       ) : (
         <div style={css("display: grid; grid-template-columns: 1fr 1fr; gap: 0 10px")}>
           {cmd.inputs.map((p) => (

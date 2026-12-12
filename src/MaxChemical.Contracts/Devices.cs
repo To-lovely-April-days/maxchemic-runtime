@@ -134,7 +134,9 @@ public sealed record CommandParameterDto(
     // enum / 带可选项的 text：可选的值
     IReadOnlyList<string> Options);
 
-public sealed record DeviceCommandDto(string Name, string HelpText, IReadOnlyList<CommandParameterDto> Inputs, IReadOnlyList<CommandParameterDto> Outputs);
+/// <summary>Hidden：这条指令已经并进 MergedInto 那一条里了，指令库里不再列，但老流程里用着它的步骤照样能跑。</summary>
+public sealed record DeviceCommandDto(string Name, string HelpText, IReadOnlyList<CommandParameterDto> Inputs, IReadOnlyList<CommandParameterDto> Outputs,
+    bool Hidden = false, string? MergedInto = null);
 
 /// <summary>POST /devices/{id}/commands/{name}：手动执行一条命令（设备面板的「调试」）。参数是字符串，和存档里的参数覆盖同样的写法，空着用默认值。</summary>
 public sealed record ManualCommandRequest(Dictionary<string, string>? Parameters = null, string? Operator = null);

@@ -74,6 +74,15 @@ namespace DevicePlugins.Devices
         public DeviceParameters InputParameters { get; set; } = new DeviceParameters();
 
         /// <summary>
+        /// 这条指令已经并进另一条（MergedInto）里了：指令库、调试面板里不再列出来，但还能执行——
+        /// 老流程里写着这条指令名字的步骤照样能跑。见 Device.MergeCommands。
+        /// </summary>
+        public bool Hidden { get; set; }
+
+        /// <summary>并进了哪一条指令（Hidden 为 true 时有）。</summary>
+        public string? MergedInto { get; set; }
+
+        /// <summary>
         /// 输出参数
         /// </summary>
         public DeviceParameters OutputParameters { get; set; } = new DeviceParameters();

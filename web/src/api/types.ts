@@ -25,7 +25,8 @@ export type CommandParameterDto = {
   name: string; label: string; kind: "number" | "boolean" | "enum" | "text"; default: string | null;
   min: number | null; max: number | null; decimals: number | null; unit: string; options: string[];
 };
-export type DeviceCommandDto = { name: string; helpText: string; inputs: CommandParameterDto[]; outputs: CommandParameterDto[] };
+/** hidden：这条指令已经并进 mergedInto 那一条了，指令库里不再列；老流程里用着它的步骤照样能跑 */
+export type DeviceCommandDto = { name: string; helpText: string; inputs: CommandParameterDto[]; outputs: CommandParameterDto[]; hidden?: boolean; mergedInto?: string | null };
 export type ManualCommandResultDto = {
   deviceId: string; command: string; parameters: Record<string, string>; success: boolean;
   outputs: Record<string, unknown> | null; error: string | null; at: string; durationMs: number; operator: string | null;

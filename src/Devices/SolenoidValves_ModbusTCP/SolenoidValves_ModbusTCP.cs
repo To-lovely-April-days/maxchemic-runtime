@@ -487,6 +487,8 @@ namespace SolenoidValves_ModbusTCP
                 HelpText = "控制逻辑是否反向 (false: true=开/false=关, true: false=开/true=关)"
             });
             InitializeCommands();
+            // 只差「做哪一个」的几条指令并成一条（Device.MergeCommands）：原来的还在、还能执行，老流程不受影响
+            MergeCommands("开关电磁阀", "打开或者关闭电磁阀", "动作", ("打开", "打开电磁阀"), ("关闭", "关闭电磁阀"));
         }
 
         private void InitializeCommands()

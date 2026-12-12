@@ -366,6 +366,11 @@ namespace Chiller_ModbusRTU
                 "文档规定大板地址固定为 1，现场按仪器设置填"));
 
             InitializeCommands();
+            // 只差「做哪一个」的几条指令并成一条（Device.MergeCommands）：原来的还在、还能执行，老流程不受影响
+            MergeCommands("开关机", "开机或者关机", "动作", ("开机", "开机"), ("关机", "关机"));
+            MergeCommands("压缩机允许 / 禁止", "允许或者禁止压缩机运行", "动作", ("允许", "压缩机允许"), ("禁止", "压缩机禁止"));
+            MergeCommands("开关机(线圈)", "开机或者关机（写线圈的那种方式）", "动作", ("开机", "开机(线圈)"), ("关机", "关机(线圈)"));
+            MergeCommands("压缩机允许 / 禁止(线圈)", "允许或者禁止压缩机运行（写线圈的那种方式）", "动作", ("允许", "压缩机允许(线圈)"), ("禁止", "压缩机禁止(线圈)"));
         }
 
         public override bool SupportsZLanGateway => true;

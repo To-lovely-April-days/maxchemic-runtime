@@ -4,11 +4,17 @@
 名称：电磁阀
 分类：Valves
 设备参数：DeviceId="SV0101"; IsLogicReversed=false
-命令：打开电磁阀、关闭电磁阀、获取电磁阀状态
+命令：开关电磁阀、打开电磁阀、关闭电磁阀、获取电磁阀状态
 
 ## 连接
 [管理器] 连接 SV0101
 结果：True，驱动状态 Connected
+
+## 命令 开关电磁阀
+输入：Action="打开"
+[管理器] 写 SV0101.SV0101手动启停 <Boolean> = true
+结果：成功
+输出：Success=true; ValveId="SV0101"
 
 ## 命令 打开电磁阀
 输入：（无）
@@ -27,6 +33,22 @@
 [管理器] 读 SV0101.SV0101手动启停 <Boolean> → false
 结果：成功
 输出：ValveId="SV0101"; ValveState=false; StateDescription="关闭"; Success=true
+
+## 控制 开关电磁阀
+执行完在运行的：ValveOpen_SV0101（停 关闭电磁阀 / 暂停 关闭电磁阀 / 恢复 打开电磁阀）
+[暂停全部]
+[管理器] 写 SV0101.SV0101手动启停 <Boolean> = false
+结果：true
+之后在运行的：（无）
+[恢复全部]
+[管理器] 写 SV0101.SV0101手动启停 <Boolean> = true
+结果：true
+之后在运行的：ValveOpen_SV0101（停 关闭电磁阀 / 暂停 关闭电磁阀 / 恢复 打开电磁阀）；ValveOpen_SV0101（停 关闭电磁阀 / 暂停 关闭电磁阀 / 恢复 打开电磁阀）
+[停止全部]
+[管理器] 写 SV0101.SV0101手动启停 <Boolean> = false
+[管理器] 写 SV0101.SV0101手动启停 <Boolean> = false
+结果：true
+之后在运行的：（无）
 
 ## 控制 打开电磁阀
 执行完在运行的：ValveOpen_SV0101（停 关闭电磁阀 / 暂停 关闭电磁阀 / 恢复 打开电磁阀）

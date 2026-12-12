@@ -231,7 +231,7 @@ function Editor({ l, loops, devices, types, problems, reading, onBack, onPatch, 
     api.commands(oType).then((c) => { if (alive) setCommands(c); }, (e) => { if (alive) setCmdError(e instanceof Error ? e.message : String(e)); });
     return () => { alive = false; };
   }, [oType]);
-  const usable = (commands ?? []).filter((c) => c.inputs.some((p) => p.kind === "number"));
+  const usable = (commands ?? []).filter((c) => (!c.hidden || c.name === l.outputCommand) && c.inputs.some((p) => p.kind === "number"));
   const command = usable.find((c) => c.name === l.outputCommand);
   const params = command?.inputs.filter((p) => p.kind === "number") ?? [];
   const param = params.find((p) => p.name === l.outputParameter);

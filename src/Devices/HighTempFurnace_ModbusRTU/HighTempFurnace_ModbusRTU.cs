@@ -110,6 +110,8 @@ namespace HighTempFurnace_ModbusRTU
             Parameters.Variables.Add(new NumberParameter("Modbus站号", 1, 254, 2, "Modbus 从机站号 (1~254)"));
 
             InitializeCommands();
+            // 只差「做哪一个」的几条指令并成一条（Device.MergeCommands）：原来的还在、还能执行，老流程不受影响
+            MergeCommands("启停", "开启或者停止高温炉", "动作", ("开启", "开启"), ("停止", "停止"));
         }
 
         /// <summary>声明本驱动支持通过 ZLAN 网关通信。</summary>
