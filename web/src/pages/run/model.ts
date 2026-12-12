@@ -2,6 +2,7 @@ import type {
   ActiveNodeDto, ErrorPolicy, FlowDefinition, FlowNode, FlowRunDto, InteractionRequestDto, LoopNode, NodeStatusChangedDto, WaitNode,
 } from "../../api/types";
 import { TERMINAL } from "../../api/types";
+import { commandForm, commandIcon, type CommandForm } from "../../flow/commandIcon";
 import { num } from "../../app/format";
 
 /** 设计稿里用到的状态色（画板 :root 里的值） */
@@ -142,7 +143,7 @@ export function stepLook(id: string, ctx: StepCtx): Look {
 
 export type Shape = "dark" | "line" | "square" | "diamond";
 
-export function nodeIcon(n: FlowNode): { icon: string; shape: Shape } {
+export function nodeIcon(n: FlowNode): { icon: string; shape: Shape; form?: CommandForm } {
   switch (n.kind) {
     case "parallel": return { icon: "call_split", shape: "dark" };
     case "hold": return { icon: "link", shape: "dark" };
@@ -154,17 +155,7 @@ export function nodeIcon(n: FlowNode): { icon: string; shape: Shape } {
     case "notify": return { icon: "notifications", shape: "square" };
     case "sample": return n.action === "wait" ? { icon: "hourglass_top", shape: "dark" } : { icon: "science", shape: "square" };
     case "end": return { icon: "flag", shape: "dark" };
-    case "deviceCommand": {
-      const s = n.commandName + " " + n.displayName;
-      const icon = /停/.test(s) ? "stop_circle"
-        : /读|获取|采集/.test(s) && /温/.test(s) ? "thermostat"
-          : /温/.test(s) ? "device_thermostat"
-            : /流量|流速/.test(s) ? "speed"
-              : /压/.test(s) ? "tune"
-                : /阀/.test(s) ? "valve"
-                  : "settings_remote";
-      return { icon, shape: "line" };
-    }
+    case "deviceCommand": return { icon: commandIcon(n.commandName), shape: "line", form: commandForm(n.commandName) };
     // Runtime 比界面新、多了这里不认识的步骤：别让整页空白
     default: return { icon: "help", shape: "square" };
   }

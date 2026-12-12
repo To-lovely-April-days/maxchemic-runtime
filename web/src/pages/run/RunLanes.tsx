@@ -4,7 +4,7 @@ import { css } from "../../design/css";
 import { t as tt } from "../../i18n";
 import { duration } from "../../app/format";
 import { currentIter, defSub, loopTotal, nodeIcon, stepLook, type Look, type StepCtx } from "./model";
-import { SYM_DEV_ICON, SYM_DEV_RING, SYM_GEN_BG, SYM_GEN_ICON } from "../designer/ui";
+import { devCircle, devIconClass, SYM_DEV_ICON, SYM_GEN_BG, SYM_GEN_ICON } from "../designer/ui";
 
 /**
  * 运行页的泳道视图（2026-12-12 用户定：照他给的 Lane-steps 那一页的样子做）。
@@ -71,8 +71,8 @@ function Sym({ n, look }: { n: FlowNode | null; look: Look }) {
   const f = Math.round(SYM * 0.55);
   if (s.shape === "line") {
     return (
-      <span className={live ? "mc-halo" : undefined} style={css(`${box} border-radius: 50%; background: #fff; ${ring || `box-shadow: inset 0 0 0 1.5px ${SYM_DEV_RING};`}`)}>
-        <span className="ms" aria-hidden="true" style={css(`font-size: ${f}px; color: ${live ? GRN : SYM_DEV_ICON}`)}>{s.icon}</span>
+      <span className={live ? "mc-halo" : undefined} style={css(`${box} border-radius: 50%; background: #fff; ${ring ? "background: #fff; " + ring : devCircle(s.form) + ";"}`)}>
+        <span className={devIconClass(s.form)} aria-hidden="true" style={css(`font-size: ${f}px; color: ${live ? GRN : SYM_DEV_ICON}`)}>{s.icon}</span>
       </span>
     );
   }

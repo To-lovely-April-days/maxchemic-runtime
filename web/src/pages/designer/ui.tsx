@@ -29,12 +29,24 @@ export function DesignerStyle() {
 // ---- 符号 ----
 
 // 三类步子三种样子，颜色各管一类（2026-12-12 主色换成藏青以后重新配的：原来逻辑是主色实心、通用是石板灰实心，两个都是一团深色，分不出来）：
-//   设备的步  白圆 + 浅青细圈 + 青色图标（青色只给仪器用，指令库里最多的就是这一类，所以它是最轻的）
+//   设备的步  圆的，颜色是主色（2026-12-12 用户定：图标和圆圈用藏青）。按这条指令干什么分三档（规则在 flow/commandIcon.ts）：
+//             读 = 白底 + 浅色细圈 + 线条图标；设 = 很浅的主色底 + 实心图标；动作 = 白底 + 主色的圈 + 实心图标
 //   逻辑的步  主色（藏青）实心，圆或者菱形，白图标（一个流程里就那么几个，最重，一眼看得到流程怎么走）
 //   通用的步  浅灰的圆角方块 + 石板灰图标（等待、记一笔这些，最不起眼）
 // 指令库（Library.tsx）和运行页的泳道（run/RunLanes.tsx）自己画符号，用的是同一组颜色。
-export const SYM_DEV_RING = "#BFDDE6";
-export const SYM_DEV_ICON = "var(--teal)";
+export const SYM_DEV_RING = "var(--ind-line)";
+export const SYM_DEV_ICON = "var(--ind)";
+export const SYM_SET_BG = "#E3E8F1";
+/** 设备的步那个圆的底和圈（form 没给当「读」） */
+export function devCircle(form?: "read" | "set" | "act"): string {
+  return form === "set" ? `background: ${SYM_SET_BG}`
+    : form === "act" ? "background: #fff; box-shadow: inset 0 0 0 1.5px var(--ind)"
+      : `background: #fff; box-shadow: inset 0 0 0 1.5px ${SYM_DEV_RING}`;
+}
+/** 设备的步图标用线条的（读）还是实心的（设、动作） */
+export function devIconClass(form?: "read" | "set" | "act"): string {
+  return form === "set" || form === "act" ? "ms" : "ms line";
+}
 export const SYM_GEN_BG = "#EEF0F3";
 export const SYM_GEN_ICON = "#4B5160";
 const SEL_DEV = "inset 0 0 0 2px var(--ind), 0 0 0 4px rgba(31,49,87,.14)";
@@ -57,8 +69,8 @@ export function StepSym({ sym, size, selected, mark }: { sym: Sym; size: number;
     );
   } else if (sym.shape === "dev") {
     inner = (
-      <span style={{ ...css(`width: ${size}px; height: ${size}px; border-radius: 50%; background: #fff; box-shadow: inset 0 0 0 1.5px ${SYM_DEV_RING}; display: inline-flex; align-items: center; justify-content: center; flex: none`), ...(selected ? { boxShadow: SEL_DEV } : {}) }}>
-        <span className="ms" aria-hidden="true" style={css(`font-size: ${f}px; color: ${SYM_DEV_ICON};`)}>{sym.icon}</span>
+      <span style={{ ...css(`width: ${size}px; height: ${size}px; border-radius: 50%; ${devCircle(sym.form)}; display: inline-flex; align-items: center; justify-content: center; flex: none`), ...(selected ? { boxShadow: SEL_DEV } : {}) }}>
+        <span className={devIconClass(sym.form)} aria-hidden="true" style={css(`font-size: ${f}px; color: ${SYM_DEV_ICON};`)}>{sym.icon}</span>
       </span>
     );
   } else {

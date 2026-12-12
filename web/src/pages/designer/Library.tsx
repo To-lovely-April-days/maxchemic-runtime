@@ -4,8 +4,8 @@ import { t as tt } from "../../i18n";
 import { deviceIcon, deviceImage } from "../../app/deviceImages";
 import type { LogicTemplate } from "../../flow/archive";
 import type { DeviceCommandDto } from "../../api/types";
-import { commandIcon, type CanvasDevice, type CmdState, type Sym } from "./model";
-import { NOT_YET, SYM_DEV_ICON, SYM_DEV_RING, SYM_GEN_BG, SYM_GEN_ICON } from "./ui";
+import { commandForm, commandIcon, type CanvasDevice, type CmdState, type Sym } from "./model";
+import { devCircle, devIconClass, NOT_YET, SYM_DEV_ICON, SYM_GEN_BG, SYM_GEN_ICON } from "./ui";
 
 /** 左边「指令」面板（画板 Helm-Flow 左栏）：画布上每台设备一组，逻辑一组，通用一组。点一下就加。 */
 import { dragSource } from "./Dnd";
@@ -43,12 +43,12 @@ function LibSym({ sym }: { sym: Sym }) {
     );
   }
   const shape =
-    sym.shape === "dev" ? `border-radius: 50%; background: #fff; box-shadow: inset 0 0 0 1.5px ${SYM_DEV_RING}`
+    sym.shape === "dev" ? `border-radius: 50%; ${devCircle(sym.form)}`
       : sym.shape === "logic" ? "border-radius: 50%; background: var(--ind)"
         : `border-radius: 10px; background: ${SYM_GEN_BG}`;
   return (
     <span style={css(`width: 42px; height: 42px; ${shape}; display: inline-flex; align-items: center; justify-content: center; flex: none`)}>
-      <span className="ms" aria-hidden="true" style={css(`font-size: 21.0px; color: ${sym.shape === "dev" ? SYM_DEV_ICON : sym.shape === "logic" ? "#fff" : SYM_GEN_ICON};`)}>{sym.icon}</span>
+      <span className={sym.shape === "dev" ? devIconClass(sym.form) : "ms"} aria-hidden="true" style={css(`font-size: 21.0px; color: ${sym.shape === "dev" ? SYM_DEV_ICON : sym.shape === "logic" ? "#fff" : SYM_GEN_ICON};`)}>{sym.icon}</span>
     </span>
   );
 }
@@ -142,7 +142,7 @@ export function Library({ devices, cmds, onAdd, target }: { devices: CanvasDevic
                 <div style={css("font-size: 12px; color: var(--muted); padding: 0 4px 4px")}>{tt("这个驱动没有给命令")}</div>
               ) : (
                 <Grid
-                  items={list.map((c) => ({ key: c.name, label: c.name, sym: { shape: "dev", icon: commandIcon(c.name) }, title: c.helpText || undefined, what: { device: d, command: c } }))}
+                  items={list.map((c) => ({ key: c.name, label: c.name, sym: { shape: "dev", icon: commandIcon(c.name), form: commandForm(c.name) }, title: c.helpText || undefined, what: { device: d, command: c } }))}
                   onAdd={onAdd}
                 />
               )}

@@ -1,4 +1,5 @@
 import type { CommandParameterDto, DeviceCommandDto, FlowDiagnosticDto, FlowValidationDto } from "../../api/types";
+import { commandForm, commandIcon, type CommandForm } from "../../flow/commandIcon";
 import { combineOf, moreConds, props, str, timeLimitOf, waitMode, walk, type EditNode, type Raw } from "../../flow/archive";
 
 /**
@@ -57,33 +58,15 @@ export const KIND_NAME: Record<EditNode["kind"], string> = {
 
 // ---- 图标 ----
 
-/** 设备命令的图标：按命令名里的字挑（驱动没有给图标） */
-export function commandIcon(name: string): string {
-  const s = name;
-  if (/停/.test(s)) return "stop";
-  if (/启动|开启|开始/.test(s)) return "play_arrow";
-  if (/(设置|设).*温/.test(s)) return "device_thermostat";
-  if (/温/.test(s)) return "thermostat";
-  if (/氢|气/.test(s)) return "air";
-  if (/定量|体积/.test(s)) return "water_drop";
-  if (/流量|流速/.test(s)) return "speed";
-  if (/背压/.test(s)) return "tune";
-  if (/压/.test(s)) return "compress";
-  if (/校零|零点/.test(s)) return "exposure_zero";
-  if (/故障|复位|报警/.test(s)) return "restart_alt";
-  if (/色谱|信号/.test(s)) return "monitoring";
-  if (/搅拌|转速/.test(s)) return "cyclone";
-  if (/阀/.test(s)) return "valve";
-  if (/读|获取|查询/.test(s)) return "sensors";
-  return "bolt";
-}
+// 设备命令的图标和样子：规则在 flow/commandIcon.ts（设计器和运行页共用）
+export { commandIcon, commandForm } from "../../flow/commandIcon";
 
 /** 一步的符号：设备命令 = 白圆；逻辑 = 黑圆 / 黑菱形；通用 = 灰圆角方块（和画板一样） */
-export type Sym = { shape: "dev" | "logic" | "diamond" | "general"; icon: string };
+export type Sym = { shape: "dev" | "logic" | "diamond" | "general"; icon: string; form?: CommandForm };
 
 export function symbolOf(n: EditNode): Sym {
   switch (n.kind) {
-    case "device": return { shape: "dev", icon: commandIcon(str(n.raw.DeviceCommandName)) };
+    case "device": { const name = str(n.raw.DeviceCommandName); return { shape: "dev", icon: commandIcon(name), form: commandForm(name) }; }
     case "if": return { shape: "diamond", icon: "question_mark" };
     case "loop": return { shape: "logic", icon: "repeat" };
     case "parallel": return { shape: "logic", icon: "call_split" };
