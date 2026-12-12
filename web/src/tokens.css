@@ -201,18 +201,13 @@ html, body, #root { overscroll-behavior: none; }
 .mc-pcard.open { box-shadow: 0 0 0 2px var(--text); }
 .mc-pcard:active { transform: none; }
 
-/* ---- 配色（2026-12-12）。和用户来回的经过：照旧 WPF 软件换成品牌红 → 红太多；界面换成墨色、红只点几处 → 黑太重；
-   更轻的线框 → 太素；钢蓝 → 和红、暖灰不协调。用户最后说：这个红太难搭，重新设置我们软件自己的配色。
-   所以：标志是红的就让它红，软件用自己的一套颜色，不去配它。字、灰、状态色回到设计稿原来那套（偏冷的灰）。
-   下面是几套给用户挑的主色，顶栏下面有个临时的切换条（app/ThemeTry.tsx），记在这台电脑上。
-   定了以后：只留选中的那一套写进 html:root，删掉别的和那个切换条。
-   每一套只有五个值：主色、深一档（按下、深色字）、很浅的底（选中）、浅底、浅色的边。光晕、焦点圈是用主色自己调出来的，不用另外写。 ---- */
-html:root, html[data-theme="indigo"] { --ind: #3B33A6; --ind-deep: #28227A; --ind-wash: #F3F2FC; --ind-soft: #F3F2FC; --ind-line: #CFCBF1; }
-html[data-theme="cobalt"] { --ind: #1F55C9; --ind-deep: #173F97; --ind-wash: #EEF3FD; --ind-soft: #EEF3FD; --ind-line: #BFD0F4; }
-html[data-theme="teal"] { --ind: #0B7A75; --ind-deep: #085C58; --ind-wash: #EAF6F5; --ind-soft: #EAF6F5; --ind-line: #B5DEDB; }
-html[data-theme="forest"] { --ind: #1F6B4F; --ind-deep: #164E3A; --ind-wash: #ECF5F0; --ind-soft: #ECF5F0; --ind-line: #BBDCCB; }
-html[data-theme="navy"] { --ind: #1F3157; --ind-deep: #15223D; --ind-wash: #EEF1F6; --ind-soft: #EEF1F6; --ind-line: #C3CBDB; }
-html[data-theme="violet"] { --ind: #6A3CC0; --ind-deep: #4E2A93; --ind-wash: #F5F0FD; --ind-soft: #F5F0FD; --ind-line: #D8C9F3; }
+/* ---- 配色（2026-12-12 定）。和用户来回的经过：照旧 WPF 软件换成品牌红 → 红太多；界面换成墨色、红只点几处 → 黑太重；
+   更轻的线框 → 太素；钢蓝 → 和红、暖灰不协调。用户说这个红太难搭，重新设置软件自己的配色：
+   标志是红的就让它红，软件用自己的一套颜色，不去配它。在六套主色里（靛蓝、钴蓝、青绿、松绿、藏青、紫）用户选了藏青。
+   字、灰、状态色是设计稿原来那套（偏冷的灰）。
+   主色一组五个值：主色、深一档（按下、深色字）、很浅的底（选中）、浅底、浅色的边。光晕、焦点圈是用主色自己调出来的。
+   曲线的颜色（各页的 COLORS）是另一回事，不跟主色走。 ---- */
+html:root { --ind: #1F3157; --ind-deep: #15223D; --ind-wash: #EEF1F6; --ind-soft: #EEF1F6; --ind-line: #C3CBDB; }
 html .nav button.on .ic { box-shadow: 0 4px 10px -4px color-mix(in srgb, var(--ind) 55%, transparent); }
 html .pv:focus-within { box-shadow: inset 0 0 0 1.5px var(--ind), 0 0 0 3px color-mix(in srgb, var(--ind) 14%, transparent); }
 html .round.primary { box-shadow: 0 0 0 4px color-mix(in srgb, var(--ind) 14%, transparent); }
@@ -220,9 +215,3 @@ html .tbtn.primary .tbtn-c { box-shadow: 0 0 0 3px color-mix(in srgb, var(--ind)
 html .btn.primary:not(:disabled):hover { background: var(--ind-deep) !important; filter: none; }
 ::selection { background: color-mix(in srgb, var(--ind) 18%, transparent); }
 :focus-visible { outline-color: color-mix(in srgb, var(--ind) 60%, transparent); }
-/* 临时的配色切换条 */
-.mc-themetry { position: fixed; left: 50%; bottom: 14px; transform: translateX(-50%); z-index: 80; display: flex; align-items: center; gap: 4px; padding: 5px 6px 5px 12px; background: #fff; border-radius: 12px; box-shadow: 0 0 0 1px var(--edge), 0 10px 24px -12px rgba(16, 24, 40, 0.3); font-size: 12px; color: var(--muted); }
-.mc-themetry button { height: 28px; padding: 0 10px 0 8px; border-radius: 8px; display: inline-flex; align-items: center; gap: 6px; color: var(--text-2); }
-.mc-themetry button:hover { background: var(--track); }
-.mc-themetry button.on { background: var(--track); color: var(--text); font-weight: 600; }
-.mc-themetry i { width: 12px; height: 12px; border-radius: 50%; display: inline-block; }

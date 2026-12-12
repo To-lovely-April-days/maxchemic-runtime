@@ -190,7 +190,7 @@ function VarsTab({ d, onClose, onDone }: { d: DoeDto; onClose: () => void; onDon
         })}
         {add.map((v) => (
           <div key={v.key} style={css("display: flex; align-items: center; gap: 10px; padding: 8px 10px; border-radius: 10px; background: #F4F3FB; font-size: 13px")}>
-            <span className="ms" aria-hidden="true" style={css("font-size: 18px; color: #3B33A6")}>{"add_circle"}</span>
+            <span className="ms" aria-hidden="true" style={css("font-size: 18px; color: #1F3157")}>{"add_circle"}</span>
             <b style={css("flex: 1")}>{v.label}</b>
             <span className="mono muted" style={css("font-size: 12px")}>{`${rangeText(v)} ${v.unit ?? ""}`}</span>
             <span className="muted" style={css("font-size: 11.5px")}>{tt(`前 ${done} 次都是 ${fmt(v.current, v.decimals)}`)}</span>

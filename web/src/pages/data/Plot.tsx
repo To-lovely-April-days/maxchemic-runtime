@@ -209,7 +209,7 @@ export function Plot({ cells, x0, x1, kind, bands, now, hover, onHover, tooltip,
                   <line x1={hx} y1={i === 0 ? 4 : T} x2={hx} y2={B} stroke="#16181D" strokeWidth="1" />
                 </>
               ) : null}
-              {drag ? <rect x={sx(Math.min(drag.a, drag.b))} y={T} width={Math.abs(sx(drag.b) - sx(drag.a))} height={B - T} fill="rgba(59,51,166,0.10)" /> : null}
+              {drag ? <rect x={sx(Math.min(drag.a, drag.b))} y={T} width={Math.abs(sx(drag.b) - sx(drag.a))} height={B - T} fill="rgba(31,49,87,0.10)" /> : null}
             </svg>
           </div>
         );

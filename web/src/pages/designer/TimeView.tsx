@@ -296,7 +296,7 @@ export function TimeView({ ctx, projectId, selected, onSelect, onTotal }: {
                 const tip = `${ctx.numbers.get(i.id) ? `第 ${ctx.numbers.get(i.id)} 步 · ` : ""}${i.title}${i.sub ? ` · ${i.sub}` : ""}${i.from === "history" ? " · 按上次运行" : i.from === "rough" ? " · 粗估" : ""}${i.cond ? " · 有条件，不一定做" : ""}`;
                 if (isBox(i)) {
                   const bw = X(i.t1) - x;
-                  const ring = on ? "inset 0 0 0 2px #3B33A6, 0 0 0 4px rgba(59,51,166,.14)" : i.cond ? "none" : "inset 0 0 0 1px #C9CDD3";
+                  const ring = on ? "inset 0 0 0 2px #1F3157, 0 0 0 4px rgba(31,49,87,.14)" : i.cond ? "none" : "inset 0 0 0 1px #C9CDD3";
                   return (
                     <div key={i.key}>
                       <button type="button" onClick={() => onSelect(i.id)} title={tt(tip)}

@@ -18,7 +18,7 @@ const HEAD = 40;
 const DEV_W = 236;
 const PC_W = 320;
 const SYM = 36;
-const IND = "#3B33A6";
+const IND = "#1F3157";
 const GRN = "#087A45";
 const PC = "__pc";
 

@@ -266,7 +266,7 @@ export function DoeDetail({ id }: { id: string }) {
                   {d.variables.map((v) => <span key={v.key} className="mono">{fmt(t.params[v.key], v.decimals)}</span>)}
                   <span className="mono" style={{ fontWeight: isBest ? 700 : 500, color: !t.counted ? "var(--faint)" : undefined, textDecoration: !t.counted && t.result != null ? "line-through" : undefined }}>
                     {t.result != null ? fmt(t.result, 1) : ""}
-                    {isBest ? <span style={css("font-size: 11px; color: #3B33A6; margin-left: 6px; font-family: inherit")}>{tt("最好")}</span> : null}
+                    {isBest ? <span style={css("font-size: 11px; color: #1F3157; margin-left: 6px; font-family: inherit")}>{tt("最好")}</span> : null}
                   </span>
                   <span style={{ ...css("font-size: 12px; display: flex; align-items: center; gap: 8px; min-width: 0"), color: TRIAL_LOOK[t.status]?.color }} onClick={(e) => e.stopPropagation()}>
                     {t.status === "AwaitResult" ? (

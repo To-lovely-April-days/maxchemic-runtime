@@ -200,7 +200,7 @@ export function Lanes({
       <svg width={W} height={H} style={css("position: absolute; left: 0; top: 0")} aria-hidden="true">
         <defs>
           <marker id="fd-ah" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="6" markerHeight="6" orient="auto"><path d="M0 0 L8 4 L0 8 Z" fill="#B9C0CA" /></marker>
-          <marker id="fd-ahk" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="6" markerHeight="6" orient="auto"><path d="M0 0 L8 4 L0 8 Z" fill="#3B33A6" /></marker>
+          <marker id="fd-ahk" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="6" markerHeight="6" orient="auto"><path d="M0 0 L8 4 L0 8 Z" fill="#1F3157" /></marker>
         </defs>
         {paths}
         {labels}
@@ -215,8 +215,8 @@ export function Lanes({
           const back = `M${r - 28} ${Y(b.last) + 20} L${r - 14} ${Y(b.last) + 20} L${r - 14} ${Y(b.loopRow) + 20} L${Math.min(loopRight + 4, r - 20)} ${Y(b.loopRow) + 20}`;
           return (
             <Fragment key={"l" + i}>
-              <rect x={x} y={y} width={r - x} height={h} rx="14" fill={b.node.kind === "hold" ? "rgba(59,51,166,.03)" : "none"} stroke="#3B33A6" strokeWidth="1.2" strokeDasharray="5 4" />
-              {b.node.kind === "hold" ? null : <path d={back} fill="none" stroke="#3B33A6" strokeWidth="1.2" strokeDasharray="4 4" markerEnd="url(#fd-ahk)" />}
+              <rect x={x} y={y} width={r - x} height={h} rx="14" fill={b.node.kind === "hold" ? "rgba(31,49,87,.03)" : "none"} stroke="#1F3157" strokeWidth="1.2" strokeDasharray="5 4" />
+              {b.node.kind === "hold" ? null : <path d={back} fill="none" stroke="#1F3157" strokeWidth="1.2" strokeDasharray="4 4" markerEnd="url(#fd-ahk)" />}
             </Fragment>
           );
         })}

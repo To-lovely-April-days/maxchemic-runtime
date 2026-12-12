@@ -14,7 +14,7 @@ export const NOT_YET = "还没做";
 export function DesignerStyle() {
   return (
     <style>{`
-.fd-box:focus-within { box-shadow: inset 0 0 0 1.5px var(--ind), 0 0 0 3px rgba(59,51,166,0.12) !important; }
+.fd-box:focus-within { box-shadow: inset 0 0 0 1.5px var(--ind), 0 0 0 3px rgba(31,49,87,0.12) !important; }
 .fd-box input, .fd-box select { border: 0; outline: none; background: none; font: inherit; color: inherit; min-width: 0; padding: 0; }
 .fd-box select { appearance: none; -webkit-appearance: none; cursor: pointer; }
 .fd-card:hover .fd-t { text-decoration: underline; text-decoration-color: #C9CDD3; text-underline-offset: 3px; }
@@ -29,7 +29,7 @@ export function DesignerStyle() {
 // ---- 符号 ----
 
 // 颜色照 Lane-steps 那一页（2026-12-12 用户定）：设备的步是白圆 + 淡紫细圈 + 靛蓝图标，逻辑的步是靛蓝实心（圆 / 菱形），通用的步是石板灰方块
-const SEL_DEV = "inset 0 0 0 2px var(--ind), 0 0 0 4px rgba(59,51,166,.14)";
+const SEL_DEV = "inset 0 0 0 2px var(--ind), 0 0 0 4px rgba(31,49,87,.14)";
 const SEL_DARK = "0 0 0 2px #fff, 0 0 0 3.5px var(--ind)";
 
 /** 一步的符号。size 40（泳道 / 面板）、30（列表）、42（指令库） */
