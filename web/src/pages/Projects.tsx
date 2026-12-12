@@ -19,7 +19,7 @@ import { Lock, useControl } from "../app/control";
 const TODO = "还没做";
 type Sort = "modified" | "name";
 
-const SIDE_ON = "display: flex; align-items: center; gap: 10px; height: 38px; padding: 0 10px; border-radius: 10px; font-size: 13px; text-align: left; background: #F2F3F6; font-weight: 600; color: var(--text);";
+const SIDE_ON = "display: flex; align-items: center; gap: 10px; height: 38px; padding: 0 10px; border-radius: 10px; font-size: 13px; text-align: left; background: var(--ind-wash); font-weight: 600; color: var(--ind-deep);";
 const SIDE = "display: flex; align-items: center; gap: 10px; height: 38px; padding: 0 10px; border-radius: 10px; font-size: 13px; text-align: left; color: var(--text-2);";
 const MI = "display: flex; align-items: center; gap: 12px; width: 100%; height: 38px; padding: 0 12px; border-radius: 8px; text-align: left; font-size: 13px; color: var(--text);";
 const MI_ON = "display: flex; align-items: center; gap: 12px; width: 100%; height: 38px; padding: 0 12px; border-radius: 8px; text-align: left; font-size: 13px; color: var(--text); background: #E8EAEE;";
@@ -44,7 +44,6 @@ export function Projects() {
   const [menu, setMenu] = useState<MenuState | null>(null);
   const [notice, setNotice] = useState<Notice | null>(null);
   const [busy, setBusy] = useState(false);
-  const [depth, setDepth] = useState<"a" | "b">(() => { try { return localStorage.getItem("mc.home.depth") === "b" ? "b" : "a"; } catch { return "a"; } });
   const [firstRunHidden, hideFirstRun] = useFirstRunHidden();
   const fileRef = useRef<HTMLInputElement>(null);
   // 控制权：新建、移走是改项目（只有现场能做）；部署是操作（要有控制权）
@@ -186,21 +185,14 @@ export function Projects() {
     : loadError ? "" : "正在读项目…";
 
   return (
-    <main className={"page mc-home mc-depth-" + depth} style={css("flex: 1 1 auto; min-height: 0; position: relative")}>
+    <main className="page mc-home" style={css("flex: 1 1 auto; min-height: 0; position: relative")}>
       <section className="card" style={css("display: flex; align-items: center; gap: 16px; flex: none")}>
         <div style={css("min-width: 0")}>
-          <div className="muted" style={css("font-size: 11px")}>{tt("工艺设计")}</div>
+          <div style={css("font-size: 11px; font-weight: 600; color: var(--ind)")}>{tt("工艺设计")}</div>
           <div style={css("font-size: 20px; font-weight: 700")}>{tt("我的项目")}</div>
         </div>
         <span className="muted" style={css("font-size: 12px; margin-left: 8px")}>{subtitle}</span>
         <span style={css("flex: 1")}></span>
-        {/* 临时的：给用户比两种层次用（2026-12-12），定了以后删掉，只留选中的那一种 */}
-        <span className="seg" title="临时的：比一比两种层次，定了以后这个开关就拿掉">
-          {(["a", "b"] as const).map((k) => (
-            <button key={k} type="button" className={depth === k ? "on" : undefined} style={css(depth === k ? "background: var(--text); color: #fff" : "")}
-              onClick={() => { setDepth(k); try { localStorage.setItem("mc.home.depth", k); } catch { /* 记不住就算了 */ } }}>{k === "a" ? "试样 A" : "试样 B"}</button>
-          ))}
-        </span>
         {notice && notice.id === "" ? (
           <span style={css("font-size: 12px; color: var(--red)")}>{notice.text}</span>
         ) : null}
@@ -219,9 +211,9 @@ export function Projects() {
       <div className="row" style={css("flex: 1 1 auto; min-height: 0; align-items: stretch")}>
         <section className="card mc-home-side" style={css("width: 230px; flex: none; display: flex; flex-direction: column; gap: 2px; min-height: 0")}>
           <button type="button" style={css(SIDE_ON)} aria-current="page">
-            <span className="ms" aria-hidden="true" style={css("font-size: 18px;")}>{"folder"}</span>
+            <span className="ms" aria-hidden="true" style={css("font-size: 18px; color: var(--ind)")}>{"folder"}</span>
             <span style={css("flex: 1")}>{tt("我的项目")}</span>
-            <span className="mono" style={css("font-size: 11.5px; color: var(--faint)")}>{list ? String(count) : ""}</span>
+            <span className="mono" style={css("font-size: 11.5px; color: var(--ind); font-weight: 600")}>{list ? String(count) : ""}</span>
           </button>
           {([["star", "收藏"], ["group", "共享给我的"], ["dashboard", "模板"]] as const).map(([ic, name]) => (
             <button key={name} type="button" style={css(SIDE)} disabled title={TODO}>
@@ -307,7 +299,7 @@ export function Projects() {
               ))}
               <button type="button" onClick={create} disabled={busy || !!whyEdit} title={whyEdit ? tt(whyEdit) : undefined}
                 style={css(whyEdit ? "border-radius: 16px; border: 1.5px dashed #C9CDD3; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px; color: var(--faint); font-size: 13px; min-height: 280px; cursor: default" : "border-radius: 16px; border: 1.5px dashed #C9CDD3; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px; color: var(--text-2); font-size: 13px; min-height: 280px")}>
-                <span className="ms" aria-hidden="true" style={css("font-size: 24px;")}>{whyEdit ? "lock" : "add"}</span>
+                <span className="ms" aria-hidden="true" style={css(whyEdit ? "font-size: 24px;" : "font-size: 22px; width: 40px; height: 40px; border-radius: 50%; display: inline-flex; align-items: center; justify-content: center; background: var(--ind-wash); color: var(--ind)")}>{whyEdit ? "lock" : "add"}</span>
                 {tt("新建项目")}
                 <span style={css("font-size: 11.5px; color: var(--faint)")}>{whyEdit ? tt(control.isField ? "要工艺员以上才能新建" : "远程只能看") : tt("一张空画布")}</span>
               </button>
@@ -459,9 +451,12 @@ function Card({ p, menuOpen, isRunning, runText, notice, onOpen, onMore }: {
             <span className="ms" aria-hidden="true" style={css("font-size: 18px;")}>{"more_horiz"}</span>
           </button>
         </div>
-        <div style={css("font-size: 11.5px; color: var(--muted)")}>{`${devices} 台设备 · ${flows} 个流程 · ${when(p.modifiedAt)} 改过`}</div>
+        <div style={css("font-size: 11.5px; color: var(--muted); display: flex; align-items: center; gap: 4px; white-space: nowrap; overflow: hidden")}>
+          <span className="ms line" aria-hidden="true" style={css("font-size: 13px; color: var(--teal)")}>{"precision_manufacturing"}</span>
+          {`${devices} 台设备 · ${flows} 个流程 · ${when(p.modifiedAt)} 改过`}
+        </div>
         <div style={css("font-size: 11.5px; color: var(--text-2); margin-top: 6px; display: flex; align-items: center; gap: 4px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis")}>
-          <span className="ms line" aria-hidden="true" style={css("font-size: 13px; color: var(--muted);")}>{"schema"}</span>
+          <span className="ms line" aria-hidden="true" style={css("font-size: 13px; color: var(--ind);")}>{"schema"}</span>
           {flows ? `${p.flowName} · ${p.nodeCount} 步` : tt("还没有流程")}
           {p.publishedVersion ? <span className="mono" style={css("color: var(--muted)")}>{` · v${p.publishedVersion}`}</span> : null}
         </div>
@@ -474,12 +469,12 @@ function Card({ p, menuOpen, isRunning, runText, notice, onOpen, onMore }: {
         {p.error ? (
           <div style={css("font-size: 11px; color: #C42626; margin-top: 2px")}>{"存档读不了：" + p.error}</div>
         ) : isRunning ? (
-          <div style={css("font-size: 11px; color: var(--text-2); margin-top: 2px; display: flex; align-items: center; gap: 6px")}>
+          <div style={css("font-size: 11px; color: var(--green); font-weight: 600; margin-top: 6px; display: inline-flex; align-self: flex-start; align-items: center; gap: 6px; height: 20px; padding: 0 8px; border-radius: 10px; background: rgba(8, 122, 69, 0.09)")}>
             <span style={css("width: 6px; height: 6px; border-radius: 50%; background: var(--green)")}></span>
             {`已部署 · 流程在跑 · ${runText}`}
           </div>
         ) : p.deployed ? (
-          <div style={css("font-size: 11px; color: var(--muted); margin-top: 2px; display: flex; align-items: center; gap: 6px")}>
+          <div style={css("font-size: 11px; color: var(--ind-deep); font-weight: 600; margin-top: 6px; display: inline-flex; align-self: flex-start; align-items: center; gap: 6px; height: 20px; padding: 0 8px; border-radius: 10px; background: var(--ind-wash)")}>
             <span style={css("width: 6px; height: 6px; border-radius: 50%; background: var(--ind)")}></span>
             {tt("已部署到 Runtime")}
           </div>

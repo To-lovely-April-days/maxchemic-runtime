@@ -190,20 +190,13 @@ html, body, #root { overscroll-behavior: none; }
 /* 右上角的头像：按下去不缩、外面那一圈直接出现不做过渡（缩一下再长出一圈，看着像抖） */
 .mc-avatar, .mc-avatar:not(:disabled):active { transform: none !important; transition: none !important; }
 
-/* ---- 层次感（2026-12-12 用户说：现在显示缺一点层次，先从首页做出来看看，一点点就行）。只动首页「我的项目」。
-   第一版用的是柔和的影子（卡片浮起来、鼠标移上去抬一下、顶栏下面一道影子），用户说「没有专业的感觉」——那是网页卡片的做法。
-   改成仪器软件的做法：不用影子，层次靠「面的深浅」和「线的轻重」，都是平的、边是实的。两种试样，首页标题栏上有个临时开关给用户比：
-   A  内容区是白的；左边的分类栏是浅灰的一条；项目卡片是实线边，卡片里放缩略图的那一块是浅灰的「凹进去」的面，下面的文字是白的。
-   B  放项目的那一块是浅灰的台面；项目卡片是白的、实线边，压在台面上；分类栏是白的。
-   两种都是：鼠标移上去卡片的边变成靛蓝（不抬、不加影子）。定了以后删掉另一种和那个开关。 ---- */
-.mc-pcard { box-shadow: 0 0 0 1px #D8DBE1; transition: box-shadow 0.12s ease; }
+/* ---- 层次感（2026-12-12 用户说：现在显示缺一点层次，先从首页做出来看看，一点点就行）。只动了首页「我的项目」。
+   试过三种都不对：柔和的影子（「没有专业的感觉」）、分类栏和缩略图浅灰、放项目的整块浅灰（「不对啊」）。
+   用户最后说清楚的是：现在到处都是白的；但不要一个区域整片一个颜色，颜色放的地方不要一大块。
+   所以：面都还是白的，颜色只点在小东西上（Projects.tsx 里）——页面小标题、选中的那一项和它的数字、
+   卡片里设备 / 流程前面的小图标（设备青、流程靛蓝）、「已部署」的小标签、「新建项目」的加号。
+   这里只管卡片的边：实线，鼠标移上去变靛蓝（不抬、不加影子）。 ---- */
+.mc-pcard { box-shadow: 0 0 0 1px var(--line); transition: box-shadow 0.12s ease; }
 .mc-pcard:hover { box-shadow: 0 0 0 1.5px var(--ind); }
 .mc-pcard.open { box-shadow: 0 0 0 2px var(--text); }
 .mc-pcard:active { transform: none; }
-.mc-depth-a .mc-home-side { background: #F7F8FA; }
-.mc-depth-a .mc-pthumb { background: #F5F6F8; border-bottom-color: #E4E6EB !important; }
-.mc-depth-b .mc-home-work { background: #F4F5F7; }
-.mc-depth-b .mc-pcard { box-shadow: 0 0 0 1px #D8DBE1, 0 1px 0 1px rgba(16, 24, 40, 0.05); }
-.mc-depth-b .mc-pcard:hover { box-shadow: 0 0 0 1.5px var(--ind); }
-/* 缩略图自己带一个白底，A 里让它透出下面浅灰的面 */
-.mc-depth-a .mc-pthumb > div { background: transparent !important; }
