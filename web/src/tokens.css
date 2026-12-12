@@ -180,8 +180,11 @@ html.mc-mac header.top { padding-left: 86px !important; }
 
 /* ---- 切换页面不那么生硬（2026-12-12 用户在 Mac 的外壳里说的）：新的一页很快地淡入，而不是一下子换掉 ---- */
 @keyframes mc-page-in { from { opacity: 0; } to { opacity: 1; } }
-main.page { animation: mc-page-in 0.2s ease-out; }
-@media (prefers-reduced-motion: reduce) { main.page { animation: none; } }
+/* 浏览器会「整页拍照再淡过去」的（html.mc-vt，见 app/router.ts）用那个：旧的一页留着，新的一页连数据一起准备好了再淡过去；
+   不会的（老内核）才用这个：新的一页自己淡入 */
+html:not(.mc-vt) main.page { animation: mc-page-in 0.2s ease-out; }
+::view-transition-group(*), ::view-transition-old(*), ::view-transition-new(*) { animation-duration: 0.16s !important; animation-timing-function: ease-out; }
+@media (prefers-reduced-motion: reduce) { main.page { animation: none !important; } }
 /* Mac 上用触控板滚到头时整页不要跟着弹一下（那是网页才有的） */
 html, body, #root { overscroll-behavior: none; }
 /* 右上角的头像：按下去不缩、外面那一圈直接出现不做过渡（缩一下再长出一圈，看着像抖） */

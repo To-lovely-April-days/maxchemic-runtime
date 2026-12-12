@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { api } from "../api/rest";
-import { useRouteParam } from "../app/router";
+import { onHash, useRouteParam } from "../app/router";
 import { css } from "../design/css";
 import { t as tt } from "../i18n";
 import { DoeDetail } from "./doe/Detail";
@@ -14,9 +14,7 @@ export function Doe() {
   // 草稿开始以后地址不变（只多一个 ?started=…）：整串地址变了就重新看一次是草稿还是开始过的
   const [hash, setHash] = useState(location.hash);
   useEffect(() => {
-    const f = () => setHash(location.hash);
-    window.addEventListener("hashchange", f);
-    return () => window.removeEventListener("hashchange", f);
+    return onHash(() => setHash(location.hash));
   }, []);
   useEffect(() => {
     setKind(null);

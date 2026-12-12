@@ -1,7 +1,7 @@
 import { useEffect, useState, useSyncExternalStore } from "react";
 import { api } from "../api/rest";
 import { useLive } from "../api/live";
-import { hashQuery } from "../app/router";
+import { hashQuery, onHash } from "../app/router";
 import { css } from "../design/css";
 import { t as tt } from "../i18n";
 import { Compare, MAX_RUNS } from "./data/Compare";
@@ -15,7 +15,7 @@ import { Together } from "./data/Together";
  */
 export function Data() {
   const hash = useSyncExternalStore(
-    (l) => { window.addEventListener("hashchange", l); return () => window.removeEventListener("hashchange", l); },
+    onHash,
     () => location.hash,
   );
   const q = hashQuery();

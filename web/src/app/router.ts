@@ -1,5 +1,6 @@
-import { api, session, setSession } from "../api/rest";
+import { api, dataQuiet, session, setSession } from "../api/rest";
 import { useSyncExternalStore } from "react";
+import { flushSync } from "react-dom";
 
 /** 页面：#/login、#/projects、#/canvas、#/run、#/flow/<项目 ID>（流程设计器）、#/alarms、#/users（用户和权限）、#/audit（审计记录）、#/history/<运行编号>（历史实验）、#/data?run=<运行编号>&f=<字段,…>（数据 · 一起看）、#/data?compare=<编号,编号>（数据 · 对比）、#/screen（投放到大屏，只看）、#/settings/<分页>（设置）、#/flowdiff/<项目 ID>（流程版本对比）、#/interlocks（联锁）、#/queue（排队）、#/materials（原料和试剂）、#/doe（DOE 列表）、#/doe/new?project=<项目>（新建）、#/doe/<ID>（草稿编辑或运行详情）。#board=名字 是设计稿对照页。 */
 export type Route = "login" | "projects" | "canvas" | "run" | "flow" | "alarms" | "users" | "audit" | "history" | "data" | "screen" | "settings" | "flowdiff" | "interlocks" | "queue" | "materials" | "doe" | "sched" | "samples" | "kinetics";
@@ -10,6 +11,48 @@ function read(): Route {
   return (ROUTES as string[]).includes(h) ? (h as Route) : "projects";
 }
 
+// ---- 换页面 ----
+// 2026-12-12 用户说「页面切换生硬，后到的数据也处理一下」：原来地址一变新的一页马上换上来，先是一个空架子，
+// 数据回来以后里面的东西一块一块蹦出来、有的还把下面的内容顶下去。
+// 现在：旧的一页先留在屏幕上（浏览器给整页拍一张照），后面把新的一页换好、等它要的数据取回来画上去（最多等 PAGE_WAIT_MS），
+// 再从旧的那张照淡到新的一页（View Transitions，淡多久在 tokens.css）。浏览器不支持的（老内核）还是原来的直接换 + 淡入。
+// 所有跟着地址变的地方都要用 onHash 订阅（不要自己听 hashchange）：那样才是和新的一页一起换，不会在拍照之前先动。
+const PAGE_WAIT_MS = 320;
+const hashListeners = new Set<() => void>();
+const emitHash = () => hashListeners.forEach((l) => l());
+
+export function onHash(l: () => void): () => void {
+  hashListeners.add(l);
+  return () => { hashListeners.delete(l); };
+}
+
+type Transition = { finished: Promise<void> };
+const startTransition = (document as unknown as { startViewTransition?: (f: () => Promise<void>) => Transition }).startViewTransition?.bind(document);
+if (startTransition) document.documentElement.classList.add("mc-vt");
+const pagePath = () => location.hash.replace(/^#\/?/, "").split("?")[0];
+let shownPath = pagePath();
+let changing = false;
+
+window.addEventListener("hashchange", () => {
+  const next = pagePath(), from = shownPath;
+  shownPath = next;
+  const calm = window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
+  // 只有问号后面的参数变了（同一页里换筛选）、进出登录页（外壳这时在换窗口大小）、窗口没在显示：直接换
+  const plain = next === from || from.startsWith("login") || next.startsWith("login") || !session()
+    || document.hidden || document.documentElement.classList.contains("mc-switching");
+  // 上一次还没换完地址又变了（#/flow 自己再跳到 #/flow/<项目> 这种）：并进这一次里，不另起一次（另起的话是淡两遍、等两遍）
+  if (!startTransition || calm || plain || changing) { emitHash(); return; }
+  changing = true;
+  const done = () => { changing = false; };
+  try {
+    const t = startTransition(async () => {
+      flushSync(emitHash);
+      await dataQuiet(PAGE_WAIT_MS);
+    });
+    t.finished.then(done, done);
+  } catch { done(); emitHash(); }
+});
+
 /** 路由后面的参数：#/flow/两段加氢 → "两段加氢"（已解码）。 */
 export function routeParam(): string | null {
   const parts = location.hash.replace(/^#\/?/, "").split("?")[0].split("/");
@@ -18,10 +61,7 @@ export function routeParam(): string | null {
 
 export function useRouteParam(): string | null {
   return useSyncExternalStore(
-    (l) => {
-      window.addEventListener("hashchange", l);
-      return () => window.removeEventListener("hashchange", l);
-    },
+    onHash,
     routeParam,
   );
 }
@@ -38,10 +78,7 @@ export function goFlow(projectId?: string | null) {
 
 export function useRoute(): Route {
   return useSyncExternalStore(
-    (l) => {
-      window.addEventListener("hashchange", l);
-      return () => window.removeEventListener("hashchange", l);
-    },
+    onHash,
     read,
   );
 }

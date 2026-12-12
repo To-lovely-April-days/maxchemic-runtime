@@ -107,11 +107,41 @@ async function send(method: string, url: string, body?: unknown, raw = false): P
   return res;
 }
 
+// 正在取的数据有几个（只数「取」，不数「改」）。换页面时等它们回来再把新的一页亮出来（app/router.ts），
+// 不然看到的是页面先出来一个空架子，里面的东西再一块一块蹦出来。
+let reading = 0;
+
 async function call<T>(method: string, url: string, body?: unknown, raw = false): Promise<T> {
-  const res = await send(method, url, body, raw);
-  if (res.status === 204) return undefined as T;
-  const text = await res.text();
-  return (text ? JSON.parse(text) : undefined) as T;
+  const counts = method === "GET";
+  if (counts) reading++;
+  try {
+    const res = await send(method, url, body, raw);
+    if (res.status === 204) return undefined as T;
+    const text = await res.text();
+    return (text ? JSON.parse(text) : undefined) as T;
+  } finally {
+    if (counts) reading--;
+  }
+}
+
+/**
+ * 等「这一页要的数据都取回来、也画上去了」：没有正在取的、并且安静了一小会儿（一个取完接着取下一个的也等得到）。
+ * 最多等 maxMs：取得慢的（长曲线、历史）不能让人点了半天没反应，到点就先亮出来，剩下的后到。
+ */
+export function dataQuiet(maxMs: number): Promise<void> {
+  return new Promise((done) => {
+    const started = Date.now();
+    let quietSince: number | null = null;
+    const check = () => {
+      const now = Date.now();
+      if (now - started >= maxMs) return done();
+      if (reading > 0) quietSince = null;
+      else if (quietSince == null) quietSince = now;
+      else if (now - quietSince >= 45) return done();
+      setTimeout(check, 15);
+    };
+    setTimeout(check, 0);
+  });
 }
 
 /** 签名和原因（要签名的操作带上；不要的不带） */
