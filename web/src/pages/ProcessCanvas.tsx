@@ -9,9 +9,11 @@ import { TERMINAL, type DeploymentDto, type DeviceTypeDto, type FlowRunState, ty
 import { go, goCanvas, useRouteParam } from "../app/router";
 import { clock, when } from "../app/format";
 import {
-  addDevice, addPipe, asNewProject, moveDevice, readCanvas, removeDevice, removePipe, renameDevice, resizeDevice, rotatePipe,
-  setDeviceParams, setDisplay, stepsUsingDevice, updatePipe, writeCanvas, type Canvas, type PipeKind, type Raw,
+  addDevice, addLoop, addPipe, asNewProject, loopsUsingDevice, moveDevice, readCanvas, removeDevice, removeLoop, removePipe, renameDevice, resizeDevice, rotatePipe,
+  setDeviceParams, setDisplay, stepsUsingDevice, stepsUsingLoop, updateLoop, updatePipe, writeCanvas, type Canvas, type PipeKind, type Raw,
 } from "../canvas/archive";
+import { viewLoop } from "../canvas/loops";
+import { LoopsPanel } from "./canvas/LoopsPanel";
 import { Library } from "./canvas/Library";
 import { Stage, type DeviceDrop, type StageHandle } from "./canvas/Stage";
 import { PipePalette } from "./canvas/PipePalette";
@@ -171,7 +173,8 @@ function Editor({ id }: { id: string }) {
   const [actionError, setActionError] = useState<string | null>(null);
   const [deployProblems, setDeployProblems] = useState<DeploymentDto | null>(null);
   const [leaving, setLeaving] = useState<{ label: string; go: () => void | Promise<void> } | null>(null);
-  const [confirmDel, setConfirmDel] = useState<{ id: string; name: string; steps: string[] } | null>(null);
+  const [confirmDel, setConfirmDel] = useState<{ id: string; name: string; steps: string[]; loops: string[] } | null>(null);
+  const [loopsOpen, setLoopsOpen] = useState(false);
   const [confirmDeploy, setConfirmDeploy] = useState(false);
   const [saveAs, setSaveAs] = useState<string | null>(null);
   /** 打开着的设备面板 */
@@ -277,7 +280,9 @@ function Editor({ id }: { id: string }) {
   };
   const selDevice = sel?.kind === "device" ? devicesView.find((d) => d.id === sel.id) : undefined;
   const selPipe = sel?.kind === "pipe" ? pipesView.find((p) => p.id === sel.id) : undefined;
-  const hasSel = !!selDevice || !!selPipe;
+  const loopsView = useMemo(() => (canvas ? canvas.loops.map(viewLoop) : []), [canvas]);
+  const selLoop = sel?.kind === "loop" ? loopsView.find((l) => l.id === sel.id) : undefined;
+  const hasSel = !!selDevice || !!selPipe || !!selLoop;
 
   /** 放在 (x, y) 附近；那里已经有东西就往右下错开一点，免得叠在一起 */
   const freeSpot = (x: number, y: number) => {
@@ -319,6 +324,20 @@ function Editor({ id }: { id: string }) {
     return null;
   };
 
+  /** 删回路：流程里还有步骤用着它就不删，先说清楚是哪几步 */
+  const removeLoopById = (loopId: string) => {
+    if (!ed) return;
+    const steps = stepsUsingLoop(ed.doc, loopId);
+    if (steps.length) {
+      const name = loopsView.find((l) => l.id === loopId)?.name ?? "";
+      setActionError(`回路「${name}」删不了：流程里有 ${steps.length} 步在用它（${steps.slice(0, 4).map((x) => `「${x}」`).join("、")}${steps.length > 4 ? " 等" : ""}）。先到流程设计里把这些步骤删掉或者换成别的回路。`);
+      return;
+    }
+    apply((c) => removeLoop(c, loopId));
+    setSel(null);
+    setLoopsOpen(true);
+  };
+
   const removeSelected = () => {
     if (!ed || !sel) return;
     if (sel.kind === "pipe") {
@@ -326,9 +345,14 @@ function Editor({ id }: { id: string }) {
       setSel(null);
       return;
     }
+    if (sel.kind === "loop") {
+      removeLoopById(sel.id);
+      return;
+    }
     const steps = stepsUsingDevice(ed.doc, sel.id);
-    if (steps.length) {
-      setConfirmDel({ id: sel.id, name: devicesView.find((d) => d.id === sel.id)?.name ?? "", steps });
+    const loops = loopsUsingDevice(edRef.current?.canvas ?? ed.canvas, sel.id);
+    if (steps.length || loops.length) {
+      setConfirmDel({ id: sel.id, name: devicesView.find((d) => d.id === sel.id)?.name ?? "", steps, loops });
       return;
     }
     apply((c) => removeDevice(c, sel.id));
@@ -336,7 +360,7 @@ function Editor({ id }: { id: string }) {
   };
 
   const nudge = (dx: number, dy: number) => {
-    if (!sel) return;
+    if (!sel || sel.kind === "loop") return;
     const id = sel.id;
     // 按最新的画布算（按住方向键时一次渲染里可能来好几下）
     if (sel.kind === "device") {
@@ -788,11 +812,18 @@ function Editor({ id }: { id: string }) {
               <span className="tbtn-l">{tt("删除")}</span>
             </button>{" "}
             <span style={css("width: 1px; height: 24px; background: var(--line)")}></span>{" "}
-            <button type="button" className="tbtn " title={tt("把画布分成几块（进料、反应、后处理…），用虚线分开")} aria-pressed={zonesOpen} onClick={() => setZonesOpen((v) => !v)}>
+            <button type="button" className="tbtn " title={tt("把画布分成几块（进料、反应、后处理…），用虚线分开")} aria-pressed={zonesOpen} onClick={() => { setLoopsOpen(false); if (selLoop) setSel(null); setZonesOpen((v) => !v); }}>
               <span className="tbtn-c" style={zonesOpen ? css("background: var(--text); color: #fff; box-shadow: 0 0 0 3px rgba(22,24,29,.10)") : undefined}>
                 <span className="ms " aria-hidden="true" style={css("font-size: 18px;")}>{"grid_view"}</span>
               </span>
               <span className="tbtn-l" style={zonesOpen ? css("font-weight: 600") : undefined}>{tt("工艺区")}</span>
+            </button>
+            <button type="button" className="tbtn " title={tt("控制回路：测一个量，自动调另一台设备（比如测压力调泵的流量）")} aria-pressed={loopsOpen || !!selLoop}
+              onClick={() => { const on = loopsOpen || !!selLoop; setZoneMenu(null); setZonesOpen(false); setLoopsOpen(!on); if (selLoop) setSel(null); }}>
+              <span className="tbtn-c" style={loopsOpen || selLoop ? css("background: var(--text); color: #fff; box-shadow: 0 0 0 3px rgba(22,24,29,.10)") : undefined}>
+                <span className="ms " aria-hidden="true" style={css("font-size: 18px;")}>{"tune"}</span>
+              </span>
+              <span className="tbtn-l" style={loopsOpen || selLoop ? css("font-weight: 600") : undefined}>{loopsView.length ? `回路 ${loopsView.length}` : tt("回路")}</span>
             </button>
             <button type="button" className="tbtn " onClick={() => { setZoom(1); setFitKey((k) => k + 1); }} title={tt("把整张画布放进窗口")}>
               <span className="tbtn-c">
@@ -818,6 +849,7 @@ function Editor({ id }: { id: string }) {
             onDropDevice={(t, x, y) => placeDevice(t, x, y, false)}
             onDropPipe={(k, x, y) => placePipe(k, x, y, false)}
             onRename={rename} liveOn={isDeployed} handle={stage}
+            loops={loopsView}
             onZoneMenu={(index, x, y) => setZoneMenu({ index, x, y })} zonePick={zoneMenu?.index ?? null}
             flowing={isDeployed && !!run && run.state === "Running"}
             onOpenPanel={(devId) => { setSel({ kind: "device", id: devId }); setPanel({ id: devId, tab: "show" }); }}
@@ -825,7 +857,13 @@ function Editor({ id }: { id: string }) {
               <>
                 {zoneMenu ? <ZoneMenu key={zoneMenu.index + ":" + zoneMenu.x + ":" + zoneMenu.y} at={zoneMenu} zones={zones ?? makeZones(zoneArea(), 1, 1)} onPick={(n) => nameZone(zoneMenu.index, n)}
                   onJoin={(other) => editZones((z) => joinZones(z, zoneMenu.index, other))} onSplit={() => editZones((z) => splitZone(z, zoneMenu.index))} onClose={closeZoneMenu} /> : null}
-                {zonesOpen ? (
+                {selLoop || loopsOpen ? (
+                  <LoopsPanel loops={loopsView} sel={selLoop?.id ?? null} devices={devicesView} types={types}
+                    onSelect={(loopId) => { setLoopsOpen(true); setSel(loopId ? { kind: "loop", id: loopId } : null); }}
+                    onAdd={() => { if (!ed) return; const r = addLoop(edRef.current?.canvas ?? ed.canvas); apply(() => r.canvas); setSel({ kind: "loop", id: r.id }); }}
+                    onPatch={(loopId, patch, key) => apply((c) => updateLoop(c, loopId, patch), "loop:" + loopId + ":" + key)}
+                    onDelete={removeLoopById} onClose={() => { setLoopsOpen(false); if (selLoop) setSel(null); }} />
+                ) : zonesOpen ? (
                   <ZonesPanel zones={zones} devices={zoneDots} picked={zoneMenu?.index ?? null} onMenu={setZoneMenu} area={zoneArea}
                     onChange={(z, key) => { setZoneMenu(null); apply((c) => setZones(c, z), key); }} onClose={() => { setZoneMenu(null); setZonesOpen(false); }} />
                 ) : paletteOpen ? (
@@ -862,7 +900,8 @@ function Editor({ id }: { id: string }) {
           <div className="dialog dlg-in" role="dialog" aria-modal="true" aria-labelledby="del-h" style={css("width: 440px")} onClick={(e) => e.stopPropagation()}>
             <div id="del-h" style={css("font-size: 16px; font-weight: 600")}>{`删掉「${confirmDel.name}」？`}</div>
             <div style={css("font-size: 13px; line-height: 1.6")}>
-              {`流程里有 ${confirmDel.steps.length} 步用到「${confirmDel.name}」：${confirmDel.steps.slice(0, 6).map((x) => `「${x}」`).join("、")}${confirmDel.steps.length > 6 ? " 等" : ""}。删掉以后这些步骤要重新选设备。`}
+              {confirmDel.steps.length ? `流程里有 ${confirmDel.steps.length} 步用到「${confirmDel.name}」：${confirmDel.steps.slice(0, 6).map((x) => `「${x}」`).join("、")}${confirmDel.steps.length > 6 ? " 等" : ""}。删掉以后这些步骤要重新选设备。` : ""}
+              {confirmDel.loops.length ? `回路${confirmDel.loops.map((x) => `「${x}」`).join("、")}要测它或者调它，会跟着一起删掉。` : ""}
             </div>
             <div style={css("display: flex; justify-content: flex-end; gap: 10px; margin-top: 6px")}>
               <button type="button" className="btn line" autoFocus onClick={() => setConfirmDel(null)}>{tt("不删")}</button>

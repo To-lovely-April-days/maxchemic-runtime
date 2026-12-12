@@ -6,6 +6,8 @@
  *   （旧程序 GetDisplayNameForNewDevice 的规则；流程里「设备名.命令.输出」靠这个名字找设备）
  * - 管道 CanvasDesign.Pipes[]：PipeId、PipeType（Straight / Elbow / ZShape / Tee 三通）、X / Y（左上角）、PipeWidth、RotationAngle、
  *   PipeLength（直管）、HorizontalLength / VerticalLength（弯管）、TopHorizontalLength / BottomHorizontalLength / VerticalLength（Z 形）、ZIndex
+ * - 控制回路：存档最外层的 ControlLoops[]（不在 CanvasDesign 里；字段见 Runtime 的 ControlLoopDefinition）。回路画在画布上、
+ *   和画布一起撤销 / 保存，所以也放在这个模型里。MeasureDeviceId（测的是哪台设备）、TagNo（位号）只给界面用，Runtime 不看。
  * 其它字段（缩放、滚动位置、监控卡片……）原样保留。所有函数都返回新对象，旧的不动：撤销 / 重做直接存旧的 Canvas。
  */
 import { newId } from "../flow/archive";
@@ -19,6 +21,8 @@ export type Canvas = {
   pipes: Raw[];
   displayNames: Record<string, string>;
   counters: Record<string, number>;
+  /** 存档最外层的 ControlLoops */
+  loops: Raw[];
 };
 
 export function readCanvas(doc: Raw): Canvas {
@@ -32,7 +36,8 @@ export function readCanvas(doc: Raw): Canvas {
   delete c.DeviceDisplayNames;
   delete c.DeviceNameCounters;
   // 旧存档里没有显示名的设备：按旧程序的规则补一个（不改已有的）
-  let canvas: Canvas = { rest: c, devices, pipes, displayNames, counters };
+  const loops = (Array.isArray(doc.ControlLoops) ? doc.ControlLoops : []) as Raw[];
+  let canvas: Canvas = { rest: c, devices, pipes, displayNames, counters, loops };
   for (const d of devices) {
     const id = String(d.DeviceId ?? "");
     if (id && !canvas.displayNames[id]) canvas = nameDevice(canvas, id, String(d.DeviceName ?? "设备"));
@@ -53,6 +58,8 @@ export function writeCanvas(doc: Raw, c: Canvas): Raw {
       LastModifiedTime: new Date().toISOString(),
     },
     LastModifiedTime: new Date().toISOString(),
+    // 没有回路、存档里原来也没有这一项：不写（旧存档不平白多一个字段）
+    ...(c.loops.length || "ControlLoops" in doc ? { ControlLoops: c.loops } : {}),
   };
 }
 
@@ -82,11 +89,11 @@ export function resizeDevice(c: Canvas, id: string, width: number, height: numbe
   return { ...c, devices: c.devices.map((d) => (d.DeviceId === id ? { ...d, Width: Math.max(40, Math.round(width)), Height: Math.max(30, Math.round(height)) } : d)) };
 }
 
-/** 删掉设备。显示名的序号不回收（和旧程序一样，免得「泵#2」换成另一台）。 */
+/** 删掉设备。显示名的序号不回收（和旧程序一样，免得「泵#2」换成另一台）。测它或者调它的回路一起删（调用方先问过）。 */
 export function removeDevice(c: Canvas, id: string): Canvas {
   const displayNames = { ...c.displayNames };
   delete displayNames[id];
-  return { ...c, devices: c.devices.filter((d) => d.DeviceId !== id), displayNames };
+  return { ...c, devices: c.devices.filter((d) => d.DeviceId !== id), displayNames, loops: c.loops.filter((l) => l.MeasureDeviceId !== id && l.OutputDeviceId !== id) };
 }
 
 /** 改显示名（流程里按显示名引用设备输出的地方要跟着改，调用方提醒用户）。重名时返回 null。 */
@@ -132,6 +139,56 @@ function roundAll(patch: Raw): Raw {
   const o: Raw = {};
   for (const [k, v] of Object.entries(patch)) o[k] = typeof v === "number" ? Math.round(v) : v;
   return o;
+}
+
+// ---- 控制回路 ----
+
+/** 新加一个回路。测什么、调什么、安全输出、暂停时怎么办都空着等人填（Runtime 编译时没填的会报出来）。 */
+export function addLoop(c: Canvas): { canvas: Canvas; id: string } {
+  const id = newId();
+  let n = c.loops.length + 1;
+  while (c.loops.some((l) => l.Name === `回路 ${n}`)) n++;
+  const loop: Raw = { Id: id, Name: `回路 ${n}`, Algorithm: "pid", Kp: 1, Ki: 0, Kd: 0, Reverse: false, PeriodSeconds: 1 };
+  return { canvas: { ...c, loops: [...c.loops, loop] }, id };
+}
+
+/** 改回路的几项。值是 null / undefined 的表示清空（从存档里去掉这一项）。 */
+export function updateLoop(c: Canvas, id: string, patch: Raw): Canvas {
+  return {
+    ...c,
+    loops: c.loops.map((l) => {
+      if (l.Id !== id) return l;
+      const next = { ...l };
+      for (const [k, v] of Object.entries(patch)) {
+        if (v === null || v === undefined) delete next[k];
+        else next[k] = v;
+      }
+      return next;
+    }),
+  };
+}
+
+export function removeLoop(c: Canvas, id: string): Canvas {
+  return { ...c, loops: c.loops.filter((l) => l.Id !== id) };
+}
+
+/** 测这台设备或者调这台设备的回路的名字（删设备前提醒）。 */
+export function loopsUsingDevice(c: Canvas, deviceId: string): string[] {
+  return c.loops.filter((l) => l.MeasureDeviceId === deviceId || l.OutputDeviceId === deviceId).map((l) => String(l.Name ?? l.Id ?? ""));
+}
+
+/** 流程里有哪些步骤（开始调节 / 改目标 / 停止调节）用到这个回路。 */
+export function stepsUsingLoop(doc: Raw, loopId: string): string[] {
+  const out: string[] = [];
+  const visit = (nodes: unknown) => {
+    for (const n of (Array.isArray(nodes) ? nodes : []) as Raw[]) {
+      const props = (n.LogicCommandProperties ?? {}) as Raw;
+      if (props.LoopId === loopId) out.push(String(n.DisplayName ?? "调节"));
+      visit(n.Children);
+    }
+  };
+  visit(((doc.FlowDesign ?? {}) as Raw).CommandNodes);
+  return out;
 }
 
 // ---- 和流程的关系 ----

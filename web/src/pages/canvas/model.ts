@@ -5,7 +5,7 @@ import { deviceName, type Canvas, type PipeKind, type Raw } from "../../canvas/a
  * 画布编辑模型（src/canvas/archive.ts 的 Canvas，存档原样的字段）→ 画面用的设备 / 管道（和 Runtime 的 CanvasLayoutDto 同样的形状，
  * 这样只读时写好的 DeviceNode / Pipe 可以直接用）。
  */
-export type Sel = { kind: "device" | "pipe"; id: string } | null;
+export type Sel = { kind: "device" | "pipe" | "loop"; id: string } | null;
 
 /** 拖进画布时 dataTransfer 里的类型 */
 export const DND_DEVICE = "application/x-mc-device";
