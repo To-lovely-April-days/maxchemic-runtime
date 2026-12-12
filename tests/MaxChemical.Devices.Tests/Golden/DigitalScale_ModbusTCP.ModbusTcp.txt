@@ -3,8 +3,8 @@
 ## 设备
 名称：电子秤
 分类：ElectronicScales
-设备参数：ScaleId="S0101"; PumpDeviceId="P0101"; PumpSpeedPerFlowRate=0.985; FlowTimeConstantSec=15
-命令：获取称重值、设置目标流速、停止流速控制、获取流速控制状态、定时计量验证
+设备参数：ScaleId="S0101"
+命令：获取称重值、定时计量验证
 
 ## 连接
 [管理器] 连接 S0101
@@ -12,28 +12,6 @@
 
 ## 命令 获取称重值
 （几次运行结果不一样——多半含时间或随机数——这一段不参与比对）
-
-## 命令 设置目标流速
-输入：TargetFlowRate=20; SamplingInterval=10; StabilizationTimeout=300; EnableAutoControl=true
-[管理器] 读 P0101.P0101启动 <Boolean> → false
-[管理器] 写 P0101.P0101启动 <Boolean> = true
-[管理器] 写 P0101.P0101泵基准模式 <Boolean> = true
-[管理器] 写 P0101.P0101泵基准泵速 <Single> = 17.3
-（等待上限内没结束，不再等）
-
-## 命令 停止流速控制
-输入：（无）
-[管理器] 写 P0101.P0101泵基准模式 <Boolean> = true
-[管理器] 写 P0101.P0101泵基准泵速 <Single> = 0
-结果：成功
-输出：Success=true
-
-## 命令 获取流速控制状态
-输入：（无）
-[管理器] 读 S0101._S0101_g <Double> → 0
-[管理器] 读 P0101.P0101泵速 <Double> → 0
-结果：成功
-输出：FlowControlEnabled=false; ControlPhase="Idle"; TargetFlowRate=0; EstimatedFlowRate=0; KF_WeightEst=0; KF_FlowSigma=0; DOB_DistEst=0; Ratio=0; Deviation=0; DeviationPct=0; CurrentPumpSpeed=0; StableCount=0; StabilityDeclared=false; AdaptiveCoeff=0; CurrentWeight=0; ElapsedSeconds=0; CycleCount=0; PhysCalibState="Idle"; LogFilePath="(未启动)"; StatusSummary="未启动"
 
 ## 命令 定时计量验证
 输入：MeasureDurationSec=60

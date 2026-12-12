@@ -3,8 +3,8 @@
 ## 设备
 名称：电子秤
 分类：ElectronicScales
-设备参数：ScaleId="S0101"; PumpDeviceId="P0101"; PumpSpeedPerFlowRate=0.985; FlowTimeConstantSec=15
-命令：获取称重值、设置目标流速、停止流速控制、获取流速控制状态、定时计量验证
+设备参数：ScaleId="S0101"
+命令：获取称重值、定时计量验证
 
 ## 连接
 结果：False，驱动状态 Error
@@ -13,21 +13,6 @@
 输入：Unit=Gram; ApplyTare=true
 结果：失败 设备 电子秤 命令 获取称重值 执行失败: 获取称重值失败: 设备未连接且非模拟模式
 输出：（无）
-
-## 命令 设置目标流速
-输入：TargetFlowRate=20; SamplingInterval=10; StabilizationTimeout=300; EnableAutoControl=true
-结果：成功
-输出：Success=false; SetFlowRate=20; InitialPumpSpeed=17.3; ControlStarted=false; Stabilized=false; FinalFlow=0; FinalRatio=0; ElapsedSec=0; AdaptiveCoeff=0
-
-## 命令 停止流速控制
-输入：（无）
-结果：成功
-输出：Success=false
-
-## 命令 获取流速控制状态
-输入：（无）
-结果：成功
-输出：FlowControlEnabled=false; ControlPhase="Idle"; TargetFlowRate=0; EstimatedFlowRate=0; KF_WeightEst=0; KF_FlowSigma=0; DOB_DistEst=0; Ratio=0; Deviation=0; DeviationPct=0; CurrentPumpSpeed=0; StableCount=0; StabilityDeclared=false; AdaptiveCoeff=0; CurrentWeight=0; ElapsedSeconds=0; CycleCount=0; PhysCalibState="Idle"; LogFilePath="(未启动)"; StatusSummary="未启动"
 
 ## 命令 定时计量验证
 输入：MeasureDurationSec=60

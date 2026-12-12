@@ -1,7 +1,6 @@
 using DevicePlugins.Devices;
 using MaxChemical.Core;
 using MaxChemical.Logging;
-using MicroReactor_ModbusTCP.MpcCore;
 using System;
 using System.Collections.Concurrent;
 using System.Collections.Generic;
@@ -15,23 +14,17 @@ using System.Threading.Tasks;
 namespace MicroReactor_ModbusTCP
 {
     /// <summary>
-    /// 微反应器 (ModbusTCP) - 经典串级 PID 控制版
-    /// 
-    /// 控制策略: 工业标准串级 PID
-    /// - 外环 PI(D) + 前馈 + 抗饱和: 控制物料温度,输出循环器目标
-    /// - 内环: 由循环器自带 PID 处理(夹套油温)
-    /// - 加入 Kd 微分项: 提前预判趋势,减少过冲
-    /// - 简单限幅 ±MaxBias,不做动态限幅
-    /// - 让 PID 自由发挥,靠反应釜热惯性过滤夹套振荡
-    /// 
-    /// 调参流程:
-    /// 1. 第一次用保守参数(Kp=0.5, Ki秒=300, Kd秒=30, MaxBias=30)
-    /// 2. 跑实验,贴日志
-    /// 3. 根据日志诊断,每次只改一个参数
-    /// 4. 5~10 次实验后调到工业级表现
+    /// 微反应器 (ModbusTCP)：读三路物料温度、出口温度和压力。
+    ///
+    /// 控温不在这个驱动里了（2026-12-12）：原来的「智能设置温度」「停止温度控制」两条指令和它们背后自己写的串级 MPC
+    /// （MpcCore）已经删掉。要控温：在工艺画布上画一个回路——测这台设备的物料温度（TT1001 / TT1002 / TT1003 都是读数），
+    /// 调高低温循环器的「设置温度」——算法选 PID 或 MPC，由 Runtime 的回路这一层去调（docs/architecture/回路MPC设计.md）。
+    /// 循环器的循环、加热、制冷用循环器自己的指令在流程里开。
+    /// 原来在真设备上调出来的那些规则整理在 回路MPC设计.md 的 8.5 节。旧代码在 git 历史里。
+    /// 同目录的 CascadePidController.cs / SafetyMonitor.cs 是更早的串级 PID，主驱动已经不用，留着等以后搬成回路的一种算法。
     /// </summary>
     [Export(typeof(IDevice))]
-    public class MicroReactor_ModbusTCP : Device, IControllableDevice, IFlowLifecycleAware, IDrivesOtherDevices
+    public class MicroReactor_ModbusTCP : Device, IControllableDevice, IFlowLifecycleAware
     {
         /// <summary>可监控参数白名单:声明了的才出现在监控界面并被自动采集,
         /// 其余输出参数(状态/回显/上下限等)不进入监控体系;取数复用既有读命令。</summary>
@@ -55,11 +48,6 @@ namespace MicroReactor_ModbusTCP
 
         private const string UnitTemperature = "℃";
         private const string UnitPressure = "MPa";
-
-        private CascadeMpcReactorController  _activeController;
-        private readonly object _controllerLock = new object();
-
-        private volatile SystemStabilityStatus _stabilityStatus = new SystemStabilityStatus();
 
         private CancellationTokenSource _temperaturePollingCts;
         private Task _temperaturePollingTask;
@@ -97,24 +85,6 @@ namespace MicroReactor_ModbusTCP
                 HelpText = "ModbusTCP 微反应器设备 ID"
             });
 
-            Parameters.Variables.Add(new StringParameter("CirculatorDeviceId", "TC0101")
-            {
-                Options = new ObservableCollection<string>(new List<string>()
-                {
-                    "TC0101", "TC0201"
-                }),
-                HelpText = "选择用于温度控制的高低温循环器设备 ID"
-            });
-
-            Parameters.Variables.Add(new StringParameter("MasterSensor", "TT1002")
-            {
-                Options = new ObservableCollection<string>(new List<string>()
-                {
-                    "TT1001", "TT1002", "TT1003"
-                }),
-                HelpText = "主控传感器: 控制器跟踪此路温度,其他两路作为监测使用"
-            });
-
             InitializeCommands();
         }
 
@@ -130,36 +100,8 @@ namespace MicroReactor_ModbusTCP
             if (_deviceData.TryGetValue($"{deviceId}_TT1003_Actual", out double t3))
                 states["TT1003_ActualTemp"] = t3;
 
-            if (_stabilityStatus != null)
-            {
-                states["TT1001_Stable"] = _stabilityStatus.TT1001_Stable;
-                states["TT1002_Stable"] = _stabilityStatus.TT1002_Stable;
-                states["TT1003_Stable"] = _stabilityStatus.TT1003_Stable;
-                states["SystemStable"] = _stabilityStatus.IsSystemStable;
-                states["IsStable"] = _stabilityStatus.IsSystemStable;
-            }
-
-            lock (_controllerLock)
-            {
-                if (_activeController != null)
-                {
-                    states["ControlPhase"] = _activeController.CurrentPhase.ToString();
-                    states["MasterSensor"] = _activeController.MasterSensor;
-                    states["ControlPhaseInfo"] = _activeController.GetCurrentStateInfo();
-                    states["JacketCommand"] = _activeController.LastJacketTarget;
-                    states["IntegralAccum"] = _activeController.IntegralAccum;
-                    if (_activeController.CurrentPhase == ControlPhase.Failed)
-                    {
-                        states["FailureReason"] = _activeController.FailureReason;
-                    }
-                }
-                else
-                {
-                    states["ControlPhase"] = "未启动";
-                    states["IsStable"] = false;
-                }
-            }
-
+            // 不再报 IsStable：这台设备自己不控温了，「稳了没有」由回路的「等到稳定」那一步判断。
+            // （流程里的「等设备稳定」对没有 IsStable 的设备算稳定、不卡流程。）
             states["ComId"] = this.ComId;
             states["DeviceId"] = this.DeviceId;
             states["IsConnected"] = this.IsConnected;
@@ -169,114 +111,16 @@ namespace MicroReactor_ModbusTCP
 
         #region IControllableDevice Implementation
 
-        public override async Task<bool> PauseAllActiveStatesAsync()
-        {
-            lock (_controllerLock)
-            {
-                if (_activeController == null)
-                {
-                    InfoLog("没有活跃的温度控制器需要暂停");
-                    return true;
-                }
-            }
+        // 这台设备现在只读数，没有要暂停 / 恢复的动作
+        public override Task<bool> PauseAllActiveStatesAsync() => Task.FromResult(true);
 
-            try
-            {
-                await _activeController.PauseAsync();
-                _controlLogger.LogInfo("温度控制器已暂停");
-                return true;
-            }
-            catch (Exception ex)
-            {
-                ErrorLog("暂停温度控制器失败", ex);
-                return false;
-            }
-        }
-
-        public override async Task<bool> ResumeAllPausedStatesAsync()
-        {
-            CascadeMpcReactorController controller;
-            lock (_controllerLock)
-            {
-                controller = _activeController;
-            }
-
-            if (controller == null)
-            {
-                InfoLog("没有暂停的温度控制器需要恢复");
-                return true;
-            }
-
-            try
-            {
-                await controller.ResumeAsync();
-                _controlLogger.LogInfo("温度控制器已恢复");
-                return true;
-            }
-            catch (Exception ex)
-            {
-                ErrorLog("恢复温度控制器失败", ex);
-                return false;
-            }
-        }
+        public override Task<bool> ResumeAllPausedStatesAsync() => Task.FromResult(true);
 
         public override async Task<bool> StopAllActiveStatesAsync()
         {
-            CascadeMpcReactorController controller;
-            lock (_controllerLock)
-            {
-                controller = _activeController;
-                _activeController = null;
-            }
-
             await StopTemperaturePollingAsync();
-
-            if (controller != null)
-            {
-                try
-                {
-                    await controller.StopAsync();
-                    _controlLogger.LogInfo("温度控制器已停止");
-                }
-                catch (Exception ex)
-                {
-                    ErrorLog("停止温度控制器异常", ex);
-                }
-            }
-
             _controlLogger?.Close();
             return true;
-        }
-
-        #endregion
-
-        #region IDrivesOtherDevices：循环器要进安全态之前，Runtime 先叫这里把温度控制停掉
-
-        public IReadOnlyCollection<string> DrivenPlcIds
-        {
-            get
-            {
-                lock (_controllerLock)
-                {
-                    return _activeController == null
-                        ? Array.Empty<string>()
-                        : new[] { Parameters.GetValue<string>("CirculatorDeviceId") ?? "" };
-                }
-            }
-        }
-
-        public async Task StopDrivingAsync(string plcId, string why)
-        {
-            CascadeMpcReactorController controller;
-            lock (_controllerLock)
-            {
-                controller = _activeController;
-                _activeController = null;
-            }
-            if (controller == null) return;
-            // 只停控制器，不去关循环器：它马上要自己进安全态，这里再写一遍反而可能和它打架
-            await controller.StopAsync(stopCirculator: false);
-            WarnLog($"温度控制已停（{why}）：循环器 {plcId} 交给它自己的安全态处理，这里不再写它");
         }
 
         #endregion
@@ -291,15 +135,6 @@ namespace MicroReactor_ModbusTCP
                 _controlLogger.EnsureInitialized(context.FlowName);
                 StartTemperaturePolling();
                 InfoLog("微反应器准备好执行流程,温度轮询已启动");
-
-                lock (_controllerLock)
-                {
-                    if (_activeController != null)
-                    {
-                        _controlLogger.LogInfo("检测到已有运行中的温度控制器",
-                            $"阶段:{_activeController.CurrentPhase}, 主控:{_activeController.MasterSensor}");
-                    }
-                }
                 return true;
             }
             catch (Exception ex)
@@ -314,21 +149,6 @@ namespace MicroReactor_ModbusTCP
             try
             {
                 InfoLog($"流程完成: {context.FlowName}, 成功:{context.IsSuccessful}");
-
-                lock (_controllerLock)
-                {
-                    if (_activeController != null)
-                    {
-                        _controlLogger.LogInfo("====== 流程结束,温度控制继续后台运行 ======",
-                            $"阶段:{_activeController.CurrentPhase}\n" +
-                            $"主控:{_activeController.MasterSensor}\n" +
-                            $"日志保持打开,继续记录后台运行");
-                    }
-                    else
-                    {
-                        _controlLogger.LogInfo("流程结束,无活跃温度控制器");
-                    }
-                }
 
                 return true;
             }
@@ -365,285 +185,11 @@ namespace MicroReactor_ModbusTCP
         // ============================================================
         private void InitializeCommands()
         {
-            InitializeIntelligentSetTemperatureCommand();
             InitializeReadDataCommand();
-            InitializeStopControlCommand();
         }
 
         // ============================================================
-        // 命令 1: 智能设置温度 (经典串级 PID)
-        // ============================================================
-        private void InitializeIntelligentSetTemperatureCommand()
-        {
-            Commands.Add(new DeviceCommand
-            {
-                Name = "智能设置温度",
-                ImageLocation = "pack://siteoforigin:,,,/Resources/CommadIcon/temp_set.png",
-                HelpText = "经典串级 PID 控制(工业标准)。" +
-                           "外环 PI(D) + 前馈 + 抗饱和。" +
-                           "靠反应釜热惯性过滤夹套振荡,物料温度天然平滑。" +
-                           "支持平滑切换(同一批物料分阶段升温)。",
-
-                InputParameters = new DeviceParameters
-                {
-                    Variables = new ObservableCollection<ParameterBase>
-                    {
-                        // ============ 工艺参数 ============
-                        new NumberParameter("TargetTemperature", -100, 500, 25, "目标温度(℃)")
-                        {
-                            HelpText = "三路温度的统一目标值"
-                        },
-                        new NumberParameter("Tolerance", 0.1, 5.0, 3.0, "温度容差(℃)")
-                        {
-                            HelpText = "稳定容差: 主控温度在 ±此值内持续 30 秒即视为达标"
-                        },
-                        new NumberParameter("ControlInterval", 1, 30, 5, "控制周期(秒)")
-                        {
-                            HelpText = "PID 计算频率。慢响应循环器建议 5 秒"
-                        },
-
-                        // ============ PID 三参数 ============
-                        new NumberParameter("Kp", 0.05, 5.0, 0.5, "Kp 比例增益")
-                        {
-                            HelpText = "比例项: 大→响应快但易过冲;小→响应慢但稳。第一次用 0.5"
-                        },
-                        new NumberParameter("KiSeconds", 30, 3000, 300, "Ki(秒) 积分时间")
-                        {
-                            HelpText = "积分时间(秒): 大→积分慢、抗扰差;小→积分快、易过冲。第一次用 300"
-                        },
-                        new NumberParameter("KdSeconds", 0, 300, 30, "Kd(秒) 微分时间")
-                        {
-                            HelpText = "微分时间(秒): 防过冲利器,但放大噪声。0=不用微分。第一次用 30"
-                        },
-                        new NumberParameter("FeedforwardBias", 0, 20, 5, "前馈偏置(℃)")
-                        {
-                            HelpText = "升温时循环器命令额外加 +N℃,降温时 -N℃。给 PID 一个起始推力。第一次用 5"
-                        },
-                        new NumberParameter("MaxBias", 5, 60, 30, "最大偏置(℃)")
-                        {
-                            HelpText = "循环器命令最多偏离目标 ±此值。让 PID 充分发挥。第一次用 30"
-                        },
-
-                        // ============ [安全] 参数 ============
-                        new NumberParameter("[安全]稳定确认时长秒", 10, 300, 30, "[安全]稳定确认时长(秒)")
-                        {
-                            HelpText = "误差进容差后,持续此时间才确认稳定"
-                        },
-                        new NumberParameter("[安全]大偏差报警阈值", 5, 50, 10, "[安全]大偏差报警阈值(℃)")
-                        {
-                            HelpText = "物料偏离目标超过此值且收敛性异常时报警"
-                        },
-                        new NumberParameter("[安全]收敛性检查窗口", 60, 600, 120, "[安全]收敛性检查窗口(秒)")
-                        {
-                            HelpText = "偏差超阈值且不再缩小持续此时间 → 报警"
-                        },
-                        new NumberParameter("[安全]温度速率上限", 1, 50, 10, "[安全]温度变化速率上限(℃/分钟)")
-                        {
-                            HelpText = "物料温度变化速率超过此值 → 报警"
-                        },
-                        new NumberParameter("[安全]监测路偏差", 5, 30, 10, "[安全]监测路偏差报警(℃)")
-                        {
-                            HelpText = "监测传感器与主控偏差超过此值 → 仅报警不停止"
-                        }
-                    }
-                },
-
-                OutputParameters = new DeviceParameters
-                {
-                    Variables = new ObservableCollection<ParameterBase>
-                    {
-                        new StringParameter("DeviceId", "", "设备ID") { IsVisibleInVariableManager = true },
-                        new StringParameter("CirculatorId", "", "循环器ID") { IsVisibleInVariableManager = true },
-                        new StringParameter("MasterSensor", "", "主控传感器") { IsVisibleInVariableManager = true },
-                        new NumberParameter("TargetTemp", -100, 500, 0, "目标温度", true, UnitTemperature),
-                        new BooleanParameter("ControlStarted", false, "智能控制启动") { IsVisibleInVariableManager = true },
-                        new BooleanParameter("Success", false, "命令成功") { IsVisibleInVariableManager = true },
-                        new StringParameter("Message", "", "执行说明") { IsVisibleInVariableManager = true }
-                    }
-                },
-
-                AsyncAction = async (DeviceParameters parameters) =>
-                {
-                    return await ExecuteIntelligentSetTemperatureAsync(parameters);
-                }
-            });
-        }
-
-        private async Task<DeviceParameters> ExecuteIntelligentSetTemperatureAsync(DeviceParameters parameters)
-        {
-            ComId = Parameters.GetValue<string>("DeviceId");
-            string deviceId = ComId;
-            string circulatorId = Parameters.GetValue<string>("CirculatorDeviceId");
-            string masterSensor = Parameters.GetValue<string>("MasterSensor");
-
-            // 工艺参数
-            double targetTemp = parameters.GetValue<double>("TargetTemperature");
-            double tolerance = parameters.GetValue<double>("Tolerance");
-            int controlInterval = (int)parameters.GetValue<double>("ControlInterval");
-
-            // PID
-            double kp = parameters.GetValue<double>("Kp");
-            double kiSec = parameters.GetValue<double>("KiSeconds");
-            double kdSec = parameters.GetValue<double>("KdSeconds");
-            double feedforward = parameters.GetValue<double>("FeedforwardBias");
-            double maxBias = parameters.GetValue<double>("MaxBias");
-
-            // 安全
-            double stableConfirmSec = parameters.GetValue<double>("[安全]稳定确认时长秒");
-            double alarmDeviation = parameters.GetValue<double>("[安全]大偏差报警阈值");
-            double alarmDuration = parameters.GetValue<double>("[安全]收敛性检查窗口");
-            double maxRate = parameters.GetValue<double>("[安全]温度速率上限");
-            double monitorMaxDev = parameters.GetValue<double>("[安全]监测路偏差");
-
-            bool overallSuccess = false;
-            string message = "";
-
-            try
-            {
-                string flowName = "PID";
-                _controlLogger.ForceReinitialize(flowName);
-
-                InfoLog($"启动经典 PID 控制: 设备={deviceId}, 循环器={circulatorId}, 主控={masterSensor}, " +
-                        $"目标={targetTemp}℃, Kp={kp}, Ki(秒)={kiSec}, Kd(秒)={kdSec}");
-
-                _controlLogger.LogControlStart(deviceId, circulatorId);
-
-                // 1. 处理已有控制器
-                CascadeMpcReactorController existingController;
-                lock (_controllerLock)
-                {
-                    existingController = _activeController;
-                }
-
-                if (existingController != null)
-                {
-                    bool canSmoothSwitch =
-                        existingController.MasterSensor == masterSensor &&
-                        existingController.CurrentPhase != ControlPhase.Stopped &&
-                        existingController.CurrentPhase != ControlPhase.Failed;
-
-                    if (canSmoothSwitch)
-                    {
-                        _controlLogger.LogInfo("检测到运行中的控制器,执行平滑切换",
-                            $"目标温度 → {targetTemp:F2}℃");
-
-                        bool ok = await existingController.ChangeTargetAsync(targetTemp);
-                        if (ok)
-                        {
-                            return BuildResult(deviceId, circulatorId, masterSensor, targetTemp, true,
-                                $"平滑切换成功 - 主控{masterSensor}, 新目标{targetTemp:F2}℃");
-                        }
-                        else
-                        {
-                            _controlLogger.LogWarning("平滑切换失败,降级为停止+重启");
-                        }
-                    }
-                    else
-                    {
-                        _controlLogger.LogInfo("控制器条件不允许平滑切换",
-                            $"主控:{existingController.MasterSensor} vs {masterSensor}, 阶段:{existingController.CurrentPhase}");
-                    }
-
-                    lock (_controllerLock)
-                    {
-                        _activeController = null;
-                    }
-                    await existingController.StopAsync(stopCirculator: true);
-                }
-
-                // 2. 启动循环器
-                _controlLogger.LogInfo("开始按顺序启动循环器功能");
-                await EnsureCirculatorCycleRunning(circulatorId);
-                await Task.Delay(3000);
-
-                if (!IsSimulationMode)
-                {
-                    string heatCmd = GetCirculatorHeatingCommand(circulatorId);
-                    await ConnectionManager.WriteAsync(circulatorId, heatCmd, true);
-                    InfoLog($"启动循环器加热: {heatCmd}=true");
-                    await Task.Delay(500);
-
-                    string coolCmd = GetCirculatorCoolingCommand(circulatorId);
-                    await ConnectionManager.WriteAsync(circulatorId, coolCmd, true);
-                    InfoLog($"启动循环器制冷: {coolCmd}=true");
-                    await Task.Delay(500);
-                }
-
-                _controlLogger.LogSuccess($"循环器 {circulatorId} 全部功能已启动");
-
-                // 3. 创建配置
-                var config = new CascadeMpcConfig
-                {
-                    TargetTemperature = targetTemp,
-                    MasterSensor = masterSensor,
-                    Tolerance = tolerance,                       // 见改动 B,默认值改 3.0
-                    ReadingInterval = TimeSpan.FromSeconds(10),  // 强制 10 秒(MPC Ts=10)
-                    StableConfirmDuration = TimeSpan.FromSeconds(stableConfirmSec),
-                    AlarmDeviationDeg = alarmDeviation,
-                    AlarmDurationSec = alarmDuration,
-                    MaxRateDegPerMin = maxRate,
-                    MonitorMaxDeviation = monitorMaxDev,
-                    // 循环器上下限沿用原 Safety 配置(若有);否则用默认 5/90
-                    MinCirculatorCommand = 5.0,
-                    MaxCirculatorCommand = 90.0,
-                };
-                // 4. 创建并启动 controller
-                var controller = new CascadeMpcReactorController(
-                    deviceId: deviceId,
-                    circulatorDeviceId: circulatorId,
-                    config: config,
-                    connectionManager: ConnectionManager,
-                    logger: _logger,
-                    controlLogger: _controlLogger,
-                    isSimulationMode: IsSimulationMode,
-                    deviceData: _deviceData,
-                    stabilityStatus: _stabilityStatus
-                );
-
-                await controller.StartAsync();
-
-                lock (_controllerLock)
-                {
-                    _activeController = controller;
-                }
-
-                _controlLogger.LogSuccess("经典 PID 温度控制启动成功");
-
-                overallSuccess = true;
-                message = $"启动成功 - 主控{masterSensor}, 目标{targetTemp:F2}℃, " +
-                          $"Kp={kp}, Ki秒={kiSec}, Kd秒={kdSec}";
-            }
-            catch (Exception ex)
-            {
-                ErrorLog($"启动失败: {ex.Message}");
-                _controlLogger.LogError($"启动失败: {ex.Message}", ex);
-                overallSuccess = false;
-                message = $"启动失败: {ex.Message}";
-            }
-
-            return BuildResult(deviceId, circulatorId, masterSensor, targetTemp, overallSuccess, message);
-        }
-
-        private DeviceParameters BuildResult(string deviceId, string circulatorId,
-            string masterSensor, double targetTemp, bool success, string message)
-        {
-            return new DeviceParameters
-            {
-                Variables = new ObservableCollection<ParameterBase>
-                {
-                    new StringParameter("DeviceId", deviceId, "设备ID") { IsVisibleInVariableManager = true },
-                    new StringParameter("CirculatorId", circulatorId, "循环器ID") { IsVisibleInVariableManager = true },
-                    new StringParameter("MasterSensor", masterSensor, "主控传感器") { IsVisibleInVariableManager = true },
-                    new NumberParameter("TargetTemp", -100, 500, Math.Round(targetTemp, 2), "目标温度", true, UnitTemperature),
-                    new BooleanParameter("ControlStarted", success, "智能控制启动") { IsVisibleInVariableManager = true },
-                    new BooleanParameter("Success", success, "命令成功") { IsVisibleInVariableManager = true },
-                    new StringParameter("Message", message, "执行说明") { IsVisibleInVariableManager = true }
-                }
-            };
-        }
-
-        // ============================================================
-        // 命令 2: 反应器数据
+        // 命令: 反应器数据
         // ============================================================
         private void InitializeReadDataCommand()
         {
@@ -651,7 +197,7 @@ namespace MicroReactor_ModbusTCP
             {
                 Name = "反应器数据",
                 ImageLocation = "pack://siteoforigin:,,,/Resources/CommadIcon/cumulative.png",
-                HelpText = "读取微反应器的实际温度、压力数据和智能控制状态",
+                HelpText = "读取微反应器的实际温度、压力数据",
                 InputParameters = new DeviceParameters(),
                 OutputParameters = new DeviceParameters
                 {
@@ -663,12 +209,6 @@ namespace MicroReactor_ModbusTCP
                         new NumberParameter("TT1003_ActualTemp", -100, 500, 0, "TT1003实际温度", true, UnitTemperature),
                         new NumberParameter("PT0112_Pressure", 0, 100, 0, "出口压力", true, UnitPressure),
                         new NumberParameter("TT0112_Temperature", -100, 500, 0, "出口温度", true, UnitTemperature),
-                        new BooleanParameter("TT1001_Stable", false, "TT1001稳定") { IsVisibleInVariableManager = true },
-                        new BooleanParameter("TT1002_Stable", false, "TT1002稳定") { IsVisibleInVariableManager = true },
-                        new BooleanParameter("TT1003_Stable", false, "TT1003稳定") { IsVisibleInVariableManager = true },
-                        new BooleanParameter("SystemStable", false, "系统整体稳定") { IsVisibleInVariableManager = true },
-                        new BooleanParameter("IsStable", false, "通用稳定接口") { IsVisibleInVariableManager = true },
-                        new StringParameter("ControlStatus", "", "智能控制状态") { IsVisibleInVariableManager = true },
                         new BooleanParameter("Success", false, "读取成功") { IsVisibleInVariableManager = true }
                     }
                 },
@@ -750,127 +290,9 @@ namespace MicroReactor_ModbusTCP
                     new NumberParameter("TT1003_ActualTemp", -100, 500, Math.Round(tt1003, 2), "TT1003实际温度", true, UnitTemperature),
                     new NumberParameter("PT0112_Pressure", 0, 100, Math.Round(pt0112, 3), "出口压力", true, UnitPressure),
                     new NumberParameter("TT0112_Temperature", -100, 500, Math.Round(tt0112, 2), "出口温度", true, UnitTemperature),
-                    new BooleanParameter("TT1001_Stable", _stabilityStatus.TT1001_Stable, "TT1001稳定") { IsVisibleInVariableManager = true },
-                    new BooleanParameter("TT1002_Stable", _stabilityStatus.TT1002_Stable, "TT1002稳定") { IsVisibleInVariableManager = true },
-                    new BooleanParameter("TT1003_Stable", _stabilityStatus.TT1003_Stable, "TT1003稳定") { IsVisibleInVariableManager = true },
-                    new BooleanParameter("SystemStable", _stabilityStatus.IsSystemStable, "系统整体稳定") { IsVisibleInVariableManager = true },
-                    new BooleanParameter("IsStable", _stabilityStatus.IsSystemStable, "通用稳定接口") { IsVisibleInVariableManager = true },
-                    new StringParameter("ControlStatus", GetControlStatusString(), "智能控制状态") { IsVisibleInVariableManager = true },
                     new BooleanParameter("Success", success, "读取成功") { IsVisibleInVariableManager = true }
                 }
             };
-        }
-
-        // ============================================================
-        // 命令 3: 停止温度控制
-        // ============================================================
-        private void InitializeStopControlCommand()
-        {
-            Commands.Add(new DeviceCommand
-            {
-                Name = "停止温度控制",
-                ImageLocation = "pack://siteoforigin:,,,/Resources/CommadIcon/stop_control.png",
-                HelpText = "停止智能温度控制并完全关闭循环器",
-                InputParameters = new DeviceParameters
-                {
-                    Variables = new ObservableCollection<ParameterBase>
-                    {
-                        new BooleanParameter("StopCirculator", true, "停止循环器")
-                        {
-                            HelpText = "true=完全停止循环器;false=只停 controller,循环器保持"
-                        }
-                    }
-                },
-                OutputParameters = new DeviceParameters
-                {
-                    Variables = new ObservableCollection<ParameterBase>
-                    {
-                        new StringParameter("DeviceId", "", "设备ID") { IsVisibleInVariableManager = true },
-                        new BooleanParameter("ControllerStopped", false, "控制器已停止") { IsVisibleInVariableManager = true },
-                        new BooleanParameter("CirculatorStopped", false, "循环器已停止") { IsVisibleInVariableManager = true },
-                        new BooleanParameter("Success", false, "停止成功") { IsVisibleInVariableManager = true }
-                    }
-                },
-                AsyncAction = async (DeviceParameters parameters) =>
-                {
-                    return await ExecuteStopControlAsync(parameters);
-                }
-            });
-        }
-
-        private async Task<DeviceParameters> ExecuteStopControlAsync(DeviceParameters parameters)
-        {
-            ComId = Parameters.GetValue<string>("DeviceId");
-            string deviceId = ComId;
-            string circulatorId = Parameters.GetValue<string>("CirculatorDeviceId");
-            bool stopCirculator = parameters.GetValue<bool>("StopCirculator");
-
-            bool controllerStopped = false;
-            bool circulatorStopped = false;
-            bool success = false;
-
-            try
-            {
-                _controlLogger.EnsureInitialized("StopCmd");
-                _controlLogger.LogInfo("====== 停止智能温度控制 ======");
-
-                CascadeMpcReactorController controller;
-                lock (_controllerLock)
-                {
-                    controller = _activeController;
-                    _activeController = null;
-                }
-
-                if (controller != null)
-                {
-                    await controller.StopAsync();
-                    controllerStopped = true;
-                    _controlLogger.LogInfo("温度控制器已停止");
-                }
-
-                if (stopCirculator)
-                {
-                    _controlLogger.LogInfo("开始完全停止循环器");
-                    circulatorStopped = await StopCirculatorFully(circulatorId);
-                }
-
-                _stabilityStatus.TT1001_Stable = false;
-                _stabilityStatus.TT1002_Stable = false;
-                _stabilityStatus.TT1003_Stable = false;
-
-                success = true;
-                _controlLogger.LogSuccess("智能温度控制停止完成");
-
-                _controlLogger.Close();
-            }
-            catch (Exception ex)
-            {
-                ErrorLog($"停止失败: {deviceId} - {ex.Message}");
-                _controlLogger.LogError($"停止失败: {ex.Message}", ex);
-                success = false;
-            }
-
-            return new DeviceParameters
-            {
-                Variables = new ObservableCollection<ParameterBase>
-                {
-                    new StringParameter("DeviceId", deviceId, "设备ID") { IsVisibleInVariableManager = true },
-                    new BooleanParameter("ControllerStopped", controllerStopped, "控制器已停止") { IsVisibleInVariableManager = true },
-                    new BooleanParameter("CirculatorStopped", circulatorStopped, "循环器已停止") { IsVisibleInVariableManager = true },
-                    new BooleanParameter("Success", success, "停止成功") { IsVisibleInVariableManager = true }
-                }
-            };
-        }
-
-        private string GetControlStatusString()
-        {
-            lock (_controllerLock)
-            {
-                if (_activeController == null)
-                    return "未启动";
-
-                return $"{_activeController.GetCurrentStateInfo()} (主控:{_activeController.MasterSensor})";
-            }
         }
 
         // ============================================================
@@ -1008,70 +430,6 @@ namespace MicroReactor_ModbusTCP
         }
 
         // ============================================================
-        // 循环器辅助
-        // ============================================================
-
-        private async Task EnsureCirculatorCycleRunning(string circulatorId)
-        {
-            try
-            {
-                if (IsSimulationMode)
-                {
-                    InfoLog($"模拟模式: 启动循环器 {circulatorId} 循环功能");
-                    _controlLogger.LogInfo($"模拟模式: 启动循环器 {circulatorId} 循环功能");
-                }
-                else
-                {
-                    string cmd = GetCirculatorCycleCommand(circulatorId);
-                    await ConnectionManager.WriteAsync(circulatorId, cmd, true);
-                    InfoLog($"启动循环器 {circulatorId} 循环功能: {cmd}=true");
-                    _controlLogger.LogInfo($"启动循环器 {circulatorId} 循环功能: {cmd}=true");
-                }
-            }
-            catch (Exception ex)
-            {
-                ErrorLog($"启动循环器循环功能失败: {circulatorId}", ex);
-                _controlLogger.LogError($"启动循环器循环功能失败: {circulatorId}", ex);
-            }
-        }
-
-        private async Task<bool> StopCirculatorFully(string circulatorId)
-        {
-            try
-            {
-                if (IsSimulationMode)
-                {
-                    InfoLog($"模拟模式: 完全停止循环器 {circulatorId}");
-                    _controlLogger.LogInfo($"模拟模式: 完全停止循环器 {circulatorId}");
-                    return true;
-                }
-
-                await ConnectionManager.WriteAsync(circulatorId, GetCirculatorHeatingCommand(circulatorId), false);
-                await Task.Delay(300);
-                await ConnectionManager.WriteAsync(circulatorId, GetCirculatorCoolingCommand(circulatorId), false);
-                await Task.Delay(300);
-                await ConnectionManager.WriteAsync(circulatorId, GetCirculatorCycleCommand(circulatorId), false);
-
-                InfoLog($"完全停止循环器 {circulatorId}");
-                _controlLogger.LogSuccess($"完全停止循环器 {circulatorId}");
-                return true;
-            }
-            catch (Exception ex)
-            {
-                ErrorLog($"停止循环器失败: {circulatorId}", ex);
-                _controlLogger.LogError($"停止循环器失败: {circulatorId}", ex);
-                return false;
-            }
-        }
-
-        private string GetCirculatorHeatingCommand(string circulatorId) =>
-            circulatorId == "TC0101" ? "YY_Heat_1" : "YY_Heat_2";
-        private string GetCirculatorCoolingCommand(string circulatorId) =>
-            circulatorId == "TC0101" ? "YY_Cool_1" : "YY_Cool_2";
-        private string GetCirculatorCycleCommand(string circulatorId) =>
-            circulatorId == "TC0101" ? "YY_Cycle_1" : "YY_Cycle_2";
-
-        // ============================================================
         // 基类重写
         // ============================================================
 
@@ -1084,12 +442,6 @@ namespace MicroReactor_ModbusTCP
                 base.Initialize();
 
                 _deviceData.Clear();
-                _stabilityStatus = new SystemStabilityStatus();
-
-                lock (_controllerLock)
-                {
-                    _activeController = null;
-                }
 
                 InfoLog("ModbusTCP 微反应器设备初始化完成");
             }
