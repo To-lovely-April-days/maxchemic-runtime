@@ -309,7 +309,7 @@ fn start_inner(window: &WebviewWindow, shell: &Shell) -> Result<(), String> {
     }
     status(window, "正在打开界面…");
     // 动画放完一遍再换（Runtime 本来就在跑时也不会一闪而过）
-    if let Some(left) = Duration::from_millis(3100).checked_sub(shown.elapsed()) {
+    if let Some(left) = Duration::from_millis(3700).checked_sub(shown.elapsed()) {
         std::thread::sleep(left);
     }
     let _ = window.eval("typeof finish === 'function' && finish()");
