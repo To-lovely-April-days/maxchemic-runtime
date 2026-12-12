@@ -216,7 +216,13 @@ function subscribe(listener: () => void) {
 }
 
 // 登录、退出、换人：断开重连，让连接用新的登录
+// 只有凭证真的换了才重连。"mc-session" 在「重新取一次我是谁」时也会发（点头像、窗口拿到焦点、每分钟一次），
+// 原来那时也断开重连：重连的那一下「和 Runtime 失联」的横条闪出来，把整页往下顶一下又弹回去（2026-12-12 用户说点头像整页抖）。
+let connectedAs: string | null = token();
 window.addEventListener("mc-session", () => {
+  const now = token();
+  if (now === connectedAs) return;
+  connectedAs = now;
   const c = conn;
   if (c && c.state !== HubConnectionState.Disconnected) void c.stop().then(() => { if (token()) start(); });
   else if (token() && listeners.size > 0) start();
