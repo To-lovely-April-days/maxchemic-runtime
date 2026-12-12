@@ -185,7 +185,7 @@ export function Projects() {
     : loadError ? "" : "正在读项目…";
 
   return (
-    <main className="page" style={css("flex: 1 1 auto; min-height: 0; position: relative")}>
+    <main className="page mc-home" style={css("flex: 1 1 auto; min-height: 0; position: relative")}>
       <section className="card" style={css("display: flex; align-items: center; gap: 16px; flex: none")}>
         <div style={css("min-width: 0")}>
           <div className="muted" style={css("font-size: 11px")}>{tt("工艺设计")}</div>
@@ -233,7 +233,7 @@ export function Projects() {
             {tt("打开一个项目，Runtime 就按它连设备、装流程。")}
           </div>
         </section>
-        <section className="card" style={css("flex: 1; min-width: 0; display: flex; flex-direction: column; min-height: 0")}>
+        <section className="card mc-home-work" style={css("flex: 1; min-width: 0; display: flex; flex-direction: column; min-height: 0")}>
           <div style={css("display: flex; align-items: center; gap: 18px; margin-bottom: 12px")}>
             <div className="pv" style={css("width: 280px")}>
               <span className="ms line" aria-hidden="true" style={css("font-size: 18px; color: var(--muted);")}>{"search"}</span>
@@ -426,9 +426,8 @@ function Card({ p, menuOpen, isRunning, runText, notice, onOpen, onMore }: {
       aria-label={`打开「${p.name}」`}
       onClick={onOpen}
       onKeyDown={(e) => { if (e.key === "Enter" && e.target === e.currentTarget) onOpen(); }}
-      style={css(menuOpen
-        ? "border-radius: 16px; background: #fff; overflow: hidden; box-shadow: 0 0 0 2px var(--text); display: flex; flex-direction: column; cursor: pointer"
-        : "border-radius: 16px; background: #fff; overflow: hidden; box-shadow: 0 0 0 1px var(--line); display: flex; flex-direction: column; cursor: pointer")}
+      className={menuOpen ? "mc-pcard open" : "mc-pcard"}
+      style={css("border-radius: 16px; background: #fff; overflow: hidden; display: flex; flex-direction: column; cursor: pointer")}
     >
       <div style={css("border-bottom: 1px solid var(--line-soft)")}>
         <Thumb canvas={p.canvas} />
