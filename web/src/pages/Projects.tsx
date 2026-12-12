@@ -300,7 +300,7 @@ export function Projects() {
                 />
               ))}
               <button type="button" onClick={create} disabled={busy || !!whyEdit} title={whyEdit ? tt(whyEdit) : undefined}
-                style={css(whyEdit ? "border-radius: 16px; border: 1.5px dashed #C9CDD3; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px; color: var(--faint); font-size: 13px; min-height: 280px; cursor: default" : "border-radius: 16px; border: 1.5px dashed #C9CDD3; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px; color: var(--text-2); font-size: 13px; min-height: 280px")}>
+                style={css(whyEdit ? "border-radius: 8px; border: 1.5px dashed #C9CDD3; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px; color: var(--faint); font-size: 13px; min-height: 280px; cursor: default" : "border-radius: 8px; border: 1.5px dashed #C9CDD3; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px; color: var(--text-2); font-size: 13px; min-height: 280px")}>
                 <span className="ms" aria-hidden="true" style={css(whyEdit ? "font-size: 24px;" : "font-size: 22px; width: 40px; height: 40px; border-radius: 50%; display: inline-flex; align-items: center; justify-content: center; background: var(--ind-wash); color: var(--ind)")}>{whyEdit ? "lock" : "add"}</span>
                 {tt("新建项目")}
                 <span style={css("font-size: 11.5px; color: var(--faint)")}>{whyEdit ? tt(control.isField ? "要工艺员以上才能新建" : "远程只能看") : tt("一张空画布")}</span>
@@ -429,7 +429,7 @@ function Card({ p, menuOpen, isRunning, runText, notice, onOpen, onMore }: {
       onClick={onOpen}
       onKeyDown={(e) => { if (e.key === "Enter" && e.target === e.currentTarget) onOpen(); }}
       className={menuOpen ? "mc-pcard open" : "mc-pcard"}
-      style={css("border-radius: 16px; background: #fff; overflow: hidden; display: flex; flex-direction: column; cursor: pointer")}
+      style={css("border-radius: 8px; background: #fff; overflow: hidden; display: flex; flex-direction: column; cursor: pointer")}
     >
       <div className="mc-pthumb" style={css("border-bottom: 1px solid var(--line-soft)")}>
         <Thumb canvas={p.canvas} />

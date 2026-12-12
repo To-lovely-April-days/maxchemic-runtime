@@ -243,3 +243,7 @@ html.mc-mac .mc-titlebar { padding-left: 86px; }
 html.mc-mac header.top { padding-left: 12px !important; }
 /* 顶栏里没有标志了，也没有窗口按钮：不用再为它们收间距 */
 header.top { border-bottom: 0 !important; }
+
+/* 面板的圆角改小（2026-12-12 用户定）：原来 18，缝有了颜色以后面板贴着窗口边的地方会露出一块暖灰的角，太显眼。
+   面板 10，首页面板里的项目卡片 8（里面的要比外面的小）。浮出来的东西（菜单、对话框）不动。 */
+.card { border-radius: 10px !important; }
