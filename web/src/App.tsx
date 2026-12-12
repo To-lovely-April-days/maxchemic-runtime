@@ -10,7 +10,7 @@ import { Projects } from "./pages/Projects";
 import { AlarmBell } from "./app/AlarmBell";
 import { Xiaotong } from "./app/Xiaotong";
 import { ControlCard } from "./app/ControlCard";
-import { inShell, shellMode, ShellStrip } from "./app/shell";
+import { inShell, shellMode, ShellStrip, TitleBar } from "./app/shell";
 
 // 页面按需加载：启动时只带登录和「我的项目」，别的页面各一个包。登录以后趁空闲把它们都先取回来，点过去时已经在了，不会白一下。
 const loaders = {
@@ -96,6 +96,7 @@ export default function App() {
 
   return (
     <div style={css("height: 100vh; min-width: 1100px; overflow: hidden; background: var(--bg); color: var(--text); font-family: Poppins, 'Noto Sans SC', system-ui, sans-serif; font-size: 13px; line-height: 1.45; font-variant-numeric: tabular-nums; display: flex; flex-direction: column")}>
+      <TitleBar />
       <TopBar route={route} />
       <Suspense fallback={<main className="page" style={css("flex: 1 1 auto; min-height: 0")}></main>}>
         {route === "projects" ? <Projects /> : route === "canvas" ? <ProcessCanvas /> : route === "flow" ? <FlowDesigner /> : route === "alarms" ? <Alarms />

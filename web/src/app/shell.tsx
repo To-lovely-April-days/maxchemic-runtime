@@ -102,3 +102,19 @@ export function ShellStrip({ dark, compact }: { dark?: boolean; compact?: boolea
     </div>
   );
 }
+
+/**
+ * 标题栏：最上面单独的一条，品牌红底、白色的标志和软件名，最右边是窗口按钮（2026-12-12 用户定，照旧的 WPF 软件：
+ * 那里标题栏就是单独一条品牌红，下面才是菜单）。导航在它下面的白色顶栏里（TopBar）。
+ * 在外壳里它就是窗口的标题栏：空白处能拖、双击最大化；macOS 上左边给系统的红黄绿圆点让出位置。在浏览器里也有这一条，只是没有窗口按钮。
+ */
+export function TitleBar() {
+  return (
+    <div className="mc-titlebar mc-drag" {...dragHandlers()}>
+      <img src="/design/logo-htlab.svg" alt="" />
+      <span>{tt("智能流程控制系统")}</span>
+      <span style={css("flex: 1")}></span>
+      <WindowControls dark />
+    </div>
+  );
+}

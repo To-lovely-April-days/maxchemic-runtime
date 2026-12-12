@@ -136,7 +136,7 @@ fn build_window(app: &AppHandle) -> tauri::Result<WebviewWindow> {
         b = b
             .title_bar_style(tauri::TitleBarStyle::Overlay)
             .hidden_title(true)
-            .traffic_light_position(tauri::LogicalPosition::new(16.0, 21.0));
+            .traffic_light_position(tauri::LogicalPosition::new(13.0, 18.0));
     }
     #[cfg(not(target_os = "macos"))]
     {

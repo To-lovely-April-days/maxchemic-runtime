@@ -226,3 +226,20 @@ html .btn.primary:not(:disabled):hover { background: var(--ind-deep) !important;
 .mc-soon { cursor: default; }
 .mc-soon:active { transform: none; }
 .mc-soon-tag { font-size: 11px; color: var(--faint); box-shadow: inset 0 0 0 1px var(--line); border-radius: 5px; padding: 0 5px; height: 18px; display: inline-flex; align-items: center; flex: none; }
+
+/* ---- 标题栏单独一条 + 区域之间的缝有颜色（2026-12-12 用户从三种里选的第 1 种：照旧的 WPF 软件）。
+   旧软件：最上面 28 高的一条品牌红标题栏（白标志、白字、窗口按钮），下面是白的菜单栏；区域是白的，区域之间 5 像素的暖浅灰 #F4F3EF，窗口最外圈没有缝。
+   这里：标题栏 30 高、品牌红；导航在下面白的顶栏里；页面底色换成那种暖浅灰，所以顶栏和内容之间、块和块之间露出来的缝就是这个颜色。 ---- */
+html:root { --brand: #A41626; --bg: #F4F3EF; }
+.mc-titlebar { flex: none; height: 30px; display: flex; align-items: center; gap: 8px; padding: 0 0 0 12px; background: var(--brand); color: #fff; font-size: 12.5px; font-weight: 600; letter-spacing: .02em; }
+.mc-titlebar img { height: 15px; width: auto; filter: brightness(0) invert(1); }
+.mc-titlebar .mc-winctl { margin: 0 !important; gap: 0 !important; align-self: stretch; }
+.mc-titlebar .mc-wb { width: 44px !important; height: 30px !important; border-radius: 0 !important; }
+.mc-titlebar .mc-wb:not(:disabled):hover { background: rgba(255, 255, 255, 0.16); }
+.mc-titlebar .mc-wb:not(:disabled):active { background: rgba(255, 255, 255, 0.24); }
+.mc-titlebar .mc-wb.close:not(:disabled):hover { background: rgba(0, 0, 0, 0.28); }
+/* macOS：红黄绿圆点在标题栏里，标题栏左边让出位置；顶栏不用再让了 */
+html.mc-mac .mc-titlebar { padding-left: 86px; }
+html.mc-mac header.top { padding-left: 12px !important; }
+/* 顶栏里没有标志了，也没有窗口按钮：不用再为它们收间距 */
+header.top { border-bottom: 0 !important; }
