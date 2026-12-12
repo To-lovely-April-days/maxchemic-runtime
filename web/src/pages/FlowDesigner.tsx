@@ -11,7 +11,12 @@ import {
   cloneNode, countNodes, find, insertAfter, insertAt, move, newDeviceCommand, newLogic, parseProject, remove, serializeProject, str, update, walk,
   type EditNode, type Loc, type Raw,
 } from "../flow/archive";
-import { nodeId, readCanvas, title, usedDevices, type CmdState, type Ctx } from "./designer/model";
+import { nodeId, readCanvas, symbolOf, title, usedDevices, type CmdState, type Ctx } from "./designer/model";
+
+/** 检查结果里的话给人看时短一点：设备后面括号里那一长串编号去掉（完整的原话在提示里）。 */
+function shortIssue(message: string): string {
+  return message.replace(/\s*[（(][0-9a-fA-F]{8}-[0-9a-fA-F-]{27}[）)]/g, "").trim();
+}
 import { DraftPanel } from "./designer/Draft";
 import { Library, type AddWhat } from "./designer/Library";
 import { Lanes, type SlotTarget } from "./designer/Lanes";
@@ -19,7 +24,7 @@ import { ListView } from "./designer/ListView";
 import { TimeView } from "./designer/TimeView";
 import { DropArea, type DragWhat, type DropDest } from "./designer/Dnd";
 import { Overview, Panel, type Change } from "./designer/Panel";
-import { DesignerStyle } from "./designer/ui";
+import { DesignerStyle, StepSym } from "./designer/ui";
 import { Lock, useControl } from "../app/control";
 import { FlowTabs } from "./queue/FlowTabs";
 
@@ -571,11 +576,10 @@ function Designer({ id }: { id: string }) {
           <div className="muted" style={css("font-size: 11px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis")}>{`流程设计 / ${projectName}`}</div>
           <div style={css("font-size: 20px; font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis")}>{flowName}</div>
         </div>
-        <span style={css("display: inline-flex; align-items: center; gap: 8px; height: 32px; padding: 0 12px 0 6px; border-radius: 99px; background: var(--track); font-size: 12px; color: var(--text-2); margin-left: 8px; white-space: nowrap")}>
-          <span style={css("width: 22px; height: 22px; border-radius: 50%; background: #fff; display: inline-flex; align-items: center; justify-content: center")}>
-            <span className="ms" aria-hidden="true" style={css("font-size: 14px; color: #16181D;")}>{"account_tree"}</span>
-          </span>
-          {`用的设备来自工艺画布 · ${ctx.devices.length} 台`}
+        {/* 2026-12-12 用户定：不要灰底的胶囊，只是一个小图标加一行字 */}
+        <span style={css("display: inline-flex; align-items: center; gap: 7px; font-size: 12px; color: var(--text-2); margin-left: 8px; white-space: nowrap")}>
+          <span className="ms line" aria-hidden="true" style={css("font-size: 16px; color: var(--faint);")}>{"account_tree"}</span>
+          {"设备来自工艺画布 · "}<span className="mono">{ctx.devices.length}</span>{" 台"}
         </span>
         <span style={css("flex: 1")}></span>
         <div style={css("font-size: 12px; line-height: 1.7; position: relative; white-space: nowrap")}>
@@ -619,23 +623,47 @@ function Designer({ id }: { id: string }) {
             </button>
           )}
           {showDiags && validation?.diagnostics.length ? (
-            <div className="menu" style={css("position: absolute; right: 0; top: calc(100% + 8px); width: 420px; max-height: 360px; overflow: auto; z-index: 20; white-space: normal")}>
-              {validation.diagnostics.map((d, i) => (
-                <button
-                  key={i}
-                  type="button"
-                  onClick={() => {
-                    if (d.nodeId && ctx.numbers.has(d.nodeId)) select(d.nodeId);
-                    setShowDiags(false);
-                  }}
-                >
-                  <span className="ms" aria-hidden="true" style={{ ...css("font-size: 16px; flex: none"), color: d.severity === "Error" ? "var(--red)" : "var(--amber)" }}>{d.severity === "Error" ? "error" : "warning"}</span>
-                  <span style={css("font-size: 12.5px; line-height: 1.5")}>
-                    {d.nodeId && ctx.numbers.has(d.nodeId) ? <b style={css("font-weight: 600")}>{`第 ${ctx.numbers.get(d.nodeId)} 步「${d.nodeName ?? ""}」 `}</b> : d.nodeName ? <b style={css("font-weight: 600")}>{`「${d.nodeName}」 `}</b> : null}
-                    {d.message}
-                  </span>
-                </button>
-              ))}
+            <div className="menu" style={css("position: absolute; right: 0; top: calc(100% + 8px); width: 380px; max-height: 380px; overflow: auto; z-index: 20; white-space: normal; border-radius: 10px; padding: 0")}>
+              {/* 2026-12-12 用户从十几种里选的：每条前面是那一步在流程里的同一个符号（角上红点 = 要改，黄点 = 提醒），右边上面是第几步和名字，下面是问题。
+                  设备那一长串编号不显示（鼠标移上去的提示里有完整的原话）。 */}
+              <div style={css("display: flex; gap: 12px; padding: 9px 14px; border-bottom: 1px solid var(--line-soft); font-size: 12px")}>
+                {errors.length ? <span style={css("color: var(--red); font-weight: 600")}>{`要改 ${errors.length}`}</span> : null}
+                {warnings.length ? <span style={css("color: var(--amber-deep); font-weight: 600")}>{`提醒 ${warnings.length}`}</span> : null}
+                <span style={css("flex: 1")}></span>
+                <span style={css("color: var(--faint)")}>{tt("点一条定位到那一步")}</span>
+              </div>
+              <div style={css("padding: 4px")}>
+                {validation.diagnostics.map((d, i) => {
+                  const hit = d.nodeId ? find(ed.nodes, d.nodeId) : null;
+                  const no = d.nodeId ? ctx.numbers.get(d.nodeId) : undefined;
+                  const mark = d.severity === "Error" ? "Error" as const : "Warning" as const;
+                  return (
+                    <button
+                      key={i}
+                      type="button"
+                      title={d.message}
+                      style={css("min-height: 46px; padding: 6px 10px; border-radius: 8px; gap: 12px")}
+                      onClick={() => {
+                        if (d.nodeId && ctx.numbers.has(d.nodeId)) select(d.nodeId);
+                        setShowDiags(false);
+                      }}
+                    >
+                      {hit ? <StepSym sym={symbolOf(hit.node)} size={30} mark={mark} /> : (
+                        <span style={css("width: 30px; height: 30px; border-radius: 8px; background: var(--track); display: inline-flex; align-items: center; justify-content: center; flex: none")}>
+                          <span className="ms line" aria-hidden="true" style={{ ...css("font-size: 17px"), color: mark === "Error" ? "var(--red)" : "var(--amber)" }}>{mark === "Error" ? "error" : "warning"}</span>
+                        </span>
+                      )}
+                      <span style={css("min-width: 0; flex: 1; font-size: 12.5px; line-height: 1.45")}>
+                        <span style={css("display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis")}>
+                          {no != null ? <span className="mono" style={css("color: var(--muted); margin-right: 6px")}>{String(no).padStart(2, "0")}</span> : null}
+                          <b style={css("font-weight: 600")}>{d.nodeName ?? tt("整个流程")}</b>
+                        </span>
+                        <span style={css("display: block; color: var(--muted); font-size: 12px")}>{shortIssue(d.message)}</span>
+                      </span>
+                    </button>
+                  );
+                })}
+              </div>
             </div>
           ) : null}
         </div>
