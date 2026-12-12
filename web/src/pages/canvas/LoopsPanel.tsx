@@ -236,6 +236,11 @@ function Editor({ l, loops, devices, types, problems, reading, onBack, onPatch, 
   const unit = param?.unit ?? "";
 
   const [tuning, setTuning] = useState(false);
+  const isMpc = l.algorithm === "mpc";
+  // 这台 Runtime 现在能不能用 MPC（没装 MPC 的 Python 环境就不能）：不能时写明原因
+  const [mpcWhy, setMpcWhy] = useState<string | null>(null);
+  useEffect(() => { api.loopMpcStatus().then((s) => setMpcWhy(s.available ? null : s.why ?? "用不了"), () => { /* 问不到：先当能用，部署时 Runtime 还会查 */ }); }, []);
+  const fmt = (v: number) => (Math.abs(v) >= 100 ? v.toFixed(0) : Math.abs(v) >= 10 ? v.toFixed(1) : String(Number(v.toPrecision(3))));
 
   const pickReading = (name: string) => {
     const r = readings.find((x) => x.name === name);
@@ -312,17 +317,51 @@ function Editor({ l, loops, devices, types, problems, reading, onBack, onPatch, 
 
       <Row label={tt("算法")}>
         <div style={css("flex: 1")}>
-          <Seg value="pid" onChange={() => {}} options={[{ value: "pid", label: "PID" }, { value: "mpc", label: "MPC", disabled: true, title: tt("模型预测控制还没搬过来，现在只有 PID") }]} />
+          <Seg value={isMpc ? "mpc" : "pid"} onChange={(v) => onPatch({ Algorithm: v }, "algorithm")}
+            options={[{ value: "pid", label: "PID", title: tt("比例、积分、微分：看现在差多少来调") },
+              { value: "mpc", label: "MPC", disabled: !isMpc && !!mpcWhy, title: mpcWhy ? tt(mpcWhy) : tt("模型预测控制：按设备怎么响应的模型往前算着调。要先有模型") }]} />
         </div>
       </Row>
-      <Row label={tt("比例 · 积分 · 微分")}>
-        <Num value={l.kp} label={tt("比例")} width={56} onChange={(v) => onPatch({ Kp: v ?? 0 }, "kp")} />
-        <Num value={l.ki} label={tt("积分")} width={56} onChange={(v) => onPatch({ Ki: v ?? 0 }, "ki")} />
-        <Num value={l.kd} label={tt("微分")} width={56} onChange={(v) => onPatch({ Kd: v ?? 0 }, "kd")} />
-      </Row>
+      {isMpc ? (
+        <>
+          {mpcWhy ? <div style={css("font-size: 11.5px; color: var(--red); line-height: 1.5")}>{`这台机器现在用不了 MPC：${mpcWhy}。部署以后这个回路开不起来。`}</div> : null}
+          <div style={css("font-size: 11.5px; color: var(--muted); margin-top: 2px")}>{tt("模型（设备怎么响应）")}</div>
+          {l.model ? (
+            <div style={css("border-radius: 8px; background: var(--well); padding: 2px 10px; font-size: 12px")}>
+              {([
+                [`输出每加 1${unit ? " " + unit : ""}，测量最后${l.model.gain >= 0 ? "升" : "降"}`, `${fmt(Math.abs(l.model.gain))}${reading?.unit ? " " + reading.unit : ""}`],
+                ["变到位大概要", `${fmt(l.model.timeConstantSeconds * 3)} s`],
+                ["改了以后过多久才开始动", `${fmt(l.model.delaySeconds)} s`],
+              ] as const).map(([k, v], i) => (
+                <div key={k} style={css(`display: flex; justify-content: space-between; gap: 8px; padding: 5px 0; ${i ? "border-top: 1px solid var(--line-soft)" : ""}`)}>
+                  <span style={css("color: var(--muted)")}>{k}</span><span className="mono" style={css("white-space: nowrap")}>{v}</span>
+                </div>
+              ))}
+            </div>
+          ) : <div style={css("font-size: 11.5px; color: var(--amber); line-height: 1.5")}>{tt("还没有模型。点下面「帮我调参数」，算出设备怎么响应以后点「用这个模型做 MPC」。")}</div>}
+          <Row label={tt("往前看多远")}>
+            <Num value={l.mpcHorizon} label={tt("往前看多远")} unit="s" placeholder={tt("自动")} width={96} onChange={(v) => onPatch({ MpcHorizonSeconds: v }, "horizon")} />
+            <span style={css("font-size: 11px; color: var(--faint)")}>{tt("空着按模型定")}</span>
+          </Row>
+          <Seg value={l.mpcWeight} onChange={(v) => onPatch({ MpcWeight: v }, "weight")}
+            options={[{ value: "tight", label: tt("跟得紧"), title: tt("目标跟得紧，输出动得勤") }, { value: "normal", label: tt("适中") }, { value: "steady", label: tt("动得稳"), title: tt("输出动得慢、动得少，到目标慢一点") }]} />
+          <Row label={tt("测量不许超过")}>
+            <Num value={l.measuredMin} label={tt("测量下限")} width={58} placeholder={tt("不管")} onChange={(v) => onPatch({ MeasuredMin: v }, "ymin")} />
+            <span style={css("color: var(--faint)")}>{"–"}</span>
+            <Num value={l.measuredMax} label={tt("测量上限")} width={reading?.unit ? 104 : 58} unit={reading?.unit || undefined} placeholder={tt("不管")} onChange={(v) => onPatch({ MeasuredMax: v }, "ymax")} />
+          </Row>
+          <div style={css("font-size: 11px; color: var(--muted); line-height: 1.5")}>{tt("这是按模型提前收，模型不准时还是可能超，不是保证。一定不能超的要靠联锁。")}</div>
+        </>
+      ) : (
+        <Row label={tt("比例 · 积分 · 微分")}>
+          <Num value={l.kp} label={tt("比例")} width={56} onChange={(v) => onPatch({ Kp: v ?? 0 }, "kp")} />
+          <Num value={l.ki} label={tt("积分")} width={56} onChange={(v) => onPatch({ Ki: v ?? 0 }, "ki")} />
+          <Num value={l.kd} label={tt("微分")} width={56} onChange={(v) => onPatch({ Kd: v ?? 0 }, "kd")} />
+        </Row>
+      )}
       <button type="button" className="btn line" style={css("height: 30px; justify-content: center; width: 100%; font-size: 12.5px")}
         disabled={!l.measureTag || !l.outputDeviceId || !l.outputCommand || !l.outputParameter} onClick={() => setTuning(true)}
-        title={!l.measureTag || !l.outputCommand || !l.outputParameter ? tt("先选好测什么、调什么") : tt("试一下设备怎么响应，按结果给一组建议的比例、积分、微分")}>
+        title={!l.measureTag || !l.outputCommand || !l.outputParameter ? tt("先选好测什么、调什么") : tt("试一下设备怎么响应：给一组建议的比例、积分、微分，也可以拿算出来的模型做 MPC")}>
         <span className="ms" aria-hidden="true" style={css("font-size: 15px")}>{"auto_fix_high"}</span>
         {tt("帮我调参数")}
       </button>
@@ -330,14 +369,21 @@ function Editor({ l, loops, devices, types, problems, reading, onBack, onPatch, 
         <TuneDialog loop={l} deployed={deployed} whyNot={whyOperate} unit={reading?.unit ?? ""} outUnit={unit}
           measureName={`${mDev?.name ?? ""} ${reading?.displayName || readingName}`.trim()} outputName={`${oDev?.name ?? ""} ${param?.label || l.outputParameter}`.trim()}
           onClose={() => setTuning(false)}
-          onApply={(pid) => { onPatch({ Kp: pid.kp, Ki: pid.ki, Kd: pid.kd, Reverse: pid.reverse }, "tune"); setTuning(false); }} />
+          mpcWhy={mpcWhy}
+          onUseModel={(m) => {
+            onPatch({ Algorithm: "mpc", ModelGain: m.gain, ModelTimeConstantSeconds: m.timeConstantSeconds, ModelDelaySeconds: m.delaySeconds, ModelFitPercent: m.fitPercent, ModelBaseOutput: m.baseOutput, ModelBaseMeasured: m.baseMeasured }, "model");
+            setTuning(false);
+          }}
+          onApply={(pid) => { onPatch({ Algorithm: "pid", Kp: pid.kp, Ki: pid.ki, Kd: pid.kd, Reverse: pid.reverse }, "tune"); setTuning(false); }} />
       ) : null}
-      <Row label={tt("测得比目标高时")}>
-        <div style={css("flex: 1")}>
-          <Seg value={l.reverse ? "up" : "down"} onChange={(v) => onPatch({ Reverse: v === "up" }, "reverse")}
-            options={[{ value: "down", label: tt("减小输出"), title: tt("一般的情况：压力高了就把泵调慢") }, { value: "up", label: tt("加大输出"), title: tt("反过来的情况：比如温度高了要加大制冷") }]} />
-        </div>
-      </Row>
+      {isMpc ? null : (
+        <Row label={tt("测得比目标高时")}>
+          <div style={css("flex: 1")}>
+            <Seg value={l.reverse ? "up" : "down"} onChange={(v) => onPatch({ Reverse: v === "up" }, "reverse")}
+              options={[{ value: "down", label: tt("减小输出"), title: tt("一般的情况：压力高了就把泵调慢") }, { value: "up", label: tt("加大输出"), title: tt("反过来的情况：比如温度高了要加大制冷") }]} />
+          </div>
+        </Row>
+      )}
       <Row label={tt("多久调一次")}><Num value={l.period} label={tt("多久调一次")} unit="s" onChange={(v) => onPatch({ PeriodSeconds: v }, "period")} /></Row>
       <Row label={tt("输出范围")}>
         <Num value={l.outMin} label={tt("输出下限")} width={58} onChange={(v) => onPatch({ OutputMin: v }, "min")} />

@@ -238,4 +238,15 @@ public class MpcLoopTests
         Assert.True(host.Ask(new JsonObject { ["op"] = "ping" }, TimeSpan.FromSeconds(30))["ok"]!.GetValue<bool>());
         Assert.Equal(before + 1, host.Generation);
     }
+
+    [Fact]
+    public void 真的小程序_拿MPC仿真_能到目标_输出每步不超过上限()
+    {
+        if (MpcWorkerHost.WhyUnavailable() != null) return;
+        using var host = new MpcWorkerHost(NullLogger<MpcWorkerHost>.Instance);
+        var sim = LoopTuning.SimulateMpc(host, new LoopMpcSimRequest(new LoopProcessModelDto(0.21, 42, 6, 95, 10, 2.9), 3, 3.6, 1, 0, 50, 2, "normal", null, null, null));
+        Assert.NotNull(sim.SettleSeconds);
+        Assert.InRange(sim.Measured[^1], 3.57, 3.63);
+        Assert.True(sim.Overshoot < 0.1, $"冲过头 {sim.Overshoot}");
+    }
 }

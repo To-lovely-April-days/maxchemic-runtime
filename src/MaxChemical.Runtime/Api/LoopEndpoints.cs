@@ -34,6 +34,21 @@ public static class LoopEndpoints
                 ? Results.Problem("模型不对：增益是 0", statusCode: StatusCodes.Status400BadRequest)
                 : Results.Ok(LoopTuning.SuggestAndSimulate(body)));
 
+        // MPC 现在能不能用（界面上算法选不选得了 MPC 看这个）
+        api.MapGet("/mpc", () => MpcWorkerHost.WhyUnavailable() is { } why ? new LoopMpcStatusDto(false, why) : new LoopMpcStatusDto(true, null));
+
+        // 拿 MPC 对着模型仿真（真的去问 MPC 小程序）
+        api.MapPost("/simulate-mpc", (LoopMpcSimRequest body, MpcWorkerHost mpc) =>
+        {
+            if (body.Model.Gain == 0 || double.IsNaN(body.Model.Gain)) return Results.Problem("模型不对：增益是 0", statusCode: StatusCodes.Status400BadRequest);
+            if (!(body.OutputMin < body.OutputMax)) return Results.Problem("回路的输出范围还没填", statusCode: StatusCodes.Status400BadRequest);
+            try { return Results.Ok(LoopTuning.SimulateMpc(mpc, body)); }
+            catch (Exception ex) when (ex is AlgorithmFailedException or InvalidOperationException)
+            {
+                return Results.Problem(ex.Message, statusCode: StatusCodes.Status409Conflict);
+            }
+        });
+
         return app;
     }
 }

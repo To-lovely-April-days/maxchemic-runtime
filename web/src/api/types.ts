@@ -93,6 +93,7 @@ export type LoopStepTestRequest = { measureTag: string; outputDeviceId: string; 
 export type LoopStepTestStatusDto = { state: "running" | "done" | "failed" | "cancelled"; elapsedSeconds: number; totalSeconds: number; message: string | null; restored: boolean; request: LoopStepTestRequest; result: LoopIdentifyResultDto | null; operator: string | null };
 export type LoopPidDto = { kp: number; ki: number; kd: number; reverse: boolean };
 export type LoopSimulationDto = { stepSeconds: number; measured: number[]; settleSeconds: number | null; overshoot: number };
+export type LoopMpcStatusDto = { available: boolean; why: string | null };
 export type LoopSuggestResultDto = { suggested: LoopPidDto; withCurrent: LoopSimulationDto; withSuggested: LoopSimulationDto };
 
 /** 控制回路的三步：开始调节 / 改目标 / 停止调节（回路在项目里定义） */

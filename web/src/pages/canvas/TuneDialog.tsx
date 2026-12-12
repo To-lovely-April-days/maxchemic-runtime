@@ -2,7 +2,7 @@ import { useEffect, useRef, useState, type ReactNode } from "react";
 import { css } from "../../design/css";
 import { t as tt } from "../../i18n";
 import { api, ApiError } from "../../api/rest";
-import type { LoopIdentifyResultDto, LoopPidDto, LoopStepTestStatusDto, LoopSuggestResultDto } from "../../api/types";
+import type { LoopIdentifyResultDto, LoopPidDto, LoopProcessModelDto, LoopSimulationDto, LoopStepTestStatusDto, LoopSuggestResultDto } from "../../api/types";
 import type { LoopView } from "../../canvas/loops";
 
 /**
@@ -106,7 +106,11 @@ function KV({ k, children }: { k: string; children: ReactNode }) {
   );
 }
 
-export function TuneDialog({ loop, measureName, outputName, unit, outUnit, deployed, whyNot, onApply, onClose }: {
+export function TuneDialog({ loop, measureName, outputName, unit, outUnit, deployed, whyNot, onApply, onClose, mpcWhy, onUseModel }: {
+  /** 这台机器现在用不了 MPC 的原因；能用是 null */
+  mpcWhy: string | null;
+  /** 「用这个模型做 MPC」：把模型存到回路上，算法换成 MPC */
+  onUseModel: (model: LoopProcessModelDto) => void;
   loop: LoopView;
   /** 「碳化硅微反应器#1 背压压力」「精睿柱塞泵#1 流量」这样的说法，和它们的单位 */
   measureName: string; outputName: string; unit: string; outUnit: string;
@@ -177,6 +181,25 @@ export function TuneDialog({ loop, measureName, outputName, unit, outUnit, deplo
     return () => { alive = false; };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [simOk, model, speed, a, b]);
+
+  // MPC 的仿真：真的去问 Runtime 旁边的 MPC 小程序，要一两秒，所以等人停手半秒再算
+  const [mpcSim, setMpcSim] = useState<LoopSimulationDto | null>(null);
+  const [mpcSimError, setMpcSimError] = useState<string | null>(null);
+  const rangeOk = loop.outMin != null && loop.outMax != null && loop.outMin < loop.outMax;
+  useEffect(() => {
+    setMpcSim(null);
+    setMpcSimError(null);
+    if (!simOk || !model || mpcWhy || !rangeOk) return;
+    let alive = true;
+    const timer = setTimeout(() => {
+      api.loopSimulateMpc({
+        model, from: a, to: b, periodSeconds: loop.period ?? 1, outputMin: loop.outMin!, outputMax: loop.outMax!, maxStep: loop.maxStep,
+        weight: loop.mpcWeight, horizonSeconds: loop.mpcHorizon, measuredMin: loop.measuredMin, measuredMax: loop.measuredMax,
+      }).then((r) => { if (alive) setMpcSim(r); }, (e) => { if (alive) setMpcSimError(message(e)); });
+    }, 500);
+    return () => { alive = false; clearTimeout(timer); };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [simOk, model, a, b, mpcWhy, rangeOk]);
 
   // ---- 现在试一下 ----
   const f = Number(from), t = Number(to), secs = Number(seconds);
@@ -335,11 +358,21 @@ export function TuneDialog({ loop, measureName, outputName, unit, outUnit, deplo
                       { values: suggest.withSuggested.measured.map((_, i) => (i < Math.max(1, Math.floor(suggest.withSuggested.measured.length / 15)) ? a : b)), color: "#9AA1AC", dash: "4 3", width: 1 },
                       { values: suggest.withCurrent.measured, color: "#B5BBC6", width: 1.5 },
                       { values: suggest.withSuggested.measured, color: "var(--ind)", width: 1.9 },
+                      // MPC 那条点数少（最多 400 个）：按时间对齐到同一个横轴上
+                      ...(mpcSim ? [{ values: suggest.withSuggested.measured.map((_, i) => mpcSim.measured[Math.min(mpcSim.measured.length - 1, Math.round((i * suggest.withSuggested.stepSeconds) / mpcSim.stepSeconds))]).filter((_, i) => i * suggest.withSuggested.stepSeconds <= (mpcSim.measured.length - 1) * mpcSim.stepSeconds), color: "#0E7C86", width: 1.9 }] : []),
                     ] : []} />
-                  <Legend items={[{ label: tt("目标"), color: "#9AA1AC", dash: true }, { label: tt("现在的参数"), color: "#B5BBC6" }, { label: tt("建议的参数"), color: "var(--ind)" }]}
+                  <Legend items={[{ label: tt("目标"), color: "#9AA1AC", dash: true }, { label: tt("现在的参数"), color: "#B5BBC6" }, { label: tt("建议的参数"), color: "var(--ind)" }, ...(mpcSim ? [{ label: "MPC", color: "#0E7C86" }] : [])]}
                     right={suggest ? span(suggest.withSuggested.stepSeconds * (suggest.withSuggested.measured.length - 1)) : undefined} />
                 </div>
                 {suggestError ? <div role="alert" style={css("font-size: 12px; color: var(--red)")}>{`没算出来：${suggestError}`}</div> : null}
+                {mpcSim ? (
+                  <div style={css("font-size: 12px; color: var(--muted); line-height: 1.5; margin: 2px 0 6px")}>
+                    <b style={css("color: #0E7C86; font-weight: 600")}>{"MPC"}</b>
+                    {`：到目标附近 ${mpcSim.settleSeconds == null ? "这段时间里没稳住" : span(mpcSim.settleSeconds)}，${mpcSim.overshoot > Math.abs(b - a) * 0.01 ? `最多冲过头 ${nice(mpcSim.overshoot)}${unit ? " " + unit : ""}` : "不冲过头"}`}
+                  </div>
+                ) : mpcSimError ? <div style={css("font-size: 12px; color: var(--amber); line-height: 1.5")}>{`MPC 的曲线没算出来：${mpcSimError}`}</div>
+                  : mpcWhy ? <div style={css("font-size: 11.5px; color: var(--faint); line-height: 1.5")}>{`这台机器现在用不了 MPC（${mpcWhy}），只画 PID 的。`}</div>
+                    : !rangeOk ? <div style={css("font-size: 11.5px; color: var(--faint)")}>{tt("回路的输出范围填了以后，这里再画一条 MPC 的。")}</div> : null}
                 {suggest ? (
                   <table style={css("width: 100%; border-collapse: collapse; font-size: 12.5px")}>
                     <thead><tr>{["", "现在的", "建议的"].map((h, i) => <th key={i} style={css(`font-weight: 400; color: var(--muted); font-size: 11.5px; padding: 4px 0; text-align: ${i ? "right" : "left"}`)}>{tt(h)}</th>)}</tr></thead>
@@ -367,6 +400,9 @@ export function TuneDialog({ loop, measureName, outputName, unit, outUnit, deplo
           <span className="ms line" aria-hidden="true" style={css("font-size: 16px; color: var(--muted)")}>{"info"}</span>
           <span style={css("font-size: 12px; color: var(--muted); flex: 1; line-height: 1.5")}>{tt("这是按模型算的，真设备上会有出入。填进去以后要保存、重新部署才生效。")}</span>
           <button type="button" className="btn line" onClick={onClose}>{tt("不用了")}</button>
+          <button type="button" className="btn line" disabled={!usable || !!mpcWhy} title={mpcWhy ? tt(mpcWhy) : usable ? tt("把左边算出来的模型存到回路上，算法换成 MPC（模型预测控制）") : tt("先算出设备怎么响应")} onClick={() => { if (model) onUseModel(model); }}>
+            {tt("用这个模型做 MPC")}
+          </button>
           <button type="button" className="btn primary" disabled={!sug} title={sug ? undefined : tt("先算出建议的参数")} onClick={() => { if (sug) onApply(sug); }}>
             <span className="ms" aria-hidden="true" style={css("font-size: 16px")}>{"check"}</span>{tt("把建议的填进回路")}
           </button>

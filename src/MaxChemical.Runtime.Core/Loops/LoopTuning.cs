@@ -81,19 +81,37 @@ public static class LoopTuning
     }
 
     public static LoopSimulationDto Simulate(LoopProcessModelDto m, LoopPidDto pid, double from, double to, double periodSeconds, double outMin, double outMax, double? maxStep)
+        => Simulate(m, new PidAlgorithm(pid.Kp, pid.Ki, pid.Kd, pid.Reverse), from, to, periodSeconds, outMin, outMax, maxStep, 1500);
+
+    /// <summary>
+    /// 拿 MPC 仿真：真的去问 MPC 小程序（和回路上用的是同一个算法），所以点数少一些（最多 400 个点，一个点 5–10 毫秒）。
+    /// 小程序用不了、中途算不出来会抛 AlgorithmFailedException / InvalidOperationException，调用的人说给用户。
+    /// </summary>
+    public static LoopSimulationDto SimulateMpc(IMpcWorker worker, LoopMpcSimRequest r)
+    {
+        var def = new ControlLoopDefinition("sim", "仿真", "", "", "", "", "mpc", 0, 0, 0, false, r.PeriodSeconds > 0 ? r.PeriodSeconds : 1,
+            r.OutputMin, r.OutputMax, r.MaxStep, 0, "hold")
+        {
+            Model = r.Model, MpcWeight = r.Weight is "tight" or "steady" ? r.Weight : "normal", MpcHorizonSeconds = r.HorizonSeconds,
+            MeasuredMin = r.MeasuredMin, MeasuredMax = r.MeasuredMax,
+        };
+        using var algorithm = new MpcAlgorithm(worker, def, "sim:" + Guid.NewGuid().ToString("N"));
+        return Simulate(r.Model, algorithm, r.From, r.To, def.PeriodSeconds, r.OutputMin, r.OutputMax, r.MaxStep, 400);
+    }
+
+    public static LoopSimulationDto Simulate(LoopProcessModelDto m, IControlAlgorithm algorithm, double from, double to, double periodSeconds, double outMin, double outMax, double? maxStep, int maxPoints)
     {
         var dt = periodSeconds > 0 ? periodSeconds : 1;
         var lo = Math.Min(outMin, outMax); var hi = Math.Max(outMin, outMax);
         var t = Math.Max(m.TimeConstantSeconds, 1e-6);
         // 画多久：够看出稳没稳住（时间常数加滞后的 10 倍，至少 60 个点，最多 1500 个点）
-        var steps = (int)Math.Clamp(Math.Ceiling(10 * (m.TimeConstantSeconds + m.DelaySeconds) / dt), 60, 1500);
+        var steps = (int)Math.Clamp(Math.Ceiling(10 * (m.TimeConstantSeconds + m.DelaySeconds) / dt), 60, Math.Max(60, maxPoints));
         var lead = Math.Max(1, steps / 15);                                   // 开头留一小段目标还没改的
         var delaySteps = (int)Math.Round(Math.Max(0, m.DelaySeconds) / dt);
 
         // 工作点：目标是 from 时稳住的输出
         var u = Math.Clamp(m.BaseOutput + (from - m.BaseMeasured) / m.Gain, lo, hi);
         var y = m.BaseMeasured + m.Gain * (u - m.BaseOutput);
-        var algorithm = new PidAlgorithm(pid.Kp, pid.Ki, pid.Kd, pid.Reverse);
         algorithm.Reset(u);
         var pipe = new Queue<double>(Enumerable.Repeat(u, delaySteps));
         var ys = new double[steps];

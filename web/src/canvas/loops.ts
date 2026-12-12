@@ -11,6 +11,9 @@ export type LoopView = {
   algorithm: string; kp: number | null; ki: number | null; kd: number | null; reverse: boolean;
   period: number | null; outMin: number | null; outMax: number | null; maxStep: number | null;
   safe: number | null; onPause: string;
+  /** 设备怎么响应（「帮我调参数」算出来、点了「用这个模型做 MPC」存下来的）。MPC 要用 */
+  model: { gain: number; timeConstantSeconds: number; delaySeconds: number; fitPercent: number; baseOutput: number; baseMeasured: number } | null;
+  mpcHorizon: number | null; mpcWeight: string; measuredMin: number | null; measuredMax: number | null;
 };
 
 function num(v: unknown): number | null {
@@ -34,6 +37,11 @@ export function viewLoop(l: Raw): LoopView {
     algorithm: (str(l.Algorithm) || "pid").toLowerCase(), kp: num(l.Kp), ki: num(l.Ki), kd: num(l.Kd), reverse: l.Reverse === true || l.Reverse === "true",
     period: num(l.PeriodSeconds), outMin: num(l.OutputMin), outMax: num(l.OutputMax), maxStep: num(l.MaxStep),
     safe: num(l.SafeOutput), onPause: str(l.OnPause).toLowerCase(),
+    model: num(l.ModelGain) == null ? null : {
+      gain: num(l.ModelGain)!, timeConstantSeconds: num(l.ModelTimeConstantSeconds) ?? 0, delaySeconds: num(l.ModelDelaySeconds) ?? 0,
+      fitPercent: num(l.ModelFitPercent) ?? 0, baseOutput: num(l.ModelBaseOutput) ?? 0, baseMeasured: num(l.ModelBaseMeasured) ?? 0,
+    },
+    mpcHorizon: num(l.MpcHorizonSeconds), mpcWeight: str(l.MpcWeight).toLowerCase() || "normal", measuredMin: num(l.MeasuredMin), measuredMax: num(l.MeasuredMax),
   };
 }
 
@@ -46,7 +54,11 @@ export function loopProblems(l: LoopView, deviceIds: Set<string>): string[] {
   else if (l.measureDeviceId && !deviceIds.has(l.measureDeviceId)) out.push("测的那台设备画布上没有了");
   if (!l.outputDeviceId || !l.outputCommand || !l.outputParameter) out.push("没选调什么");
   else if (!deviceIds.has(l.outputDeviceId)) out.push("调的那台设备画布上没有了");
-  if (l.algorithm !== "pid") out.push(`算法「${l.algorithm}」现在还没有`);
+  if (l.algorithm === "mpc") {
+    if (!l.model || l.model.gain === 0) out.push("选了 MPC 还没有模型（用「帮我调参数」算一个）");
+    if (l.mpcHorizon != null && !(l.mpcHorizon > 0)) out.push("往前看多远要大于 0，或者空着");
+    if (l.measuredMin != null && l.measuredMax != null && l.measuredMin >= l.measuredMax) out.push("测量不许超过的下限要比上限小");
+  } else if (l.algorithm !== "pid") out.push(`算法「${l.algorithm}」现在还没有`);
   if (!(l.period != null && l.period > 0)) out.push("多久调一次要大于 0");
   if (l.outMin == null || l.outMax == null) out.push("没填输出范围");
   else if (l.outMin >= l.outMax) out.push("输出范围的下限要比上限小");

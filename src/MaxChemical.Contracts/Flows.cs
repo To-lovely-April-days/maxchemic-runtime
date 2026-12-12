@@ -565,4 +565,11 @@ public sealed record LoopSuggestRequest(LoopProcessModelDto Model, string Speed,
 /// <summary>仿真出来的一条曲线。SettleSeconds：进到目标附近（改动量的 5 % 以内）以后不再出去要多久，null = 这段时间里没稳住。Overshoot：最多冲过头多少。</summary>
 public sealed record LoopSimulationDto(double StepSeconds, IReadOnlyList<double> Measured, double? SettleSeconds, double Overshoot);
 
+/// <summary>MPC 现在能不能用（这台机器有没有装 MPC 要的 Python 环境）。Why 是不能用的原因。</summary>
+public sealed record LoopMpcStatusDto(bool Available, string? Why);
+
+/// <summary>拿 MPC 对着模型仿真「目标从 From 改到 To」。Weight / HorizonSeconds / MeasuredMin / MeasuredMax 和回路上的设置一样。</summary>
+public sealed record LoopMpcSimRequest(LoopProcessModelDto Model, double From, double To, double PeriodSeconds, double OutputMin, double OutputMax, double? MaxStep,
+    string Weight, double? HorizonSeconds, double? MeasuredMin, double? MeasuredMax);
+
 public sealed record LoopSuggestResultDto(LoopPidDto Suggested, LoopSimulationDto WithCurrent, LoopSimulationDto WithSuggested);

@@ -10,7 +10,7 @@ import type {
   MaterialsDto, MaterialNeedsDto, MaterialDto, MaterialLogDto, RefillMaterialRequest, RunQueueDto,
   AssistantModelDto, AssistantSettingsDto, AssistantStatusDto, AssistantReplyDto, AssistantTestResultDto,
   DoeDto, DoeEngineStatusDto, DoeSummaryDto, DoeCandidatesDto, DoeSuggestionDto, DoeSurfaceDto, EditDoeRequest, DoePreviewDto, DoeVariableDto, DoeSummaryReportDto, WriteBackPreviewDto, SamplesDto, FillWellsRequest, SampleScanDto, SampleMoveDto, SampleDto, SampleLocationDto, RegisterSampleRequest,
-  KineticsDto, KinSeriesDto, KinPreviewDto, KinImportRequest, KinDatasetDto, KinFitDto, KinModel, KinSafetyInputDto, KinSafetyDto, KinReportDto, InterlockTestRunDto, DoeReportDto, RestoreStatusDto, LoopIdentifyResultDto, LoopPidDto, LoopProcessModelDto, LoopStepTestRequest, LoopStepTestStatusDto, LoopSuggestResultDto } from "./types";
+  KineticsDto, KinSeriesDto, KinPreviewDto, KinImportRequest, KinDatasetDto, KinFitDto, KinModel, KinSafetyInputDto, KinSafetyDto, KinReportDto, InterlockTestRunDto, DoeReportDto, RestoreStatusDto, LoopIdentifyResultDto, LoopPidDto, LoopProcessModelDto, LoopStepTestRequest, LoopStepTestStatusDto, LoopSuggestResultDto, LoopMpcStatusDto, LoopSimulationDto } from "./types";
 
 /**
  * Runtime 返回的错误：message 是给人看的一句话（Runtime 里已经写成人话），code 给界面分辨要做什么：
@@ -421,6 +421,9 @@ export const api = {
   loopIdentifyHistory: (measureTag: string, outputTag: string, minutes: number) => call<LoopIdentifyResultDto>("POST", "/loop-tuning/identify-history", { measureTag, outputTag, minutes }),
   loopSuggest: (r: { model: LoopProcessModelDto; speed: string; current: LoopPidDto; from: number; to: number; periodSeconds: number; outputMin: number; outputMax: number; maxStep: number | null }) =>
     call<LoopSuggestResultDto>("POST", "/loop-tuning/suggest", r),
+  loopMpcStatus: () => cached("loop-mpc", () => call<LoopMpcStatusDto>("GET", "/loop-tuning/mpc")),
+  loopSimulateMpc: (r: { model: LoopProcessModelDto; from: number; to: number; periodSeconds: number; outputMin: number; outputMax: number; maxStep: number | null; weight: string; horizonSeconds: number | null; measuredMin: number | null; measuredMax: number | null }) =>
+    call<LoopSimulationDto>("POST", "/loop-tuning/simulate-mpc", r),
   tagHistory: (tag: string, minutes = 30, maxPoints = 600) =>
     call<TagHistoryDto>("GET", `/tags/history?${new URLSearchParams({ tag, minutes: String(minutes), maxPoints: String(maxPoints) })}`),
 
