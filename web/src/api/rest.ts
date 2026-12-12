@@ -10,7 +10,7 @@ import type {
   MaterialsDto, MaterialNeedsDto, MaterialDto, MaterialLogDto, RefillMaterialRequest, RunQueueDto,
   AssistantModelDto, AssistantSettingsDto, AssistantStatusDto, AssistantReplyDto, AssistantTestResultDto,
   DoeDto, DoeEngineStatusDto, DoeSummaryDto, DoeCandidatesDto, DoeSuggestionDto, DoeSurfaceDto, EditDoeRequest, DoePreviewDto, DoeVariableDto, DoeSummaryReportDto, WriteBackPreviewDto, SamplesDto, FillWellsRequest, SampleScanDto, SampleMoveDto, SampleDto, SampleLocationDto, RegisterSampleRequest,
-  KineticsDto, KinSeriesDto, KinPreviewDto, KinImportRequest, KinDatasetDto, KinFitDto, KinModel, KinSafetyInputDto, KinSafetyDto, KinReportDto, InterlockTestRunDto, DoeReportDto, RestoreStatusDto } from "./types";
+  KineticsDto, KinSeriesDto, KinPreviewDto, KinImportRequest, KinDatasetDto, KinFitDto, KinModel, KinSafetyInputDto, KinSafetyDto, KinReportDto, InterlockTestRunDto, DoeReportDto, RestoreStatusDto, LoopIdentifyResultDto, LoopPidDto, LoopProcessModelDto, LoopStepTestRequest, LoopStepTestStatusDto, LoopSuggestResultDto } from "./types";
 
 /**
  * Runtime 返回的错误：message 是给人看的一句话（Runtime 里已经写成人话），code 给界面分辨要做什么：
@@ -414,6 +414,13 @@ export const api = {
 
   tagSnapshot: (devices?: string[], tags?: string[]) =>
     call<TagDto[]>("GET", `/tags/snapshot?${new URLSearchParams({ ...(devices ? { devices: devices.join(",") } : {}), ...(tags ? { tags: tags.join(",") } : {}) })}`),
+  // 回路「帮我调参数」
+  loopStepTest: () => call<LoopStepTestStatusDto | undefined>("GET", "/loop-tuning/step-test"),
+  startLoopStepTest: (r: LoopStepTestRequest) => call<LoopStepTestStatusDto>("POST", "/loop-tuning/step-test", r),
+  cancelLoopStepTest: () => call<LoopStepTestStatusDto | undefined>("POST", "/loop-tuning/step-test/cancel"),
+  loopIdentifyHistory: (measureTag: string, outputTag: string, minutes: number) => call<LoopIdentifyResultDto>("POST", "/loop-tuning/identify-history", { measureTag, outputTag, minutes }),
+  loopSuggest: (r: { model: LoopProcessModelDto; speed: string; current: LoopPidDto; from: number; to: number; periodSeconds: number; outputMin: number; outputMax: number; maxStep: number | null }) =>
+    call<LoopSuggestResultDto>("POST", "/loop-tuning/suggest", r),
   tagHistory: (tag: string, minutes = 30, maxPoints = 600) =>
     call<TagHistoryDto>("GET", `/tags/history?${new URLSearchParams({ tag, minutes: String(minutes), maxPoints: String(maxPoints) })}`),
 

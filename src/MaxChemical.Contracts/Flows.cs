@@ -525,3 +525,32 @@ public sealed record RegulateStopNode(string NodeId, string DisplayName, ErrorPo
 /// </summary>
 public sealed record RegulateWaitNode(string NodeId, string DisplayName, ErrorPolicy? OnError, string LoopId, double Tolerance, double HoldSeconds, double? TimeoutSeconds)
     : FlowNode(NodeId, DisplayName, OnError);
+
+// ---- 回路「帮我调参数」（docs/design/loop/帮我调参数.html）----
+
+/// <summary>
+/// 设备是怎么响应的（一阶加滞后）：输出每变 1，测量最后变 Gain；变到位大概要 TimeConstantSeconds；改了以后过 DelaySeconds 才开始动。
+/// BaseOutput / BaseMeasured 是辨识用的那段数据开头的输出和测量（仿真从这个工作点算起）。FitPercent：模型和实际对得上多少。
+/// </summary>
+public sealed record LoopProcessModelDto(double Gain, double TimeConstantSeconds, double DelaySeconds, double FitPercent, double BaseOutput, double BaseMeasured);
+
+/// <summary>一段「输出、测量」数据和按模型算出来的测量（画图用）。Model 是 null 表示没辨识出来，Why 说为什么。</summary>
+public sealed record LoopIdentifyResultDto(double StepSeconds, IReadOnlyList<double> Output, IReadOnlyList<double> Measured, IReadOnlyList<double>? Modelled, LoopProcessModelDto? Model, string? Why);
+
+/// <summary>阶跃测试：把输出先写成 From 等一会儿，再写成 To，记下测量怎么变，最后写回 From。Seconds 是一共试多久。</summary>
+public sealed record LoopStepTestRequest(string MeasureTag, string OutputDeviceId, string OutputCommand, string OutputParameter, double From, double To, double Seconds, double PeriodSeconds);
+
+/// <summary>State：running / done / failed / cancelled。Restored：输出有没有写回 From（没写回要人去看）。</summary>
+public sealed record LoopStepTestStatusDto(string State, double ElapsedSeconds, double TotalSeconds, string? Message, bool Restored, LoopStepTestRequest Request, LoopIdentifyResultDto? Result, string? Operator);
+
+public sealed record LoopHistoryIdentifyRequest(string MeasureTag, string OutputTag, double Minutes);
+
+public sealed record LoopPidDto(double Kp, double Ki, double Kd, bool Reverse);
+
+/// <summary>Speed：steady 稳一点 / normal 适中 / fast 快一点。From → To 是仿真里目标怎么改。输出范围、每次最多变多少和回路上的一样。</summary>
+public sealed record LoopSuggestRequest(LoopProcessModelDto Model, string Speed, LoopPidDto Current, double From, double To, double PeriodSeconds, double OutputMin, double OutputMax, double? MaxStep);
+
+/// <summary>仿真出来的一条曲线。SettleSeconds：进到目标附近（改动量的 5 % 以内）以后不再出去要多久，null = 这段时间里没稳住。Overshoot：最多冲过头多少。</summary>
+public sealed record LoopSimulationDto(double StepSeconds, IReadOnlyList<double> Measured, double? SettleSeconds, double Overshoot);
+
+public sealed record LoopSuggestResultDto(LoopPidDto Suggested, LoopSimulationDto WithCurrent, LoopSimulationDto WithSuggested);

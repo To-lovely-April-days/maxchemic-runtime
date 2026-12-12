@@ -85,6 +85,16 @@ export type SampleNode = NodeBase & {
   kind: "sample"; action: "create" | "wait" | "move" | "used"; locationId: string | null; slot: string | null; container: string | null; content: string | null;
   from: string | null; maxWaitMinutes: number | null; onTimeout: "error" | "continue";
 };
+// ---- 回路「帮我调参数」----
+/** 设备怎么响应：输出每变 1 测量最后变 gain；变到位大概 timeConstantSeconds；改了以后过 delaySeconds 才开始动 */
+export type LoopProcessModelDto = { gain: number; timeConstantSeconds: number; delaySeconds: number; fitPercent: number; baseOutput: number; baseMeasured: number };
+export type LoopIdentifyResultDto = { stepSeconds: number; output: number[]; measured: number[]; modelled: number[] | null; model: LoopProcessModelDto | null; why: string | null };
+export type LoopStepTestRequest = { measureTag: string; outputDeviceId: string; outputCommand: string; outputParameter: string; from: number; to: number; seconds: number; periodSeconds: number };
+export type LoopStepTestStatusDto = { state: "running" | "done" | "failed" | "cancelled"; elapsedSeconds: number; totalSeconds: number; message: string | null; restored: boolean; request: LoopStepTestRequest; result: LoopIdentifyResultDto | null; operator: string | null };
+export type LoopPidDto = { kp: number; ki: number; kd: number; reverse: boolean };
+export type LoopSimulationDto = { stepSeconds: number; measured: number[]; settleSeconds: number | null; overshoot: number };
+export type LoopSuggestResultDto = { suggested: LoopPidDto; withCurrent: LoopSimulationDto; withSuggested: LoopSimulationDto };
+
 /** 控制回路的三步：开始调节 / 改目标 / 停止调节（回路在项目里定义） */
 export type RegulateNode = NodeBase & ({ kind: "regulateStart" | "regulateSet"; loopId: string; target: string } | { kind: "regulateStop"; loopId: string }
   | { kind: "regulateWait"; loopId: string; tolerance: number; holdSeconds: number; timeoutSeconds: number | null });

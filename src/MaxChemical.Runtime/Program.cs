@@ -91,6 +91,7 @@ app.MapGet("/api/v1/status", (RuntimeClock clock, MaxChemical.Runtime.Core.Setti
 
 app.MapDeviceEndpoints();
 app.MapFlowEndpoints();
+app.MapLoopEndpoints();
 app.MapProjectEndpoints();
 app.MapAlarmEndpoints();
 app.MapControlEndpoints();

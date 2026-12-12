@@ -437,6 +437,8 @@ public sealed class SystemMaintenance
         new("Microsoft.Data.Sqlite", "8.0.11", "MIT", "本机运行记录"),
         new("MySqlConnector", "2.3.7", "MIT", "MySQL 运行记录"),
         new("ClosedXML", "0.104.2", "MIT", "Excel 报告"),
+        new("TimeSeriesAnalysis", "1.4.38", "Apache-2.0", "回路「帮我调参数」：从数据算设备怎么响应"),
+        new("Accord.NET", "3.8.0", "LGPL-2.1", "TimeSeriesAnalysis 用到的数学库"),
         new("NModbus", "3.0.83", "MIT", "设备通讯"),
         new("S7netplus", "0.20.0", "MIT", "设备通讯"),
         new("System.IO.Ports", "8.0.0", "MIT", "串口"),

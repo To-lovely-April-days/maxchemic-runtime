@@ -246,6 +246,14 @@ public static class ApiGate
         {
             case "emergency-stop":
                 return R(Permissions.EmergencyStop, WriteKind.None, "急停");
+            case "loop-tuning":
+                // 回路「帮我调参数」：阶跃测试要往设备写（和手动发命令一样）；辨识、算建议只是计算
+                return p switch
+                {
+                    "loop-tuning/step-test" => R(Permissions.DeviceOperate, WriteKind.Operate, "回路阶跃测试"),
+                    "loop-tuning/step-test/cancel" => R(Permissions.DeviceOperate, WriteKind.Operate, "取消回路阶跃测试"),
+                    _ => R(Permissions.View, WriteKind.None, "算回路参数", audit: false),
+                };
             case "flows" when p == "flows/validate":
                 return R(Permissions.View, WriteKind.None, "校验流程", audit: false);
             case "auth":

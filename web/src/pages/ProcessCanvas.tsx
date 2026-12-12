@@ -515,6 +515,7 @@ function Editor({ id }: { id: string }) {
     const el = e.target as HTMLElement | null;
     const typing = !!el && (el.tagName === "INPUT" || el.tagName === "TEXTAREA" || el.tagName === "SELECT" || el.isContentEditable);
     const mod = e.metaKey || e.ctrlKey;
+    if (document.querySelector(".scrim")) return; // 有弹窗开着（比如回路的「帮我调参数」）：键盘归弹窗，Delete 不能删到画布上的东西
     if (panel) return; // 设备面板开着：键盘归面板（Esc 关面板；Delete 之类不能删到画布上的设备）
     if (mod && e.key.toLowerCase() === "s") {
       e.preventDefault();
@@ -861,7 +862,7 @@ function Editor({ id }: { id: string }) {
                 {zoneMenu ? <ZoneMenu key={zoneMenu.index + ":" + zoneMenu.x + ":" + zoneMenu.y} at={zoneMenu} zones={zones ?? makeZones(zoneArea(), 1, 1)} onPick={(n) => nameZone(zoneMenu.index, n)}
                   onJoin={(other) => editZones((z) => joinZones(z, zoneMenu.index, other))} onSplit={() => editZones((z) => splitZone(z, zoneMenu.index))} onClose={closeZoneMenu} /> : null}
                 {selLoop || loopsOpen ? (
-                  <LoopsPanel live={loopLive} loops={loopsView} sel={selLoop?.id ?? null} devices={devicesView} types={types}
+                  <LoopsPanel live={loopLive} deployed={isDeployed} whyOperate={whyStart ? tt(whyStart) : null} loops={loopsView} sel={selLoop?.id ?? null} devices={devicesView} types={types}
                     onSelect={(loopId) => { setLoopsOpen(true); setSel(loopId ? { kind: "loop", id: loopId } : null); }}
                     onAdd={() => { if (!ed) return; const r = addLoop(edRef.current?.canvas ?? ed.canvas); apply(() => r.canvas); setSel({ kind: "loop", id: r.id }); }}
                     onPatch={(loopId, patch, key) => apply((c) => updateLoop(c, loopId, patch), "loop:" + loopId + ":" + key)}

@@ -7,6 +7,7 @@ import type { Raw } from "../../canvas/archive";
 import { loopProblems, nextTagNo, splitTagNo, tagLetter, type LoopView } from "../../canvas/loops";
 import { Seg } from "../designer/ui";
 import { typeOf } from "./panel/common";
+import { TuneDialog } from "./TuneDialog";
 import { LOOP_STATE, loopNum, loopShown, type LoopLive } from "../../canvas/loopLive";
 
 /**
@@ -134,8 +135,12 @@ function LiveBlock({ id, v, outUnit }: { id: string; v: LoopLive; outUnit: strin
   );
 }
 
-export function LoopsPanel({ loops, sel, devices, types, onSelect, onAdd, onPatch, onDelete, onClose, live }: {
+export function LoopsPanel({ loops, sel, devices, types, onSelect, onAdd, onPatch, onDelete, onClose, live, deployed, whyOperate }: {
   live?: Record<string, LoopLive>;
+  /** 这个项目部署着（「帮我调参数」里的「现在试一下」要设备连着） */
+  deployed: boolean;
+  /** 现在不能往设备写的原因；能写是 null */
+  whyOperate: string | null;
   loops: LoopView[]; sel: string | null; devices: CanvasDeviceDto[]; types: DeviceTypeDto[] | null;
   onSelect: (id: string | null) => void; onAdd: () => void;
   /** key：同一项连着改（一个字一个字输）算一步撤销 */
@@ -154,7 +159,7 @@ export function LoopsPanel({ loops, sel, devices, types, onSelect, onAdd, onPatc
   if (cur) {
     return (
       <div onPointerDown={(e) => e.stopPropagation()} style={css(PANEL)}>
-        <Editor key={cur.id} live={live?.[cur.id]} l={cur} loops={loops} devices={devices} types={types} problems={loopProblems(cur, ids)} reading={readingOf(cur)}
+        <Editor key={cur.id} live={live?.[cur.id]} deployed={deployed} whyOperate={whyOperate} l={cur} loops={loops} devices={devices} types={types} problems={loopProblems(cur, ids)} reading={readingOf(cur)}
           onBack={() => onSelect(null)} onPatch={(patch, key) => onPatch(cur.id, patch, key)} onDelete={() => onDelete(cur.id)} />
       </div>
     );
@@ -201,8 +206,8 @@ export function LoopsPanel({ loops, sel, devices, types, onSelect, onAdd, onPatc
   );
 }
 
-function Editor({ l, loops, devices, types, problems, reading, onBack, onPatch, onDelete, live }: {
-  live?: LoopLive;
+function Editor({ l, loops, devices, types, problems, reading, onBack, onPatch, onDelete, live, deployed, whyOperate }: {
+  live?: LoopLive; deployed: boolean; whyOperate: string | null;
   l: LoopView; loops: LoopView[]; devices: CanvasDeviceDto[]; types: DeviceTypeDto[] | null; problems: string[];
   reading: { name: string; displayName: string; unit: string } | null;
   onBack: () => void; onPatch: (patch: Raw, key: string) => void; onDelete: () => void;
@@ -229,6 +234,8 @@ function Editor({ l, loops, devices, types, problems, reading, onBack, onPatch, 
   const params = command?.inputs.filter((p) => p.kind === "number") ?? [];
   const param = params.find((p) => p.name === l.outputParameter);
   const unit = param?.unit ?? "";
+
+  const [tuning, setTuning] = useState(false);
 
   const pickReading = (name: string) => {
     const r = readings.find((x) => x.name === name);
@@ -313,6 +320,18 @@ function Editor({ l, loops, devices, types, problems, reading, onBack, onPatch, 
         <Num value={l.ki} label={tt("积分")} width={56} onChange={(v) => onPatch({ Ki: v ?? 0 }, "ki")} />
         <Num value={l.kd} label={tt("微分")} width={56} onChange={(v) => onPatch({ Kd: v ?? 0 }, "kd")} />
       </Row>
+      <button type="button" className="btn line" style={css("height: 30px; justify-content: center; width: 100%; font-size: 12.5px")}
+        disabled={!l.measureTag || !l.outputDeviceId || !l.outputCommand || !l.outputParameter} onClick={() => setTuning(true)}
+        title={!l.measureTag || !l.outputCommand || !l.outputParameter ? tt("先选好测什么、调什么") : tt("试一下设备怎么响应，按结果给一组建议的比例、积分、微分")}>
+        <span className="ms" aria-hidden="true" style={css("font-size: 15px")}>{"auto_fix_high"}</span>
+        {tt("帮我调参数")}
+      </button>
+      {tuning ? (
+        <TuneDialog loop={l} deployed={deployed} whyNot={whyOperate} unit={reading?.unit ?? ""} outUnit={unit}
+          measureName={`${mDev?.name ?? ""} ${reading?.displayName || readingName}`.trim()} outputName={`${oDev?.name ?? ""} ${param?.label || l.outputParameter}`.trim()}
+          onClose={() => setTuning(false)}
+          onApply={(pid) => { onPatch({ Kp: pid.kp, Ki: pid.ki, Kd: pid.kd, Reverse: pid.reverse }, "tune"); setTuning(false); }} />
+      ) : null}
       <Row label={tt("测得比目标高时")}>
         <div style={css("flex: 1")}>
           <Seg value={l.reverse ? "up" : "down"} onChange={(v) => onPatch({ Reverse: v === "up" }, "reverse")}

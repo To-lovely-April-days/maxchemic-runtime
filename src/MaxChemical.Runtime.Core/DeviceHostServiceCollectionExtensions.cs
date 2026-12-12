@@ -53,6 +53,9 @@ public static class DeviceHostServiceCollectionExtensions
         services.AddSingleton<FlowRuntime>();
         services.AddSingleton<FlowValidator>();
         services.AddSingleton<ManualCommandService>();
+        services.AddSingleton<Loops.LoopStepTestService>(sp => new Loops.LoopStepTestService(
+            sp.GetRequiredService<TagStore>(), sp.GetRequiredService<ManualCommandService>(),
+            sp.GetRequiredService<Microsoft.Extensions.Logging.ILogger<Loops.LoopStepTestService>>(), sp.GetService<TimeProvider>()));
 
         services.Configure<Alarms.AlarmOptions>(configuration.GetSection(Alarms.AlarmOptions.Section));
         services.AddSingleton<Alarms.AlarmService>();
