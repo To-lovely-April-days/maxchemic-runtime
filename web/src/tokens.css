@@ -247,3 +247,8 @@ header.top { border-bottom: 0 !important; }
 /* 面板的圆角改小（2026-12-12 用户定）：原来 18，缝有了颜色以后面板贴着窗口边的地方会露出一块暖灰的角，太显眼。
    面板 10，首页面板里的项目卡片 8（里面的要比外面的小）。浮出来的东西（菜单、对话框）不动。 */
 .card { border-radius: 10px !important; }
+
+/* 标题栏下面的两块矮一点（2026-12-12 用户定：都有一点点高）：
+   导航那一栏 56 → 48；每页最上面放页面名字和按钮的那一块，上下的留白 16 → 10。 */
+header.top { min-height: 48px !important; padding-top: 4px !important; padding-bottom: 4px !important; }
+main.page > .card:first-child { padding-top: 10px !important; padding-bottom: 10px !important; }
