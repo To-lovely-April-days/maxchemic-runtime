@@ -55,12 +55,12 @@ export function TopBar({ route }: { route: Route }) {
         })}
       </nav>{" "}
       <span style={css("flex: 1")}></span>{" "}
-      <span style={css("display: flex; align-items: center; gap: 6px; font-size: 12px; color: var(--text-2)")} title={lost ? tt("和 Runtime 失联：读数可能是旧的") : undefined}>
+      <span role={lost ? "alert" : undefined} style={css(lost ? "display: flex; align-items: center; gap: 6px; font-size: 12px; color: var(--red); font-weight: 600" : "display: flex; align-items: center; gap: 6px; font-size: 12px; color: var(--text-2)")} title={lost ? tt("和 Runtime 失联了：页面上的读数和状态可能是旧的，正在重新连接") : undefined}>
         <span
           className="dot"
           style={css(lost ? "width: 7px; height: 7px; background: var(--red); box-shadow: 0 0 0 3px rgba(196,38,38,0.14)" : "width: 7px; height: 7px; background: var(--green); box-shadow: 0 0 0 3px rgba(8,122,69,0.14)")}
         ></span>
-        {lost ? tt("和 Runtime 失联") : `${online}/${devices.length} ${tt("在线")}`}
+        {lost ? tt("失联 · 正在重连") : `${online}/${devices.length} ${tt("在线")}`}
       </span>{" "}
       <button type="button" title={tt("投放到大屏：在新窗口打开只看的大屏画面（要另外登录，建议用观察员账号），拖到大屏上按 F11 全屏")} aria-label={tt("投放到大屏")} style={css("color: var(--slate)")}
         onClick={() => window.open(location.pathname + "#/screen", "mc-screen", "noopener")}>

@@ -435,6 +435,10 @@ function Card({ p, menuOpen, isRunning, runText, notice, onOpen, onMore }: {
       <div style={css("padding: 10px 12px 12px")}>
         <div style={css("display: flex; align-items: center; gap: 6px")}>
           <span style={css("font-size: 14px; font-weight: 600; flex: 1; white-space: nowrap; overflow: hidden; text-overflow: ellipsis")} title={p.name}>{p.name}</span>
+          {/* 在跑：名字右边一个小状态牌（2026-12-12 用户从四种里选的；原来是一整条淡绿底的胶囊，用户说丑） */}
+          {isRunning && !p.error ? (
+            <span className="mono" title={tt("流程在跑")} style={css("flex: none; height: 20px; padding: 0 6px; border-radius: 5px; box-shadow: inset 0 0 0 1.5px var(--green); color: var(--green); font-size: 11px; font-weight: 600; letter-spacing: .04em; display: inline-flex; align-items: center")}>{"RUN"}</span>
+          ) : null}
           <button
             type="button"
             data-more=""
@@ -469,12 +473,9 @@ function Card({ p, menuOpen, isRunning, runText, notice, onOpen, onMore }: {
         {p.error ? (
           <div style={css("font-size: 11px; color: #C42626; margin-top: 2px")}>{"存档读不了：" + p.error}</div>
         ) : isRunning ? (
-          <div style={css("font-size: 11px; color: var(--green); font-weight: 600; margin-top: 6px; display: inline-flex; align-self: flex-start; align-items: center; gap: 6px; height: 20px; padding: 0 8px; border-radius: 10px; background: rgba(8, 122, 69, 0.09)")}>
-            <span style={css("width: 6px; height: 6px; border-radius: 50%; background: var(--green)")}></span>
-            {`已部署 · 流程在跑 · ${runText}`}
-          </div>
+          <div style={css("font-size: 11.5px; color: var(--muted); margin-top: 6px")}>{`流程在跑 · ${runText}`}</div>
         ) : p.deployed ? (
-          <div style={css("font-size: 11px; color: var(--ind-deep); font-weight: 600; margin-top: 6px; display: inline-flex; align-self: flex-start; align-items: center; gap: 6px; height: 20px; padding: 0 8px; border-radius: 10px; background: var(--ind-wash)")}>
+          <div style={css("font-size: 11.5px; color: var(--muted); margin-top: 6px; display: flex; align-items: center; gap: 6px")}>
             <span style={css("width: 6px; height: 6px; border-radius: 50%; background: var(--ind)")}></span>
             {tt("已部署到 Runtime")}
           </div>

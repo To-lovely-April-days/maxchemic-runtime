@@ -10,7 +10,6 @@ import { Projects } from "./pages/Projects";
 import { AlarmBell } from "./app/AlarmBell";
 import { Xiaotong } from "./app/Xiaotong";
 import { ControlCard } from "./app/ControlCard";
-import { useRuntimeLost } from "./api/live";
 import { inShell, shellMode, ShellStrip } from "./app/shell";
 
 // 页面按需加载：启动时只带登录和「我的项目」，别的页面各一个包。登录以后趁空闲把它们都先取回来，点过去时已经在了，不会白一下。
@@ -60,14 +59,13 @@ function preloadPages() {
 }
 
 /**
- * 应用框架：顶栏 + 当前页面。没登录（或者还得先改一次性密码）先去登录页。和 Runtime 失联时整页顶部出横幅（读数可能是旧的）。
+ * 应用框架：顶栏 + 当前页面。没登录（或者还得先改一次性密码）先去登录页。和 Runtime 失联时不出横幅，只是顶栏右边的状态变成红点和「失联 · 正在重连」（见 TopBar；2026-12-12 用户从四种里选的，原来的横幅会把整页往下顶）。
  * 锁屏时页面上面盖一层锁屏（下面照常刷新）。自己的角色每分钟、切回窗口时重新取一次（管理员改了马上跟上）。
  */
 export default function App() {
   const route = useRoute();
   // 设置变了（比如时间改成 12 小时）整页重画一遍
   useSettings();
-  const lost = useRuntimeLost();
   const me = useMe();
   const lock = useLocked();
   const inside = route !== "login" && !!me && !me.user.mustChangePassword;
@@ -99,12 +97,6 @@ export default function App() {
   return (
     <div style={css("height: 100vh; min-width: 1100px; overflow: hidden; background: var(--bg); color: var(--text); font-family: Poppins, 'Noto Sans SC', system-ui, sans-serif; font-size: 13px; line-height: 1.45; font-variant-numeric: tabular-nums; display: flex; flex-direction: column")}>
       <TopBar route={route} />
-      {lost ? (
-        <div role="alert" style={css("flex: none; display: flex; align-items: center; gap: 8px; padding: 8px 24px; background: var(--amber-wash); color: var(--amber-deep); font-size: 12.5px; border-bottom: 1px solid var(--line)")}>
-          <span className="ms" aria-hidden="true" style={css("font-size: 18px")}>{"link_off"}</span>
-          和 Runtime 失联了：下面的读数和状态可能是旧的，正在重新连接
-        </div>
-      ) : null}
       <Suspense fallback={<main className="page" style={css("flex: 1 1 auto; min-height: 0")}></main>}>
         {route === "projects" ? <Projects /> : route === "canvas" ? <ProcessCanvas /> : route === "flow" ? <FlowDesigner /> : route === "alarms" ? <Alarms />
           : route === "users" ? <Users /> : route === "audit" ? <Audit /> : route === "history" ? <History /> : route === "data" ? <Data /> : route === "settings" ? <Settings /> : route === "flowdiff" ? <FlowDiff /> : route === "interlocks" ? <Interlocks /> : route === "queue" ? <Queue /> : route === "materials" ? <Materials /> : route === "sched" ? <Schedule /> : route === "samples" ? <Samples /> : route === "kinetics" ? <Kinetics /> : route === "doe" ? <Doe /> : <FlowRun />}
