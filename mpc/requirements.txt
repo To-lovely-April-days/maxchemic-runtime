@@ -1,0 +1,2 @@
+# 回路 MPC 小程序要的库（docs/architecture/回路MPC设计.md）。do-mpc 会带进来 casadi、scipy、numpy、matplotlib、pandas。
+do-mpc==5.1.2
