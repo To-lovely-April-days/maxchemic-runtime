@@ -18,7 +18,7 @@
 | `samples/projects` | 示例项目（`.mcp`，全用模拟模式能跑的驱动）：拷到 Runtime 的 `Projects` 文件夹里就能在「我的项目」里看到。`samples/make-samples.py` 重新生成 |
 | `tools/design-import.py` | 把 `docs/design/canvas` 的画板转成 `web/src/design/*.tsx`（用 htlab-helm 仓库的 `tools/dc2tsx.py`），并把画板里的图片换成 `web/public/design` 下的文件 |
 | `services/doe` | Python 服务：Ax（BoTorch / GPyTorch）出 DOE 的下一组建议，Runtime 通过 HTTP 调它（排队执行在 Runtime 里） |
-| `docs/architecture` | Runtime 架构设计（从旧仓库拷来的定稿） |
+| `docs/architecture` | Runtime 架构设计（从旧仓库拷来的定稿）、资源调度设计、控制回路设计（称重加料、温度反馈这类「测一个量、调另一台设备」从驱动里拿出来交给 Runtime 管；只是设计，还没做） |
 | `docs/design` | 界面设计稿：88 张画板（`docs/design/canvas/*.dc.html`）和页面清单 |
 
 ## 在 Windows 上跑起来
