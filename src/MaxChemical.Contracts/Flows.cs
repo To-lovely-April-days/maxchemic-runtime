@@ -50,6 +50,17 @@ public sealed record ControlLoopDefinition(
     double PeriodSeconds, double OutputMin, double OutputMax, double? MaxStep,
     double SafeOutput, string OnPause)
 {
+    // ---- 测的是「一个读数的变化速度」时（比如电子秤只有重量，要的是每分钟少多少克）----
+    /// <summary>
+    /// 原来的那个读数的 Tag。写了 RateWindowSeconds 时，MeasureTag 是 Runtime 算出来的那个「变化速度」读数（MeasureSourceTag + ".rate"），
+    /// 这里记着它是从哪个读数算的。没写 RateWindowSeconds 时是 null。
+    /// </summary>
+    public string? MeasureSourceTag { get; init; }
+    /// <summary>算变化速度时看最近多少秒。null = 测的就是读数本身。</summary>
+    public double? RateWindowSeconds { get; init; }
+    /// <summary>true：读数减少算正（重量少得越快，流速越大）。</summary>
+    public bool RateInvert { get; init; }
+
     // ---- Algorithm = "mpc" 时用的（docs/architecture/回路MPC设计.md）----
     /// <summary>设备怎么响应（「帮我调参数」辨识出来的）。MPC 必须有；PID 用不着。</summary>
     public LoopProcessModelDto? Model { get; init; }

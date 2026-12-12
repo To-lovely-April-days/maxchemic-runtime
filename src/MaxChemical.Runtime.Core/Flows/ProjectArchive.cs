@@ -90,7 +90,8 @@ public sealed class ProjectArchive
             // 没写的数先放 NaN：是不是必须写、范围对不对，编译时统一查、统一报
             result.Add(new ControlLoopDefinition(
                 Id: S("Id"), Name: S("Name"),
-                MeasureTag: S("MeasureTag"),
+                // 测的是变化速度：回路实际读的是 Runtime 算出来的「原读数.rate」
+                MeasureTag: Opt("MeasureRateWindowSeconds") != null && S("MeasureTag").Length > 0 ? Loops.RateTagService.RateTagOf(S("MeasureTag")) : S("MeasureTag"),
                 OutputDeviceId: S("OutputDeviceId"), OutputCommand: S("OutputCommand"), OutputParameter: S("OutputParameter"),
                 Algorithm: S("Algorithm", "pid"), Kp: N("Kp", 0), Ki: N("Ki", 0), Kd: N("Kd", 0),
                 Reverse: d.TryGetValue("Reverse", out var r) && Values.ToBool(r, false),
@@ -102,6 +103,9 @@ public sealed class ProjectArchive
                 Model = d.ContainsKey("ModelGain") && d["ModelGain"] != null
                     ? new LoopProcessModelDto(N("ModelGain", double.NaN), N("ModelTimeConstantSeconds", 0), N("ModelDelaySeconds", 0), N("ModelFitPercent", 0), N("ModelBaseOutput", 0), N("ModelBaseMeasured", 0))
                     : null,
+                MeasureSourceTag = Opt("MeasureRateWindowSeconds") != null && S("MeasureTag").Length > 0 ? S("MeasureTag") : null,
+                RateWindowSeconds = Opt("MeasureRateWindowSeconds"),
+                RateInvert = d.TryGetValue("MeasureRateInvert", out var inv) && Values.ToBool(inv, false),
                 MpcHorizonSeconds = Opt("MpcHorizonSeconds"), MpcWeight = S("MpcWeight", "normal").ToLowerInvariant(),
                 MeasuredMin = Opt("MeasuredMin"), MeasuredMax = Opt("MeasuredMax"),
             });

@@ -6,7 +6,13 @@ import type { Raw } from "./archive";
 
 export type LoopView = {
   id: string; name: string; tagNo: string;
-  measureDeviceId: string; measureTag: string;
+  measureDeviceId: string;
+  /** 回路实际读的 Tag。测的是变化速度时是 Runtime 算出来的「原读数.rate」 */
+  measureTag: string;
+  /** 设备上原来的那个读数的 Tag（存档里的 MeasureTag） */
+  measureSource: string;
+  /** 测的是这个读数的变化速度（每分钟变多少）：看最近多少秒、减少算不算正。null = 测读数本身 */
+  rate: { windowSeconds: number; invert: boolean } | null;
   outputDeviceId: string; outputCommand: string; outputParameter: string;
   algorithm: string; kp: number | null; ki: number | null; kd: number | null; reverse: boolean;
   period: number | null; outMin: number | null; outMax: number | null; maxStep: number | null;
@@ -27,12 +33,15 @@ function str(v: unknown): string {
 }
 
 export function viewLoop(l: Raw): LoopView {
-  const measureTag = str(l.MeasureTag);
+  const measureSource = str(l.MeasureTag);
+  const rateWindow = num(l.MeasureRateWindowSeconds);
+  const rate = rateWindow == null ? null : { windowSeconds: rateWindow, invert: l.MeasureRateInvert === true || l.MeasureRateInvert === "true" };
+  const measureTag = rate && measureSource ? measureSource + ".rate" : measureSource;
   return {
     id: str(l.Id), name: str(l.Name), tagNo: str(l.TagNo),
     // 旧的、手写进存档的回路没有 MeasureDeviceId：Tag 的名字是「设备 ID.读数名」，从这里认
-    measureDeviceId: str(l.MeasureDeviceId) || (measureTag.includes(".") ? measureTag.slice(0, measureTag.indexOf(".")) : ""),
-    measureTag,
+    measureDeviceId: str(l.MeasureDeviceId) || (measureSource.includes(".") ? measureSource.slice(0, measureSource.indexOf(".")) : ""),
+    measureTag, measureSource, rate,
     outputDeviceId: str(l.OutputDeviceId), outputCommand: str(l.OutputCommand), outputParameter: str(l.OutputParameter),
     algorithm: (str(l.Algorithm) || "pid").toLowerCase(), kp: num(l.Kp), ki: num(l.Ki), kd: num(l.Kd), reverse: l.Reverse === true || l.Reverse === "true",
     period: num(l.PeriodSeconds), outMin: num(l.OutputMin), outMax: num(l.OutputMax), maxStep: num(l.MaxStep),
@@ -54,6 +63,7 @@ export function loopProblems(l: LoopView, deviceIds: Set<string>): string[] {
   else if (l.measureDeviceId && !deviceIds.has(l.measureDeviceId)) out.push("测的那台设备画布上没有了");
   if (!l.outputDeviceId || !l.outputCommand || !l.outputParameter) out.push("没选调什么");
   else if (!deviceIds.has(l.outputDeviceId)) out.push("调的那台设备画布上没有了");
+  if (l.rate && !(l.rate.windowSeconds >= 3 && l.rate.windowSeconds <= 3600)) out.push("算变化速度时「平均多久」要在 3 到 3600 秒之间");
   if (l.algorithm === "mpc") {
     if (!l.model || l.model.gain === 0) out.push("选了 MPC 还没有模型（用「帮我调参数」算一个）");
     if (l.mpcHorizon != null && !(l.mpcHorizon > 0)) out.push("往前看多远要大于 0，或者空着");

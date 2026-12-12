@@ -152,7 +152,7 @@ export function LoopsPanel({ loops, sel, devices, types, onSelect, onAdd, onPatc
   const nameOf = (id: string) => devices.find((d) => d.id === id)?.name ?? "";
   const readingOf = (l: LoopView) => {
     const d = devices.find((x) => x.id === l.measureDeviceId);
-    const name = l.measureTag.slice(l.measureDeviceId.length + 1);
+    const name = l.measureSource.slice(l.measureDeviceId.length + 1);
     return typeOf(types, d?.typeName ?? "")?.collectableParameters.find((p) => p.name === name) ?? null;
   };
 
@@ -179,7 +179,7 @@ export function LoopsPanel({ loops, sel, devices, types, onSelect, onAdd, onPatc
           {loops.map((l) => {
             const bad = loopProblems(l, ids);
             const r = readingOf(l);
-            const from = l.measureTag ? `${nameOf(l.measureDeviceId) || "？"} · ${r?.displayName || l.measureTag.slice(l.measureDeviceId.length + 1)}` : "";
+            const from = l.measureTag ? `${nameOf(l.measureDeviceId) || "？"} · ${r?.displayName || l.measureSource.slice(l.measureDeviceId.length + 1)}${l.rate ? " 的变化速度" : ""}` : "";
             const to = l.outputDeviceId ? `${nameOf(l.outputDeviceId) || "？"}${l.outputParameter ? " · " + l.outputParameter : ""}` : "";
             return (
               <button key={l.id} type="button" onClick={() => onSelect(l.id)} style={css("display: flex; align-items: center; gap: 10px; padding: 8px 2px; border-top: 1px solid var(--line-soft); text-align: left; width: 100%")}>
@@ -215,7 +215,9 @@ function Editor({ l, loops, devices, types, problems, reading, onBack, onPatch, 
   const mDev = devices.find((d) => d.id === l.measureDeviceId);
   const oDev = devices.find((d) => d.id === l.outputDeviceId);
   const readings = typeOf(types, mDev?.typeName ?? "")?.collectableParameters ?? [];
-  const readingName = l.measureTag.startsWith(l.measureDeviceId + ".") ? l.measureTag.slice(l.measureDeviceId.length + 1) : "";
+  const readingName = l.measureSource.startsWith(l.measureDeviceId + ".") ? l.measureSource.slice(l.measureDeviceId.length + 1) : "";
+  // 回路测的量的单位：测变化速度时是「原单位/min」
+  const mUnit = reading ? (l.rate ? `${reading.unit}/min` : reading.unit) : "";
 
   // 要调的那台设备有哪些指令（只列带数字参数的：回路要往里填一个数）
   const [commands, setCommands] = useState<DeviceCommandDto[] | null>(null);
@@ -294,6 +296,31 @@ function Editor({ l, loops, devices, types, problems, reading, onBack, onPatch, 
           ) : <span style={css("font-size: 11.5px; color: var(--amber)")}>{types ? tt("这种设备没有能测的读数") : tt("正在读设备的读数…")}</span>
         ) : null}
       </Row>
+      {readingName ? (
+        <>
+          <Row label={tt("测的是")}>
+            <div style={css("flex: 1")}>
+              <Seg value={l.rate ? "rate" : "value"} onChange={(v) => onPatch(v === "rate" ? { MeasureRateWindowSeconds: 30, MeasureRateInvert: true } : { MeasureRateWindowSeconds: null, MeasureRateInvert: null }, "rate")}
+                options={[{ value: "value", label: tt("读数本身") }, { value: "rate", label: tt("它的变化速度"), title: tt("每分钟变多少。比如电子秤只有重量：重量每分钟少多少克，就是进料的流速") }]} />
+            </div>
+          </Row>
+          {l.rate ? (
+            <>
+              <Row label={tt("哪边算正")}>
+                <div style={css("flex: 1")}>
+                  <Seg value={l.rate.invert ? "down" : "up"} onChange={(v) => onPatch({ MeasureRateInvert: v === "down" }, "rate-invert")}
+                    options={[{ value: "down", label: tt("减少算正"), title: tt("读数往下掉得越快，数越大（料瓶的重量）") }, { value: "up", label: tt("增加算正"), title: tt("读数往上涨得越快，数越大（接收瓶的重量）") }]} />
+                </div>
+              </Row>
+              <Row label={tt("平均多久")}>
+                <Num value={l.rate.windowSeconds} label={tt("算变化速度时平均多久")} unit="s" onChange={(v) => onPatch({ MeasureRateWindowSeconds: v ?? 30 }, "rate-window")} />
+                <span style={css("font-size: 11px; color: var(--faint)")}>{`得 ${mUnit}`}</span>
+              </Row>
+              <div style={css("font-size: 11px; color: var(--muted); line-height: 1.5")}>{tt("拿最近这么久的读数拟一条直线算出来的。越长越稳、反应越慢；刚部署、设备刚连上时要等半个这么久才有数。")}</div>
+            </>
+          ) : null}
+        </>
+      ) : null}
 
       <Row label={tt("调什么")} top>
         <Pick value={l.outputDeviceId} label={tt("调哪台设备")} placeholder={tt("选设备")} options={devices.map((d) => ({ value: d.id, label: d.name }))}
@@ -329,7 +356,7 @@ function Editor({ l, loops, devices, types, problems, reading, onBack, onPatch, 
           {l.model ? (
             <div style={css("border-radius: 8px; background: var(--well); padding: 2px 10px; font-size: 12px")}>
               {([
-                [`输出每加 1${unit ? " " + unit : ""}，测量最后${l.model.gain >= 0 ? "升" : "降"}`, `${fmt(Math.abs(l.model.gain))}${reading?.unit ? " " + reading.unit : ""}`],
+                [`输出每加 1${unit ? " " + unit : ""}，测量最后${l.model.gain >= 0 ? "升" : "降"}`, `${fmt(Math.abs(l.model.gain))}${mUnit ? " " + mUnit : ""}`],
                 ["变到位大概要", `${fmt(l.model.timeConstantSeconds * 3)} s`],
                 ["改了以后过多久才开始动", `${fmt(l.model.delaySeconds)} s`],
               ] as const).map(([k, v], i) => (
@@ -348,7 +375,7 @@ function Editor({ l, loops, devices, types, problems, reading, onBack, onPatch, 
           <Row label={tt("测量不许超过")}>
             <Num value={l.measuredMin} label={tt("测量下限")} width={58} placeholder={tt("不管")} onChange={(v) => onPatch({ MeasuredMin: v }, "ymin")} />
             <span style={css("color: var(--faint)")}>{"–"}</span>
-            <Num value={l.measuredMax} label={tt("测量上限")} width={reading?.unit ? 104 : 58} unit={reading?.unit || undefined} placeholder={tt("不管")} onChange={(v) => onPatch({ MeasuredMax: v }, "ymax")} />
+            <Num value={l.measuredMax} label={tt("测量上限")} width={mUnit ? 112 : 58} unit={mUnit || undefined} placeholder={tt("不管")} onChange={(v) => onPatch({ MeasuredMax: v }, "ymax")} />
           </Row>
           <div style={css("font-size: 11px; color: var(--muted); line-height: 1.5")}>{tt("这是按模型提前收，模型不准时还是可能超，不是保证。一定不能超的要靠联锁。")}</div>
         </>
@@ -366,8 +393,8 @@ function Editor({ l, loops, devices, types, problems, reading, onBack, onPatch, 
         {tt("帮我调参数")}
       </button>
       {tuning ? (
-        <TuneDialog loop={l} deployed={deployed} whyNot={whyOperate} unit={reading?.unit ?? ""} outUnit={unit}
-          measureName={`${mDev?.name ?? ""} ${reading?.displayName || readingName}`.trim()} outputName={`${oDev?.name ?? ""} ${param?.label || l.outputParameter}`.trim()}
+        <TuneDialog loop={l} deployed={deployed} whyNot={whyOperate} unit={mUnit} outUnit={unit}
+          measureName={`${mDev?.name ?? ""} ${reading?.displayName || readingName}${l.rate ? " 的变化速度" : ""}`.trim()} outputName={`${oDev?.name ?? ""} ${param?.label || l.outputParameter}`.trim()}
           onClose={() => setTuning(false)}
           mpcWhy={mpcWhy}
           onUseModel={(m) => {
@@ -409,7 +436,7 @@ function Editor({ l, loops, devices, types, problems, reading, onBack, onPatch, 
         </div>
       ) : (
         <div style={css("font-size: 11.5px; color: var(--muted); line-height: 1.55; margin-top: 6px")}>
-          {`填完了。目标是多少${reading?.unit ? "（" + reading.unit + "）" : ""}、什么时候开始调，到「流程设计」里加「开始调节」那一步来定。`}
+          {`填完了。目标是多少${mUnit ? "（" + mUnit + "）" : ""}、什么时候开始调，到「流程设计」里加「开始调节」那一步来定。`}
         </div>
       )}
     </div>

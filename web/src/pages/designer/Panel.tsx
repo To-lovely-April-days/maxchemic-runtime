@@ -984,7 +984,7 @@ function RegulatePanel({ ctx, node, change }: { ctx: Ctx; node: EditNode; change
   const loop = ctx.loops.find((l) => l.id === loopId);
   const bad = loop ? loopProblems(loop, new Set(ctx.devices.map((d) => d.id))) : [];
   const name = (id: string) => ctx.deviceById.get(id)?.name ?? "？";
-  const reading = loop ? loop.measureTag.slice(loop.measureDeviceId.length + 1) : "";
+  const reading = loop ? loop.measureSource.slice(loop.measureDeviceId.length + 1) + (loop.rate ? " 的变化速度" : "") : "";
   const PAUSE: Record<string, string> = { hold: "保持输出", safe: "写成安全输出", continue: "照常调" };
   const target = str(p.Target);
   return (

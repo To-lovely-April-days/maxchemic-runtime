@@ -33,6 +33,10 @@ public static class DeviceHostServiceCollectionExtensions
             Mpc = sp.GetRequiredService<Loops.MpcWorkerHost>(),
         });
         services.AddSingleton<Loops.MpcWorkerHost>();
+        // 回路要测「读数的变化速度」时把它算出来、当读数发出去（看现在部署着的项目里有哪些）
+        services.AddHostedService(sp => new Loops.RateTagService(sp.GetRequiredService<TagStore>(),
+            () => sp.GetRequiredService<FlowRuntime>().GetDeployedArchive()?.ControlLoops ?? (IEnumerable<MaxChemical.Contracts.ControlLoopDefinition>)Array.Empty<MaxChemical.Contracts.ControlLoopDefinition>(),
+            sp.GetRequiredService<Microsoft.Extensions.Logging.ILogger<Loops.RateTagService>>(), sp.GetService<TimeProvider>()));
         services.AddSingleton<SafeStateService>();
         services.AddSingleton<ISafeStateRunner>(sp => sp.GetRequiredService<SafeStateService>());
         services.AddHostedService<DeviceHostService>();
