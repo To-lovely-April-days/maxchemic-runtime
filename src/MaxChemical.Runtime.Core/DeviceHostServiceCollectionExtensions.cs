@@ -24,6 +24,10 @@ public static class DeviceHostServiceCollectionExtensions
         services.AddSingleton<DeviceRegistry>();
         services.AddSingleton<IDeviceRegistry>(sp => sp.GetRequiredService<DeviceRegistry>());
         services.AddSingleton<DeviceSupervisor>();
+        // 控制回路：安全态服务（设备进安全态前先停往它写的回路）和流程运行时用的是同一个
+        services.AddSingleton<Loops.ControlLoopService>(sp => new Loops.ControlLoopService(
+            sp.GetRequiredService<TagStore>(), sp.GetRequiredService<Microsoft.Extensions.Logging.ILogger<Loops.ControlLoopService>>(),
+            sp.GetService<TimeProvider>()));
         services.AddSingleton<SafeStateService>();
         services.AddSingleton<ISafeStateRunner>(sp => sp.GetRequiredService<SafeStateService>());
         services.AddHostedService<DeviceHostService>();

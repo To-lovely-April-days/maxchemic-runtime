@@ -23,8 +23,11 @@ public sealed class SafeStateService : ISafeStateRunner
     private readonly IOptionsMonitor<DeviceHostOptions> _options;
     private readonly ILogger<SafeStateService> _logger;
 
-    public SafeStateService(DeviceRegistry registry, IOptionsMonitor<DeviceHostOptions> options, ILogger<SafeStateService> logger)
+    private readonly Loops.ControlLoopService? _loops;
+
+    public SafeStateService(DeviceRegistry registry, IOptionsMonitor<DeviceHostOptions> options, ILogger<SafeStateService> logger, Loops.ControlLoopService? loops = null)
     {
+        _loops = loops;
         _registry = registry;
         _options = options;
         _logger = logger;
@@ -55,6 +58,12 @@ public sealed class SafeStateService : ISafeStateRunner
 
         // 先把「别的设备的驱动里正在控制这些设备的回路」停掉，再让设备进安全态。顺序不能反：不然设备刚停下来，回路下一个周期又把它打开。
         await StopLoopsDrivingAsync(targets, reason, timeout).ConfigureAwait(false);
+        // Runtime 自己管的控制回路也一样：往这些设备写的先停（不写设备），再让设备进安全态
+        if (_loops != null)
+        {
+            try { await _loops.StopLoopsWritingAsync(targets.Select(t => t.Id).ToList(), "设备进安全态：" + reason).ConfigureAwait(false); }
+            catch (Exception ex) { _logger.LogError(ex, "设备进安全态之前停控制回路出错：设备照样进安全态"); }
+        }
 
         var done = await Task.WhenAll(targets.Select(slot => EnterOneAsync(slot, driverReason, timeout, ct))).ConfigureAwait(false);
         results.AddRange(done);

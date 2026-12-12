@@ -71,7 +71,8 @@ public sealed class FlowRuntime : IRunObserver, IFlowRunControl
         IOptionsMonitor<DeviceHostOptions> deviceOptions,
         ILoggerFactory loggerFactory,
         ResourceArbiter? arbiter = null,
-        DeviceUsageStore? usage = null)
+        DeviceUsageStore? usage = null,
+        Loops.ControlLoopService? loops = null)
     {
         _devices = devices;
         _interactions = interactions;
@@ -87,6 +88,40 @@ public sealed class FlowRuntime : IRunObserver, IFlowRunControl
         if (usage != null) _arbiter.Usage = usage.Get;
         _arbiter.Changed += (_, _) => OnUnitsChanged();
         _executor = new FlowExecutor(devices, interactions, this, time, options, loggerFactory.CreateLogger("MaxChemical.Runtime.Core.Flows.FlowExecutor"));
+
+        // 控制回路：流程里的「开始调节」这些步骤叫它；它往设备写输出走这里（和流程步骤一样的设备通道）
+        Loops = loops ?? new Loops.ControlLoopService(tags, loggerFactory.CreateLogger<Loops.ControlLoopService>(), time);
+        Loops.Writer = WriteLoopOutputAsync;
+        Loops.Faulted += OnLoopFaulted;
+        _executor.Loops = Loops;
+    }
+
+    /// <summary>控制回路（docs/architecture/控制回路设计.md）。</summary>
+    public Loops.ControlLoopService Loops { get; }
+
+    private async Task<string?> WriteLoopOutputAsync(string deviceId, string command, string parameter, double value, CancellationToken ct)
+    {
+        if (!_devices.TryGetDevice(deviceId, out var device)) return $"没有设备 {deviceId}";
+        var cmd = device.Commands.FirstOrDefault(c => c.Name == command);
+        if (cmd == null) return $"设备 {deviceId} 没有「{command}」这条指令";
+        var parameters = CommandParameters.Build(cmd, new Dictionary<string, string>
+        {
+            [parameter] = value.ToString("R", System.Globalization.CultureInfo.InvariantCulture),
+        });
+        var result = await cmd.ExecuteAsync(parameters).ConfigureAwait(false);
+        return result.Success ? null : result.ErrorMessage ?? "指令执行失败";
+    }
+
+    /// <summary>
+    /// 回路自己出问题停了（测量读不到 / 输出写不进；它已经试过把输出写成安全输出）：报警，并把这个实验暂停下来等人看
+    /// （设备保持现在的样子）。不让流程接着往下走：配方后面的步骤多半是以「这个量稳在目标上」为前提的。
+    /// </summary>
+    private void OnLoopFaulted(string runId, ControlLoopDefinition loop, string why)
+    {
+        var run = Find(runId);
+        var flowName = run?.Flow.Name ?? runId;
+        Alert?.Invoke($"loop:fault:{loop.Id}", $"回路「{loop.Name}」自己停了", $"「{flowName}」：{why}。实验已暂停，确认现场以后再接着跑。");
+        if (run != null) _ = PauseForWaitAsync(run, $"回路「{loop.Name}」自己停了：{why}");
     }
 
     public event EventHandler<FlowRunDto>? RunChanged;
@@ -535,6 +570,7 @@ public sealed class FlowRuntime : IRunObserver, IFlowRunControl
     {
         var message = run.EndRequested ? "流程按结束节点正常结束" : "流程执行完成";
         _logger.LogInformation("运行 {RunId} 完成：{Message}，{Done}/{Total} 个节点", run.RunId, message, run.CompletedNodes, run.TotalNodes);
+        await StopLoopsAsync(run, "流程完成").ConfigureAwait(false);
         await NotifyLifecycleAsync(run, d => d.OnFlowCompletedAsync(new FlowCompletionContext
         {
             IsSuccessful = true,
@@ -553,6 +589,9 @@ public sealed class FlowRuntime : IRunObserver, IFlowRunControl
         run.WaitBlocks.ReleaseAll();
         _logger.LogError(error, "运行 {RunId} 出错中止，完成 {Done}/{Total} 个节点", run.RunId, run.CompletedNodes, run.TotalNodes);
         await run.WaitBackgroundAsync(Grace()).ConfigureAwait(false);
+
+        // 先停回路（写安全输出），再让设备进安全态 / 通知设备
+        await StopLoopsAsync(run, "流程出错").ConfigureAwait(false);
 
         var failed = error as FlowNodeFailedException;
         if (_options.CurrentValue.SafeStateOnError && run.Flow.DeviceIds.Count > 0)
@@ -663,6 +702,8 @@ public sealed class FlowRuntime : IRunObserver, IFlowRunControl
         else
         {
             _logger.LogInformation("暂停运行 {RunId}，同时暂停设备的活跃状态", run.RunId);
+            // 先管回路（按每个回路写的：保持输出 / 写安全输出 / 照常调），再暂停设备
+            await Loops.PauseRunAsync(run.RunId).ConfigureAwait(false);
             var targets = DevicesOf(run).Where(d => SafeHasActiveStates(d.Device)).ToList();
             await ForEachDeviceAsync(targets, d => d.PauseAllActiveStatesAsync(), "暂停", TimeSpan.FromSeconds(_options.CurrentValue.StopDevicesTimeoutSeconds)).ConfigureAwait(false);
         }
@@ -680,6 +721,7 @@ public sealed class FlowRuntime : IRunObserver, IFlowRunControl
         {
             _logger.LogInformation("继续运行 {RunId}，同时恢复设备的暂停状态", run.RunId);
             await ForEachDeviceAsync(DevicesOf(run), d => d.ResumeAllPausedStatesAsync(), "恢复", TimeSpan.FromSeconds(_options.CurrentValue.StopDevicesTimeoutSeconds)).ConfigureAwait(false);
+            Loops.ResumeRun(run.RunId);
         }
         // 先把这一段收进记录，再改状态（状态一变就通知出去，通知里要带着这一段）
         if (run.State == FlowRunState.Resuming) run.ClosePause(_time.GetLocalNow());
@@ -774,8 +816,27 @@ public sealed class FlowRuntime : IRunObserver, IFlowRunControl
     }
 
     /// <summary>旧引擎 StopAsync：设备 StopAllActiveStates（分给别的运行的不动），并行做，限时。</summary>
-    private Task StopDevicesAsync(FlowRun run)
-        => ForEachDeviceAsync(DevicesOf(run), d => d.StopAllActiveStatesAsync(), "停止", TimeSpan.FromSeconds(_options.CurrentValue.StopDevicesTimeoutSeconds));
+    private async Task StopDevicesAsync(FlowRun run)
+    {
+        // 先停回路（输出写成安全输出），再停设备：不然设备刚停下，回路下一个周期又把它调起来
+        await StopLoopsAsync(run, "流程停止").ConfigureAwait(false);
+        await ForEachDeviceAsync(DevicesOf(run), d => d.StopAllActiveStatesAsync(), "停止", TimeSpan.FromSeconds(_options.CurrentValue.StopDevicesTimeoutSeconds)).ConfigureAwait(false);
+    }
+
+    /// <summary>这次运行还在调的回路全部停掉、写安全输出；哪个没写进去就报警。不依赖流程里有没有「停止调节」这一步。</summary>
+    private async Task StopLoopsAsync(FlowRun run, string why)
+    {
+        try
+        {
+            var failed = await Loops.StopRunAsync(run.RunId, why).ConfigureAwait(false);
+            foreach (var (loop, error) in failed)
+                Alert?.Invoke($"loop:safe:{run.RunId}:{loop}", $"回路「{loop}」的安全输出没写进去", $"「{run.Flow.Name}」{why}：{error}。设备可能还停在最后一次的输出上，去现场确认。");
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "运行 {RunId} {Why}时停回路出错", run.RunId, why);
+        }
+    }
 
     private async Task ForEachDeviceAsync(IReadOnlyList<(string Id, IDevice Device)> devices, Func<IDevice, Task<bool>> call, string what, TimeSpan timeout)
     {

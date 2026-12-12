@@ -22,6 +22,11 @@ public sealed class ProjectArchive
     public IReadOnlyList<ArchiveNode> Nodes { get; init; } = Array.Empty<ArchiveNode>();
     public IReadOnlyDictionary<string, object?> FlowProperties { get; init; } = new Dictionary<string, object?>();
     public string? Description { get; init; }
+    /// <summary>
+    /// 这个项目里定义的控制回路（存档最外层的 "ControlLoops" 数组；旧程序不认识这一项，会原样留着）。
+    /// 这里只是照着读出来，对不对在编译流程时查（FlowCompiler）。
+    /// </summary>
+    public IReadOnlyList<ControlLoopDefinition> ControlLoops { get; init; } = Array.Empty<ControlLoopDefinition>();
     /// <summary>画布布局：设备位置、管道（界面画工艺画布和项目缩略图用，运行不用）。</summary>
     public CanvasLayoutDto Canvas { get; init; } = new(1200, 800, Array.Empty<CanvasDeviceDto>(), Array.Empty<CanvasPipeDto>());
 
@@ -58,6 +63,7 @@ public sealed class ProjectArchive
         return new ProjectArchive
         {
             Description = Str(root, "Description"),
+            ControlLoops = ReadLoops(Prop(root, "ControlLoops")),
             Canvas = ReadCanvas(Prop(root, "CanvasDesign"), names),
             ProjectId = Str(root, "Id"),
             ProjectName = Str(root, "Name"),
@@ -68,6 +74,30 @@ public sealed class ProjectArchive
             Nodes = nodes,
             FlowProperties = flow is { } f3 && Prop(f3, "FlowProperties") is { ValueKind: JsonValueKind.Object } fp ? ReadDict(fp) : new Dictionary<string, object?>(),
         };
+    }
+
+    private static IReadOnlyList<ControlLoopDefinition> ReadLoops(JsonElement? loops)
+    {
+        if (loops is not { ValueKind: JsonValueKind.Array } list) return Array.Empty<ControlLoopDefinition>();
+        var result = new List<ControlLoopDefinition>();
+        foreach (var e in list.EnumerateArray())
+        {
+            if (e.ValueKind != JsonValueKind.Object) continue;
+            var d = new Dictionary<string, object?>(ReadDict(e), StringComparer.OrdinalIgnoreCase);
+            string S(string key, string fallback = "") => (d.TryGetValue(key, out var v) ? v?.ToString() : null)?.Trim() ?? fallback;
+            double N(string key, double fallback) => d.TryGetValue(key, out var v) ? Values.ToDouble(v, fallback) : fallback;
+            // 没写的数先放 NaN：是不是必须写、范围对不对，编译时统一查、统一报
+            result.Add(new ControlLoopDefinition(
+                Id: S("Id"), Name: S("Name"),
+                MeasureTag: S("MeasureTag"),
+                OutputDeviceId: S("OutputDeviceId"), OutputCommand: S("OutputCommand"), OutputParameter: S("OutputParameter"),
+                Algorithm: S("Algorithm", "pid"), Kp: N("Kp", 0), Ki: N("Ki", 0), Kd: N("Kd", 0),
+                Reverse: d.TryGetValue("Reverse", out var r) && Values.ToBool(r, false),
+                PeriodSeconds: N("PeriodSeconds", 1), OutputMin: N("OutputMin", double.NaN), OutputMax: N("OutputMax", double.NaN),
+                MaxStep: d.TryGetValue("MaxStep", out var ms) && ms != null ? Values.ToDouble(ms, double.NaN) : null,
+                SafeOutput: N("SafeOutput", double.NaN), OnPause: S("OnPause").ToLowerInvariant()));
+        }
+        return result;
     }
 
     private static CanvasLayoutDto ReadCanvas(JsonElement? canvas, IReadOnlyDictionary<string, string> names)

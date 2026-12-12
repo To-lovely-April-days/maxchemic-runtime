@@ -58,6 +58,7 @@ public sealed class FlowCompiler
         CollectIds(archive.Nodes, ctx);
         ApplyOverrideCheck(ctx);
 
+        var loops = CompileLoops(ctx);
         var nodes = CompileList(archive.Nodes, ctx, "");
         CheckWindows(ctx);
         CheckSamples(ctx);
@@ -76,7 +77,10 @@ public sealed class FlowCompiler
             Variables: ctx.Variables.Values.ToList(),
             DefaultErrorPolicy: defaultPolicy,
             NodeCount: CountNodes(nodes),
-            ParameterOverrides: new Dictionary<string, string>(ctx.Overrides));
+            ParameterOverrides: new Dictionary<string, string>(ctx.Overrides))
+        {
+            ControlLoops = loops,
+        };
 
         return new FlowCompileResult(ctx.HasErrors ? null : flow, ctx.Diagnostics);
     }
@@ -241,6 +245,9 @@ public sealed class FlowCompiler
             case "notify": return CompileNotify(props, ctx, id, name, policy);
             case "hold": return CompileHold(a, props, ctx, id, name, policy, path);
             case "sample": return CompileSample(props, ctx, id, name, policy);
+            case "regulatestart":
+            case "regulateset":
+            case "regulatestop": return CompileRegulate(a.LogicCommandType!.Trim().ToLowerInvariant(), props, ctx, id, name, policy);
             default:
                 ctx.Error(id, name, $"不认识的节点类型「{a.LogicCommandType}」");
                 return null;
@@ -684,6 +691,75 @@ public sealed class FlowCompiler
 
     private static readonly string[] NotifyLevels = { "info", "warning", "critical" };
 
+    private static readonly string[] LoopPauseModes = { "hold", "safe", "continue" };
+
+    /// <summary>
+    /// 项目里定义的控制回路：缺什么、哪里不对，这里一条一条报出来（回路的名字当「哪一步」）。有错的回路不进流程。
+    /// 安全输出、暂停时怎么办必须写，没有默认值（设计文档第 4 节）。
+    /// </summary>
+    private static List<ControlLoopDefinition> CompileLoops(Ctx ctx)
+    {
+        var ok = new List<ControlLoopDefinition>();
+        var seen = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var l in ctx.Archive.ControlLoops)
+        {
+            var name = string.IsNullOrWhiteSpace(l.Name) ? (string.IsNullOrWhiteSpace(l.Id) ? "（没有名字的回路）" : l.Id) : l.Name;
+            var before = ctx.Diagnostics.Count(d => d.Severity == FlowDiagnosticSeverity.Error);
+            void Bad(string what) => ctx.Error(null, "回路「" + name + "」", what);
+
+            if (string.IsNullOrWhiteSpace(l.Id)) Bad("没有 ID");
+            else if (!seen.Add(l.Id)) Bad($"ID「{l.Id}」和别的回路重了");
+            if (string.IsNullOrWhiteSpace(l.MeasureTag)) Bad("没写测哪个量（MeasureTag）");
+            if (string.IsNullOrWhiteSpace(l.OutputDeviceId)) Bad("没写调哪台设备（OutputDeviceId）");
+            else if (!ctx.Devices.TryGetDevice(l.OutputDeviceId, out var device)) Bad($"要调的设备 {ctx.DeviceLabel(l.OutputDeviceId, null)} 没有部署");
+            else
+            {
+                var command = device.Commands.FirstOrDefault(c => c.Name == l.OutputCommand);
+                if (command == null) Bad($"设备 {ctx.DeviceLabel(l.OutputDeviceId, null)} 没有「{l.OutputCommand}」这条指令");
+                else if (command.InputParameters?.Variables.Any(v => v.Name == l.OutputParameter) != true)
+                    Bad($"指令「{l.OutputCommand}」没有「{l.OutputParameter}」这个参数");
+            }
+            if (!string.Equals(l.Algorithm, "pid", StringComparison.OrdinalIgnoreCase)) Bad($"算法「{l.Algorithm}」这一版还没有（现在只有 pid）");
+            if (!(l.PeriodSeconds > 0)) Bad("周期（PeriodSeconds）要大于 0");
+            if (double.IsNaN(l.OutputMin) || double.IsNaN(l.OutputMax)) Bad("没写输出范围（OutputMin / OutputMax）");
+            else if (l.OutputMin >= l.OutputMax) Bad($"输出范围不对：下限 {l.OutputMin} 不小于上限 {l.OutputMax}");
+            if (l.MaxStep is { } step && !(step > 0)) Bad("每次最多变多少（MaxStep）要大于 0，或者不写");
+            if (double.IsNaN(l.SafeOutput)) Bad("没写安全输出（SafeOutput）：回路停下来时把输出写成多少，必须写");
+            else if (!double.IsNaN(l.OutputMin) && !double.IsNaN(l.OutputMax) && (l.SafeOutput < l.OutputMin || l.SafeOutput > l.OutputMax))
+                Bad($"安全输出 {l.SafeOutput} 不在输出范围 {l.OutputMin}–{l.OutputMax} 里");
+            if (!LoopPauseModes.Contains(l.OnPause))
+                Bad("没写流程暂停时怎么办（OnPause）：hold 保持输出 / safe 写成安全输出 / continue 照常调，必须三选一");
+
+            if (ctx.Diagnostics.Count(d => d.Severity == FlowDiagnosticSeverity.Error) == before) ok.Add(l with { Name = name });
+        }
+        ctx.Loops = ok.ToDictionary(l => l.Id, StringComparer.Ordinal);
+        return ok;
+    }
+
+    /// <summary>开始调节 / 改目标 / 停止调节。回路要调的那台设备算这个流程用到的设备（开始时分给这次运行，别的运行不能同时动它）。</summary>
+    private static FlowNode? CompileRegulate(string kind, Dictionary<string, object?> props, Ctx ctx, string id, string name, ErrorPolicy? policy)
+    {
+        var what = kind switch { "regulatestart" => "开始调节", "regulateset" => "改目标", _ => "停止调节" };
+        var loopId = Values.Str(props, "LoopId", "")?.Trim() ?? "";
+        if (loopId.Length == 0) { ctx.Error(id, name, $"「{what}」没选回路"); return null; }
+        if (!ctx.Loops.TryGetValue(loopId, out var loop))
+        {
+            ctx.Error(id, name, ctx.Archive.ControlLoops.Any(l => l.Id == loopId) ? $"「{what}」用的回路「{loopId}」自己有错，先改好" : $"「{what}」用的回路「{loopId}」项目里没有");
+            return null;
+        }
+        ctx.UsedDevices.Add(loop.OutputDeviceId);
+        if (kind == "regulatestop") return new RegulateStopNode(id, name, policy, loopId);
+
+        var target = Values.Str(props, "Target", "")?.Trim() ?? "";
+        if (target.Length == 0) { ctx.Error(id, name, $"「{what}」没写目标值"); return null; }
+        if (!target.StartsWith('$') && !CommandParameters.TryParseNumber(target, out _))
+        {
+            ctx.Error(id, name, $"「{what}」的目标值「{target}」不是数，也不是 ${{变量}}");
+            return null;
+        }
+        return kind == "regulatestart" ? new RegulateStartNode(id, name, policy, loopId, target) : new RegulateSetNode(id, name, policy, loopId, target);
+    }
+
     private static NotifyNode? CompileNotify(Dictionary<string, object?> props, Ctx ctx, string id, string name, ErrorPolicy? policy)
     {
         var title = Values.Str(props, "Title", "")?.Trim() ?? "";
@@ -867,6 +943,8 @@ public sealed class FlowCompiler
         public HashSet<string> SampleCreates { get; } = new(StringComparer.Ordinal);
         public List<(string Id, string Name, string From)> SampleUses { get; } = new();
         public Dictionary<string, VariableDefinition> Variables { get; } = new(StringComparer.Ordinal);
+        // 查过没有错的控制回路（回路 ID → 定义）
+        public Dictionary<string, ControlLoopDefinition> Loops { get; set; } = new(StringComparer.Ordinal);
         public bool HasErrors => Diagnostics.Any(d => d.Severity == FlowDiagnosticSeverity.Error);
 
         public void Error(string? id, string? name, string message) => Diagnostics.Add(new(FlowDiagnosticSeverity.Error, id, name, message));

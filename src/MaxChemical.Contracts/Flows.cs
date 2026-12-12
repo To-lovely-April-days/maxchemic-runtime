@@ -27,7 +27,33 @@ public sealed record FlowDefinition(
     // 节点总数（含嵌套），算进度用
     int NodeCount,
     // 运行这个定义时用的参数覆盖（DOE 注入），没有就是空
-    IReadOnlyDictionary<string, string> ParameterOverrides);
+    IReadOnlyDictionary<string, string> ParameterOverrides)
+{
+    /// <summary>这个项目里定义的控制回路（「测一个量、调另一台设备」）。没有就是空。见 docs/architecture/控制回路设计.md。</summary>
+    public IReadOnlyList<ControlLoopDefinition> ControlLoops { get; init; } = Array.Empty<ControlLoopDefinition>();
+}
+
+/// <summary>
+/// 一个控制回路（ISA-88 的控制模块）：每隔 PeriodSeconds 读一次测量、算一次、把结果写给执行的设备。定义在项目里，不在驱动里。
+/// 测量：MeasureTag 是一个 Tag 的名字（设备读数都在 Tag 里）。
+/// 输出：叫 OutputDeviceId 这台设备的 OutputCommand 这条指令，把算出来的数填进 OutputParameter 这个参数。
+/// 算法：现在只有 "pid"（Kp / Ki / Kd；Reverse = 测量比目标高时要加大输出，比如制冷）。
+/// 输出范围 OutputMin..OutputMax，MaxStep 是一次最多变多少（null 不限）。
+/// SafeOutput：回路停下来时把输出写成这个数。OnPause：流程暂停时 "hold" 保持现在的输出不再调 / "safe" 写成安全输出 / "continue" 照常调。
+/// 这两项没有默认值，定义回路时必须写。
+/// </summary>
+public sealed record ControlLoopDefinition(
+    string Id, string Name,
+    string MeasureTag,
+    string OutputDeviceId, string OutputCommand, string OutputParameter,
+    string Algorithm, double Kp, double Ki, double Kd, bool Reverse,
+    double PeriodSeconds, double OutputMin, double OutputMax, double? MaxStep,
+    double SafeOutput, string OnPause);
+
+/// <summary>回路现在的样子（界面、接口用）。State：running / holding（暂停着、保持输出）/ stopped / faulted（自己出问题停了）。</summary>
+public sealed record ControlLoopStatusDto(
+    string RunId, string LoopId, string Name, string State, double Target, double? Measured, double? Output,
+    DateTimeOffset StartedAt, DateTimeOffset? LastCycleAt, string? Message);
 
 public sealed record VariableDefinition(string Name, string Type, string DefinedByNodeId);
 
@@ -43,6 +69,9 @@ public sealed record VariableDefinition(string Name, string Type, string Defined
 [JsonDerivedType(typeof(NotifyNode), "notify")]
 [JsonDerivedType(typeof(HoldNode), "hold")]
 [JsonDerivedType(typeof(SampleNode), "sample")]
+[JsonDerivedType(typeof(RegulateStartNode), "regulateStart")]
+[JsonDerivedType(typeof(RegulateSetNode), "regulateSet")]
+[JsonDerivedType(typeof(RegulateStopNode), "regulateStop")]
 public abstract record FlowNode(string NodeId, string DisplayName, ErrorPolicy? OnError)
 {
     /// <summary>这一步最多做多久（秒，暂停的时间也算）；到了还没做完就当这一步出错，按出错策略处理。null = 不限。新设计器加的。</summary>
@@ -472,3 +501,18 @@ public sealed record InteractionResponseRequest(string OptionId);
 
 /// <summary>只校验不部署（流程设计器编辑时用）：和部署时同一个编译器、同一套规则。</summary>
 public sealed record FlowValidationDto(bool CanRun, int NodeCount, IReadOnlyList<VariableDefinition> Variables, IReadOnlyList<FlowDiagnosticDto> Diagnostics);
+
+/// <summary>
+/// 开始调节：让一个控制回路开始工作，目标值是 Target（可以写数、${变量}）。这一步做完就往下走，回路在后台一直调，
+/// 直到「停止调节」、或者流程结束 / 停止 / 出错（那时由 Runtime 停掉、写安全输出）。
+/// </summary>
+public sealed record RegulateStartNode(string NodeId, string DisplayName, ErrorPolicy? OnError, string LoopId, string Target)
+    : FlowNode(NodeId, DisplayName, OnError);
+
+/// <summary>改目标：给正在调的回路换一个目标值。回路没在调算出错。</summary>
+public sealed record RegulateSetNode(string NodeId, string DisplayName, ErrorPolicy? OnError, string LoopId, string Target)
+    : FlowNode(NodeId, DisplayName, OnError);
+
+/// <summary>停止调节：停掉一个回路，把输出写成它的安全输出。回路没在调不算错。</summary>
+public sealed record RegulateStopNode(string NodeId, string DisplayName, ErrorPolicy? OnError, string LoopId)
+    : FlowNode(NodeId, DisplayName, OnError);

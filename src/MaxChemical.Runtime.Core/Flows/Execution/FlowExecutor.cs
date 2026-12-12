@@ -129,10 +129,15 @@ internal sealed class FlowExecutor
             [typeof(NotifyNode)] = new NotifyExecutor(),
             [typeof(HoldNode)] = new HoldExecutor(),
             [typeof(SampleNode)] = new SampleExecutor(),
+            [typeof(RegulateStartNode)] = new RegulateStartExecutor(),
+            [typeof(RegulateSetNode)] = new RegulateSetExecutor(),
+            [typeof(RegulateStopNode)] = new RegulateStopExecutor(),
         };
     }
 
     public IFlowDevices Devices { get; }
+    /// <summary>控制回路（FlowRuntime 接上；没接是 null）。</summary>
+    public Loops.ControlLoopService? Loops { get; set; }
     public InteractionManager Interactions { get; }
     public IFlowRunControl Control { get; }
     public TimeProvider Time { get; }
