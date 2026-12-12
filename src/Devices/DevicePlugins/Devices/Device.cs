@@ -1063,6 +1063,20 @@ namespace DevicePlugins.Devices
             });
         }
 
+        /// <summary>这条命令有没有可以执行的动作（同步的 Action 或者异步的 AsyncAction）。</summary>
+        protected static bool HasAction(DeviceCommand command) => command?.AsyncAction != null || command?.Action != null;
+
+        /// <summary>
+        /// 执行一条命令自己的动作，不管它是同步写的还是异步写的。
+        /// 2026-12-12 发现的问题：暂停 / 恢复 / 停止状态时原来只认同步的 Action，命令是用 AsyncAction 写的就当成「没找到命令」，
+        /// 记一条警告、什么都不发、还回报成功——高低温循环器就是这样，流程暂停、停止时循环和加热其实没停。
+        /// </summary>
+        protected static async Task RunCommandActionAsync(DeviceCommand command, DeviceParameters parameters)
+        {
+            if (command.AsyncAction != null) await command.AsyncAction(parameters);
+            else await Task.Run(() => command.Action(parameters));
+        }
+
         private async Task<bool> PauseStateAsync(DeviceActiveState state)
         {
             try
@@ -1072,9 +1086,9 @@ namespace DevicePlugins.Devices
                 if (!string.IsNullOrEmpty(state.PauseCommand))
                 {
                     var pauseCommand = Commands.FirstOrDefault(c => c.Name == state.PauseCommand);
-                    if (pauseCommand?.Action != null)
+                    if (HasAction(pauseCommand))
                     {
-                        await Task.Run(() => pauseCommand.Action(new DeviceParameters()));
+                        await RunCommandActionAsync(pauseCommand, new DeviceParameters());
                         InfoLog($"执行暂停命令: {state.StateName} - {state.PauseCommand}");
                     }
                     else
@@ -1085,9 +1099,9 @@ namespace DevicePlugins.Devices
                 else if (!string.IsNullOrEmpty(state.DeactivateCommand))
                 {
                     var stopCommand = Commands.FirstOrDefault(c => c.Name == state.DeactivateCommand);
-                    if (stopCommand?.Action != null)
+                    if (HasAction(stopCommand))
                     {
-                        await Task.Run(() => stopCommand.Action(new DeviceParameters()));
+                        await RunCommandActionAsync(stopCommand, new DeviceParameters());
                         InfoLog($"执行停止命令: {state.StateName} - {state.DeactivateCommand}");
                     }
                     else
@@ -1121,9 +1135,9 @@ namespace DevicePlugins.Devices
                 if (!string.IsNullOrEmpty(state.ResumeCommand))
                 {
                     var resumeCommand = Commands.FirstOrDefault(c => c.Name == state.ResumeCommand);
-                    if (resumeCommand?.Action != null)
+                    if (HasAction(resumeCommand))
                     {
-                        await Task.Run(() => resumeCommand.Action(new DeviceParameters()));
+                        await RunCommandActionAsync(resumeCommand, new DeviceParameters());
                         InfoLog($"执行恢复命令: {state.StateName} - {state.ResumeCommand}");
                     }
                     else
@@ -1171,9 +1185,9 @@ namespace DevicePlugins.Devices
                 if (!string.IsNullOrEmpty(state.DeactivateCommand))
                 {
                     var stopCommand = Commands.FirstOrDefault(c => c.Name == state.DeactivateCommand);
-                    if (stopCommand?.Action != null)
+                    if (HasAction(stopCommand))
                     {
-                        await Task.Run(() => stopCommand.Action(new DeviceParameters()));
+                        await RunCommandActionAsync(stopCommand, new DeviceParameters());
                         InfoLog($"执行停止命令: {state.StateName} - {state.DeactivateCommand}");
                     }
                     else

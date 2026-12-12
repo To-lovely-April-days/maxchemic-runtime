@@ -1665,7 +1665,8 @@ namespace TemperatureCirculator_ModbusTCP
                     _pausedStates.Remove(state);
                     state.IsPaused = false;
                     state.ActivatedTime = DateTime.Now;
-                    _activeStates.Add(state);
+                    // 恢复用的命令（启动循环 / 加热 / 制冷）自己会登记一次这个状态：已经有了就不再加一份，不然停止时同一条命令会发两遍
+                    if (!_activeStates.Any(x => x.StateName == state.StateName)) _activeStates.Add(state);
                 }
 
                 return true;
@@ -1699,10 +1700,11 @@ namespace TemperatureCirculator_ModbusTCP
             DeviceParameters parameters = null)
         {
             var command = Commands?.FirstOrDefault(c => c.Name == commandName);
-            if (command?.Action != null)
+            // 这个驱动的命令都是异步写的（AsyncAction）；原来这里只认同步的 Action，所以暂停 / 停止时一条命令都没发出去
+            if (HasAction(command))
             {
                 var inputParams = parameters ?? new DeviceParameters();
-                await Task.Run(() => command.Action(inputParams));
+                await RunCommandActionAsync(command, inputParams);
                 InfoLog($"高低温循环器执行命令: {commandName}");
             }
             else
