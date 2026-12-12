@@ -26,6 +26,26 @@ namespace DigitalScale_ModbusTCP
     [Export(typeof(IDevice))]
     public class DigitalScale_ModbusTCP : Device, IDeviceUIInteraction, IControllableDevice, IFlowLifecycleAware
     {
+        #region 流程暂停 / 恢复 / 停止时对设备做什么
+
+        // 这台设备的状态只是记个账：流程暂停 / 恢复 / 停止时不对设备发指令（原来就是这样）
+        protected override Task OnPauseStateAsync(DeviceActiveState state) => Task.CompletedTask;
+        protected override Task OnResumeStateAsync(DeviceActiveState state) => Task.CompletedTask;
+        protected override Task OnStopStateAsync(DeviceActiveState state) => Task.CompletedTask;
+
+        // 停止时除了清记录，还要把后台读重量的轮询停掉
+        public override async Task<bool> StopAllActiveStatesAsync()
+        {
+            try
+            {
+                await StopWeightPollingAsync();
+                return await base.StopAllActiveStatesAsync();
+            }
+            catch (Exception ex) { ErrorLog("停止所有状态失败", ex); return false; }
+        }
+
+        #endregion
+
 
         private readonly ILogService _logger;
 
@@ -57,9 +77,6 @@ namespace DigitalScale_ModbusTCP
         private const double SimDemoDrainGPerMin = 5.0;    // 保底消耗速率(g/min),保证读数"一直减少"
         private DateTime _lastSimDepleteTime = DateTime.Now;
 
-        private readonly List<DeviceActiveState> _activeStates = new List<DeviceActiveState>();
-        private readonly List<DeviceActiveState> _pausedStates = new List<DeviceActiveState>();
-        private readonly object _statesLock = new object();
 
         private string _scaleId = "S0101";
         private CancellationTokenSource _statusPollingCts;
@@ -391,68 +408,13 @@ namespace DigitalScale_ModbusTCP
 
         #endregion
 
-        #region ── IControllableDevice ────────────────────────────────
-
-        public List<DeviceActiveState> ActiveStates
-        {
-            get { lock (_statesLock) { return new List<DeviceActiveState>(_activeStates); } }
-        }
-
-        public event EventHandler<DeviceStateChangedEventArgs> StateChanged;
-
-        public virtual async Task<bool> PauseAllActiveStatesAsync()
-        {
-            lock (_statesLock)
-            {
-                if (!_activeStates.Any()) return true;
-                foreach (var s in _activeStates.ToArray())
-                {
-                    _activeStates.Remove(s);
-                    s.IsPaused = true;
-                    _pausedStates.Add(s);
-                }
-            }
-            InfoLog("所有活跃状态已暂停");
-            return true;
-        }
-
-        public virtual async Task<bool> ResumeAllPausedStatesAsync()
-        {
-            lock (_statesLock)
-            {
-                if (!_pausedStates.Any()) return true;
-                foreach (var s in _pausedStates.ToArray())
-                {
-                    _pausedStates.Remove(s);
-                    s.IsPaused = false;
-                    _activeStates.Add(s);
-                }
-            }
-            InfoLog("所有暂停状态已恢复");
-            return true;
-        }
-
-        public virtual async Task<bool> StopAllActiveStatesAsync()
-        {
-            try
-            {
-                await StopWeightPollingAsync();
-                lock (_statesLock) { _activeStates.Clear(); _pausedStates.Clear(); }
-                InfoLog("所有状态及后台任务已停止");
-                return true;
-            }
-            catch (Exception ex) { ErrorLog("停止所有状态失败", ex); return false; }
-        }
-
-        #endregion
-
         #region ── IFlowLifecycleAware ────────────────────────────────
 
         public virtual async Task<bool> OnFlowStartedAsync(FlowStartContext context)
         {
             try
             {
-                lock (_statesLock) { _activeStates.Clear(); _pausedStates.Clear(); }
+                ClearActiveStates();
                 lock (_stateLock) { _tareWeight = 0; _isTared = false; }
 
                 _scaleId = Parameters.GetValue<string>("ScaleId");
@@ -704,7 +666,7 @@ namespace DigitalScale_ModbusTCP
                     _currentWeight = 0; _totalWeight = 0; _tareWeight = 0;
                     _initialTotalWeight = 0; _isTared = false; _isPoweredOn = false;
                 }
-                lock (_statesLock) { _activeStates.Clear(); _pausedStates.Clear(); }
+                ClearActiveStates();
 
                 InfoLog($"电子秤初始化完成 | 秤:{_scaleId}");
             }
@@ -800,47 +762,6 @@ namespace DigitalScale_ModbusTCP
             WeightUnit.Ounce => "oz",
             _ => "g"
         };
-
-        #endregion
-
-        #region ── 状态管理 ───────────────────────────────────────────
-
-        protected void AddActiveState(
-            string stateName, string activateCommand, string deactivateCommand,
-            string pauseCommand = null, string resumeCommand = null, object stateData = null)
-        {
-            lock (_statesLock)
-            {
-                var existing = _activeStates.FirstOrDefault(s => s.StateName == stateName);
-                if (existing != null) { existing.ActivatedTime = DateTime.Now; existing.StateData = stateData; return; }
-                _activeStates.Add(new DeviceActiveState
-                {
-                    StateName = stateName,
-                    ActivateCommand = activateCommand,
-                    DeactivateCommand = deactivateCommand,
-                    PauseCommand = pauseCommand,
-                    ResumeCommand = resumeCommand,
-                    ActivatedTime = DateTime.Now,
-                    IsPaused = false,
-                    StateData = stateData
-                });
-            }
-            StateChanged?.Invoke(this, new DeviceStateChangedEventArgs
-            { StateName = stateName, IsActive = true, Timestamp = DateTime.Now });
-        }
-
-        protected void RemoveActiveState(string stateName)
-        {
-            lock (_statesLock)
-            {
-                var s = _activeStates.FirstOrDefault(x => x.StateName == stateName);
-                if (s != null) _activeStates.Remove(s);
-                var ps = _pausedStates.FirstOrDefault(x => x.StateName == stateName);
-                if (ps != null) _pausedStates.Remove(ps);
-            }
-            StateChanged?.Invoke(this, new DeviceStateChangedEventArgs
-            { StateName = stateName, IsActive = false, Timestamp = DateTime.Now });
-        }
 
         #endregion
 

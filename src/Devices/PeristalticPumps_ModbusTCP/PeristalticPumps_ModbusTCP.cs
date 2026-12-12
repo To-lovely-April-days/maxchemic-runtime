@@ -17,6 +17,19 @@ namespace PeristalticPumps_ModbusTCP
     [Export(typeof(IDevice))]
     public class PeristalticPumps_ModbusTCP : Device, IDeviceUIInteraction, IControllableDevice, IFlowLifecycleAware
     {
+        #region 流程暂停 / 恢复 / 停止时对设备做什么
+
+        // 恢复时把暂停前的泵速带回去；记账的事基类管
+        protected override Task OnResumeStateAsync(DeviceActiveState state)
+        {
+            var resumeParams = new DeviceParameters();
+            if (state.StateData is double speed)
+                resumeParams.Variables.Add(new NumberParameter("TargetSpeed", 0, 5000, speed, "目标泵速"));
+            return RunCommandByNameAsync(state.ResumeCommand, resumeParams);
+        }
+
+        #endregion
+
         public event EventHandler<DeviceControlStateChangedEventArgs> ControlStateChanged;
         private readonly ILogService _logger;
         private bool _isRunning = false;
@@ -25,14 +38,11 @@ namespace PeristalticPumps_ModbusTCP
         private readonly object _stateLock = new object();
 
         // *** 状态跟踪相关字段 ***
-        private readonly List<DeviceActiveState> _activeStates = new List<DeviceActiveState>();
-        private readonly List<DeviceActiveState> _pausedStates = new List<DeviceActiveState>();
 
         // 泵速轮询任务和任务取消令牌
         private Task _dataPollingTask;
         private CancellationTokenSource _dataPollingCts;
 
-        private readonly object _statesLock = new object();
 
         private CancellationTokenSource _statusPollingCts;
         private Task _statusPollingTask;
@@ -58,147 +68,6 @@ namespace PeristalticPumps_ModbusTCP
         /// <summary>一轮采 4 条命令，间隔放宽到 2 秒控制通信负载。</summary>
         public override int AutoCollectIntervalMs => 2000;
 
-        #region IControllableDevice Implementation
-
-        public List<DeviceActiveState> ActiveStates
-        {
-            get
-            {
-                lock (_statesLock)
-                {
-                    return new List<DeviceActiveState>(_activeStates);
-                }
-            }
-        }
-
-        public event EventHandler<DeviceStateChangedEventArgs> StateChanged;
-
-        public virtual async Task<bool> PauseAllActiveStatesAsync()
-        {
-            lock (_statesLock)
-            {
-                if (!_activeStates.Any())
-                {
-                    InfoLog("ModbusTCP蠕动泵没有活跃状态需要暂停");
-                    return true;
-                }
-                InfoLog($"暂停ModbusTCP蠕动泵的 {_activeStates.Count} 个活跃状态");
-            }
-
-            var pauseTasks = new List<Task<bool>>();
-            DeviceActiveState[] statesToPause;
-
-            lock (_statesLock)
-            {
-                statesToPause = _activeStates.ToArray();
-            }
-
-            foreach (var state in statesToPause)
-            {
-                pauseTasks.Add(PauseStateAsync(state));
-            }
-
-            try
-            {
-                var results = await Task.WhenAll(pauseTasks);
-                bool allSuccess = results.All(r => r);
-                InfoLog(allSuccess ? "ModbusTCP蠕动泵所有活跃状态已暂停" : "ModbusTCP蠕动泵部分活跃状态暂停失败");
-                return allSuccess;
-            }
-            catch (Exception ex)
-            {
-                ErrorLog("ModbusTCP蠕动泵暂停活跃状态异常", ex);
-                return false;
-            }
-        }
-
-        public virtual async Task<bool> ResumeAllPausedStatesAsync()
-        {
-            lock (_statesLock)
-            {
-                if (!_pausedStates.Any())
-                {
-                    InfoLog("ModbusTCP蠕动泵没有暂停的状态需要恢复");
-                    return true;
-                }
-                InfoLog($"恢复ModbusTCP蠕动泵的 {_pausedStates.Count} 个暂停的状态");
-            }
-
-            var resumeTasks = new List<Task<bool>>();
-            DeviceActiveState[] statesToResume;
-
-            lock (_statesLock)
-            {
-                statesToResume = _pausedStates.ToArray();
-            }
-
-            foreach (var state in statesToResume)
-            {
-                resumeTasks.Add(ResumeStateAsync(state));
-            }
-
-            try
-            {
-                var results = await Task.WhenAll(resumeTasks);
-                bool allSuccess = results.All(r => r);
-                InfoLog(allSuccess ? "ModbusTCP蠕动泵所有暂停状态已恢复" : "ModbusTCP蠕动泵部分暂停状态恢复失败");
-                return allSuccess;
-            }
-            catch (Exception ex)
-            {
-                ErrorLog("ModbusTCP蠕动泵恢复暂停状态异常", ex);
-                return false;
-            }
-        }
-
-        public virtual async Task<bool> StopAllActiveStatesAsync()
-        {
-            lock (_statesLock)
-            {
-                if (!_activeStates.Any() && !_pausedStates.Any())
-                {
-                    InfoLog("ModbusTCP蠕动泵没有活跃或暂停的状态需要停止");
-                    return true;
-                }
-                InfoLog($"停止ModbusTCP蠕动泵的 {_activeStates.Count} 个活跃状态和 {_pausedStates.Count} 个暂停状态");
-            }
-
-            var stopTasks = new List<Task<bool>>();
-            DeviceActiveState[] allStates;
-
-            lock (_statesLock)
-            {
-                allStates = _activeStates.Concat(_pausedStates).ToArray();
-            }
-
-            foreach (var state in allStates)
-            {
-                stopTasks.Add(StopStateAsync(state));
-            }
-
-            try
-            {
-                var results = await Task.WhenAll(stopTasks);
-                bool allSuccess = results.All(r => r);
-
-                lock (_statesLock)
-                {
-                    _activeStates.Clear();
-                    _pausedStates.Clear();
-                }
-
-                InfoLog(allSuccess ? "ModbusTCP蠕动泵所有状态已停止" : "ModbusTCP蠕动泵部分状态停止失败");
-                return allSuccess;
-            }
-            catch (Exception ex)
-            {
-                ErrorLog("ModbusTCP蠕动泵停止状态异常", ex);
-                return false;
-            }
-        }
-
-        #endregion
-
         #region IFlowLifecycleAware Implementation
 
         public virtual async Task<bool> OnFlowStartedAsync(FlowStartContext context)
@@ -214,11 +83,7 @@ namespace PeristalticPumps_ModbusTCP
 
                 InfoLog($"ModbusTCP蠕动泵流程开始: {context.FlowName}");
 
-                lock (_statesLock)
-                {
-                    _activeStates.Clear();
-                    _pausedStates.Clear();
-                }
+                ClearActiveStates();
 
                 lock (_stateLock)
                 {
@@ -1499,169 +1364,6 @@ namespace PeristalticPumps_ModbusTCP
             //});
         }
 
-        #region 状态管理内部方法
-
-        protected void AddActiveState(string stateName, string activateCommand, string deactivateCommand,
-            string pauseCommand = null, string resumeCommand = null, object stateData = null)
-        {
-            lock (_statesLock)
-            {
-                var existing = _activeStates.FirstOrDefault(s => s.StateName == stateName);
-                if (existing != null)
-                {
-                    existing.ActivatedTime = DateTime.Now;
-                    existing.StateData = stateData;
-                    return;
-                }
-
-                var newState = new DeviceActiveState
-                {
-                    StateName = stateName,
-                    ActivateCommand = activateCommand,
-                    DeactivateCommand = deactivateCommand,
-                    PauseCommand = pauseCommand ?? deactivateCommand,
-                    ResumeCommand = resumeCommand ?? activateCommand,
-                    ActivatedTime = DateTime.Now,
-                    IsPaused = false,
-                    StateData = stateData
-                };
-
-                _activeStates.Add(newState);
-                InfoLog($"ModbusTCP蠕动泵添加活跃状态: {stateName}");
-            }
-
-            StateChanged?.Invoke(this, new DeviceStateChangedEventArgs
-            {
-                StateName = stateName,
-                IsActive = true,
-                Timestamp = DateTime.Now
-            });
-        }
-
-        protected void RemoveActiveState(string stateName)
-        {
-            lock (_statesLock)
-            {
-                var state = _activeStates.FirstOrDefault(s => s.StateName == stateName);
-                if (state != null)
-                {
-                    _activeStates.Remove(state);
-                    InfoLog($"ModbusTCP蠕动泵移除活跃状态: {stateName}");
-                }
-
-                var pausedState = _pausedStates.FirstOrDefault(s => s.StateName == stateName);
-                if (pausedState != null)
-                {
-                    _pausedStates.Remove(pausedState);
-                    InfoLog($"ModbusTCP蠕动泵移除暂停状态: {stateName}");
-                }
-            }
-
-            StateChanged?.Invoke(this, new DeviceStateChangedEventArgs
-            {
-                StateName = stateName,
-                IsActive = false,
-                Timestamp = DateTime.Now
-            });
-        }
-
-        private async Task<bool> PauseStateAsync(DeviceActiveState state)
-        {
-            try
-            {
-                InfoLog($"暂停ModbusTCP蠕动泵状态: {state.StateName}");
-
-                if (!string.IsNullOrEmpty(state.PauseCommand))
-                {
-                    await ExecuteDeviceCommandByNameAsync(state.PauseCommand);
-                }
-
-                lock (_statesLock)
-                {
-                    _activeStates.Remove(state);
-                    state.IsPaused = true;
-                    _pausedStates.Add(state);
-                }
-
-                return true;
-            }
-            catch (Exception ex)
-            {
-                ErrorLog($"ModbusTCP蠕动泵暂停状态失败: {state.StateName}", ex);
-                return false;
-            }
-        }
-
-        private async Task<bool> ResumeStateAsync(DeviceActiveState state)
-        {
-            try
-            {
-                InfoLog($"恢复ModbusTCP蠕动泵状态: {state.StateName}");
-
-                if (!string.IsNullOrEmpty(state.ResumeCommand))
-                {
-                    var resumeParams = new DeviceParameters();
-                    if (state.StateData is double speed)
-                    {
-                        resumeParams.Variables.Add(new NumberParameter("TargetSpeed", 0, 5000, speed, "目标泵速"));
-                    }
-                    await ExecuteDeviceCommandByNameAsync(state.ResumeCommand, resumeParams);
-                }
-
-                lock (_statesLock)
-                {
-                    _pausedStates.Remove(state);
-                    state.IsPaused = false;
-                    state.ActivatedTime = DateTime.Now;
-                    _activeStates.Add(state);
-                }
-
-                return true;
-            }
-            catch (Exception ex)
-            {
-                ErrorLog($"ModbusTCP蠕动泵恢复状态失败: {state.StateName}", ex);
-                return false;
-            }
-        }
-
-        private async Task<bool> StopStateAsync(DeviceActiveState state)
-        {
-            try
-            {
-                InfoLog($"停止ModbusTCP蠕动泵状态: {state.StateName}");
-
-                if (!string.IsNullOrEmpty(state.DeactivateCommand))
-                {
-                    await ExecuteDeviceCommandByNameAsync(state.DeactivateCommand);
-                }
-
-                return true;
-            }
-            catch (Exception ex)
-            {
-                ErrorLog($"ModbusTCP蠕动泵停止状态失败: {state.StateName}", ex);
-                return false;
-            }
-        }
-
-        private async Task ExecuteDeviceCommandByNameAsync(string commandName, DeviceParameters parameters = null)
-        {
-            var command = Commands?.FirstOrDefault(c => c.Name == commandName);
-            if (command?.Action != null)
-            {
-                var inputParams = parameters ?? new DeviceParameters();
-                await Task.Run(() => command.Action(inputParams));
-                InfoLog($"ModbusTCP蠕动泵执行命令: {commandName}");
-            }
-            else
-            {
-                WarnLog($"ModbusTCP蠕动泵未找到命令: {commandName}");
-            }
-        }
-
-        #endregion
-
         #region 基类重写方法
 
         public override void Initialize()
@@ -1678,11 +1380,7 @@ namespace PeristalticPumps_ModbusTCP
                     _currentSpeed = 0;
                 }
 
-                lock (_statesLock)
-                {
-                    _activeStates.Clear();
-                    _pausedStates.Clear();
-                }
+                ClearActiveStates();
 
                 InfoLog("ModbusTCP蠕动泵设备初始化完成");
             }

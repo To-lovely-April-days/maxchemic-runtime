@@ -38,9 +38,6 @@ namespace TemperatureCirculator_ModbusTCP
         private readonly object _stateLock = new object();
 
         // 状态跟踪相关字段
-        private readonly List<DeviceActiveState> _activeStates = new List<DeviceActiveState>();
-        private readonly List<DeviceActiveState> _pausedStates = new List<DeviceActiveState>();
-        private readonly object _statesLock = new object();
 
         // 状态轮询相关
         private CancellationTokenSource _statusPollingCts;
@@ -78,147 +75,6 @@ namespace TemperatureCirculator_ModbusTCP
                 _commandThrottleSemaphore.Release();
             }
         }
-        #region IControllableDevice Implementation
-
-        public List<DeviceActiveState> ActiveStates
-        {
-            get
-            {
-                lock (_statesLock)
-                {
-                    return new List<DeviceActiveState>(_activeStates);
-                }
-            }
-        }
-
-        public event EventHandler<DeviceStateChangedEventArgs> StateChanged;
-
-        public virtual async Task<bool> PauseAllActiveStatesAsync()
-        {
-            lock (_statesLock)
-            {
-                if (!_activeStates.Any())
-                {
-                    InfoLog("高低温循环器没有活跃状态需要暂停");
-                    return true;
-                }
-                InfoLog($"暂停高低温循环器的 {_activeStates.Count} 个活跃状态");
-            }
-
-            var pauseTasks = new List<Task<bool>>();
-            DeviceActiveState[] statesToPause;
-
-            lock (_statesLock)
-            {
-                statesToPause = _activeStates.ToArray();
-            }
-
-            foreach (var state in statesToPause)
-            {
-                pauseTasks.Add(PauseStateAsync(state));
-            }
-
-            try
-            {
-                var results = await Task.WhenAll(pauseTasks);
-                bool allSuccess = results.All(r => r);
-                InfoLog(allSuccess ? "高低温循环器所有活跃状态已暂停" : "高低温循环器部分活跃状态暂停失败");
-                return allSuccess;
-            }
-            catch (Exception ex)
-            {
-                ErrorLog("高低温循环器暂停活跃状态异常", ex);
-                return false;
-            }
-        }
-
-        public virtual async Task<bool> ResumeAllPausedStatesAsync()
-        {
-            lock (_statesLock)
-            {
-                if (!_pausedStates.Any())
-                {
-                    InfoLog("高低温循环器没有暂停的状态需要恢复");
-                    return true;
-                }
-                InfoLog($"恢复高低温循环器的 {_pausedStates.Count} 个暂停的状态");
-            }
-
-            var resumeTasks = new List<Task<bool>>();
-            DeviceActiveState[] statesToResume;
-
-            lock (_statesLock)
-            {
-                statesToResume = _pausedStates.ToArray();
-            }
-
-            foreach (var state in statesToResume)
-            {
-                resumeTasks.Add(ResumeStateAsync(state));
-            }
-
-            try
-            {
-                var results = await Task.WhenAll(resumeTasks);
-                bool allSuccess = results.All(r => r);
-                InfoLog(allSuccess ? "高低温循环器所有暂停状态已恢复" : "高低温循环器部分暂停状态恢复失败");
-                return allSuccess;
-            }
-            catch (Exception ex)
-            {
-                ErrorLog("高低温循环器恢复暂停状态异常", ex);
-                return false;
-            }
-        }
-
-        public virtual async Task<bool> StopAllActiveStatesAsync()
-        {
-            lock (_statesLock)
-            {
-                if (!_activeStates.Any() && !_pausedStates.Any())
-                {
-                    InfoLog("高低温循环器没有活跃或暂停的状态需要停止");
-                    return true;
-                }
-                InfoLog($"停止高低温循环器的 {_activeStates.Count} 个活跃状态和 {_pausedStates.Count} 个暂停状态");
-            }
-
-            var stopTasks = new List<Task<bool>>();
-            DeviceActiveState[] allStates;
-
-            lock (_statesLock)
-            {
-                allStates = _activeStates.Concat(_pausedStates).ToArray();
-            }
-
-            foreach (var state in allStates)
-            {
-                stopTasks.Add(StopStateAsync(state));
-            }
-
-            try
-            {
-                var results = await Task.WhenAll(stopTasks);
-                bool allSuccess = results.All(r => r);
-
-                lock (_statesLock)
-                {
-                    _activeStates.Clear();
-                    _pausedStates.Clear();
-                }
-
-                InfoLog(allSuccess ? "高低温循环器所有状态已停止" : "高低温循环器部分状态停止失败");
-                return allSuccess;
-            }
-            catch (Exception ex)
-            {
-                ErrorLog("高低温循环器停止状态异常", ex);
-                return false;
-            }
-        }
-
-        #endregion
-
         #region IFlowLifecycleAware Implementation
 
         public virtual async Task<bool> OnFlowStartedAsync(FlowStartContext context)
@@ -234,11 +90,7 @@ namespace TemperatureCirculator_ModbusTCP
 
                 InfoLog($"高低温循环器流程开始: {context.FlowName}");
 
-                lock (_statesLock)
-                {
-                    _activeStates.Clear();
-                    _pausedStates.Clear();
-                }
+                ClearActiveStates();
 
                 lock (_stateLock)
                 {
@@ -1564,161 +1416,6 @@ namespace TemperatureCirculator_ModbusTCP
             });
         }
 
-        #region 状态管理内部方法
-
-        protected void AddActiveState(string stateName, string activateCommand, string deactivateCommand,
-            string pauseCommand = null, string resumeCommand = null, object stateData = null)
-        {
-            lock (_statesLock)
-            {
-                var existing = _activeStates.FirstOrDefault(s => s.StateName == stateName);
-                if (existing != null)
-                {
-                    existing.ActivatedTime = DateTime.Now;
-                    existing.StateData = stateData;
-                    return;
-                }
-
-                var newState = new DeviceActiveState
-                {
-                    StateName = stateName,
-                    ActivateCommand = activateCommand,
-                    DeactivateCommand = deactivateCommand,
-                    PauseCommand = pauseCommand ?? deactivateCommand,
-                    ResumeCommand = resumeCommand ?? activateCommand,
-                    ActivatedTime = DateTime.Now,
-                    IsPaused = false,
-                    StateData = stateData
-                };
-
-                _activeStates.Add(newState);
-                InfoLog($"高低温循环器添加活跃状态: {stateName}");
-            }
-
-            StateChanged?.Invoke(this, new DeviceStateChangedEventArgs
-            {
-                StateName = stateName,
-                IsActive = true,
-                Timestamp = DateTime.Now
-            });
-        }
-
-        protected void RemoveActiveState(string stateName)
-        {
-            lock (_statesLock)
-            {
-                var state = _activeStates.FirstOrDefault(s => s.StateName == stateName);
-                if (state != null)
-                {
-                    _activeStates.Remove(state);
-                    InfoLog($"高低温循环器移除活跃状态: {stateName}");
-                }
-
-                var pausedState = _pausedStates.FirstOrDefault(s => s.StateName == stateName);
-                if (pausedState != null)
-                {
-                    _pausedStates.Remove(pausedState);
-                    InfoLog($"高低温循环器移除暂停状态: {stateName}");
-                }
-            }
-
-            StateChanged?.Invoke(this, new DeviceStateChangedEventArgs
-            {
-                StateName = stateName,
-                IsActive = false,
-                Timestamp = DateTime.Now
-            });
-        }
-
-        private async Task<bool> PauseStateAsync(DeviceActiveState state)
-        {
-            try
-            {
-                InfoLog($"暂停高低温循环器状态: {state.StateName}");
-
-                if (!string.IsNullOrEmpty(state.PauseCommand))
-                    await ExecuteDeviceCommandByNameAsync(state.PauseCommand);
-
-                lock (_statesLock)
-                {
-                    _activeStates.Remove(state);
-                    state.IsPaused = true;
-                    _pausedStates.Add(state);
-                }
-
-                return true;
-            }
-            catch (Exception ex)
-            {
-                ErrorLog($"高低温循环器暂停状态失败: {state.StateName}", ex);
-                return false;
-            }
-        }
-
-        private async Task<bool> ResumeStateAsync(DeviceActiveState state)
-        {
-            try
-            {
-                InfoLog($"恢复高低温循环器状态: {state.StateName}");
-
-                if (!string.IsNullOrEmpty(state.ResumeCommand))
-                    await ExecuteDeviceCommandByNameAsync(state.ResumeCommand);
-
-                lock (_statesLock)
-                {
-                    _pausedStates.Remove(state);
-                    state.IsPaused = false;
-                    state.ActivatedTime = DateTime.Now;
-                    // 恢复用的命令（启动循环 / 加热 / 制冷）自己会登记一次这个状态：已经有了就不再加一份，不然停止时同一条命令会发两遍
-                    if (!_activeStates.Any(x => x.StateName == state.StateName)) _activeStates.Add(state);
-                }
-
-                return true;
-            }
-            catch (Exception ex)
-            {
-                ErrorLog($"高低温循环器恢复状态失败: {state.StateName}", ex);
-                return false;
-            }
-        }
-
-        private async Task<bool> StopStateAsync(DeviceActiveState state)
-        {
-            try
-            {
-                InfoLog($"停止高低温循环器状态: {state.StateName}");
-
-                if (!string.IsNullOrEmpty(state.DeactivateCommand))
-                    await ExecuteDeviceCommandByNameAsync(state.DeactivateCommand);
-
-                return true;
-            }
-            catch (Exception ex)
-            {
-                ErrorLog($"高低温循环器停止状态失败: {state.StateName}", ex);
-                return false;
-            }
-        }
-
-        private async Task ExecuteDeviceCommandByNameAsync(string commandName,
-            DeviceParameters parameters = null)
-        {
-            var command = Commands?.FirstOrDefault(c => c.Name == commandName);
-            // 这个驱动的命令都是异步写的（AsyncAction）；原来这里只认同步的 Action，所以暂停 / 停止时一条命令都没发出去
-            if (HasAction(command))
-            {
-                var inputParams = parameters ?? new DeviceParameters();
-                await RunCommandActionAsync(command, inputParams);
-                InfoLog($"高低温循环器执行命令: {commandName}");
-            }
-            else
-            {
-                WarnLog($"高低温循环器未找到命令: {commandName}");
-            }
-        }
-
-        #endregion
-
         #region 基类重写方法
 
         public override void Initialize()
@@ -1738,11 +1435,7 @@ namespace TemperatureCirculator_ModbusTCP
                     _isCoolingRunning = false;
                 }
 
-                lock (_statesLock)
-                {
-                    _activeStates.Clear();
-                    _pausedStates.Clear();
-                }
+                ClearActiveStates();
 
                 InfoLog("高低温循环器设备初始化完成");
             }

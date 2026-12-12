@@ -69,9 +69,8 @@
 [恢复全部]
 [管理器] 写 P0101.P0101启动 <Boolean> = true
 结果：true
-之后在运行的：PumpRunning（停 停止泵 / 暂停 停止泵 / 恢复 启动泵）；PumpRunning（停 停止泵 / 暂停 停止泵 / 恢复 启动泵）
+之后在运行的：PumpRunning（停 停止泵 / 暂停 停止泵 / 恢复 启动泵）
 [停止全部]
-[管理器] 写 P0101.P0101停止 <Boolean> = false
 [管理器] 写 P0101.P0101停止 <Boolean> = false
 结果：true
 之后在运行的：（无）
@@ -85,9 +84,8 @@
 [恢复全部]
 [管理器] 写 P0101.P0101启动 <Boolean> = true
 结果：true
-之后在运行的：PumpRunning（停 停止泵 / 暂停 停止泵 / 恢复 启动泵）；PumpRunning（停 停止泵 / 暂停 停止泵 / 恢复 启动泵）
+之后在运行的：PumpRunning（停 停止泵 / 暂停 停止泵 / 恢复 启动泵）
 [停止全部]
-[管理器] 写 P0101.P0101停止 <Boolean> = false
 [管理器] 写 P0101.P0101停止 <Boolean> = false
 结果：true
 之后在运行的：（无）
@@ -102,9 +100,8 @@
 [管理器] 写 P0101.P0101泵基准模式 <Boolean> = true
 [管理器] 写 P0101.P0101泵基准泵速 <Double> = 50
 结果：true
-之后在运行的：PumpRunning（停 停止泵 / 暂停 停止泵 / 恢复 设置泵速）；PumpRunning（停 停止泵 / 暂停 停止泵 / 恢复 设置泵速）
+之后在运行的：PumpRunning（停 停止泵 / 暂停 停止泵 / 恢复 设置泵速）
 [停止全部]
-[管理器] 写 P0101.P0101停止 <Boolean> = false
 [管理器] 写 P0101.P0101停止 <Boolean> = false
 结果：true
 之后在运行的：（无）

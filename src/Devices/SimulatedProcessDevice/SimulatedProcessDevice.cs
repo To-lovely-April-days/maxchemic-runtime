@@ -16,6 +16,15 @@ namespace DevicePlugins.Simulated
     [Export(typeof(IDevice))]
     public class SimulatedProcessDevice : Device, IControllableDevice, IFlowLifecycleAware
     {
+        #region 流程暂停 / 恢复 / 停止时对设备做什么
+
+        // 模拟设备：暂停 / 恢复什么都不做，状态原样留着；停止只清记录（原来就是这样）
+        public override Task<bool> PauseAllActiveStatesAsync() => Task.FromResult(true);
+        public override Task<bool> ResumeAllPausedStatesAsync() => Task.FromResult(true);
+        protected override Task OnStopStateAsync(DeviceActiveState state) => Task.CompletedTask;
+
+        #endregion
+
         // 注意:本设备的四条「获取」命令按调用次数推进内部曲线步进(_tempStep 等),
         // 属调用频率敏感的有状态读——空闲连接下自动采集会把演示曲线提前消耗掉,
         // 故本驱动不声明 CollectableParameters,数据仍由流程节点按设计节奏产生。
@@ -35,9 +44,6 @@ namespace DevicePlugins.Simulated
         private double _targetH2Flow = 0.0;
 
         // *** 状态跟踪相关字段 (保留框架所需) ***
-        private readonly List<DeviceActiveState> _activeStates = new List<DeviceActiveState>();
-        private readonly List<DeviceActiveState> _pausedStates = new List<DeviceActiveState>();
-        private readonly object _statesLock = new object();
         private int _tempStep = 0;
         private int _pressureStep = 0;
         private int _chromStep = 0;
@@ -552,65 +558,6 @@ namespace DevicePlugins.Simulated
 
         protected override async Task<bool> OnCheckConnectionAsync()
         {
-            return true;
-        }
-
-        #endregion
-
-        #region IControllableDevice 状态管理
-
-        public List<DeviceActiveState> ActiveStates
-        {
-            get { lock (_statesLock) { return new List<DeviceActiveState>(_activeStates); } }
-        }
-
-        public event EventHandler<DeviceStateChangedEventArgs> StateChanged;
-
-        protected void AddActiveState(string stateName, string activateCommand, string deactivateCommand, object stateData = null)
-        {
-            lock (_statesLock)
-            {
-                var existing = _activeStates.FirstOrDefault(s => s.StateName == stateName);
-                if (existing != null)
-                {
-                    existing.ActivatedTime = DateTime.Now;
-                    existing.StateData = stateData;
-                    return;
-                }
-
-                _activeStates.Add(new DeviceActiveState
-                {
-                    StateName = stateName,
-                    ActivateCommand = activateCommand,
-                    DeactivateCommand = deactivateCommand,
-                    ActivatedTime = DateTime.Now,
-                    IsPaused = false,
-                    StateData = stateData
-                });
-            }
-            StateChanged?.Invoke(this, new DeviceStateChangedEventArgs { StateName = stateName, IsActive = true, Timestamp = DateTime.Now });
-        }
-
-        protected void RemoveActiveState(string stateName)
-        {
-            lock (_statesLock)
-            {
-                _activeStates.RemoveAll(s => s.StateName == stateName);
-                _pausedStates.RemoveAll(s => s.StateName == stateName);
-            }
-            StateChanged?.Invoke(this, new DeviceStateChangedEventArgs { StateName = stateName, IsActive = false, Timestamp = DateTime.Now });
-        }
-
-        public virtual async Task<bool> PauseAllActiveStatesAsync() { return true; }
-        public virtual async Task<bool> ResumeAllPausedStatesAsync() { return true; }
-
-        public virtual async Task<bool> StopAllActiveStatesAsync()
-        {
-            lock (_statesLock)
-            {
-                _activeStates.Clear();
-                _pausedStates.Clear();
-            }
             return true;
         }
 

@@ -43,9 +43,6 @@ namespace Scales_ModbusTCP
         private const double MAX_DENSITY = 2.0;
 
         // *** 状态跟踪 ***
-        private readonly List<DeviceActiveState> _activeStates = new List<DeviceActiveState>();
-        private readonly List<DeviceActiveState> _pausedStates = new List<DeviceActiveState>();
-        private readonly object _statesLock = new object();
 
         // *** UI 事件 ***
         public event EventHandler<DeviceControlStateChangedEventArgs> ControlStateChanged;
@@ -415,71 +412,6 @@ namespace Scales_ModbusTCP
 
         #endregion
 
-        #region IControllableDevice 实现
-
-        public List<DeviceActiveState> ActiveStates
-        {
-            get { lock (_statesLock) { return new List<DeviceActiveState>(_activeStates); } }
-        }
-
-        public event EventHandler<DeviceStateChangedEventArgs> StateChanged;
-
-        public virtual async Task<bool> PauseAllActiveStatesAsync()
-        {
-            lock (_statesLock)
-            {
-                if (!_activeStates.Any()) { InfoLog("天平没有活跃状态"); return true; }
-            }
-
-
-            lock (_statesLock)
-            {
-                foreach (var s in _activeStates.ToArray())
-                {
-                    _activeStates.Remove(s);
-                    s.IsPaused = true;
-                    _pausedStates.Add(s);
-                }
-            }
-            InfoLog("天平所有活跃状态已暂停");
-            return true;
-        }
-
-        public virtual async Task<bool> ResumeAllPausedStatesAsync()
-        {
-            lock (_statesLock)
-            {
-                if (!_pausedStates.Any()) { InfoLog("天平没有暂停状态"); return true; }
-            }
-
-            lock (_statesLock)
-            {
-                foreach (var s in _pausedStates.ToArray())
-                {
-                    _pausedStates.Remove(s);
-                    s.IsPaused = false;
-                    s.ActivatedTime = DateTime.Now;
-                    _activeStates.Add(s);
-                }
-            }
-
-            InfoLog("天平所有暂停状态已恢复");
-            return true;
-        }
-
-        public virtual async Task<bool> StopAllActiveStatesAsync()
-        {
-            lock (_statesLock)
-            {
-                _activeStates.Clear();
-                _pausedStates.Clear();
-            }
-            InfoLog("天平所有状态已停止");
-            return true;
-        }
-
-        #endregion
-
         #region IFlowLifecycleAware 实现
 
         public virtual async Task<bool> OnFlowStartedAsync(FlowStartContext context)
@@ -487,7 +419,7 @@ namespace Scales_ModbusTCP
             try
             {
                 InfoLog($"天平流程开始: {context.FlowName}");
-                lock (_statesLock) { _activeStates.Clear(); _pausedStates.Clear(); }
+                ClearActiveStates();
                 lock (_stateLock) { _scaleData.Clear(); }
                 return true;
             }
@@ -518,47 +450,6 @@ namespace Scales_ModbusTCP
 
         #endregion
 
-        #region 状态管理
-
-        protected void AddActiveState(string stateName, string activateCommand, string deactivateCommand,
-            string pauseCommand = null, string resumeCommand = null, object stateData = null)
-        {
-            lock (_statesLock)
-            {
-                var existing = _activeStates.FirstOrDefault(s => s.StateName == stateName);
-                if (existing != null) { existing.ActivatedTime = DateTime.Now; existing.StateData = stateData; return; }
-
-                _activeStates.Add(new DeviceActiveState
-                {
-                    StateName = stateName,
-                    ActivateCommand = activateCommand,
-                    DeactivateCommand = deactivateCommand,
-                    PauseCommand = pauseCommand ?? deactivateCommand,
-                    ResumeCommand = resumeCommand ?? activateCommand,
-                    ActivatedTime = DateTime.Now,
-                    IsPaused = false,
-                    StateData = stateData
-                });
-            }
-            StateChanged?.Invoke(this, new DeviceStateChangedEventArgs
-            { StateName = stateName, IsActive = true, Timestamp = DateTime.Now });
-        }
-
-        protected void RemoveActiveState(string stateName)
-        {
-            lock (_statesLock)
-            {
-                var s = _activeStates.FirstOrDefault(x => x.StateName == stateName);
-                if (s != null) _activeStates.Remove(s);
-                var ps = _pausedStates.FirstOrDefault(x => x.StateName == stateName);
-                if (ps != null) _pausedStates.Remove(ps);
-            }
-            StateChanged?.Invoke(this, new DeviceStateChangedEventArgs
-            { StateName = stateName, IsActive = false, Timestamp = DateTime.Now });
-        }
-
-        #endregion
-
         #region 基类重写
 
         public override void Initialize()
@@ -567,7 +458,7 @@ namespace Scales_ModbusTCP
             {
                 base.Initialize();
                 lock (_stateLock) { _scaleData.Clear(); }
-                lock (_statesLock) { _activeStates.Clear(); _pausedStates.Clear(); }
+                ClearActiveStates();
                 lock (_densityLock) { _currentDensity = DEFAULT_WATER_DENSITY; }
                 InfoLog("天平设备初始化完成");
             }

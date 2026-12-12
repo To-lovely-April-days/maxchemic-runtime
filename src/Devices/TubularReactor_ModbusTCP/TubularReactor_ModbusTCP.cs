@@ -15,6 +15,17 @@ namespace TubularReactor_ModbusTCP
     [Export(typeof(IDevice))]
     public class TubularReactor_ModbusTCP : Device, IControllableDevice, IFlowLifecycleAware
     {
+        #region 流程暂停 / 恢复 / 停止时对设备做什么
+
+        // 停止时除了清记录，还要把实时轮询停掉
+        public override async Task<bool> StopAllActiveStatesAsync()
+        {
+            await StopPollingAsync();
+            return await base.StopAllActiveStatesAsync();
+        }
+
+        #endregion
+
         /// <summary>可监控参数白名单:声明了的才出现在监控界面并被自动采集,
         /// 其余输出参数(状态/回显/上下限等)不进入监控体系;取数复用既有读命令。</summary>
         public override IReadOnlyList<CollectableParameter> CollectableParameters { get; } = new[]
@@ -30,9 +41,6 @@ namespace TubularReactor_ModbusTCP
         private readonly object _stateLock = new object();
 
         // *** 状态跟踪相关字段 ***
-        private readonly List<DeviceActiveState> _activeStates = new List<DeviceActiveState>();
-        private readonly List<DeviceActiveState> _pausedStates = new List<DeviceActiveState>();
-        private readonly object _statesLock = new object();
 
         // 管式反应器设备数据缓存
         private readonly ConcurrentDictionary<string, double> _deviceData = new ConcurrentDictionary<string, double>();
@@ -264,95 +272,6 @@ namespace TubularReactor_ModbusTCP
             //RaiseControlStateChanged("TT0113_Temperature", tt0113);
         }
 
-        #region IControllableDevice Implementation
-
-        public List<DeviceActiveState> ActiveStates
-        {
-            get
-            {
-                lock (_statesLock)
-                {
-                    return new List<DeviceActiveState>(_activeStates);
-                }
-            }
-        }
-
-        public event EventHandler<DeviceStateChangedEventArgs> StateChanged;
-
-        public virtual async Task<bool> PauseAllActiveStatesAsync()
-        {
-            lock (_statesLock)
-            {
-                if (!_activeStates.Any())
-                {
-                    InfoLog("管式反应器设备没有活跃状态需要暂停");
-                    return true;
-                }
-
-                InfoLog($"暂停管式反应器设备的 {_activeStates.Count} 个活跃状态");
-
-                foreach (var state in _activeStates.ToArray())
-                {
-                    _activeStates.Remove(state);
-                    state.IsPaused = true;
-                    _pausedStates.Add(state);
-                }
-            }
-
-            InfoLog("管式反应器设备所有活跃状态已暂停");
-            return true;
-        }
-
-        public virtual async Task<bool> ResumeAllPausedStatesAsync()
-        {
-            lock (_statesLock)
-            {
-                if (!_pausedStates.Any())
-                {
-                    InfoLog("管式反应器设备没有暂停的状态需要恢复");
-                    return true;
-                }
-
-                InfoLog($"恢复管式反应器设备的 {_pausedStates.Count} 个暂停的状态");
-
-                foreach (var state in _pausedStates.ToArray())
-                {
-                    _pausedStates.Remove(state);
-                    state.IsPaused = false;
-                    state.ActivatedTime = DateTime.Now;
-                    _activeStates.Add(state);
-                }
-            }
-
-            InfoLog("管式反应器设备所有暂停状态已恢复");
-            return true;
-        }
-
-        public virtual async Task<bool> StopAllActiveStatesAsync()
-        {
-            lock (_statesLock)
-            {
-                if (!_activeStates.Any() && !_pausedStates.Any())
-                {
-                    InfoLog("管式反应器设备没有活跃或暂停的状态需要停止");
-                    StopPollingAsync().Wait(TimeSpan.FromSeconds(2));
-                    return true;
-                }
-
-                InfoLog($"停止 {_activeStates.Count} 个活跃状态和 {_pausedStates.Count} 个暂停状态");
-                _activeStates.Clear();
-                _pausedStates.Clear();
-            }
-
-            // 停止实时轮询
-            await StopPollingAsync();
-
-            InfoLog("管式反应器设备所有状态已停止");
-            return true;
-        }
-
-        #endregion
-
         #region IFlowLifecycleAware Implementation
 
         public virtual async Task<bool> OnFlowStartedAsync(FlowStartContext context)
@@ -361,11 +280,7 @@ namespace TubularReactor_ModbusTCP
             {
                 InfoLog($"管式反应器设备流程开始: {context.FlowName}");
 
-                lock (_statesLock)
-                {
-                    _activeStates.Clear();
-                    _pausedStates.Clear();
-                }
+                ClearActiveStates();
 
                 _deviceData.Clear();
 
@@ -647,78 +562,6 @@ namespace TubularReactor_ModbusTCP
 
         #endregion
 
-        #region 状态管理内部方法
-
-        protected void AddActiveState(
-            string stateName,
-            string activateCommand,
-            string deactivateCommand,
-            string pauseCommand = null,
-            string resumeCommand = null,
-            object stateData = null)
-        {
-            lock (_statesLock)
-            {
-                var existing = _activeStates.Find(s => s.StateName == stateName);
-                if (existing != null)
-                {
-                    existing.ActivatedTime = DateTime.Now;
-                    existing.StateData = stateData;
-                    return;
-                }
-
-                _activeStates.Add(new DeviceActiveState
-                {
-                    StateName = stateName,
-                    ActivateCommand = activateCommand,
-                    DeactivateCommand = deactivateCommand,
-                    PauseCommand = pauseCommand ?? deactivateCommand,
-                    ResumeCommand = resumeCommand ?? activateCommand,
-                    ActivatedTime = DateTime.Now,
-                    IsPaused = false,
-                    StateData = stateData
-                });
-
-                InfoLog($"管式反应器设备添加活跃状态: {stateName}");
-            }
-
-            StateChanged?.Invoke(this, new DeviceStateChangedEventArgs
-            {
-                StateName = stateName,
-                IsActive = true,
-                Timestamp = DateTime.Now
-            });
-        }
-
-        protected void RemoveActiveState(string stateName)
-        {
-            lock (_statesLock)
-            {
-                var state = _activeStates.Find(s => s.StateName == stateName);
-                if (state != null)
-                {
-                    _activeStates.Remove(state);
-                    InfoLog($"管式反应器设备移除活跃状态: {stateName}");
-                }
-
-                var pausedState = _pausedStates.Find(s => s.StateName == stateName);
-                if (pausedState != null)
-                {
-                    _pausedStates.Remove(pausedState);
-                    InfoLog($"管式反应器设备移除暂停状态: {stateName}");
-                }
-            }
-
-            StateChanged?.Invoke(this, new DeviceStateChangedEventArgs
-            {
-                StateName = stateName,
-                IsActive = false,
-                Timestamp = DateTime.Now
-            });
-        }
-
-        #endregion
-
         #region 基类重写方法
 
         public override void Initialize()
@@ -731,11 +574,7 @@ namespace TubularReactor_ModbusTCP
 
                 _deviceData.Clear();
 
-                lock (_statesLock)
-                {
-                    _activeStates.Clear();
-                    _pausedStates.Clear();
-                }
+                ClearActiveStates();
 
                 InfoLog("ModbusTCP管式反应器设备初始化完成");
             }

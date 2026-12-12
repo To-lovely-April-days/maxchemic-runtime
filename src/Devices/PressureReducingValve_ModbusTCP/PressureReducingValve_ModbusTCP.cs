@@ -18,53 +18,6 @@ namespace PressureReducingValve_ModbusTCP
         private readonly object _stateLock = new object();
 
         // *** 状态跟踪相关字段 ***
-        private readonly List<DeviceActiveState> _activeStates = new List<DeviceActiveState>();
-        private readonly List<DeviceActiveState> _pausedStates = new List<DeviceActiveState>();
-        private readonly object _statesLock = new object();
-
-        #region IControllableDevice Implementation
-
-        public List<DeviceActiveState> ActiveStates
-        {
-            get
-            {
-                lock (_statesLock)
-                {
-                    return new List<DeviceActiveState>(_activeStates);
-                }
-            }
-        }
-
-        public event EventHandler<DeviceStateChangedEventArgs> StateChanged;
-
-        public virtual async Task<bool> PauseAllActiveStatesAsync()
-        {
-            lock (_statesLock)
-            {
-                InfoLog("减压阀设备没有需要暂停的活跃状态");
-            }
-            return true;
-        }
-
-        public virtual async Task<bool> ResumeAllPausedStatesAsync()
-        {
-            lock (_statesLock)
-            {
-                InfoLog("减压阀设备没有需要恢复的暂停状态");
-            }
-            return true;
-        }
-
-        public virtual async Task<bool> StopAllActiveStatesAsync()
-        {
-            lock (_statesLock)
-            {
-                InfoLog("减压阀设备没有需要停止的活跃状态");
-            }
-            return true;
-        }
-
-        #endregion
 
         #region IFlowLifecycleAware Implementation
 

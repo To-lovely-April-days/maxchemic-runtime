@@ -1006,7 +1006,7 @@ namespace DevicePlugins.Devices
                 var existing = _activeStates.FirstOrDefault(s => s.StateName == stateName);
                 if (existing != null)
                 {
-                    WarnLog($"状态已存在,更新时间: {stateName}");
+                    // 轮询每一圈都会来报一次「还在运行」，这里只更新时间，不记日志
                     existing.ActivatedTime = DateTime.Now;
                     existing.StateData = stateData;
                     return;
@@ -1017,8 +1017,9 @@ namespace DevicePlugins.Devices
                     StateName = stateName,
                     ActivateCommand = activateCommand,
                     DeactivateCommand = deactivateCommand,
-                    PauseCommand = pauseCommand,
-                    ResumeCommand = resumeCommand,
+                    // 没单独指定就是：暂停 = 发停的那条指令，恢复 = 再发一次开的那条指令
+                    PauseCommand = pauseCommand ?? deactivateCommand,
+                    ResumeCommand = resumeCommand ?? activateCommand,
                     ActivatedTime = DateTime.Now,
                     IsPaused = false,
                     StateData = stateData
@@ -1077,38 +1078,56 @@ namespace DevicePlugins.Devices
             else await Task.Run(() => command.Action(parameters));
         }
 
+        /// <summary>
+        /// 按名字执行这台设备自己的一条命令。暂停 / 恢复 / 停止状态时用。找不到这条命令只记一条警告。
+        /// </summary>
+        protected async Task RunCommandByNameAsync(string commandName, DeviceParameters parameters = null)
+        {
+            if (string.IsNullOrEmpty(commandName)) return;
+
+            var command = Commands?.FirstOrDefault(c => c.Name == commandName);
+            if (HasAction(command))
+            {
+                await RunCommandActionAsync(command, parameters ?? new DeviceParameters());
+                InfoLog($"执行命令: {commandName}");
+            }
+            else
+            {
+                WarnLog($"未找到命令: {commandName}");
+            }
+        }
+
+        /// <summary>
+        /// 暂停一个状态时要对设备做什么。默认：发这个状态的暂停指令（没有就发停的那条），不带参数。
+        /// 指令要带参数（比如要说是哪个阀）或者暂停时不该动设备的驱动，重写这一个方法；记账的事基类管。
+        /// </summary>
+        protected virtual Task OnPauseStateAsync(DeviceActiveState state)
+            => RunCommandByNameAsync(!string.IsNullOrEmpty(state.PauseCommand) ? state.PauseCommand : state.DeactivateCommand);
+
+        /// <summary>恢复一个状态时要对设备做什么。默认：发恢复指令（没有就再发一次开的那条），不带参数。</summary>
+        protected virtual Task OnResumeStateAsync(DeviceActiveState state)
+            => RunCommandByNameAsync(!string.IsNullOrEmpty(state.ResumeCommand) ? state.ResumeCommand : state.ActivateCommand);
+
+        /// <summary>停掉一个状态时要对设备做什么。默认：发停的那条指令，不带参数。</summary>
+        protected virtual Task OnStopStateAsync(DeviceActiveState state)
+            => RunCommandByNameAsync(state.DeactivateCommand);
+
+        /// <summary>把「正在做什么」的记录清空，不对设备发任何指令。断开连接、流程收尾时用。</summary>
+        protected void ClearActiveStates()
+        {
+            lock (_statesLock)
+            {
+                _activeStates.Clear();
+                _pausedStates.Clear();
+            }
+        }
+
         private async Task<bool> PauseStateAsync(DeviceActiveState state)
         {
             try
             {
                 InfoLog($"暂停状态: {state.StateName}");
-
-                if (!string.IsNullOrEmpty(state.PauseCommand))
-                {
-                    var pauseCommand = Commands.FirstOrDefault(c => c.Name == state.PauseCommand);
-                    if (HasAction(pauseCommand))
-                    {
-                        await RunCommandActionAsync(pauseCommand, new DeviceParameters());
-                        InfoLog($"执行暂停命令: {state.StateName} - {state.PauseCommand}");
-                    }
-                    else
-                    {
-                        WarnLog($"未找到暂停命令: {state.PauseCommand}");
-                    }
-                }
-                else if (!string.IsNullOrEmpty(state.DeactivateCommand))
-                {
-                    var stopCommand = Commands.FirstOrDefault(c => c.Name == state.DeactivateCommand);
-                    if (HasAction(stopCommand))
-                    {
-                        await RunCommandActionAsync(stopCommand, new DeviceParameters());
-                        InfoLog($"执行停止命令: {state.StateName} - {state.DeactivateCommand}");
-                    }
-                    else
-                    {
-                        WarnLog($"未找到停止命令: {state.DeactivateCommand}");
-                    }
-                }
+                await OnPauseStateAsync(state);
 
                 lock (_statesLock)
                 {
@@ -1131,40 +1150,16 @@ namespace DevicePlugins.Devices
             try
             {
                 InfoLog($"恢复状态: {state.StateName}");
-
-                if (!string.IsNullOrEmpty(state.ResumeCommand))
-                {
-                    var resumeCommand = Commands.FirstOrDefault(c => c.Name == state.ResumeCommand);
-                    if (HasAction(resumeCommand))
-                    {
-                        await RunCommandActionAsync(resumeCommand, new DeviceParameters());
-                        InfoLog($"执行恢复命令: {state.StateName} - {state.ResumeCommand}");
-                    }
-                    else
-                    {
-                        WarnLog($"未找到恢复命令: {state.ResumeCommand}");
-                    }
-                }
-                else if (!string.IsNullOrEmpty(state.ActivateCommand))
-                {
-                    var activateCommand = Commands.FirstOrDefault(c => c.Name == state.ActivateCommand);
-                    if (activateCommand?.Action != null)
-                    {
-                        await Task.Run(() => activateCommand.Action(new DeviceParameters()));
-                        InfoLog($"重新执行激活命令: {state.StateName} - {state.ActivateCommand}");
-                    }
-                    else
-                    {
-                        WarnLog($"未找到激活命令: {state.ActivateCommand}");
-                    }
-                }
+                await OnResumeStateAsync(state);
 
                 lock (_statesLock)
                 {
                     _pausedStates.Remove(state);
                     state.IsPaused = false;
                     state.ActivatedTime = DateTime.Now;
-                    _activeStates.Add(state);
+                    // 恢复时发的那条指令自己多半已经把这个状态重新登记了一遍，这里不能再加一条，
+                    // 不然同一个状态记两条，停的时候停的指令也会发两遍
+                    if (!_activeStates.Any(x => x.StateName == state.StateName)) _activeStates.Add(state);
                 }
 
                 return true;
@@ -1181,21 +1176,7 @@ namespace DevicePlugins.Devices
             try
             {
                 InfoLog($"停止状态: {state.StateName}");
-
-                if (!string.IsNullOrEmpty(state.DeactivateCommand))
-                {
-                    var stopCommand = Commands.FirstOrDefault(c => c.Name == state.DeactivateCommand);
-                    if (HasAction(stopCommand))
-                    {
-                        await RunCommandActionAsync(stopCommand, new DeviceParameters());
-                        InfoLog($"执行停止命令: {state.StateName} - {state.DeactivateCommand}");
-                    }
-                    else
-                    {
-                        WarnLog($"未找到停止命令: {state.DeactivateCommand}");
-                    }
-                }
-
+                await OnStopStateAsync(state);
                 return true;
             }
             catch (Exception ex)

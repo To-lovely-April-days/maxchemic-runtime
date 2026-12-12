@@ -14,6 +14,15 @@ namespace HeatExchanger_ModbusTCP
     [Export(typeof(IDevice))]
     public class HeatExchanger_ModbusTCP : Device, IControllableDevice, IFlowLifecycleAware
     {
+        #region 流程暂停 / 恢复 / 停止时对设备做什么
+
+        // 这台设备的状态只是记个账：流程暂停 / 恢复 / 停止时不对设备发指令（原来就是这样）
+        protected override Task OnPauseStateAsync(DeviceActiveState state) => Task.CompletedTask;
+        protected override Task OnResumeStateAsync(DeviceActiveState state) => Task.CompletedTask;
+        protected override Task OnStopStateAsync(DeviceActiveState state) => Task.CompletedTask;
+
+        #endregion
+
         /// <summary>可监控参数白名单:声明了的才出现在监控界面并被自动采集,
         /// 其余输出参数(状态/回显/上下限等)不进入监控体系;取数复用既有读命令。</summary>
         public override IReadOnlyList<CollectableParameter> CollectableParameters { get; } = new[]
@@ -29,9 +38,6 @@ namespace HeatExchanger_ModbusTCP
         private readonly object _stateLock = new object();
 
         // *** 状态跟踪相关字段 ***
-        private readonly List<DeviceActiveState> _activeStates = new List<DeviceActiveState>();
-        private readonly List<DeviceActiveState> _pausedStates = new List<DeviceActiveState>();
-        private readonly object _statesLock = new object();
 
         // 换热器设备数据缓存
         private readonly Dictionary<string, double> _deviceData = new Dictionary<string, double>();
@@ -47,89 +53,6 @@ namespace HeatExchanger_ModbusTCP
         private Task _dataPollingTask;
         private CancellationTokenSource _dataPollingCts;
 
-        #region IControllableDevice Implementation
-
-        public List<DeviceActiveState> ActiveStates
-        {
-            get
-            {
-                lock (_statesLock)
-                {
-                    return new List<DeviceActiveState>(_activeStates);
-                }
-            }
-        }
-
-        public event EventHandler<DeviceStateChangedEventArgs> StateChanged;
-
-        public virtual async Task<bool> PauseAllActiveStatesAsync()
-        {
-            lock (_statesLock)
-            {
-                if (!_activeStates.Any())
-                {
-                    InfoLog("ModbusTCP换热器设备没有活跃状态需要暂停");
-                    return true;
-                }
-                InfoLog($"暂停ModbusTCP换热器设备的 {_activeStates.Count} 个活跃状态");
-
-                foreach (var state in _activeStates.ToArray())
-                {
-                    _activeStates.Remove(state);
-                    state.IsPaused = true;
-                    _pausedStates.Add(state);
-                }
-            }
-
-            InfoLog("ModbusTCP换热器设备所有活跃状态已暂停");
-            return true;
-        }
-
-        public virtual async Task<bool> ResumeAllPausedStatesAsync()
-        {
-            lock (_statesLock)
-            {
-                if (!_pausedStates.Any())
-                {
-                    InfoLog("ModbusTCP换热器设备没有暂停的状态需要恢复");
-                    return true;
-                }
-                InfoLog($"恢复ModbusTCP换热器设备的 {_pausedStates.Count} 个暂停的状态");
-
-                foreach (var state in _pausedStates.ToArray())
-                {
-                    _pausedStates.Remove(state);
-                    state.IsPaused = false;
-                    state.ActivatedTime = DateTime.Now;
-                    _activeStates.Add(state);
-                }
-            }
-
-            InfoLog("ModbusTCP换热器设备所有暂停状态已恢复");
-            return true;
-        }
-
-        public virtual async Task<bool> StopAllActiveStatesAsync()
-        {
-            lock (_statesLock)
-            {
-                if (!_activeStates.Any() && !_pausedStates.Any())
-                {
-                    InfoLog("ModbusTCP换热器设备没有活跃或暂停的状态需要停止");
-                    return true;
-                }
-                InfoLog($"停止ModbusTCP换热器设备的 {_activeStates.Count} 个活跃状态和 {_pausedStates.Count} 个暂停状态");
-
-                _activeStates.Clear();
-                _pausedStates.Clear();
-            }
-
-            InfoLog("ModbusTCP换热器设备所有状态已停止");
-            return true;
-        }
-
-        #endregion
-
         #region IFlowLifecycleAware Implementation
 
         public virtual async Task<bool> OnFlowStartedAsync(FlowStartContext context)
@@ -138,11 +61,7 @@ namespace HeatExchanger_ModbusTCP
             {
                 InfoLog($"ModbusTCP换热器设备流程开始: {context.FlowName}");
 
-                lock (_statesLock)
-                {
-                    _activeStates.Clear();
-                    _pausedStates.Clear();
-                }
+                ClearActiveStates();
 
                 lock (_stateLock)
                 {
@@ -332,74 +251,6 @@ namespace HeatExchanger_ModbusTCP
             });
         }
 
-        #region 状态管理内部方法
-
-        protected void AddActiveState(string stateName, string activateCommand, string deactivateCommand,
-            string pauseCommand = null, string resumeCommand = null, object stateData = null)
-        {
-            lock (_statesLock)
-            {
-                var existing = _activeStates.FirstOrDefault(s => s.StateName == stateName);
-                if (existing != null)
-                {
-                    existing.ActivatedTime = DateTime.Now;
-                    existing.StateData = stateData;
-                    return;
-                }
-
-                var newState = new DeviceActiveState
-                {
-                    StateName = stateName,
-                    ActivateCommand = activateCommand,
-                    DeactivateCommand = deactivateCommand,
-                    PauseCommand = pauseCommand ?? "停止读取",
-                    ResumeCommand = resumeCommand ?? activateCommand,
-                    ActivatedTime = DateTime.Now,
-                    IsPaused = false,
-                    StateData = stateData
-                };
-
-                _activeStates.Add(newState);
-                InfoLog($"ModbusTCP换热器设备添加活跃状态: {stateName}");
-            }
-
-            StateChanged?.Invoke(this, new DeviceStateChangedEventArgs
-            {
-                StateName = stateName,
-                IsActive = true,
-                Timestamp = DateTime.Now
-            });
-        }
-
-        protected void RemoveActiveState(string stateName)
-        {
-            lock (_statesLock)
-            {
-                var state = _activeStates.FirstOrDefault(s => s.StateName == stateName);
-                if (state != null)
-                {
-                    _activeStates.Remove(state);
-                    InfoLog($"ModbusTCP换热器设备移除活跃状态: {stateName}");
-                }
-
-                var pausedState = _pausedStates.FirstOrDefault(s => s.StateName == stateName);
-                if (pausedState != null)
-                {
-                    _pausedStates.Remove(pausedState);
-                    InfoLog($"ModbusTCP换热器设备移除暂停状态: {stateName}");
-                }
-            }
-
-            StateChanged?.Invoke(this, new DeviceStateChangedEventArgs
-            {
-                StateName = stateName,
-                IsActive = false,
-                Timestamp = DateTime.Now
-            });
-        }
-
-        #endregion
-
         #region 基类重写方法
 
         public override void Initialize()
@@ -415,11 +266,7 @@ namespace HeatExchanger_ModbusTCP
                     _deviceData.Clear();
                 }
 
-                lock (_statesLock)
-                {
-                    _activeStates.Clear();
-                    _pausedStates.Clear();
-                }
+                ClearActiveStates();
 
                 InfoLog("ModbusTCP换热器设备初始化完成");
             }

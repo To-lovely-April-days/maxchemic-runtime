@@ -21,6 +21,24 @@ namespace PeristalticPumps_CY
     // 要恢复就加回 [Export(typeof(IDevice))]，同时从测试台 DriverDiscovery.Unsafe 里处理它。
     public class PeristalticPumps_CY : Device, IControllableDevice, IFlowLifecycleAware
     {
+        #region 流程暂停 / 恢复 / 停止时对设备做什么
+
+        // 恢复时把暂停前的转速、加速时间、方向带回去；记账的事基类管
+        protected override Task OnResumeStateAsync(DeviceActiveState state)
+        {
+            var resumeParams = new DeviceParameters();
+            if (state.StateData is PumpStateData pumpData)
+            {
+                resumeParams.Variables.Add(new NumberParameter("TargetSpeed", 0, 5000, pumpData.TargetSpeed, "目标转速(RPM)"));
+                resumeParams.Variables.Add(new NumberParameter("RampTime", 0, 60, pumpData.RampTime, "加速时间(秒)"));
+                resumeParams.Variables.Add(new EnumParameter("Direction", typeof(PumpDirection), pumpData.Direction, "泵送方向"));
+                resumeParams.Variables.Add(new BooleanParameter("EnablePulseFree", pumpData.EnablePulseFree, "启用无脉动模式"));
+            }
+            return RunCommandByNameAsync(!string.IsNullOrEmpty(state.ResumeCommand) ? state.ResumeCommand : state.ActivateCommand, resumeParams);
+        }
+
+        #endregion
+
         /// <summary>可监控参数白名单:声明了的才出现在监控界面并被自动采集,
         /// 其余输出参数(状态/回显/上下限等)不进入监控体系;取数复用既有读命令。</summary>
         public override IReadOnlyList<CollectableParameter> CollectableParameters { get; } = new[]
@@ -44,12 +62,9 @@ namespace PeristalticPumps_CY
         private readonly object _stateLock = new object();
 
         // *** 状态跟踪相关字段 ***
-        private readonly List<DeviceActiveState> _activeStates = new List<DeviceActiveState>();
-        private readonly List<DeviceActiveState> _pausedStates = new List<DeviceActiveState>();
         private readonly SemaphoreSlim _serialPortSemaphore = new SemaphoreSlim(1, 1);
         private readonly object _serialLock = new object();
 
-        private readonly object _statesLock = new object();
         private string _lastReceivedData = string.Empty;
         // ═══════════════════════════════════════════════════════
         //  单位常量(全项目统一标准:温度=℃,流量=mL/min,压力=MPa)
@@ -64,177 +79,6 @@ namespace PeristalticPumps_CY
         private const string RESPONSE_DELIMITER = "\r\n"; // 根据您的设备调整
         private const int MAX_RESPONSE_LENGTH = 1024;
 
-        #region IControllableDevice Implementation
-
-        public List<DeviceActiveState> ActiveStates
-        {
-            get
-            {
-                lock (_statesLock)
-                {
-                    return new List<DeviceActiveState>(_activeStates);
-                }
-            }
-        }
-
-        public event EventHandler<DeviceStateChangedEventArgs> StateChanged;
-
-        public virtual async Task<bool> PauseAllActiveStatesAsync()
-        {
-            lock (_statesLock)
-            {
-                if (!_activeStates.Any())
-                {
-                    InfoLog("蠕动泵没有活跃状态需要暂停");
-                    return true;
-                }
-
-                InfoLog($"暂停蠕动泵的 {_activeStates.Count} 个活跃状态");
-            }
-
-            var pauseTasks = new List<Task<bool>>();
-            DeviceActiveState[] statesToPause;
-
-            lock (_statesLock)
-            {
-                statesToPause = _activeStates.ToArray();
-            }
-
-            foreach (var state in statesToPause)
-            {
-                pauseTasks.Add(PauseStateAsync(state));
-            }
-
-            try
-            {
-                var results = await Task.WhenAll(pauseTasks);
-                bool allSuccess = results.All(r => r);
-
-                if (allSuccess)
-                {
-                    InfoLog("蠕动泵所有活跃状态已暂停");
-                }
-                else
-                {
-                    WarnLog("蠕动泵部分活跃状态暂停失败");
-                }
-
-                return allSuccess;
-            }
-            catch (Exception ex)
-            {
-                ErrorLog("蠕动泵暂停活跃状态异常", ex);
-                return false;
-            }
-        }
-
-        public virtual async Task<bool> ResumeAllPausedStatesAsync()
-        {
-            lock (_statesLock)
-            {
-                if (!_pausedStates.Any())
-                {
-                    InfoLog("蠕动泵没有暂停的状态需要恢复");
-                    return true;
-                }
-
-                InfoLog($"恢复蠕动泵的 {_pausedStates.Count} 个暂停的状态");
-            }
-
-            var resumeTasks = new List<Task<bool>>();
-            DeviceActiveState[] statesToResume;
-
-            lock (_statesLock)
-            {
-                statesToResume = _pausedStates.ToArray();
-            }
-
-            foreach (var state in statesToResume)
-            {
-                resumeTasks.Add(ResumeStateAsync(state));
-            }
-
-            try
-            {
-                var results = await Task.WhenAll(resumeTasks);
-                bool allSuccess = results.All(r => r);
-
-                if (allSuccess)
-                {
-                    InfoLog("蠕动泵所有暂停状态已恢复");
-                }
-                else
-                {
-                    WarnLog("蠕动泵部分暂停状态恢复失败");
-                }
-
-                return allSuccess;
-            }
-            catch (Exception ex)
-            {
-                ErrorLog("蠕动泵恢复暂停状态异常", ex);
-                return false;
-            }
-        }
-
-        public virtual async Task<bool> StopAllActiveStatesAsync()
-        {
-            lock (_statesLock)
-            {
-                if (!_activeStates.Any() && !_pausedStates.Any())
-                {
-                    InfoLog("蠕动泵没有活跃或暂停的状态需要停止");
-                    return true;
-                }
-
-                InfoLog($"停止蠕动泵的 {_activeStates.Count} 个活跃状态和 {_pausedStates.Count} 个暂停状态");
-            }
-
-            var stopTasks = new List<Task<bool>>();
-            DeviceActiveState[] allStates;
-
-            lock (_statesLock)
-            {
-                allStates = _activeStates.Concat(_pausedStates).ToArray();
-            }
-
-            foreach (var state in allStates)
-            {
-                stopTasks.Add(StopStateAsync(state));
-            }
-
-            try
-            {
-                var results = await Task.WhenAll(stopTasks);
-                bool allSuccess = results.All(r => r);
-
-                // 清空所有状态
-                lock (_statesLock)
-                {
-                    _activeStates.Clear();
-                    _pausedStates.Clear();
-                }
-
-                if (allSuccess)
-                {
-                    InfoLog("蠕动泵所有状态已停止");
-                }
-                else
-                {
-                    WarnLog("蠕动泵部分状态停止失败");
-                }
-
-                return allSuccess;
-            }
-            catch (Exception ex)
-            {
-                ErrorLog("蠕动泵停止状态异常", ex);
-                return false;
-            }
-        }
-
-        #endregion
-
         #region IFlowLifecycleAware Implementation
 
         /// <summary>
@@ -248,11 +92,7 @@ namespace PeristalticPumps_CY
                 InfoLog($"流程开始: {context.FlowName}, 预计节点数: {context.ExpectedNodeCount}");
 
                 // 1. 清空之前的状态
-                lock (_statesLock)
-                {
-                    _activeStates.Clear();
-                    _pausedStates.Clear();
-                }
+                ClearActiveStates();
 
                 // 2. 重置设备状态
                 lock (_stateLock)
@@ -480,11 +320,7 @@ namespace PeristalticPumps_CY
                 InfoLog("执行流程后清理");
 
                 // 1. 清空所有状态
-                lock (_statesLock)
-                {
-                    _activeStates.Clear();
-                    _pausedStates.Clear();
-                }
+                ClearActiveStates();
 
                 // 2. 重置统计数据
                 lock (_stateLock)
@@ -508,209 +344,6 @@ namespace PeristalticPumps_CY
         }
 
         #endregion
-        #region 状态管理内部方法
-
-        /// <summary>
-        /// 添加活跃状态
-        /// </summary>
-        protected void AddActiveState(string stateName, string activateCommand, string deactivateCommand,
-            string pauseCommand = null, string resumeCommand = null, object stateData = null)
-        {
-            lock (_statesLock)
-            {
-                // 检查是否已经存在相同状态
-                var existing = _activeStates.FirstOrDefault(s => s.StateName == stateName);
-                if (existing != null)
-                {
-                    WarnLog($"蠕动泵状态已存在，更新时间: {stateName}");
-                    existing.ActivatedTime = DateTime.Now;
-                    existing.StateData = stateData;
-                    return;
-                }
-
-                var newState = new DeviceActiveState
-                {
-                    StateName = stateName,
-                    ActivateCommand = activateCommand,
-                    DeactivateCommand = deactivateCommand,
-                    PauseCommand = pauseCommand,
-                    ResumeCommand = resumeCommand,
-                    ActivatedTime = DateTime.Now,
-                    IsPaused = false,
-                    StateData = stateData
-                };
-
-                _activeStates.Add(newState);
-                InfoLog($"蠕动泵添加活跃状态: {stateName}");
-            }
-
-            StateChanged?.Invoke(this, new DeviceStateChangedEventArgs
-            {
-                StateName = stateName,
-                IsActive = true,
-                Timestamp = DateTime.Now
-            });
-        }
-
-        /// <summary>
-        /// 移除活跃状态
-        /// </summary>
-        protected void RemoveActiveState(string stateName)
-        {
-            lock (_statesLock)
-            {
-                var state = _activeStates.FirstOrDefault(s => s.StateName == stateName);
-                if (state != null)
-                {
-                    _activeStates.Remove(state);
-                    InfoLog($"蠕动泵移除活跃状态: {stateName}");
-                }
-
-                // 同时从暂停状态中移除
-                var pausedState = _pausedStates.FirstOrDefault(s => s.StateName == stateName);
-                if (pausedState != null)
-                {
-                    _pausedStates.Remove(pausedState);
-                    InfoLog($"蠕动泵移除暂停状态: {stateName}");
-                }
-            }
-
-            StateChanged?.Invoke(this, new DeviceStateChangedEventArgs
-            {
-                StateName = stateName,
-                IsActive = false,
-                Timestamp = DateTime.Now
-            });
-        }
-
-        /// <summary>
-        /// 暂停单个状态
-        /// </summary>
-        private async Task<bool> PauseStateAsync(DeviceActiveState state)
-        {
-            try
-            {
-                InfoLog($"暂停蠕动泵状态: {state.StateName}");
-
-                // 执行暂停命令或停止命令
-                if (!string.IsNullOrEmpty(state.PauseCommand))
-                {
-                    await ExecuteDeviceCommandByNameAsync(state.PauseCommand);
-                }
-                else if (!string.IsNullOrEmpty(state.DeactivateCommand))
-                {
-                    await ExecuteDeviceCommandByNameAsync(state.DeactivateCommand);
-                }
-
-                // 移动到暂停状态列表
-                lock (_statesLock)
-                {
-                    _activeStates.Remove(state);
-                    state.IsPaused = true;
-                    _pausedStates.Add(state);
-                }
-
-                return true;
-            }
-            catch (Exception ex)
-            {
-                ErrorLog($"蠕动泵暂停状态失败: {state.StateName}", ex);
-                return false;
-            }
-        }
-
-        /// <summary>
-        /// 恢复单个状态
-        /// </summary>
-        private async Task<bool> ResumeStateAsync(DeviceActiveState state)
-        {
-            try
-            {
-                InfoLog($"恢复蠕动泵状态: {state.StateName}");
-
-                // 准备恢复参数
-                var resumeParams = new DeviceParameters();
-
-                // 如果有保存的状态数据，恢复参数
-                if (state.StateData is PumpStateData pumpData)
-                {
-                    resumeParams.Variables.Add(new NumberParameter("TargetSpeed", 0, 5000, pumpData.TargetSpeed, "目标转速(RPM)"));
-                    resumeParams.Variables.Add(new NumberParameter("RampTime", 0, 60, pumpData.RampTime, "加速时间(秒)"));
-                    resumeParams.Variables.Add(new EnumParameter("Direction", typeof(PumpDirection), pumpData.Direction, "泵送方向"));
-                    resumeParams.Variables.Add(new BooleanParameter("EnablePulseFree", pumpData.EnablePulseFree, "启用无脉动模式"));
-                }
-
-                // 执行恢复命令或重新激活命令
-                if (!string.IsNullOrEmpty(state.ResumeCommand))
-                {
-                    await ExecuteDeviceCommandByNameAsync(state.ResumeCommand, resumeParams);
-                }
-                else if (!string.IsNullOrEmpty(state.ActivateCommand))
-                {
-                    await ExecuteDeviceCommandByNameAsync(state.ActivateCommand, resumeParams);
-                }
-
-                // 移动回活跃状态列表
-                lock (_statesLock)
-                {
-                    _pausedStates.Remove(state);
-                    state.IsPaused = false;
-                    state.ActivatedTime = DateTime.Now;
-                    _activeStates.Add(state);
-                }
-
-                return true;
-            }
-            catch (Exception ex)
-            {
-                ErrorLog($"蠕动泵恢复状态失败: {state.StateName}", ex);
-                return false;
-            }
-        }
-
-        /// <summary>
-        /// 停止单个状态
-        /// </summary>
-        private async Task<bool> StopStateAsync(DeviceActiveState state)
-        {
-            try
-            {
-                InfoLog($"停止蠕动泵状态: {state.StateName}");
-
-                if (!string.IsNullOrEmpty(state.DeactivateCommand))
-                {
-                    await ExecuteDeviceCommandByNameAsync(state.DeactivateCommand);
-                }
-
-                return true;
-            }
-            catch (Exception ex)
-            {
-                ErrorLog($"蠕动泵停止状态失败: {state.StateName}", ex);
-                return false;
-            }
-        }
-
-        /// <summary>
-        /// 按名称执行设备命令
-        /// </summary>
-        private async Task ExecuteDeviceCommandByNameAsync(string commandName, DeviceParameters parameters = null)
-        {
-            var command = Commands?.FirstOrDefault(c => c.Name == commandName);
-            if (command?.Action != null)
-            {
-                var inputParams = parameters ?? new DeviceParameters();
-                await Task.Run(() => command.Action(inputParams));
-                InfoLog($"蠕动泵执行命令: {commandName}");
-            }
-            else
-            {
-                WarnLog($"蠕动泵未找到命令: {commandName}");
-            }
-        }
-
-        #endregion
-
         // 蠕动泵状态数据类
         private class PumpStateData
         {
@@ -1566,11 +1199,7 @@ namespace PeristalticPumps_CY
                 }
 
                 // 清空状态跟踪
-                lock (_statesLock)
-                {
-                    _activeStates.Clear();
-                    _pausedStates.Clear();
-                }
+                ClearActiveStates();
 
                 InfoLog("蠕动泵设备初始化完成");
             }
