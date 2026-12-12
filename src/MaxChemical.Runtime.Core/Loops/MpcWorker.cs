@@ -14,7 +14,7 @@ public sealed class AlgorithmFailedException : Exception
     public AlgorithmFailedException(string message) : base(message) { }
 }
 
-/// <summary>MPC 小程序（mpc/mpc_worker.py）。发一条请求、等一条回答；没按时回来、小程序死了、回答说出错都抛 AlgorithmFailedException。</summary>
+/// <summary>MPC 小程序（services/mpc/mpc_worker.py）。发一条请求、等一条回答；没按时回来、小程序死了、回答说出错都抛 AlgorithmFailedException。</summary>
 public interface IMpcWorker
 {
     /// <summary>小程序每重起一次加一：里面的回路都没了，要重新 setup。</summary>
@@ -26,7 +26,8 @@ public interface IMpcWorker
 /// 起、停 MPC 小程序（Python + do-mpc，docs/architecture/回路MPC设计.md）。第一次有人要用时才起；Runtime 关掉时一起关。
 /// 标准输入输出一行一条 JSON，不开网络端口。一次只问一条（几个回路排队，一条 5–10 毫秒）。
 /// 没按时回来：这时候再读到的回答对不上是哪条请求的，所以直接把小程序杀掉，下次再起（Generation 加一，回路重新 setup）。
-/// 找 Python 和脚本：环境变量 MC_MPC_PYTHON / MC_MPC_SCRIPT；没设就按顺序找软件目录下的 mpc/python、mpc/venv，再找 ~/.maxchemic/mpc-venv。
+/// 找 Python 和脚本：环境变量 MC_MPC_PYTHON / MC_MPC_SCRIPT；没设就从软件目录往上几层找 services/mpc（脚本）和它里面的 .venv（Python 环境，
+/// scripts/install-mpc 装的）。和 DOE 的 Ax 一个做法。
 /// </summary>
 public sealed class MpcWorkerHost : IMpcWorker, IDisposable
 {
@@ -44,36 +45,35 @@ public sealed class MpcWorkerHost : IMpcWorker, IDisposable
     /// <summary>小程序现在的进程号（没起是 null）。排查问题、测试用。</summary>
     public int? ProcessId { get { lock (_lock) return _process is { HasExited: false } p ? p.Id : null; } }
 
+    /// <summary>从软件目录往上几层找 services/mpc（和 DOE 的 services/doe 一个找法：开发时在仓库里，装到别处时跟着程序走）。</summary>
+    private static string? FindServiceDir()
+    {
+        for (var dir = new DirectoryInfo(AppContext.BaseDirectory); dir != null; dir = dir.Parent)
+        {
+            var p = Path.Combine(dir.FullName, "services", "mpc");
+            if (File.Exists(Path.Combine(p, "mpc_worker.py"))) return p;
+        }
+        return null;
+    }
+
     public static string? FindScript()
     {
         if (Environment.GetEnvironmentVariable("MC_MPC_SCRIPT") is { Length: > 0 } s) return File.Exists(s) ? s : null;
-        // 软件目录下的 mpc/；开发时从输出目录往上找仓库里的 mpc/
-        for (var dir = new DirectoryInfo(AppContext.BaseDirectory); dir != null; dir = dir.Parent)
-        {
-            var p = Path.Combine(dir.FullName, "mpc", "mpc_worker.py");
-            if (File.Exists(p)) return p;
-        }
-        return null;
+        return FindServiceDir() is { } dir ? Path.Combine(dir, "mpc_worker.py") : null;
     }
 
     public static string? FindPython()
     {
         if (Environment.GetEnvironmentVariable("MC_MPC_PYTHON") is { Length: > 0 } s) return File.Exists(s) ? s : null;
-        var windows = OperatingSystem.IsWindows();
-        var home = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
-        var candidates = new[]
-        {
-            Path.Combine(AppContext.BaseDirectory, "mpc", "python", windows ? "python.exe" : "bin/python3"),
-            Path.Combine(AppContext.BaseDirectory, "mpc", "venv", windows ? "Scripts/python.exe" : "bin/python"),
-            Path.Combine(home, ".maxchemic", "mpc-venv", windows ? "Scripts/python.exe" : "bin/python"),
-        };
-        return candidates.FirstOrDefault(File.Exists);
+        if (FindServiceDir() is not { } dir) return null;
+        var p = Path.Combine(dir, ".venv", OperatingSystem.IsWindows() ? "Scripts/python.exe" : "bin/python");
+        return File.Exists(p) ? p : null;
     }
 
     /// <summary>现在为什么用不了 MPC；能用返回 null。只看文件在不在，不起小程序。</summary>
     public static string? WhyUnavailable()
-        => FindScript() == null ? "找不到 MPC 小程序（mpc/mpc_worker.py）"
-            : FindPython() == null ? "这台机器没装 MPC 要的 Python 环境（软件目录下的 mpc/python，或者 ~/.maxchemic/mpc-venv）"
+        => FindScript() == null ? "找不到 MPC 小程序（services/mpc/mpc_worker.py）"
+            : FindPython() == null ? "这台机器还没装 MPC 要的 Python 环境。在仓库根目录运行 scripts/install-mpc（Windows 是 install-mpc.ps1，要联网，下载一百多 MB，只用做一次），然后重新启动 Runtime"
             : null;
 
     public JsonObject Ask(JsonObject request, TimeSpan timeout)

@@ -1,7 +1,7 @@
 """回路 MPC 小程序的原型验证（设计文档 M0）：把小程序当子进程起起来，对着一个造的「真设备」跑，量每一步解多久。
 
 真设备 = 一阶加滞后，故意和给 MPC 的模型不一样（增益、时间常数各差两成），再加一点噪声——看模型不准时还到不到得了目标。
-用法：python bench.py
+用法：python bench.py（全部场景）或 python bench.py --quick（安装脚本用的检查）
 """
 import json
 import math
@@ -79,12 +79,22 @@ def run(w, name, model, plant, period, target_from, target_to, seconds, out_min,
     print(f"  输出 {min(us):.2f}–{max(us):.2f}（范围 {out_min}–{out_max}），一步最多变 {jumps:.2f}{'' if not max_step else f'（上限 {max_step}）'}")
     print(f"  每一步解：第一步 {ms[0]:.0f} ms，之后平均 {statistics.mean(ms_sorted):.1f} ms，95 % 在 {ms_sorted[int(len(ms_sorted) * 0.95)]:.1f} ms 以内，最慢 {ms_sorted[-1]:.1f} ms，没解出来 {unsolved} 次")
     w.ask(op="drop", id=name)
+    return ys[-1]
 
 
 if __name__ == "__main__":
     w = Worker()
     print(f"小程序起来用了 {w.start_ms:.0f} ms，do-mpc {w.version['doMpc']}，casadi {w.version['casadi']}\n")
     pressure = {"gain": 0.21, "timeConstantSeconds": 42, "delaySeconds": 6, "baseOutput": 10, "baseMeasured": 2.9}
+    if "--quick" in sys.argv:
+        # 安装脚本拿这个当检查：跑一个短的，最后到不了目标就算没装好
+        last = run(w, "检查：压力 3.0 → 3.6", pressure, (0.21, 42, 6), 1, 3.0, 3.6, 150, 0, 50, max_step=2)
+        w.close()
+        if abs(last - 3.6) > 0.05:
+            print(f"不对：最后停在 {last:.3f}，目标是 3.6")
+            sys.exit(1)
+        print("MPC 小程序能用。")
+        sys.exit(0)
     run(w, "压力：模型是准的", pressure, (0.21, 42, 6), 1, 3.0, 3.6, 400, 0, 50, max_step=2)
     run(w, "压力：真设备增益大两成、慢两成，带噪声", pressure, (0.25, 50, 6), 1, 3.0, 3.6, 400, 0, 50, max_step=2, noise=0.01)
     run(w, "压力：测量不许超过 3.62", pressure, (0.25, 50, 6), 1, 3.0, 3.6, 400, 0, 50, max_step=2, y_max=3.62)

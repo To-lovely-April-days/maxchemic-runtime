@@ -18,8 +18,6 @@
     <Content Update="config\**\*.json" CopyToOutputDirectory="PreserveNewest" />
     <!-- 示例项目（第一次用时「从示例开始」）：仓库里的 samples/projects 拷到输出目录的 Samples 下 -->
     <None Include="..\..\samples\projects\*.mcp" Link="Samples\%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
-    <!-- 回路 MPC 小程序（Python 脚本；Python 环境不在这里，见 docs/architecture/回路MPC设计.md 第 7 节） -->
-    <None Include="..\..\mpc\mpc_worker.py;..\..\mpc\requirements.txt" Link="mpc\%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 
   <ItemGroup>

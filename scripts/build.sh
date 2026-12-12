@@ -34,6 +34,12 @@ cargo build --release --manifest-path shell/Cargo.toml
 # macOS：再包成一个能双击的 MaxChemic.app
 if [ "$(uname)" = "Darwin" ]; then sh scripts/make-app.sh; fi
 
+if [ ! -x services/mpc/.venv/bin/python ]; then
+  echo
+  echo "注意：回路 MPC 用的 do-mpc 还没装，回路的算法里 MPC 选不了（PID 不受影响）。"
+  echo "要装（联网，下载一百多 MB，只用做一次）：sh scripts/install-mpc.sh"
+fi
+
 echo
 echo "好了。程序在：$bin"
 echo "启动：sh scripts/start.sh"

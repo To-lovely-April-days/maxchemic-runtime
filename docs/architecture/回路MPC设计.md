@@ -128,7 +128,7 @@ M0 做完会有一个数：每一步解多久。如果比回路周期的一半�
 
 ## 8.1 M0 做完了（2026-12-12）：原型能跑，速度够
 
-代码在 `mpc/`：`mpc_worker.py`（小程序）、`bench.py`（拿它对着一个造的「真设备」跑）、`requirements.txt`。
+代码在 `services/mpc/`（M3 时从 `mpc/` 挪过来的，和 DOE 的 `services/doe` 放一起）：`mpc_worker.py`（小程序）、`bench.py`（拿它对着一个造的「真设备」跑）、`requirements.txt`。
 在这台 Mac（Python 3.9.6，do-mpc 5.1.2，CasADi 3.8.2）上跑 `bench.py` 的结果：
 
 | 场景 | 结果 | 每一步解多久 |
@@ -153,7 +153,7 @@ M0 做完会有一个数：每一步解多久。如果比回路周期的一半�
 ## 8.2 M1 做完了（2026-12-12）：接进 Runtime 了，界面上还选不了
 
 - `Loops/MpcWorker.cs`：
-  - `MpcWorkerHost` 起、停小程序。第一次要用才起，Runtime 关掉时一起关。找 Python：环境变量 `MC_MPC_PYTHON`，没设就依次找软件目录下的 `mpc/python`、`mpc/venv`，再找 `~/.maxchemic/mpc-venv`。脚本随 Runtime 一起拷到输出目录的 `mpc/`。
+  - `MpcWorkerHost` 起、停小程序。第一次要用才起，Runtime 关掉时一起关。找 Python 和脚本的办法 M3 改过了，见 8.4。
   - `MpcAlgorithm` 实现 `IControlAlgorithm`：先把模型和约束发过去，每个周期发目标、测量、上一次实际写出去的输出。
   - 没按时回来（周期的一半，0.3–2 秒）：回答对不上号了，直接把小程序杀掉，下次再起；小程序重起过，回路自己重新把模型发过去，从现在的输出接着走。
 - 回路这一层：算法这一次算不出来，输出保持不动、不写设备；连着 3 次，回路自己停、写安全输出、报警、实验暂停（和测量读不到是一条路）。回路停了，小程序里对应的那个也收掉。
@@ -170,6 +170,21 @@ M0 做完会有一个数：每一步解多久。如果比回路周期的一半�
 - 在测试 Runtime 上真跑了一次：回路算法是 MPC，测泵的设定流量、调泵的流量，目标 20 mL/min，一次最多变 2。小程序 0.8 秒起来，输出一步一步加到 20，「等到稳定」过了，全程没有算不出来的。Runtime 关掉以后小程序自己退了，没有留下进程。
 
 没验证的：「用这个模型做 MPC」按钮和仿真图上那条 MPC 曲线，接口有测试，但没有在界面上实际点过；Windows 没试；真设备没试。
+
+## 8.4 M3 做完了（2026-12-12）：安装脚本。和第 7 节原来想的不一样
+
+第 7 节原来想的是「随软件带一个免安装的 Python」。动手时发现仓库里 DOE 的 Ax 已经有一套现成的做法（`services/doe` + `scripts/install-ax.ps1`），客户机器上装过 Ax 的话 Python 也已经有了。所以 MPC 照同一套来，不另搞一套：
+
+- 小程序挪到 `services/mpc/`（`mpc_worker.py`、`bench.py`、`requirements.txt`）。
+- `scripts/install-mpc.ps1`（Windows）、`scripts/install-mpc.sh`（Mac / Linux）：找机器上 3.9 以上的 Python，在 `services/mpc/.venv` 建环境，装锁定的 do-mpc 5.1.2，最后真的起一次小程序解一个短场景（`bench.py --quick`），到不了目标就算没装好。
+- Runtime 从自己的目录往上几层找 `services/mpc`（脚本）和里面的 `.venv`（Python），和找 `services/doe` 一个办法。也可以用环境变量 `MC_MPC_PYTHON` / `MC_MPC_SCRIPT` 指到别处。
+- `build.ps1` / `build.sh` 不自动装（要下载一百多 MB），没装就在最后提醒一句怎么装。
+- 没装的机器：软件照常用，MPC 是灰的，鼠标放上去写着要运行哪个脚本。
+
+和原来想的差别：**要机器上先有 Python 3.9 以上**（没有的话脚本会说去哪装）。不能上网的机器：在能上网的机器上装好，把整个 `services/mpc/.venv` 拷过去——Python 的虚拟环境换了路径不一定能用，这个办法没试过。
+
+试过的：Mac 上从头跑 `install-mpc.sh` 成功（它挑到的是 Python 3.10，装好 445 MB）；Runtime 测试里起真小程序的那几条用的就是这个新环境，全过；全新环境第一次起小程序要 12 秒（之后 0.6 秒），在 30 秒的等待时间以内。
+**没试过的：`install-mpc.ps1` 没有在 Windows 上跑过**（这台是 Mac）。它是照 `install-ax.ps1` 写的，但没跑过就是没跑过。
 
 ## 9. 没核对的、有风险的
 

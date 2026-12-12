@@ -68,6 +68,13 @@ if (-not (Test-Path (Join-Path $root "services\doe\.venv\Scripts\python.exe"))) 
     Write-Host "要装（联网，约 1 GB，只用做一次）：powershell -ExecutionPolicy Bypass -File scripts\install-ax.ps1"
 }
 
+# 5. 回路 MPC 用的 do-mpc（Python）：不在这里装（要下载一百多 MB），没装就说一声
+if (-not (Test-Path (Join-Path $root "services\mpc\.venv\Scripts\python.exe"))) {
+    Write-Host ""
+    Write-Host "注意：回路 MPC 用的 do-mpc 还没装，回路的算法里 MPC 选不了（PID 不受影响）。"
+    Write-Host "要装（联网，下载一百多 MB，只用做一次）：powershell -ExecutionPolicy Bypass -File scripts\install-mpc.ps1"
+}
+
 Write-Host ""
 Write-Host "好了。程序在：$bin"
 Write-Host "启动：powershell -ExecutionPolicy Bypass -File scripts\start.ps1"
