@@ -200,3 +200,40 @@ html, body, #root { overscroll-behavior: none; }
 .mc-pcard:hover { box-shadow: 0 0 0 1.5px var(--ind); }
 .mc-pcard.open { box-shadow: 0 0 0 2px var(--text); }
 .mc-pcard:active { transform: none; }
+
+/* ---- 配色试样：照旧的 WPF 软件来（2026-12-12 用户说「看看我们 wpf 的配色，按照那个再配一下，我看看样子」）。
+   颜色是从旧仓库 MaxChemical.Shell/Resources/ThemeColors.xaml 抄的：品牌红 #A41626（按下 #8E121F、深 #6B0E1A、浅 #FCEAEC），
+   字 #1A1A1A / #5F5E5A / #888780，暖一点的灰底 #FAFAF6 / #F4F3EF / #F1EFE8，边 #EAEAEA / #D3D1C7，
+   绿 #1D9E75、琥珀 #BA7517、红 #C42626 和各自的浅底。
+   旧软件里没有、这里自己配的：--text-2、--muted（旧软件只有三档字色，这里有五档，中间两档是插出来的）、--ind-line（浅红的边）。
+   青色（设备、压力线）旧软件没有对应的，没动。只换颜色，布局、字号、间距都没动。不要了就把这一整段删掉，回到靛蓝。 ---- */
+html:root {
+  --ind: #A41626;
+  --ind-deep: #6B0E1A;
+  --ind-wash: #FCEAEC;
+  --ind-soft: #FCEAEC;
+  --ind-line: #EFC2C7;
+  --text: #1A1A1A;
+  --text-2: #45443F;
+  --slate: #5F5E5A;
+  --muted: #6F6E68;
+  --faint: #888780;
+  --well: #FAFAF6;
+  --track: #F4F3EF;
+  --line: #EAEAEA;
+  --line-soft: #F1EFE8;
+  --edge: #D3D1C7;
+  --green: #1D9E75;
+  --amber: #BA7517;
+  --amber-deep: #8A560F;
+  --amber-wash: #FAEEDA;
+  --red: #C42626;
+  --red-wash: #FCEBEB;
+}
+html .nav button.on .ic { box-shadow: 0 4px 10px -4px rgba(164, 22, 38, 0.5); }
+html .pv:focus-within { box-shadow: inset 0 0 0 1.5px var(--ind), 0 0 0 3px rgba(164, 22, 38, 0.12); }
+html .round.primary { box-shadow: 0 0 0 4px rgba(164, 22, 38, 0.12); }
+html .tbtn.primary .tbtn-c { box-shadow: 0 0 0 3px rgba(164, 22, 38, 0.12); }
+html .btn.primary:not(:disabled):hover { background: #8E121F !important; filter: none; }
+::selection { background: rgba(164, 22, 38, 0.16); }
+:focus-visible { outline-color: rgba(164, 22, 38, 0.55); }
