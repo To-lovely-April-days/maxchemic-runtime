@@ -64,7 +64,7 @@ public sealed class ControlLoopService
         public DateTimeOffset StartedAt;
         public DateTimeOffset? LastCycleAt;
         public string? Message;
-        public int MissedReads, FailedWrites;
+        public int MissedReads, FailedWrites, FailedSolves;
         public CancellationTokenSource Cts = new();
         public readonly SemaphoreSlim Gate = new(1, 1);
 
@@ -96,10 +96,23 @@ public sealed class ControlLoopService
                 Publish(existing);
                 return;
             }
+        }
+        // 算法在锁外面准备（MPC 要起小程序、把模型发过去，可能要一两秒；用不了就在这里出错，「开始调节」那一步报出来）
+        var algorithm = Create(def, runId);
+        lock (_lock)
+        {
+            if (_loops.TryGetValue((runId, def.Id), out var raced))
+            {
+                // 准备算法的这一会儿别处（并行的另一路）已经把它开起来了：只换目标
+                (algorithm as IDisposable)?.Dispose();
+                raced.Target = target;
+                Publish(raced);
+                return;
+            }
             instance = new Instance
             {
                 RunId = runId, Def = def, Target = target, StartedAt = _time.GetLocalNow(),
-                Algorithm = Create(def),
+                Algorithm = algorithm,
             };
             instance.Algorithm.Reset(Clamp(def, def.SafeOutput));
             _loops[(runId, def.Id)] = instance;
@@ -296,7 +309,17 @@ public sealed class ControlLoopService
 
             // 2. 算，限幅，限每次变化
             var dt = instance.LastCycleAt is { } last ? Math.Max(0, (now - last).TotalSeconds) : 0;
-            var wanted = instance.Algorithm.Step(instance.Target, measured, dt);
+            double wanted;
+            try { wanted = instance.Algorithm.Step(instance.Target, measured, dt); }
+            catch (AlgorithmFailedException ex)
+            {
+                // 算法这一次算不出来（MPC 小程序慢了、死了、没解出来）：输出保持不动；连着几次就停
+                instance.FailedSolves++;
+                instance.Message = ex.Message;
+                _logger.LogWarning("回路「{Loop}」：{Message}（连着第 {N} 次），这一次不调、输出保持", def.Name, ex.Message, instance.FailedSolves);
+                return instance.FailedSolves >= FaultAfter ? $"算法连着 {FaultAfter} 次算不出来（{ex.Message}）" : null;
+            }
+            instance.FailedSolves = 0;
             var output = Clamp(def, wanted);
             var from = instance.Output ?? Clamp(def, def.SafeOutput);
             if (def.MaxStep is { } step && step > 0) output = Math.Clamp(output, from - step, from + step);
@@ -338,6 +361,7 @@ public sealed class ControlLoopService
             }
         }
         finally { instance.Gate.Release(); }
+        (instance.Algorithm as IDisposable)?.Dispose();
         _logger.LogInformation("回路「{Loop}」停了（{Why}）{Safe}", instance.Def.Name, why, writeSafe ? (error == null ? "，输出写成了安全输出" : "，安全输出没写进去") : "，没有写设备");
         Publish(instance);
         return error;
@@ -364,9 +388,13 @@ public sealed class ControlLoopService
 
     private static double Clamp(ControlLoopDefinition def, double v) => Math.Clamp(v, Math.Min(def.OutputMin, def.OutputMax), Math.Max(def.OutputMin, def.OutputMax));
 
-    private static IControlAlgorithm Create(ControlLoopDefinition def) => def.Algorithm.ToLowerInvariant() switch
+    /// <summary>MPC 小程序。没接上（null）时选了 MPC 的回路开不起来。</summary>
+    public IMpcWorker? Mpc { get; set; }
+
+    private IControlAlgorithm Create(ControlLoopDefinition def, string runId) => def.Algorithm.ToLowerInvariant() switch
     {
         "pid" => new PidAlgorithm(def.Kp, def.Ki, def.Kd, def.Reverse),
+        "mpc" => new MpcAlgorithm(Mpc ?? throw new InvalidOperationException($"回路「{def.Name}」选了 MPC，但这个 Runtime 没有接 MPC 小程序"), def, runId + ":" + def.Id),
         _ => throw new InvalidOperationException($"回路「{def.Name}」用的算法「{def.Algorithm}」这一版还没有"),
     };
 

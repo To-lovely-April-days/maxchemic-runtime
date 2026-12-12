@@ -86,6 +86,7 @@ public sealed class ProjectArchive
             var d = new Dictionary<string, object?>(ReadDict(e), StringComparer.OrdinalIgnoreCase);
             string S(string key, string fallback = "") => (d.TryGetValue(key, out var v) ? v?.ToString() : null)?.Trim() ?? fallback;
             double N(string key, double fallback) => d.TryGetValue(key, out var v) ? Values.ToDouble(v, fallback) : fallback;
+            double? Opt(string key) => d.TryGetValue(key, out var v) && v != null && Values.TryToDouble(v, out var x) && !double.IsNaN(x) ? x : null;
             // 没写的数先放 NaN：是不是必须写、范围对不对，编译时统一查、统一报
             result.Add(new ControlLoopDefinition(
                 Id: S("Id"), Name: S("Name"),
@@ -95,7 +96,15 @@ public sealed class ProjectArchive
                 Reverse: d.TryGetValue("Reverse", out var r) && Values.ToBool(r, false),
                 PeriodSeconds: N("PeriodSeconds", 1), OutputMin: N("OutputMin", double.NaN), OutputMax: N("OutputMax", double.NaN),
                 MaxStep: d.TryGetValue("MaxStep", out var ms) && ms != null ? Values.ToDouble(ms, double.NaN) : null,
-                SafeOutput: N("SafeOutput", double.NaN), OnPause: S("OnPause").ToLowerInvariant()));
+                SafeOutput: N("SafeOutput", double.NaN), OnPause: S("OnPause").ToLowerInvariant())
+            {
+                // MPC 用的：模型的五个数平铺着存（ModelGain……），没有 ModelGain 就是没有模型
+                Model = d.ContainsKey("ModelGain") && d["ModelGain"] != null
+                    ? new LoopProcessModelDto(N("ModelGain", double.NaN), N("ModelTimeConstantSeconds", 0), N("ModelDelaySeconds", 0), N("ModelFitPercent", 0), N("ModelBaseOutput", 0), N("ModelBaseMeasured", 0))
+                    : null,
+                MpcHorizonSeconds = Opt("MpcHorizonSeconds"), MpcWeight = S("MpcWeight", "normal").ToLowerInvariant(),
+                MeasuredMin = Opt("MeasuredMin"), MeasuredMax = Opt("MeasuredMax"),
+            });
         }
         return result;
     }

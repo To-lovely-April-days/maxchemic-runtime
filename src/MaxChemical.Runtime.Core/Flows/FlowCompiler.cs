@@ -720,7 +720,15 @@ public sealed class FlowCompiler
                 else if (command.InputParameters?.Variables.Any(v => v.Name == l.OutputParameter) != true)
                     Bad($"指令「{l.OutputCommand}」没有「{l.OutputParameter}」这个参数");
             }
-            if (!string.Equals(l.Algorithm, "pid", StringComparison.OrdinalIgnoreCase)) Bad($"算法「{l.Algorithm}」这一版还没有（现在只有 pid）");
+            if (string.Equals(l.Algorithm, "mpc", StringComparison.OrdinalIgnoreCase))
+            {
+                if (l.Model == null) Bad("选了 MPC 但没有模型：先用「帮我调参数」算出设备怎么响应，再点「用这个模型做 MPC」");
+                else if (double.IsNaN(l.Model.Gain) || l.Model.Gain == 0 || !(l.Model.TimeConstantSeconds >= 0) || !(l.Model.DelaySeconds >= 0)) Bad("MPC 的模型不对（增益是 0，或者时间是负的），重新算一个");
+                if (l.MpcWeight is not ("tight" or "normal" or "steady")) Bad($"MPC 的「跟得紧 / 动得稳」写的是「{l.MpcWeight}」，只能是 tight / normal / steady");
+                if (l.MpcHorizonSeconds is { } horizon && !(horizon > 0)) Bad("MPC 往前看多远要大于 0，或者不写");
+                if (l.MeasuredMin is { } lo && l.MeasuredMax is { } hi && lo >= hi) Bad($"测量不许超过的范围不对：下限 {lo} 不小于上限 {hi}");
+            }
+            else if (!string.Equals(l.Algorithm, "pid", StringComparison.OrdinalIgnoreCase)) Bad($"算法「{l.Algorithm}」这一版还没有（现在有 pid、mpc）");
             if (!(l.PeriodSeconds > 0)) Bad("周期（PeriodSeconds）要大于 0");
             if (double.IsNaN(l.OutputMin) || double.IsNaN(l.OutputMax)) Bad("没写输出范围（OutputMin / OutputMax）");
             else if (l.OutputMin >= l.OutputMax) Bad($"输出范围不对：下限 {l.OutputMin} 不小于上限 {l.OutputMax}");

@@ -150,6 +150,18 @@ M0 做完会有一个数：每一步解多久。如果比回路周期的一半�
 
 没做的：Windows 上没跑；小程序慢、死、解不出来时 Runtime 怎么办是 M1 的事；这些场景都是造的，不是真设备。
 
+## 8.2 M1 做完了（2026-12-12）：接进 Runtime 了，界面上还选不了
+
+- `Loops/MpcWorker.cs`：
+  - `MpcWorkerHost` 起、停小程序。第一次要用才起，Runtime 关掉时一起关。找 Python：环境变量 `MC_MPC_PYTHON`，没设就依次找软件目录下的 `mpc/python`、`mpc/venv`，再找 `~/.maxchemic/mpc-venv`。脚本随 Runtime 一起拷到输出目录的 `mpc/`。
+  - `MpcAlgorithm` 实现 `IControlAlgorithm`：先把模型和约束发过去，每个周期发目标、测量、上一次实际写出去的输出。
+  - 没按时回来（周期的一半，0.3–2 秒）：回答对不上号了，直接把小程序杀掉，下次再起；小程序重起过，回路自己重新把模型发过去，从现在的输出接着走。
+- 回路这一层：算法这一次算不出来，输出保持不动、不写设备；连着 3 次，回路自己停、写安全输出、报警、实验暂停（和测量读不到是一条路）。回路停了，小程序里对应的那个也收掉。
+- 回路定义多了几项（存档里平铺着存）：`ModelGain / ModelTimeConstantSeconds / ModelDelaySeconds / ModelBaseOutput / ModelBaseMeasured`、`MpcHorizonSeconds`、`MpcWeight`、`MeasuredMin / MeasuredMax`。`Algorithm` 写 `mpc`。部署时查：选了 MPC 没有模型、模型不对、权重写错都不让部署。
+- 测试 10 条（`MpcLoopTests`）：7 条用照剧本回答的假小程序（说什么话、重起以后重发、连着三次算不出来回路怎么办、没模型不让部署）；3 条起真的小程序（能解、被杀掉以后自己重起接着算、没按时回来杀掉重起），机器上没装 MPC 环境时这 3 条直接算过。Runtime 测试 248 条全过。
+
+没做的：界面（M2）——现在只能手改项目文件才能选 MPC；带 MPC 的流程没有在测试 Runtime 上整个跑过；Windows 没试。
+
 ## 9. 没核对的、有风险的
 
 - IPOPT 的许可证是凭记忆写的；acados 的许可证和「要现场编译 C 代码」也是。

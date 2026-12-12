@@ -48,7 +48,19 @@ public sealed record ControlLoopDefinition(
     string OutputDeviceId, string OutputCommand, string OutputParameter,
     string Algorithm, double Kp, double Ki, double Kd, bool Reverse,
     double PeriodSeconds, double OutputMin, double OutputMax, double? MaxStep,
-    double SafeOutput, string OnPause);
+    double SafeOutput, string OnPause)
+{
+    // ---- Algorithm = "mpc" 时用的（docs/architecture/回路MPC设计.md）----
+    /// <summary>设备怎么响应（「帮我调参数」辨识出来的）。MPC 必须有；PID 用不着。</summary>
+    public LoopProcessModelDto? Model { get; init; }
+    /// <summary>往前看多远（秒）。null = 按模型定（时间常数加滞后的 3 倍）。</summary>
+    public double? MpcHorizonSeconds { get; init; }
+    /// <summary>tight 跟得紧 / normal 适中 / steady 动得稳。</summary>
+    public string MpcWeight { get; init; } = "normal";
+    /// <summary>测量不许超过的上下限（按模型提前收，不是保证；真要保证得靠联锁）。null = 不管。</summary>
+    public double? MeasuredMin { get; init; }
+    public double? MeasuredMax { get; init; }
+}
 
 /// <summary>回路现在的样子（界面、接口用）。State：running / holding（暂停着、保持输出）/ stopped / faulted（自己出问题停了）。</summary>
 public sealed record ControlLoopStatusDto(

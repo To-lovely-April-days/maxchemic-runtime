@@ -27,7 +27,12 @@ public static class DeviceHostServiceCollectionExtensions
         // 控制回路：安全态服务（设备进安全态前先停往它写的回路）和流程运行时用的是同一个
         services.AddSingleton<Loops.ControlLoopService>(sp => new Loops.ControlLoopService(
             sp.GetRequiredService<TagStore>(), sp.GetRequiredService<Microsoft.Extensions.Logging.ILogger<Loops.ControlLoopService>>(),
-            sp.GetService<TimeProvider>()));
+            sp.GetService<TimeProvider>())
+        {
+            // MPC 小程序（Python + do-mpc）：选了 MPC 的回路开始调的时候才起
+            Mpc = sp.GetRequiredService<Loops.MpcWorkerHost>(),
+        });
+        services.AddSingleton<Loops.MpcWorkerHost>();
         services.AddSingleton<SafeStateService>();
         services.AddSingleton<ISafeStateRunner>(sp => sp.GetRequiredService<SafeStateService>());
         services.AddHostedService<DeviceHostService>();
