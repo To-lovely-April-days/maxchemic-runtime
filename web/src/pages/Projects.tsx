@@ -188,7 +188,7 @@ export function Projects() {
     <main className="page mc-home" style={css("flex: 1 1 auto; min-height: 0; position: relative")}>
       <section className="card" style={css("display: flex; align-items: center; gap: 16px; flex: none")}>
         <div style={css("min-width: 0")}>
-          <div style={css("font-size: 11px; font-weight: 600; color: var(--brand)")}>{tt("工艺设计")}</div>
+          <div style={css("font-size: 11px; font-weight: 600; color: var(--ind)")}>{tt("工艺设计")}</div>
           <div style={css("font-size: 20px; font-weight: 700")}>{tt("我的项目")}</div>
         </div>
         <span className="muted" style={css("font-size: 12px; margin-left: 8px")}>{subtitle}</span>

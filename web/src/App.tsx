@@ -11,6 +11,7 @@ import { AlarmBell } from "./app/AlarmBell";
 import { Xiaotong } from "./app/Xiaotong";
 import { ControlCard } from "./app/ControlCard";
 import { inShell, shellMode, ShellStrip } from "./app/shell";
+import { ThemeTry } from "./app/ThemeTry";
 
 // 页面按需加载：启动时只带登录和「我的项目」，别的页面各一个包。登录以后趁空闲把它们都先取回来，点过去时已经在了，不会白一下。
 const loaders = {
@@ -102,6 +103,7 @@ export default function App() {
           : route === "users" ? <Users /> : route === "audit" ? <Audit /> : route === "history" ? <History /> : route === "data" ? <Data /> : route === "settings" ? <Settings /> : route === "flowdiff" ? <FlowDiff /> : route === "interlocks" ? <Interlocks /> : route === "queue" ? <Queue /> : route === "materials" ? <Materials /> : route === "sched" ? <Schedule /> : route === "samples" ? <Samples /> : route === "kinetics" ? <Kinetics /> : route === "doe" ? <Doe /> : <FlowRun />}
       </Suspense>
       <AlarmBell route={route} />
+      <ThemeTry />
       <Xiaotong route={route} />
       <ControlCard route={route} />
       {lock ? <><LockScreen lock={lock} /><ShellStrip /></> : null}
