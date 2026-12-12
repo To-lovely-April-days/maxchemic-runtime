@@ -44,6 +44,7 @@ export function Projects() {
   const [menu, setMenu] = useState<MenuState | null>(null);
   const [notice, setNotice] = useState<Notice | null>(null);
   const [busy, setBusy] = useState(false);
+  const [depth, setDepth] = useState<"a" | "b">(() => { try { return localStorage.getItem("mc.home.depth") === "b" ? "b" : "a"; } catch { return "a"; } });
   const [firstRunHidden, hideFirstRun] = useFirstRunHidden();
   const fileRef = useRef<HTMLInputElement>(null);
   // 控制权：新建、移走是改项目（只有现场能做）；部署是操作（要有控制权）
@@ -185,7 +186,7 @@ export function Projects() {
     : loadError ? "" : "正在读项目…";
 
   return (
-    <main className="page mc-home" style={css("flex: 1 1 auto; min-height: 0; position: relative")}>
+    <main className={"page mc-home mc-depth-" + depth} style={css("flex: 1 1 auto; min-height: 0; position: relative")}>
       <section className="card" style={css("display: flex; align-items: center; gap: 16px; flex: none")}>
         <div style={css("min-width: 0")}>
           <div className="muted" style={css("font-size: 11px")}>{tt("工艺设计")}</div>
@@ -193,6 +194,13 @@ export function Projects() {
         </div>
         <span className="muted" style={css("font-size: 12px; margin-left: 8px")}>{subtitle}</span>
         <span style={css("flex: 1")}></span>
+        {/* 临时的：给用户比两种层次用（2026-12-12），定了以后删掉，只留选中的那一种 */}
+        <span className="seg" title="临时的：比一比两种层次，定了以后这个开关就拿掉">
+          {(["a", "b"] as const).map((k) => (
+            <button key={k} type="button" className={depth === k ? "on" : undefined} style={css(depth === k ? "background: var(--text); color: #fff" : "")}
+              onClick={() => { setDepth(k); try { localStorage.setItem("mc.home.depth", k); } catch { /* 记不住就算了 */ } }}>{k === "a" ? "试样 A" : "试样 B"}</button>
+          ))}
+        </span>
         {notice && notice.id === "" ? (
           <span style={css("font-size: 12px; color: var(--red)")}>{notice.text}</span>
         ) : null}
@@ -209,7 +217,7 @@ export function Projects() {
       </section>
       {showFirstRun ? <FirstRunCard list={list!} whyEdit={whyEdit} busy={busy} onCreate={create} onHide={hideFirstRun} /> : null}
       <div className="row" style={css("flex: 1 1 auto; min-height: 0; align-items: stretch")}>
-        <section className="card" style={css("width: 230px; flex: none; display: flex; flex-direction: column; gap: 2px; min-height: 0")}>
+        <section className="card mc-home-side" style={css("width: 230px; flex: none; display: flex; flex-direction: column; gap: 2px; min-height: 0")}>
           <button type="button" style={css(SIDE_ON)} aria-current="page">
             <span className="ms" aria-hidden="true" style={css("font-size: 18px;")}>{"folder"}</span>
             <span style={css("flex: 1")}>{tt("我的项目")}</span>
@@ -429,7 +437,7 @@ function Card({ p, menuOpen, isRunning, runText, notice, onOpen, onMore }: {
       className={menuOpen ? "mc-pcard open" : "mc-pcard"}
       style={css("border-radius: 16px; background: #fff; overflow: hidden; display: flex; flex-direction: column; cursor: pointer")}
     >
-      <div style={css("border-bottom: 1px solid var(--line-soft)")}>
+      <div className="mc-pthumb" style={css("border-bottom: 1px solid var(--line-soft)")}>
         <Thumb canvas={p.canvas} />
       </div>
       <div style={css("padding: 10px 12px 12px")}>
