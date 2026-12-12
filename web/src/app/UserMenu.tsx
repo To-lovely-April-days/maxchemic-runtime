@@ -63,7 +63,7 @@ export function UserMenuButton({ running }: { running: boolean }) {
 
   return (
     <div ref={ref} style={css("position: relative")}>
-      <button type="button" title={`${me.displayName} · ${role}`} aria-label={tt(`${me.displayName}，打开账号菜单`)} aria-haspopup="menu" aria-expanded={open}
+      <button type="button" className="mc-avatar" title={`${me.displayName} · ${role}`} aria-label={tt(`${me.displayName}，打开账号菜单`)} aria-haspopup="menu" aria-expanded={open}
         onClick={() => setOpen(!open)}
         style={css(open
           ? "width: 36px; height: 36px; border-radius: 50%; background: var(--text); color: #fff; display: flex; align-items: center; justify-content: center; font-weight: 600; font-size: 14px; box-shadow: 0 0 0 3px #fff, 0 0 0 4.5px var(--text)"

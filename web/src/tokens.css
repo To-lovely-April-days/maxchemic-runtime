@@ -173,3 +173,16 @@ header.top { border: 0 !important; border-bottom: 1px solid var(--line) !importa
 
 /* ---- macOS 的外壳：窗口左上角是系统的红黄绿三个圆点，顶栏左边给它们让出位置；页面不画自己的窗口按钮（app/shell.tsx） ---- */
 html.mc-mac header.top { padding-left: 86px !important; }
+
+/* 能拖的磁贴（设备库、管道库）是 div 不是 button：Mac 的内核（WebKit）里 button 拖不起来，还要明说「这一块能整个拖起来」；从 button 换成普通块以后把字居中补回来 */
+[draggable="true"] { -webkit-user-drag: element; }
+.dsym, .psym { text-align: center; }
+
+/* ---- 切换页面不那么生硬（2026-12-12 用户在 Mac 的外壳里说的）：新的一页很快地淡入，而不是一下子换掉 ---- */
+@keyframes mc-page-in { from { opacity: 0; } to { opacity: 1; } }
+main.page { animation: mc-page-in 0.2s ease-out; }
+@media (prefers-reduced-motion: reduce) { main.page { animation: none; } }
+/* Mac 上用触控板滚到头时整页不要跟着弹一下（那是网页才有的） */
+html, body, #root { overscroll-behavior: none; }
+/* 右上角的头像：按下去不缩、外面那一圈直接出现不做过渡（缩一下再长出一圈，看着像抖） */
+.mc-avatar, .mc-avatar:not(:disabled):active { transform: none !important; transition: none !important; }

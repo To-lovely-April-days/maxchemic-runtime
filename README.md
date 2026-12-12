@@ -103,6 +103,12 @@ shell/target/release/MaxChemic                             # 自己找仓库里�
 
 外壳和界面之间只有一句话的往来（`shell_msg`，在 `shell/src/main.rs` 和 `web/src/app/shell.tsx`）：界面说 `min` / `max` / `close` / `drag` / `mode:login` / `mode:app`，外壳回 `maximized` / `normal` / `shown`。别的系统功能一个都没开给页面（`shell/capabilities/main.json`）。
 
+2026-12-12 用户在 Mac 上用了以后说的三处，同一天改了（这次是亲眼在窗口里点着看的）：
+- 设备库拖不到画布上：Mac 的内核（WebKit）里 `<button>` 拖不起来，设备库和管道库的磁贴换成了 `div`（`[draggable]` 加 `-webkit-user-drag`）；外壳也关了 Tauri 自己那套「把文件拖进窗口」（开着会吃掉页面里的拖放）。改完在 Mac 上把「平流泵」拖进画布成功。两处改动是一起上的，没分开验证各自是不是必须。
+- 切换页面生硬：每一页的 `main.page` 进来时 0.2 s 淡入；整页滚到头不回弹（`overscroll-behavior: none`）。页面里的数据是分几批到的（指令库、曲线），后到的那几块还是会「蹦」出来，这个没处理。
+- 点头像会抖：**没复现出来**（逐帧量过顶栏每个元素的位置、页面滚动，都没动；连拍也没看到）。只按猜的改了一处：头像按下去不再缩一下、外圈不做过渡。还抖的话要一段录屏。
+- macOS 上 `sh scripts/make-app.sh` 把外壳包成 `shell/target/release/MaxChemic.app`（没签名）。
+
 还没做 / 和旧外壳不一样的地方：
 - 没打成安装包（`.app` / `.msi` / `.deb`）：要装 Tauri 的命令行工具（`cargo install tauri-cli`）再 `cargo tauri build`，图标、`Info.plist`（放开 http）已经备好，没试过。
 - macOS / Linux 上 Runtime 是在后台跑的，没有窗口；要停它：`pkill -f MaxChemical.Runtime.dll`（它收到以后先让设备进安全状态再退出）。它说的话在程序文件夹的 `Logs/runtime-console.log`。

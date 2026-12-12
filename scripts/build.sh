@@ -31,6 +31,8 @@ echo "== 打包界面"
 
 echo "== 编译桌面外壳（Tauri，第一次要下载依赖，几分钟）"
 cargo build --release --manifest-path shell/Cargo.toml
+# macOS：再包成一个能双击的 MaxChemic.app
+if [ "$(uname)" = "Darwin" ]; then sh scripts/make-app.sh; fi
 
 echo
 echo "好了。程序在：$bin"

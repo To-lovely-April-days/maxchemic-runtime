@@ -183,15 +183,16 @@ export function PipePalette({ onAdd, onCollapse }: { onAdd: (kind: PipeKind) => 
       {/* 2026-12-12 用户定：四种管道竖着排下来、图大一点，下面那段「管内状态」的说明不要了 */}
       <div style={css("display: flex; flex-direction: column; gap: 2px")}>
         {KINDS.map(([kind, sym]) => (
-          <button type="button" className="psym" key={kind} title={`拖到画布：${PIPE_NAMES[kind]}（点一下放在画布中间）`} draggable
+          <div role="button" tabIndex={0} className="psym" key={kind} title={`拖到画布：${PIPE_NAMES[kind]}（点一下放在画布中间）`} draggable
             onDragStart={(e) => {
               e.dataTransfer.setData(DND_PIPE, kind);
               e.dataTransfer.effectAllowed = "copy";
             }}
-            onClick={() => onAdd(kind)}>
+            onClick={() => onAdd(kind)}
+                        onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); onAdd(kind); } }}>
             <span className="pc">{sym}</span>
             <span className="dn">{tt(PIPE_NAMES[kind])}</span>
-          </button>
+          </div>
         ))}
       </div>
     </div>

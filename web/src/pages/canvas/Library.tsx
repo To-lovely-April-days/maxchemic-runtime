@@ -63,17 +63,18 @@ export function Library({ types, error, onCollapse, onAdd }: { types: DeviceType
                   {list.map((t) => {
                     const img = deviceImage(t.typeName);
                     return (
-                      <button type="button" className="dsym" key={t.typeName} title={`拖到画布：${t.name} · ${t.manufacturer}（点一下放在画布中间）`} draggable
+                      <div role="button" tabIndex={0} className="dsym" key={t.typeName} title={`拖到画布：${t.name} · ${t.manufacturer}（点一下放在画布中间）`} draggable
                         onDragStart={(e) => {
                           e.dataTransfer.setData(DND_DEVICE, JSON.stringify({ typeName: t.typeName, name: t.name, category: t.category }));
                           e.dataTransfer.effectAllowed = "copy";
                         }}
-                        onClick={() => onAdd(t)}>
+                        onClick={() => onAdd(t)}
+                        onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); onAdd(t); } }}>
                         <span className="dc">
                           {img ? <img src={img} alt="" draggable={false} /> : <span className="ms line" aria-hidden="true" style={css("font-size: 26px; color: var(--faint)")}>{deviceIcon(t.category)}</span>}
                         </span>
                         <span className="dn">{t.name}</span>
-                      </button>
+                      </div>
                     );
                   })}
                 </div>

@@ -121,6 +121,8 @@ fn build_window(app: &AppHandle) -> tauri::Result<WebviewWindow> {
         .inner_size(960.0, 600.0)
         .resizable(false)
         .center()
+        // 不要 Tauri 自己那套「把文件拖进窗口」：它开着的话页面里的拖放（设备库拖到画布、排队拖着换顺序）收不到
+        .disable_drag_drop_handler()
         .initialization_script(&script)
         .on_page_load(|window, payload| {
             #[cfg(debug_assertions)]
