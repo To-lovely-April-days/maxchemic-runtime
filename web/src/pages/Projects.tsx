@@ -216,16 +216,18 @@ export function Projects() {
             <span className="mono" style={css("font-size: 11.5px; color: var(--ind); font-weight: 600")}>{list ? String(count) : ""}</span>
           </button>
           {([["star", "收藏"], ["group", "共享给我的"], ["dashboard", "模板"]] as const).map(([ic, name]) => (
-            <button key={name} type="button" style={css(SIDE)} disabled title={TODO}>
-              <span className="ms line" aria-hidden="true" style={css("font-size: 18px;")}>{ic}</span>
+            <div key={name} role="button" aria-disabled="true" className="mc-soon" style={css(SIDE)} title={TODO}>
+              <span className="ms line" aria-hidden="true" style={css("font-size: 18px; color: var(--slate)")}>{ic}</span>
               <span style={css("flex: 1")}>{tt(name)}</span>
-            </button>
+              <span className="mc-soon-tag">{tt("待开放")}</span>
+            </div>
           ))}
           <div style={css("height: 1px; background: var(--line-soft); margin: 8px 0")}></div>
-          <button type="button" style={css(SIDE)} disabled title={TODO}>
-            <span className="ms line" aria-hidden="true" style={css("font-size: 18px;")}>{"delete"}</span>
+          <div role="button" aria-disabled="true" className="mc-soon" style={css(SIDE)} title={TODO}>
+            <span className="ms line" aria-hidden="true" style={css("font-size: 18px; color: var(--slate)")}>{"delete"}</span>
             <span style={css("flex: 1")}>{tt("回收站")}</span>
-          </button>
+            <span className="mc-soon-tag">{tt("待开放")}</span>
+          </div>
           <span style={css("flex: 1")}></span>
           <div style={css("font-size: 11.5px; color: var(--faint); line-height: 1.5")}>
             {tt("项目 = 一张工艺画布 + 它的流程。")}

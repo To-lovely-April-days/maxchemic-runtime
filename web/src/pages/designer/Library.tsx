@@ -5,7 +5,7 @@ import { deviceIcon, deviceImage } from "../../app/deviceImages";
 import type { LogicTemplate } from "../../flow/archive";
 import type { DeviceCommandDto } from "../../api/types";
 import { commandIcon, type CanvasDevice, type CmdState, type Sym } from "./model";
-import { NOT_YET } from "./ui";
+import { NOT_YET, SYM_DEV_ICON, SYM_DEV_RING, SYM_GEN_BG, SYM_GEN_ICON } from "./ui";
 
 /** 左边「指令」面板（画板 Helm-Flow 左栏）：画布上每台设备一组，逻辑一组，通用一组。点一下就加。 */
 import { dragSource } from "./Dnd";
@@ -43,12 +43,12 @@ function LibSym({ sym }: { sym: Sym }) {
     );
   }
   const shape =
-    sym.shape === "dev" ? "border-radius: 50%; background: #fff; box-shadow: inset 0 0 0 1.5px var(--ind-line)"
+    sym.shape === "dev" ? `border-radius: 50%; background: #fff; box-shadow: inset 0 0 0 1.5px ${SYM_DEV_RING}`
       : sym.shape === "logic" ? "border-radius: 50%; background: var(--ind)"
-        : "border-radius: 10px; background: #4B5160";
+        : `border-radius: 10px; background: ${SYM_GEN_BG}`;
   return (
     <span style={css(`width: 42px; height: 42px; ${shape}; display: inline-flex; align-items: center; justify-content: center; flex: none`)}>
-      <span className="ms" aria-hidden="true" style={css(`font-size: 21.0px; color: ${sym.shape === "dev" ? "var(--ind)" : "#fff"};`)}>{sym.icon}</span>
+      <span className="ms" aria-hidden="true" style={css(`font-size: 21.0px; color: ${sym.shape === "dev" ? SYM_DEV_ICON : sym.shape === "logic" ? "#fff" : SYM_GEN_ICON};`)}>{sym.icon}</span>
     </span>
   );
 }
@@ -167,8 +167,8 @@ export function Library({ devices, cmds, onAdd, target }: { devices: CanvasDevic
           <>
             <GroupHead
               mark={
-                <span style={css("width: 34px; height: 34px; border-radius: 10px; background: #4B5160; display: inline-flex; align-items: center; justify-content: center; flex: none")}>
-                  <span className="ms" aria-hidden="true" style={css("font-size: 17.0px; color: #fff;")}>{"edit_note"}</span>
+                <span style={css(`width: 34px; height: 34px; border-radius: 10px; background: ${SYM_GEN_BG}; display: inline-flex; align-items: center; justify-content: center; flex: none`)}>
+                  <span className="ms" aria-hidden="true" style={css(`font-size: 17.0px; color: ${SYM_GEN_ICON};`)}>{"edit_note"}</span>
                 </span>
               }
               name={tt("通用")}

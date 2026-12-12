@@ -28,7 +28,15 @@ export function DesignerStyle() {
 
 // ---- 符号 ----
 
-// 颜色照 Lane-steps 那一页（2026-12-12 用户定）：设备的步是白圆 + 淡紫细圈 + 靛蓝图标，逻辑的步是靛蓝实心（圆 / 菱形），通用的步是石板灰方块
+// 三类步子三种样子，颜色各管一类（2026-12-12 主色换成藏青以后重新配的：原来逻辑是主色实心、通用是石板灰实心，两个都是一团深色，分不出来）：
+//   设备的步  白圆 + 浅青细圈 + 青色图标（青色只给仪器用，指令库里最多的就是这一类，所以它是最轻的）
+//   逻辑的步  主色（藏青）实心，圆或者菱形，白图标（一个流程里就那么几个，最重，一眼看得到流程怎么走）
+//   通用的步  浅灰的圆角方块 + 石板灰图标（等待、记一笔这些，最不起眼）
+// 指令库（Library.tsx）和运行页的泳道（run/RunLanes.tsx）自己画符号，用的是同一组颜色。
+export const SYM_DEV_RING = "#BFDDE6";
+export const SYM_DEV_ICON = "var(--teal)";
+export const SYM_GEN_BG = "#EEF0F3";
+export const SYM_GEN_ICON = "#4B5160";
 const SEL_DEV = "inset 0 0 0 2px var(--ind), 0 0 0 4px rgba(31,49,87,.14)";
 const SEL_DARK = "0 0 0 2px #fff, 0 0 0 3.5px var(--ind)";
 
@@ -49,15 +57,15 @@ export function StepSym({ sym, size, selected, mark }: { sym: Sym; size: number;
     );
   } else if (sym.shape === "dev") {
     inner = (
-      <span style={{ ...css(`width: ${size}px; height: ${size}px; border-radius: 50%; background: #fff; box-shadow: inset 0 0 0 1.5px var(--ind-line); display: inline-flex; align-items: center; justify-content: center; flex: none`), ...(selected ? { boxShadow: SEL_DEV } : {}) }}>
-        <span className="ms" aria-hidden="true" style={css(`font-size: ${f}px; color: var(--ind);`)}>{sym.icon}</span>
+      <span style={{ ...css(`width: ${size}px; height: ${size}px; border-radius: 50%; background: #fff; box-shadow: inset 0 0 0 1.5px ${SYM_DEV_RING}; display: inline-flex; align-items: center; justify-content: center; flex: none`), ...(selected ? { boxShadow: SEL_DEV } : {}) }}>
+        <span className="ms" aria-hidden="true" style={css(`font-size: ${f}px; color: ${SYM_DEV_ICON};`)}>{sym.icon}</span>
       </span>
     );
   } else {
-    const shape = sym.shape === "logic" ? "border-radius: 50%; background: var(--ind)" : `border-radius: ${size >= 40 ? 10 : 8}px; background: #4B5160`;
+    const shape = sym.shape === "logic" ? "border-radius: 50%; background: var(--ind)" : `border-radius: ${size >= 40 ? 10 : 8}px; background: ${SYM_GEN_BG}`;
     inner = (
       <span style={{ ...css(`width: ${size}px; height: ${size}px; ${shape}; display: inline-flex; align-items: center; justify-content: center; flex: none`), boxShadow: selected ? SEL_DARK : undefined }}>
-        <span className="ms" aria-hidden="true" style={css(`font-size: ${f}px; color: #fff;`)}>{sym.icon}</span>
+        <span className="ms" aria-hidden="true" style={css(`font-size: ${f}px; color: ${sym.shape === "logic" ? "#fff" : SYM_GEN_ICON};`)}>{sym.icon}</span>
       </span>
     );
   }

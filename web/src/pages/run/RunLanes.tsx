@@ -4,6 +4,7 @@ import { css } from "../../design/css";
 import { t as tt } from "../../i18n";
 import { duration } from "../../app/format";
 import { currentIter, defSub, loopTotal, nodeIcon, stepLook, type Look, type StepCtx } from "./model";
+import { SYM_DEV_ICON, SYM_DEV_RING, SYM_GEN_BG, SYM_GEN_ICON } from "../designer/ui";
 
 /**
  * 运行页的泳道视图（2026-12-12 用户定：照他给的 Lane-steps 那一页的样子做）。
@@ -70,8 +71,8 @@ function Sym({ n, look }: { n: FlowNode | null; look: Look }) {
   const f = Math.round(SYM * 0.55);
   if (s.shape === "line") {
     return (
-      <span className={live ? "mc-halo" : undefined} style={css(`${box} border-radius: 50%; background: #fff; ${ring || "box-shadow: inset 0 0 0 1.5px var(--ind-line);"}`)}>
-        <span className="ms" aria-hidden="true" style={css(`font-size: ${f}px; color: ${live ? GRN : IND}`)}>{s.icon}</span>
+      <span className={live ? "mc-halo" : undefined} style={css(`${box} border-radius: 50%; background: #fff; ${ring || `box-shadow: inset 0 0 0 1.5px ${SYM_DEV_RING};`}`)}>
+        <span className="ms" aria-hidden="true" style={css(`font-size: ${f}px; color: ${live ? GRN : SYM_DEV_ICON}`)}>{s.icon}</span>
       </span>
     );
   }
@@ -84,11 +85,11 @@ function Sym({ n, look }: { n: FlowNode | null; look: Look }) {
       </span>
     );
   }
-  const shape = s.shape === "square" ? `border-radius: ${Math.round(SYM * 0.3)}px; background: #4B5160;` : `border-radius: 50%; background: ${IND};`;
+  const shape = s.shape === "square" ? `border-radius: ${Math.round(SYM * 0.3)}px; background: ${SYM_GEN_BG};` : `border-radius: 50%; background: ${IND};`;
   return (
     <span className={live ? "mc-halo" : undefined} style={css(`${box} ${shape} ${ring}`)}>
       {s.shape === "dark" ? <span style={css("position: absolute; inset: 3px; border-radius: 50%; box-shadow: inset 0 0 0 1.5px rgba(255,255,255,0.45)")}></span> : null}
-      <span className="ms" aria-hidden="true" style={css(`font-size: ${Math.round(SYM * 0.5)}px; color: #fff`)}>{s.icon}</span>
+      <span className="ms" aria-hidden="true" style={css(`font-size: ${Math.round(SYM * 0.5)}px; color: ${s.shape === "square" ? SYM_GEN_ICON : "#fff"}`)}>{s.icon}</span>
     </span>
   );
 }
