@@ -68,7 +68,7 @@ export function loopProblems(l: LoopView, deviceIds: Set<string>): string[] {
     if (!l.model || l.model.gain === 0) out.push("选了 MPC 还没有模型（用「帮我调参数」算一个）");
     if (l.mpcHorizon != null && !(l.mpcHorizon > 0)) out.push("往前看多远要大于 0，或者空着");
     if (l.measuredMin != null && l.measuredMax != null && l.measuredMin >= l.measuredMax) out.push("测量不许超过的下限要比上限小");
-  } else if (l.algorithm !== "pid" && l.algorithm !== "feedpid") out.push(`算法「${l.algorithm}」现在还没有`);
+  } else if (l.algorithm !== "pid" && l.algorithm !== "feedpid" && l.algorithm !== "cascadepid") out.push(`算法「${l.algorithm}」现在还没有`);
   if (!(l.period != null && l.period > 0)) out.push("多久调一次要大于 0");
   if (l.outMin == null || l.outMax == null) out.push("没填输出范围");
   else if (l.outMin >= l.outMax) out.push("输出范围的下限要比上限小");

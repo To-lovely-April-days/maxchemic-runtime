@@ -21,7 +21,7 @@ namespace MicroReactor_ModbusTCP
     /// 调高低温循环器的「设置温度」——算法选 PID 或 MPC，由 Runtime 的回路这一层去调（docs/architecture/回路MPC设计.md）。
     /// 循环器的循环、加热、制冷用循环器自己的指令在流程里开。
     /// 原来在真设备上调出来的那些规则整理在 回路MPC设计.md 的 8.5 节。旧代码在 git 历史里。
-    /// 同目录的 CascadePidController.cs / SafetyMonitor.cs 是更早的串级 PID，主驱动已经不用，留着等以后搬成回路的一种算法。
+    /// 更早的串级 PID（原来同目录的 CascadePidController.cs）已经原样搬到 Runtime，是回路的一种算法（Loops/CascadePidAlgorithm.cs，面板里选「控温 PID」）。
     /// </summary>
     [Export(typeof(IDevice))]
     public class MicroReactor_ModbusTCP : Device, IControllableDevice, IFlowLifecycleAware
@@ -41,7 +41,6 @@ namespace MicroReactor_ModbusTCP
         public override int AutoCollectIntervalMs => 2000;
 
         private readonly ILogService _logger;
-        private readonly SmartControlLogger _controlLogger;
 
         private readonly ConcurrentDictionary<string, double> _deviceData
             = new ConcurrentDictionary<string, double>();
@@ -56,7 +55,6 @@ namespace MicroReactor_ModbusTCP
         public MicroReactor_ModbusTCP()
         {
             _logger = LogManager.GetLogger<MicroReactor_ModbusTCP>();
-            _controlLogger = new SmartControlLogger();
 
             Name = "微反应器";
             Manufacturer = "ModbusTCP微反应器";
@@ -119,7 +117,6 @@ namespace MicroReactor_ModbusTCP
         public override async Task<bool> StopAllActiveStatesAsync()
         {
             await StopTemperaturePollingAsync();
-            _controlLogger?.Close();
             return true;
         }
 
@@ -132,7 +129,6 @@ namespace MicroReactor_ModbusTCP
             try
             {
                 InfoLog($"流程开始: {context.FlowName}");
-                _controlLogger.EnsureInitialized(context.FlowName);
                 StartTemperaturePolling();
                 InfoLog("微反应器准备好执行流程,温度轮询已启动");
                 return true;
@@ -164,7 +160,6 @@ namespace MicroReactor_ModbusTCP
             try
             {
                 ErrorLog($"流程失败: {context.FlowName}, 错误:{context.ErrorMessage}");
-                _controlLogger?.LogError($"流程失败: {context.ErrorMessage}", null);
 
                 await StopAllActiveStatesAsync();
 
@@ -487,259 +482,6 @@ namespace MicroReactor_ModbusTCP
         {
             await Task.Delay(50);
             return true;
-        }
-    }
-
-    // ============================================================
-    // SmartControlLogger - 修复版,保证日志永远在记录
-    // ============================================================
-    public class SmartControlLogger
-    {
-        private string _logFilePath;
-        private readonly object _logLock = new object();
-        private StreamWriter _logWriter;
-        private bool _isInitialized = false;
-        private string _currentFlowName = "";
-
-        public void EnsureInitialized(string flowName)
-        {
-            if (_isInitialized) return;
-            Initialize(flowName);
-        }
-
-        public void ForceReinitialize(string flowName)
-        {
-            try
-            {
-                lock (_logLock)
-                {
-                    if (_isInitialized && _logWriter != null)
-                    {
-                        try
-                        {
-                            _logWriter.WriteLine();
-                            _logWriter.WriteLine("=".PadRight(80, '='));
-                            _logWriter.WriteLine($"日志重建于: {DateTime.Now:yyyy-MM-dd HH:mm:ss}");
-                            _logWriter.WriteLine("=".PadRight(80, '='));
-                            _logWriter.Dispose();
-                        }
-                        catch { /* 这是另外写的一份明细日志，写不进去不能影响控制 */ }
-                        _logWriter = null;
-                    }
-                    _isInitialized = false;
-                }
-
-                Initialize(flowName);
-            }
-            catch (Exception ex)
-            {
-                Console.WriteLine($"日志强制重建失败: {ex.Message}");
-            }
-        }
-
-        public void Initialize(string flowName)
-        {
-            try
-            {
-                string logDirectory = Path.Combine(
-                    AppDomain.CurrentDomain.BaseDirectory,
-                    "ControlLogs",
-                    DateTime.Now.ToString("yyyy-MM-dd")
-                );
-
-                Directory.CreateDirectory(logDirectory);
-
-                string fileName = $"TempControl_{flowName}_{DateTime.Now:HHmmss}.log";
-                _logFilePath = Path.Combine(logDirectory, fileName);
-                _currentFlowName = flowName;
-
-                lock (_logLock)
-                {
-                    _logWriter?.Dispose();
-                    _logWriter = new StreamWriter(_logFilePath, append: true, encoding: System.Text.Encoding.UTF8)
-                    {
-                        AutoFlush = true
-                    };
-
-                    _isInitialized = true;
-
-                    _logWriter.WriteLine("=".PadRight(80, '='));
-                    _logWriter.WriteLine("经典串级 PID 温度控制系统日志");
-                    _logWriter.WriteLine($"流程/任务名称: {flowName}");
-                    _logWriter.WriteLine($"开始时间: {DateTime.Now:yyyy-MM-dd HH:mm:ss}");
-                    _logWriter.WriteLine($"日志文件: {fileName}");
-                    _logWriter.WriteLine("控制策略: 经典串级 PID (PI(D) + 前馈 + 抗饱和)");
-                    _logWriter.WriteLine("内环说明: 由循环器自带 PID 处理(夹套油温),本驱动只控外环");
-                    _logWriter.WriteLine("Kd 用'测量值变化率',防止目标突变时微分冲击");
-                    _logWriter.WriteLine("简单限幅,不做动态限幅,让 PID 自由发挥");
-                    _logWriter.WriteLine("=".PadRight(80, '='));
-                    _logWriter.WriteLine();
-                }
-            }
-            catch (Exception ex)
-            {
-                Console.WriteLine($"日志初始化失败: {ex.Message}");
-            }
-        }
-
-        public void LogControlStart(string deviceId, string circulatorId)
-        {
-            EnsureInitialized("AutoStart");
-            WriteLog("INFO", "启动智能温度控制系统", $"设备ID: {deviceId}, 循环器ID: {circulatorId}");
-        }
-
-        public void LogTemperatureReading(string sensorName, double actualTemp, double targetTemp, double error)
-        {
-            EnsureInitialized("AutoStart");
-            WriteLog("DATA", $"温度读取 {sensorName}",
-                $"物料温度: {actualTemp:F2}℃, 目标: {targetTemp:F2}℃, 偏差: {error:F2}℃");
-        }
-
-        public void LogStabilityCheck(string sensorName, bool isStable, string details)
-        {
-            EnsureInitialized("AutoStart");
-            WriteLog("STABILITY", $"{sensorName}稳定性",
-                $"稳定: {(isStable ? "是" : "否")}, 详情: {details}");
-        }
-
-        public void LogSystemStable()
-        {
-            EnsureInitialized("AutoStart");
-            WriteLog("SUCCESS", "系统整体稳定", "可以开始进料反应");
-        }
-
-        public void LogWarning(string message, string details = "")
-        {
-            EnsureInitialized("AutoStart");
-            WriteLog("WARN", message, details);
-        }
-
-        public void LogError(string message, Exception ex = null)
-        {
-            EnsureInitialized("AutoStart");
-            string details = ex != null ? $"异常: {ex.Message}\n堆栈: {ex.StackTrace}" : "";
-            WriteLog("ERROR", message, details);
-        }
-
-        public void LogInfo(string message, string details = "")
-        {
-            EnsureInitialized("AutoStart");
-            WriteLog("INFO", message, details);
-        }
-
-        public void LogSuccess(string message, string details = "")
-        {
-            EnsureInitialized("AutoStart");
-            WriteLog("SUCCESS", message, details);
-        }
-
-        public void LogDebug(string message, string details = "")
-        {
-            EnsureInitialized("AutoStart");
-            WriteLog("DEBUG", message, details);
-        }
-
-        private void WriteLog(string level, string message, string details = "")
-        {
-            if (!_isInitialized || _logWriter == null) return;
-
-            try
-            {
-                lock (_logLock)
-                {
-                    if (_logWriter == null) return;
-                    var timestamp = DateTime.Now.ToString("HH:mm:ss.fff");
-                    var threadId = Thread.CurrentThread.ManagedThreadId.ToString().PadLeft(3);
-
-                    _logWriter.WriteLine($"[{timestamp}] [{level.PadRight(8)}] [T{threadId}] {message}");
-
-                    if (!string.IsNullOrEmpty(details))
-                    {
-                        foreach (var line in details.Split('\n'))
-                        {
-                            if (!string.IsNullOrWhiteSpace(line))
-                            {
-                                _logWriter.WriteLine($"{"".PadRight(25)} | {line.Trim()}");
-                            }
-                        }
-                    }
-                    _logWriter.WriteLine();
-                }
-            }
-            catch (Exception ex)
-            {
-                Console.WriteLine($"写日志失败: {ex.Message}");
-            }
-        }
-
-        public void Close()
-        {
-            if (!_isInitialized) return;
-
-            try
-            {
-                lock (_logLock)
-                {
-                    if (_logWriter != null)
-                    {
-                        _logWriter.WriteLine("=".PadRight(80, '='));
-                        _logWriter.WriteLine($"日志结束: {DateTime.Now:yyyy-MM-dd HH:mm:ss}");
-                        _logWriter.WriteLine("=".PadRight(80, '='));
-
-                        _logWriter.Dispose();
-                        _logWriter = null;
-                    }
-                    _isInitialized = false;
-                }
-            }
-            catch (Exception ex)
-            {
-                Console.WriteLine($"关闭日志失败: {ex.Message}");
-            }
-        }
-    }
-
-    // ============================================================
-    // SystemStabilityStatus
-    // ============================================================
-    public class SystemStabilityStatus
-    {
-        private volatile bool _tt1001Stable = false;
-        private volatile bool _tt1002Stable = false;
-        private volatile bool _tt1003Stable = false;
-
-        public bool TT1001_Stable
-        {
-            get => _tt1001Stable;
-            set => _tt1001Stable = value;
-        }
-
-        public bool TT1002_Stable
-        {
-            get => _tt1002Stable;
-            set => _tt1002Stable = value;
-        }
-
-        public bool TT1003_Stable
-        {
-            get => _tt1003Stable;
-            set => _tt1003Stable = value;
-        }
-
-        public bool IsSystemStable => _tt1001Stable || _tt1002Stable || _tt1003Stable;
-
-        public string GetStatusReport()
-        {
-            return string.Format(
-                "经典 PID 控制系统稳定性状态(OR 判据):\n" +
-                "  TT1001: {0}\n" +
-                "  TT1002: {1}\n" +
-                "  TT1003: {2}\n" +
-                "  整体: {3}",
-                _tt1001Stable ? "稳定" : "调节中",
-                _tt1002Stable ? "稳定" : "调节中",
-                _tt1003Stable ? "稳定" : "调节中",
-                IsSystemStable ? "已稳定(任一路达标)" : "调节中");
         }
     }
 }

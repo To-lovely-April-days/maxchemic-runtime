@@ -240,6 +240,7 @@ function Editor({ l, loops, devices, types, problems, reading, onBack, onPatch, 
   const [tuning, setTuning] = useState(false);
   const isMpc = l.algorithm === "mpc";
   const isFeed = l.algorithm === "feedpid";
+  const isCascade = l.algorithm === "cascadepid";
   // 这台 Runtime 现在能不能用 MPC（没装 MPC 的 Python 环境就不能）：不能时写明原因
   const [mpcWhy, setMpcWhy] = useState<string | null>(null);
   useEffect(() => { api.loopMpcStatus().then((s) => setMpcWhy(s.available ? null : s.why ?? "用不了"), () => { /* 问不到：先当能用，部署时 Runtime 还会查 */ }); }, []);
@@ -345,10 +346,13 @@ function Editor({ l, loops, devices, types, problems, reading, onBack, onPatch, 
 
       <Row label={tt("算法")}>
         <div style={css("flex: 1")}>
-          <Seg value={isMpc ? "mpc" : isFeed ? "feedpid" : "pid"} onChange={(v) => onPatch({ Algorithm: v }, "algorithm")}
-            options={[{ value: "pid", label: "PID", title: tt("比例、积分、微分：看现在差多少来调") },
-              { value: "feedpid", label: tt("防超调"), title: tt("防超调 PID：称重反馈加料用的，从天平驱动原样搬过来。越接近目标调得越小心，超过目标就不许再加") },
-              { value: "mpc", label: "MPC", disabled: !isMpc && !!mpcWhy, title: mpcWhy ? tt(mpcWhy) : tt("模型预测控制：按设备怎么响应的模型往前算着调。要先有模型") }]} />
+          <select value={isMpc ? "mpc" : isFeed ? "feedpid" : isCascade ? "cascadepid" : "pid"} aria-label={tt("算法")} onChange={(e) => onPatch({ Algorithm: e.target.value }, "algorithm")}
+            title={isMpc && mpcWhy ? tt(mpcWhy) : undefined} style={css(FIELD + "; width: 100%; border: 0; outline: 0")}>
+            <option value="pid">{tt("PID（通用）")}</option>
+            <option value="feedpid">{tt("防超调 PID（称重加料）")}</option>
+            <option value="cascadepid">{tt("控温 PID（调循环器的设定温度）")}</option>
+            <option value="mpc" disabled={!isMpc && !!mpcWhy}>{mpcWhy && !isMpc ? tt("MPC（这台机器没装，用不了）") : tt("MPC（按模型往前算）")}</option>
+          </select>
         </div>
       </Row>
       {isMpc ? (
@@ -383,11 +387,19 @@ function Editor({ l, loops, devices, types, problems, reading, onBack, onPatch, 
         </>
       ) : (
         <>
-          <Row label={tt("比例 · 积分 · 微分")}>
+          <Row label={isCascade ? tt("比例 · 积分时间 · 微分时间") : tt("比例 · 积分 · 微分")}>
             <Num value={l.kp} label={tt("比例")} width={56} onChange={(v) => onPatch({ Kp: v ?? 0 }, "kp")} />
             <Num value={l.ki} label={tt("积分")} width={56} onChange={(v) => onPatch({ Ki: v ?? 0 }, "ki")} />
             <Num value={l.kd} label={tt("微分")} width={56} onChange={(v) => onPatch({ Kd: v ?? 0 }, "kd")} />
           </Row>
+          {isCascade ? (
+            <div style={css("font-size: 11px; color: var(--muted); line-height: 1.5")}>
+              {tt("从微反应器的串级控温原样搬过来的：测物料温度，输出是给循环器的设定温度。后两个数是积分时间、微分时间（秒）。原来用的是 0.5 · 300 · 30，5 秒调一次。输出最多离目标 ±30 ℃。")}
+              {l.kp === 0.5 && l.ki === 300 && l.kd === 30 ? null : (
+                <button type="button" className="link" style={css("margin-left: 6px; color: var(--ind); font-weight: 600")} onClick={() => onPatch({ Kp: 0.5, Ki: 300, Kd: 30, PeriodSeconds: 5 }, "cascade-defaults")}>{tt("用原来的数")}</button>
+              )}
+            </div>
+          ) : null}
           {isFeed ? (
             <div style={css("font-size: 11px; color: var(--muted); line-height: 1.5")}>
               {tt("天平驱动里原来用的是 1.5 · 0.10 · 0.08，20 秒调一次。这三个数是「每个周期」的，周期改了要跟着重调。只管往上加料的情况（测得比目标高就减小输出）。")}
@@ -415,7 +427,7 @@ function Editor({ l, loops, devices, types, problems, reading, onBack, onPatch, 
           }}
           onApply={(pid) => { onPatch({ Algorithm: "pid", Kp: pid.kp, Ki: pid.ki, Kd: pid.kd, Reverse: pid.reverse }, "tune"); setTuning(false); }} />
       ) : null}
-      {isMpc || isFeed ? null : (
+      {isMpc || isFeed || isCascade ? null : (
         <Row label={tt("测得比目标高时")}>
           <div style={css("flex: 1")}>
             <Seg value={l.reverse ? "up" : "down"} onChange={(v) => onPatch({ Reverse: v === "up" }, "reverse")}
