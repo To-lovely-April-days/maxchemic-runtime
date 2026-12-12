@@ -201,18 +201,22 @@ html, body, #root { overscroll-behavior: none; }
 .mc-pcard.open { box-shadow: 0 0 0 2px var(--text); }
 .mc-pcard:active { transform: none; }
 
-/* ---- 配色试样：照旧的 WPF 软件来（2026-12-12 用户说「看看我们 wpf 的配色，按照那个再配一下，我看看样子」）。
-   颜色是从旧仓库 MaxChemical.Shell/Resources/ThemeColors.xaml 抄的：品牌红 #A41626（按下 #8E121F、深 #6B0E1A、浅 #FCEAEC），
-   字 #1A1A1A / #5F5E5A / #888780，暖一点的灰底 #FAFAF6 / #F4F3EF / #F1EFE8，边 #EAEAEA / #D3D1C7，
-   绿 #1D9E75、琥珀 #BA7517、红 #C42626 和各自的浅底。
-   旧软件里没有、这里自己配的：--text-2、--muted（旧软件只有三档字色，这里有五档，中间两档是插出来的）、--ind-line（浅红的边）。
-   青色（设备、压力线）旧软件没有对应的，没动。只换颜色，布局、字号、间距都没动。不要了就把这一整段删掉，回到靛蓝。 ---- */
+/* ---- 配色（2026-12-12）。用户先要「照旧 WPF 软件的配色再配一下」，看了说：WPF 是照标志来的（品牌红），但这样红色太多、很丑；
+   要的是「用主题色点一下主题」。所以现在是：
+   · 界面本身是中性的——字、选中、图标、主按钮、边线都是旧软件那套暖一点的黑和灰（原来到处用的「主色」换成墨色）；
+   · 品牌红 #A41626 只点在几处：标志、顶栏里正在看的那一页的圆点、每页左上角的小栏目名、选中分类前面的图标和数字、
+     「新建项目」的加号、输入框拿到焦点时的一圈。一屏里红色就这几个小点，不成片。要多点一处，用 var(--brand)，不要再把 --ind 改回红的。
+   · 状态色（绿 / 琥珀 / 红）是旧软件的，只表示状态。
+   颜色抄自旧仓库 MaxChemical.Shell/Resources/ThemeColors.xaml；旧软件没有的几档（--text-2、--muted）是插出来的；青色（设备、压力线）没动。 ---- */
 html:root {
-  --ind: #A41626;
-  --ind-deep: #6B0E1A;
-  --ind-wash: #FCEAEC;
-  --ind-soft: #FCEAEC;
-  --ind-line: #EFC2C7;
+  --brand: #A41626;
+  --brand-deep: #8E121F;
+  --brand-wash: #FCEAEC;
+  --ind: #2B2A27;
+  --ind-deep: #1A1A1A;
+  --ind-wash: #F4F3EF;
+  --ind-soft: #F4F3EF;
+  --ind-line: #D3D1C7;
   --text: #1A1A1A;
   --text-2: #45443F;
   --slate: #5F5E5A;
@@ -230,10 +234,12 @@ html:root {
   --red: #C42626;
   --red-wash: #FCEBEB;
 }
-html .nav button.on .ic { box-shadow: 0 4px 10px -4px rgba(164, 22, 38, 0.5); }
-html .pv:focus-within { box-shadow: inset 0 0 0 1.5px var(--ind), 0 0 0 3px rgba(164, 22, 38, 0.12); }
-html .round.primary { box-shadow: 0 0 0 4px rgba(164, 22, 38, 0.12); }
-html .tbtn.primary .tbtn-c { box-shadow: 0 0 0 3px rgba(164, 22, 38, 0.12); }
-html .btn.primary:not(:disabled):hover { background: #8E121F !important; filter: none; }
-::selection { background: rgba(164, 22, 38, 0.16); }
-:focus-visible { outline-color: rgba(164, 22, 38, 0.55); }
+/* 顶栏：正在看的那一页，图标的圆点是品牌红（整个界面里最显眼的一点红） */
+html .nav button.on .ic { background: var(--brand); box-shadow: 0 4px 10px -5px rgba(164, 22, 38, 0.5); }
+/* 输入框拿到焦点：品牌红的一圈 */
+html .pv:focus-within { box-shadow: inset 0 0 0 1.5px var(--brand), 0 0 0 3px rgba(164, 22, 38, 0.10); }
+:focus-visible { outline-color: rgba(164, 22, 38, 0.5); }
+::selection { background: rgba(164, 22, 38, 0.14); }
+/* 主按钮是墨色的（不是红的：红的主按钮太冲）；光晕也跟着是灰的 */
+html .round.primary { box-shadow: 0 0 0 4px rgba(26, 26, 26, 0.10); }
+html .tbtn.primary .tbtn-c { box-shadow: 0 0 0 3px rgba(26, 26, 26, 0.10); }
