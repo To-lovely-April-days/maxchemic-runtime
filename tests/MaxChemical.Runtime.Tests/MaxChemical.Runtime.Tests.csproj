@@ -5,7 +5,7 @@
     覆盖：存档编译、表达式求值、各种节点的执行、出错策略、暂停 / 停止、检查点和重启恢复。
   -->
   <PropertyGroup>
-    <TargetFramework>net8.0-windows</TargetFramework>
+    <TargetFramework>net8.0</TargetFramework>
     <ImplicitUsings>enable</ImplicitUsings>
     <Nullable>enable</Nullable>
     <IsPackable>false</IsPackable>

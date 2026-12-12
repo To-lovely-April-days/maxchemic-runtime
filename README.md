@@ -6,7 +6,9 @@
 
 | 目录 | 是什么 |
 |---|---|
-| `src/MaxChemical.Runtime` | Runtime 本体：.NET 8 Generic Host，Windows 服务，REST + SignalR，不引用 WPF |
+| `src/MaxChemical.Runtime` | Runtime 本体：.NET 8 Generic Host，REST + SignalR，Windows / macOS / Linux 都能跑（在 Windows 上还能装成服务），不引用 WPF |
+| `shell` | 桌面外壳（Tauri 2，Rust）：Windows / macOS / Linux 同一份代码，程序名 `MaxChemic`。只是一个窗口：启动画面 → 本机 Runtime 没在跑就带起来 → 打开 Runtime 的界面。见「平台」 |
+| `src/MaxChemical.Shell` | 旧的桌面外壳（WPF + WebView2，只有 Windows）。新外壳在 Windows 上验证过以后删掉；在那之前 `build.ps1` 编不出新的就用它 |
 | `src/MaxChemical.Runtime.Core` | Runtime 的核心逻辑（不依赖 ASP.NET Core）：设备宿主（驱动插件目录、设备注册表、通道、监督器、安全态）、实时数据中心（Tag Store）、流程运行时（`Flows/`：存档编译、执行器、交互请求、检查点和恢复） |
 | `tests/MaxChemical.Devices.Tests` | 驱动测试台：不接硬件，用假通道录每个驱动发出的每一帧，和基线比对，证明重构没改坏协议（见 `Golden/README.md`） |
 | `tests/MaxChemical.Runtime.Tests` | 流程运行时的单元测试：假设备 + 可快进的时钟，覆盖编译、表达式、各种节点、出错策略、暂停 / 停止、检查点和重启恢复 |
@@ -76,6 +78,37 @@ npm run build                         # 打包进 Runtime 的 wwwroot，之后�
 cd services/doe; python -m venv .venv; .venv\Scripts\activate; pip install -e .
 uvicorn app.main:app --port 5090
 ```
+
+## 平台
+
+2026-12-12 用户定：要全平台。外壳换成 Tauri 2；Runtime 和驱动本来就没用 Windows 才有的东西，把只能在 Windows 上用的单独拎出来，Windows 的兼容另外做。
+
+| 哪一块 | 现在 |
+|---|---|
+| Runtime、37 个驱动、测试 | 目标从 `net8.0-windows` 改成 `net8.0`，在 macOS 上编译、跑测试都过（Runtime 208 项，驱动基线 50 项）。代码里没有 Windows 才有的调用；`UseWindowsService`、DPAPI 保护密钥这两处本来就先看是不是 Windows |
+| Runtime 的程序文件夹 | 还叫 `bin/<配置>/net8.0-windows`（项目文件里写死了）。名字不对了，但里面有账号、项目、运行记录，改名要搬数据，先不动 |
+| 只能在 Windows 上用的 | ① 笔式检测仪 `PenMeter_BLE`：靠一个外面的程序 `MaxChemical.Ble.Proxy.exe` 连蓝牙，那个程序不在这个仓库里，只有 Windows 版——驱动本身哪都能编，别的系统上连不上；② 旧外壳 `src/MaxChemical.Shell`；③ `scripts/*.ps1`（macOS / Linux 用 `scripts/build.sh`、`scripts/start.sh`） |
+| 桌面外壳 `shell` | 在 macOS 上编译、运行过：带起 Runtime、打开界面、登录页小窗口（960 × 600）↔ 进来以后最大化、最大化 / 还原、界面和外壳之间来回说话，都是看外壳自己打的日志确认的。**没有亲眼看过窗口**（这台 Mac 没给屏幕录制权限）：红黄绿圆点的位置、顶栏让出的宽度、启动画面和「起不来」那一页的样子都还没看。Windows 那部分代码只在 Mac 上做过类型检查，**没在 Windows 上跑过**；Linux 没试过 |
+
+### 外壳怎么编
+
+要 Rust（[rustup](https://rustup.rs)）。Windows 上还要 Visual Studio 的「使用 C++ 的桌面开发」生成工具和 WebView2 运行时（Windows 11 自带）；Linux 上要 `webkit2gtk-4.1`。
+
+```sh
+cargo build --release --manifest-path shell/Cargo.toml    # 出来的程序：shell/target/release/MaxChemic（Windows 上是 MaxChemic.exe）
+shell/target/release/MaxChemic                             # 自己找仓库里编好的 Runtime；--runtime <程序文件夹> 指定；--url http://主机:5080 看别的电脑
+```
+
+第一次要下载约 400 个依赖包，编出来的中间文件有几个 GB（`shell/target`，不进仓库）。macOS / Linux 一条命令全编：`sh scripts/build.sh`，启动 `sh scripts/start.sh`。Windows 上 `scripts\build.ps1` 有 Rust 就编新外壳，没有就编旧的，`start.ps1` 用编出来的那一个。
+
+外壳和界面之间只有一句话的往来（`shell_msg`，在 `shell/src/main.rs` 和 `web/src/app/shell.tsx`）：界面说 `min` / `max` / `close` / `drag` / `mode:login` / `mode:app`，外壳回 `maximized` / `normal` / `shown`。别的系统功能一个都没开给页面（`shell/capabilities/main.json`）。
+
+还没做 / 和旧外壳不一样的地方：
+- 没打成安装包（`.app` / `.msi` / `.deb`）：要装 Tauri 的命令行工具（`cargo install tauri-cli`）再 `cargo tauri build`，图标、`Info.plist`（放开 http）已经备好，没试过。
+- macOS / Linux 上 Runtime 是在后台跑的，没有窗口；要停它：`pkill -f MaxChemical.Runtime.dll`（它收到以后先让设备进安全状态再退出）。它说的话在程序文件夹的 `Logs/runtime-console.log`。
+- 用着用着 Runtime 停了，旧外壳会换成「界面没打开」那一页，新外壳现在只会停在断开的页面上（界面自己有断线提示）。
+- 看别的电脑（`--url`）只支持 http。看本机的只开一个窗口（再点一次是把已经开着的拿到前面）；带 `--url` 的不查重，同一个地址能开出两个窗口。
+- 换窗口大小时旧外壳会先把窗口藏起来再亮出来（Windows 的 DWM），新外壳只靠页面自己先藏内容、换好再淡入。
 
 ## 下一步（按架构文档的顺序）
 

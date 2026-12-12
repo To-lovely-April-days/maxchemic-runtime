@@ -31,10 +31,23 @@ Write-Host "== 编译 Runtime 和驱动（Release）"
 dotnet build MaxChemic.Runtime.sln -c Release
 if ($LASTEXITCODE -ne 0) { throw "dotnet build 失败" }
 
-# 2b. 桌面外壳（自己的标题栏和图标；解决方案是早先生成的话里面没有它，所以单独编一次）
-Write-Host "== 编译桌面外壳"
-dotnet build src\MaxChemical.Shell\MaxChemical.Shell.csproj -c Release
-if ($LASTEXITCODE -ne 0) { throw "桌面外壳编译失败" }
+# 2b. 桌面外壳。新的在 shell\（Tauri 2，Windows / macOS / Linux 同一份），要这台电脑装了 Rust（rustup）和 VS 的 C++ 生成工具才编得出来；
+#     没装、或者编不过，就编旧的那个（src\MaxChemical.Shell，WPF，只有 Windows），start.ps1 会用编出来的那一个（新的优先）。
+$newShell = Join-Path $root "shell\target\release\MaxChemic.exe"
+$builtNew = $false
+if (Get-Command cargo -ErrorAction SilentlyContinue) {
+    Write-Host "== 编译桌面外壳（Tauri，第一次要下载依赖，几分钟）"
+    cargo build --release --manifest-path shell\Cargo.toml
+    if ($LASTEXITCODE -eq 0) { $builtNew = $true } else { Write-Host "新外壳没编过，改用旧的。上面的报错发给开发看。" }
+} else {
+    Write-Host "== 这台电脑没装 Rust，新外壳（shell\）编不了，用旧的。要用新的：装 rustup（https://rustup.rs）和 Visual Studio 的 C++ 生成工具，再跑一次这个脚本"
+}
+if (-not $builtNew) {
+    if (Test-Path $newShell) { Remove-Item $newShell -Force }   # 留着旧版本的新外壳会被 start.ps1 当成最新的
+    Write-Host "== 编译桌面外壳（旧的，WPF）"
+    dotnet build src\MaxChemical.Shell\MaxChemical.Shell.csproj -c Release
+    if ($LASTEXITCODE -ne 0) { throw "桌面外壳编译失败" }
+}
 
 # 3. 界面：打包进程序文件夹的 wwwroot
 Write-Host "== 打包界面"

@@ -3,15 +3,21 @@ import { css } from "../design/css";
 import { t as tt } from "../i18n";
 
 /**
- * 在桌面外壳（MaxChemic.exe，WebView2）里时：网页的顶栏就是窗口的标题栏，没有另外一行。
+ * 在桌面外壳里时：网页的顶栏就是窗口的标题栏，没有另外一行。
  * 顶栏空白的地方能拖窗口、双击最大化（.mc-drag，样式在 tokens.css），最右边是最小化 / 最大化 / 关闭。
  * 在普通浏览器里这些都不出现。
+ *
+ * 外壳有两个：新的（shell/，Tauri 2，Windows / macOS / Linux 都能跑）给页面一个 window.__mcBridge；
+ * 旧的（src/MaxChemical.Shell，WPF + WebView2，只有 Windows）用 window.chrome.webview。两边说的话一样。
+ * macOS 上窗口左上角是系统的红黄绿三个圆点（nativeControls），页面不画自己的窗口按钮，顶栏左边给圆点让出位置（html.mc-mac）。
  */
 type Bridge = { postMessage: (m: string) => void; addEventListener: (t: "message", f: (e: { data: unknown }) => void) => void; removeEventListener: (t: "message", f: (e: { data: unknown }) => void) => void };
-type ShellInfo = { nativeDrag?: boolean; maximized?: boolean };
+type ShellInfo = { nativeDrag?: boolean; maximized?: boolean; platform?: "windows" | "macos" | "linux"; nativeControls?: boolean };
 
 function bridge(): Bridge | null {
-  return (window as unknown as { chrome?: { webview?: Bridge } }).chrome?.webview ?? null;
+  // 先看新外壳的：它在 Windows 上也是 WebView2，那里 chrome.webview 也在，但那条路不是给我们用的
+  const w = window as unknown as { __mcBridge?: Bridge; chrome?: { webview?: Bridge } };
+  return w.__mcBridge ?? w.chrome?.webview ?? null;
 }
 function info(): ShellInfo {
   return (window as unknown as { __mcShell?: ShellInfo }).__mcShell ?? {};
@@ -20,6 +26,9 @@ function info(): ShellInfo {
 // 开发时在浏览器里看样子：地址后面加 ?shell-preview（按钮点了没反应，只看摆得对不对）
 export const inShell = !!bridge() || (import.meta.env.DEV && location.search.includes("shell-preview"));
 if (inShell) document.documentElement.classList.add("mc-shell");
+/** 窗口按钮是系统画的（macOS 的红黄绿圆点）：页面不画自己的 */
+export const nativeControls = inShell && !!info().nativeControls;
+if (nativeControls) document.documentElement.classList.add("mc-mac");
 
 function send(what: "min" | "max" | "close" | "drag" | "mode:login" | "mode:app") {
   bridge()?.postMessage(what);
@@ -64,7 +73,7 @@ export function WindowControls({ dark, compact }: { dark?: boolean; compact?: bo
     b.addEventListener("message", on);
     return () => b.removeEventListener("message", on);
   }, []);
-  if (!inShell) return null;
+  if (!inShell || nativeControls) return null;
   const color = dark ? "#fff" : "var(--text)";
   const btn = "width: 38px; height: 30px; display: inline-flex; align-items: center; justify-content: center; border-radius: 8px";
   return (

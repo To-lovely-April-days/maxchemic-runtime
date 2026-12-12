@@ -2,7 +2,7 @@
 
   <!-- 架构 5：设备宿主、通道、Tag Store、流程运行时、报警、数据记录。不依赖 ASP.NET Core，方便单元测试。 -->
   <PropertyGroup>
-    <TargetFramework>net8.0-windows</TargetFramework>
+    <TargetFramework>net8.0</TargetFramework>
     <ImplicitUsings>enable</ImplicitUsings>
     <Nullable>enable</Nullable>
     <RootNamespace>MaxChemical.Runtime.Core</RootNamespace>

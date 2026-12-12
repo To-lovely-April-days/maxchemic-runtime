@@ -170,3 +170,6 @@ header.top { margin: 0 !important; }
 /* 2026-12-12 用户在客户电脑上指出：顶栏那张卡片没有贴到窗口的边（四周一圈白）。
    顶栏不再是一张单独的圆角卡片：不要边、不要圆角，直接铺满窗口最上面一条，下面一条细线（窗口自己的圆角就是它的圆角）。 */
 header.top { border: 0 !important; border-bottom: 1px solid var(--line) !important; border-radius: 0 !important; }
+
+/* ---- macOS 的外壳：窗口左上角是系统的红黄绿三个圆点，顶栏左边给它们让出位置；页面不画自己的窗口按钮（app/shell.tsx） ---- */
+html.mc-mac header.top { padding-left: 86px !important; }

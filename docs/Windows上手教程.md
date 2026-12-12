@@ -25,6 +25,16 @@ winget install --id Microsoft.DotNet.SDK.8 -e
 winget install --id OpenJS.NodeJS.LTS -e
 ```
 
+**新的界面窗口（可以先不装）。** 界面窗口换了一个新的（Windows、Mac、Linux 用同一份，在 `shell` 文件夹），编它要多装两样，加起来要下载几个 GB、编第一次要十来分钟。不装也能用：`build.ps1` 发现没装就接着用旧的那个窗口。新的窗口**还没在 Windows 上试过**，装了以后有哪里不对请截图。
+
+```powershell
+winget install --id Rustlang.Rustup -e
+```
+
+```powershell
+winget install --id Microsoft.VisualStudio.2022.BuildTools -e --override "--passive --wait --add Microsoft.VisualStudio.Workload.VCTools --includeRecommended"
+```
+
 装完**关掉 PowerShell 再开一个**（不然找不到刚装的命令），检查一下，三行都能打出版本号就行：
 
 ```powershell

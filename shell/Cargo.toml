@@ -1,0 +1,28 @@
+# 桌面外壳（Tauri 2）：Windows、macOS、Linux 用同一份代码。
+# 它只是一个窗口：启动画面 → 本机 Runtime 没在跑就带起来 → 打开 Runtime 的界面。关掉它不会停 Runtime。
+[package]
+name = "maxchemic-shell"
+version = "0.1.0"
+edition = "2021"
+publish = false
+
+[[bin]]
+name = "MaxChemic"
+path = "src/main.rs"
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+# custom-protocol：启动画面打进程序里（没有开发服务器）
+tauri = { version = "2", features = ["custom-protocol"] }
+tauri-plugin-single-instance = "2"
+serde_json = "1"
+# 只用它问一句「Runtime 起来了没有」（http）。不带 https 那一套：Runtime 的界面是 http，带上的话编译还要多装 C 编译器
+ureq = { version = "2", default-features = false }
+
+[profile.release]
+opt-level = "s"
+lto = true
+codegen-units = 1
+strip = true

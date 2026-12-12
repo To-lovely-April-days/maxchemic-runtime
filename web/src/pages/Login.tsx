@@ -1,4 +1,4 @@
-import { inShell } from "../app/shell";
+import { inShell, nativeControls } from "../app/shell";
 import { useEffect, useState, type ReactNode } from "react";
 import { css } from "../design/css";
 import { t as tt } from "../i18n";
@@ -233,7 +233,7 @@ export function Login() {
             </>
           )}
         </div>
-        <div style={{ ...css("position: absolute; right: 10px; top: 10px; display: flex; gap: 2px; align-items: center; z-index: 2"), ...(inShell ? { right: 104, top: 8, zIndex: 91 } : {}) }}>
+        <div style={{ ...css("position: absolute; right: 10px; top: 10px; display: flex; gap: 2px; align-items: center; z-index: 2"), ...(inShell ? { right: nativeControls ? 16 : 104, top: 8, zIndex: 91 } : {}) }}>
           <button type="button" disabled title={tt("切换语言（还没做）")} aria-label={tt("切换语言，现在是中文")} style={css("height: 28px; padding: 0 8px 0 10px; border-radius: 8px; display: inline-flex; align-items: center; gap: 5px; color: #6B7280; font-size: 12.5px; box-shadow: inset 0 0 0 1px #DADDE3; opacity: .45; cursor: default")}>
             <span className="ms line" aria-hidden="true" style={css("font-size: 16px;")}>{"translate"}</span>
             {tt("中文")}

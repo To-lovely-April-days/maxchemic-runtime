@@ -108,7 +108,7 @@
 （几次运行结果不一样——多半含时间或随机数——这一段不参与比对）
 
 ## 命令 设置定时启动时间
-输入：Year=2026; Month=12; Day=11; Hour=0; Minute=0; Second=0
+输入：Year=<今天>; Month=<今天>; Day=<今天>; Hour=0; Minute=0; Second=0
 [开通道] 方式=Direct 串口=/dev/cu.Bluetooth-Incoming-Port 波特率=9600 校验=Even 数据位=8 停止位=One 分帧=ModbusRtu
 → 03 06 10 30 07 EA 0F 58  ← 03 06 10 30 07 EA 0F 58
 [开通道] 方式=Direct 串口=/dev/cu.Bluetooth-Incoming-Port 波特率=9600 校验=Even 数据位=8 停止位=One 分帧=ModbusRtu
@@ -118,7 +118,7 @@
 输出：Success=true
 
 ## 命令 设置定时停止时间
-输入：Year=2026; Month=12; Day=11; Hour=0; Minute=0; Second=0
+输入：Year=<今天>; Month=<今天>; Day=<今天>; Hour=0; Minute=0; Second=0
 [开通道] 方式=Direct 串口=/dev/cu.Bluetooth-Incoming-Port 波特率=9600 校验=Even 数据位=8 停止位=One 分帧=ModbusRtu
 → 03 06 10 38 07 EA 8E 9A  ← 03 06 10 38 07 EA 8E 9A
 [开通道] 方式=Direct 串口=/dev/cu.Bluetooth-Incoming-Port 波特率=9600 校验=Even 数据位=8 停止位=One 分帧=ModbusRtu

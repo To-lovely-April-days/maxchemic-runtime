@@ -1,11 +1,16 @@
 <Project Sdk="Microsoft.NET.Sdk.Web">
 
-  <!-- 架构见 docs/architecture/Runtime架构设计.md：.NET 8 Generic Host，Windows 服务，不引用 WPF。 -->
+  <!-- 架构见 docs/architecture/Runtime架构设计.md：.NET 8 Generic Host（在 Windows 上可以装成 Windows 服务），不引用 WPF，Windows / macOS / Linux 都能跑。 -->
   <PropertyGroup>
-    <TargetFramework>net8.0-windows</TargetFramework>
+    <TargetFramework>net8.0</TargetFramework>
     <ImplicitUsings>enable</ImplicitUsings>
     <Nullable>enable</Nullable>
     <RootNamespace>MaxChemical.Runtime</RootNamespace>
+    <!-- 2026-12-12：Runtime 和驱动从 net8.0-windows 改成 net8.0（Windows、macOS、Linux 都能跑；代码里本来就没有只能在 Windows 上用的东西）。
+         输出文件夹的名字先不动（还叫 net8.0-windows）：账号、项目、运行记录都存在这个文件夹里，名字一改，已经装好的电脑上数据就「不见了」。
+         以后要改名，得连数据一起搬。 -->
+    <AppendTargetFrameworkToOutputPath>false</AppendTargetFrameworkToOutputPath>
+    <OutputPath>bin\$(Configuration)\net8.0-windows\</OutputPath>
   </PropertyGroup>
 
   <ItemGroup>

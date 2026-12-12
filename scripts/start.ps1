@@ -28,8 +28,9 @@ if (-not (Test-Up)) {
 Write-Host "Runtime 在跑：$url"
 if ($NoUi) { return }
 
-# 桌面外壳（自己的标题栏和图标）：编出来了就用它
-$shell = Join-Path $root "src\MaxChemical.Shell\bin\Release\net8.0-windows\MaxChemic.exe"
+# 桌面外壳（自己的标题栏和图标）：编出来了就用它。新的（shell\，Tauri）优先，没有就用旧的（WPF）
+$shell = Join-Path $root "shell\target\release\MaxChemic.exe"
+if (-not (Test-Path $shell)) { $shell = Join-Path $root "src\MaxChemical.Shell\bin\Release\net8.0-windows\MaxChemic.exe" }
 if (-not $Browser -and -not $Edge -and (Test-Path $shell)) {
     Start-Process -FilePath $shell -ArgumentList "--runtime", "`"$bin`""
     return

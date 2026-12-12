@@ -16,7 +16,7 @@
     exe 由 dotnet publish 带着自己的依赖发布,自成一体,与 MEF 的加载完全无关。
   -->
   <PropertyGroup>
-    <TargetFramework>net8.0-windows</TargetFramework>
+    <TargetFramework>net8.0</TargetFramework>
     <ImplicitUsings>enable</ImplicitUsings>
     <Nullable>enable</Nullable>
   </PropertyGroup>

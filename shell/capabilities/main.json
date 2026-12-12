@@ -1,0 +1,8 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "main",
+  "description": "主窗口：启动画面（程序里自带的）和本机 Runtime 的界面都只能叫外壳自己的那一个指令（shell_msg），别的系统功能一个都没开。",
+  "windows": ["main"],
+  "remote": { "urls": ["http://localhost:*", "http://127.0.0.1:*"] },
+  "permissions": ["allow-shell-msg"]
+}
