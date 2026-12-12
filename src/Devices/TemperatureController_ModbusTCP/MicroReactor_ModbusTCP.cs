@@ -31,7 +31,7 @@ namespace MicroReactor_ModbusTCP
     /// 4. 5~10 次实验后调到工业级表现
     /// </summary>
     [Export(typeof(IDevice))]
-    public class MicroReactor_ModbusTCP : Device, IControllableDevice, IFlowLifecycleAware
+    public class MicroReactor_ModbusTCP : Device, IControllableDevice, IFlowLifecycleAware, IDrivesOtherDevices
     {
         /// <summary>可监控参数白名单:声明了的才出现在监控界面并被自动采集,
         /// 其余输出参数(状态/回显/上下限等)不进入监控体系;取数复用既有读命令。</summary>
@@ -246,6 +246,37 @@ namespace MicroReactor_ModbusTCP
 
             _controlLogger?.Close();
             return true;
+        }
+
+        #endregion
+
+        #region IDrivesOtherDevices：循环器要进安全态之前，Runtime 先叫这里把温度控制停掉
+
+        public IReadOnlyCollection<string> DrivenPlcIds
+        {
+            get
+            {
+                lock (_controllerLock)
+                {
+                    return _activeController == null
+                        ? Array.Empty<string>()
+                        : new[] { Parameters.GetValue<string>("CirculatorDeviceId") ?? "" };
+                }
+            }
+        }
+
+        public async Task StopDrivingAsync(string plcId, string why)
+        {
+            CascadeMpcReactorController controller;
+            lock (_controllerLock)
+            {
+                controller = _activeController;
+                _activeController = null;
+            }
+            if (controller == null) return;
+            // 只停控制器，不去关循环器：它马上要自己进安全态，这里再写一遍反而可能和它打架
+            await controller.StopAsync(stopCirculator: false);
+            WarnLog($"温度控制已停（{why}）：循环器 {plcId} 交给它自己的安全态处理，这里不再写它");
         }
 
         #endregion

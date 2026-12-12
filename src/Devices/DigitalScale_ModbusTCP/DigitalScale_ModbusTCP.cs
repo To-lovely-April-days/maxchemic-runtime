@@ -30,7 +30,7 @@ namespace DigitalScale_ModbusTCP
     ///   5. 恢复 MPC 正常控制
     /// </summary>
     [Export(typeof(IDevice))]
-    public class DigitalScale_ModbusTCP : Device, IDeviceUIInteraction, IControllableDevice, IFlowLifecycleAware
+    public class DigitalScale_ModbusTCP : Device, IDeviceUIInteraction, IControllableDevice, IFlowLifecycleAware, IDrivesOtherDevices
     {
 
         private readonly ILogService _logger;
@@ -1740,13 +1740,48 @@ namespace DigitalScale_ModbusTCP
         {
             try
             {
-                await StopFlowControlAsync();
+                bool pumpOk = await StopFlowControlAndZeroPumpAsync("流程停止");
                 await StopWeightPollingAsync();
                 lock (_statesLock) { _activeStates.Clear(); _pausedStates.Clear(); }
                 InfoLog("所有状态及后台任务已停止");
-                return true;
+                return pumpOk;
             }
             catch (Exception ex) { ErrorLog("停止所有状态失败", ex); return false; }
+        }
+
+        private bool IsControllingPump()
+        {
+            lock (_flowControlLock) { return _flowControlEnabled; }
+        }
+
+        /// <summary>
+        /// 停掉流速控制；它原来在跑的话，停下来以后把泵速写成 0。
+        /// 2026-12-12：原来流程停止、完成、失败时只停回路，泵速停在最后一次写的值上没人管（专门的「停止流速控制」指令会归零）。
+        /// 没在控制就什么都不写（别去动一台不归自己管的泵）。
+        /// </summary>
+        private async Task<bool> StopFlowControlAndZeroPumpAsync(string when)
+        {
+            bool was = IsControllingPump();
+            await StopFlowControlAsync();
+            if (!was) return true;
+            var pumpDeviceId = Parameters.GetValue<string>("PumpDeviceId");
+            bool ok = await SetPumpSpeedAsync(pumpDeviceId, 0);
+            if (ok) InfoLog($"{when}：流速控制已停，泵 {pumpDeviceId} 泵速归零");
+            else ErrorLog($"{when}：流速控制已停，但泵 {pumpDeviceId} 的泵速没能写成 0，泵可能还在转");
+            return ok;
+        }
+
+        // ---- IDrivesOtherDevices：泵要进安全态之前，Runtime 先叫这里把流速控制停掉 ----
+
+        public IReadOnlyCollection<string> DrivenPlcIds
+            => IsControllingPump() ? new[] { Parameters.GetValue<string>("PumpDeviceId") ?? "" } : Array.Empty<string>();
+
+        public async Task StopDrivingAsync(string plcId, string why)
+        {
+            if (!IsControllingPump()) return;
+            await StopFlowControlAsync();
+            RemoveActiveState("FlowRateControl");
+            WarnLog($"流速控制已停（{why}）：泵 {plcId} 交给它自己的安全态处理，这里不再写泵速");
         }
 
         #endregion
@@ -1786,7 +1821,7 @@ namespace DigitalScale_ModbusTCP
             try
             {
                 InfoLog($"流程完成: {context.FlowName}");
-                await StopFlowControlAsync();
+                await StopFlowControlAndZeroPumpAsync("流程完成");
                 await StopWeightPollingAsync();
                 await StopAllActiveStatesAsync();
 
@@ -1813,7 +1848,7 @@ namespace DigitalScale_ModbusTCP
             try
             {
                 ErrorLog($"流程失败: {context.FlowName}  节点:{context.FailedNodeName}  错误:{context.ErrorMessage}");
-                await StopFlowControlAsync();
+                await StopFlowControlAndZeroPumpAsync("流程失败");
                 await StopWeightPollingAsync();
                 await StopAllActiveStatesAsync();
                 lock (_stateLock) { _tareWeight = 0; _isTared = false; _initialTotalWeight = 0; }

@@ -15,7 +15,7 @@ using MaxChemical.Logging;
 namespace Scales_ModbusTCP
 {
     [Export(typeof(IDevice))]
-    public class Scales_ModbusTCP : Device, IControllableDevice, IFlowLifecycleAware, IDeviceUIInteraction
+    public class Scales_ModbusTCP : Device, IControllableDevice, IFlowLifecycleAware, IDeviceUIInteraction, IDrivesOtherDevices
     {
         private readonly ILogService _logger;
         private readonly object _stateLock = new object();
@@ -1672,13 +1672,56 @@ namespace Scales_ModbusTCP
         public virtual async Task<bool> StopAllActiveStatesAsync()
         {
             StopAutoControl();
+            // 2026-12-12：原来这里只停回路，泵速停在最后一次写的值上没人管（专门的「停止流量控制」指令会归零，流程停止却不会）。
+            // 流量控制在跑（或者暂停着）时，停下来以后把泵速写成 0。
+            bool pumpOk = await ZeroPumpIfControllingAsync("流程停止");
             lock (_statesLock)
             {
                 _activeStates.Clear();
                 _pausedStates.Clear();
             }
             InfoLog("天平所有状态已停止");
-            return true;
+            return pumpOk;
+        }
+
+        private const string FlowControlState = "ScaleFlowControlActive";
+
+        private bool IsControllingPump()
+        {
+            lock (_statesLock)
+            {
+                return _activeStates.Any(s => s.StateName == FlowControlState) || _pausedStates.Any(s => s.StateName == FlowControlState);
+            }
+        }
+
+        /// <summary>流量控制在管着泵时，把泵速写成 0；没在管就什么都不写（别去动一台不归自己管的泵）。</summary>
+        private async Task<bool> ZeroPumpIfControllingAsync(string when)
+        {
+            if (!IsControllingPump()) return true;
+            var pumpDeviceId = Parameters.GetValue<string>("PumpDeviceId");
+            bool ok = await SetPumpSpeedAsync(pumpDeviceId, 0);
+            if (ok) InfoLog($"{when}：天平流量控制已停，泵 {pumpDeviceId} 泵速归零");
+            else ErrorLog($"{when}：天平流量控制已停，但泵 {pumpDeviceId} 的泵速没能写成 0，泵可能还在转");
+            return ok;
+        }
+
+        // ---- IDrivesOtherDevices：泵要进安全态之前，Runtime 先叫这里把流量控制停掉 ----
+
+        public IReadOnlyCollection<string> DrivenPlcIds
+            => IsControllingPump() ? new[] { Parameters.GetValue<string>("PumpDeviceId") ?? "" } : Array.Empty<string>();
+
+        public Task StopDrivingAsync(string plcId, string why)
+        {
+            if (!IsControllingPump()) return Task.CompletedTask;
+            StopAutoControl();
+            lock (_statesLock)
+            {
+                _activeStates.RemoveAll(s => s.StateName == FlowControlState);
+                _pausedStates.RemoveAll(s => s.StateName == FlowControlState);
+            }
+            lock (_stateLock) { _targetFlowRate = 0; }
+            WarnLog($"天平流量控制已停（{why}）：泵 {plcId} 交给它自己的安全态处理，这里不再写泵速");
+            return Task.CompletedTask;
         }
 
         #endregion
