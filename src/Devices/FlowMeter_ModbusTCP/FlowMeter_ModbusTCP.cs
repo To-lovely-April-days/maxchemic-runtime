@@ -25,7 +25,7 @@ namespace FlowMeter_ModbusTCP
     /// 要按流量反馈调泵：在工艺画布上画回路，测这台流量计的「基准质量流量」，调泵的转速 / 流量指令。旧代码在 git 历史里。
     /// </summary>
     [Export(typeof(IDevice))]
-    public class FlowMeter_ModbusTCP : Device, IDeviceUIInteraction,IControllableDevice, IFlowLifecycleAware
+    public partial class FlowMeter_ModbusTCP : Device, IDeviceUIInteraction,IControllableDevice, IFlowLifecycleAware
     {
         /// <summary>可监控参数白名单:声明了的才出现在监控界面并被自动采集,
         /// 其余输出参数(状态/回显/上下限等)不进入监控体系;取数复用既有读命令。</summary>
@@ -74,77 +74,7 @@ namespace FlowMeter_ModbusTCP
         private Task _currentFlowPollingTask;
         private CancellationTokenSource _flowPollingTaskCts;
 
-        #region IDeviceUIInteraction 实现
-
-        /// <summary>
-        /// 执行 UI 命令（UI → 设备驱动）
-        /// </summary>
-        public async Task<CommandExecutionResult> ExecuteUICommandAsync(
-            string commandName,
-            Dictionary<string, object> parameters = null)
-        {
-            try
-            {
-                InfoLog($"收到UI命令: {commandName}");
-
-                //  查找对应的 DeviceCommand
-                var command = Commands?.FirstOrDefault(c => c.Name == commandName);
-
-                if (command?.Action == null)
-                {
-                    return new CommandExecutionResult
-                    {
-                        Success = false,
-                        Message = $"未找到命令: {commandName}"
-                    };
-                }
-
-                //  转换参数格式
-                var deviceParams = ConvertToDeviceParameters(parameters, command.InputParameters);
-
-                //  直接执行 Command.Action
-                var outputParams = await Task.Run(() => command.Action(deviceParams));
-
-                //  从 OutputParameters 提取结果
-                return ConvertToCommandResult(outputParams, commandName);
-            }
-            catch (Exception ex)
-            {
-                ErrorLog($"执行UI命令失败: {commandName}", ex);
-                return new CommandExecutionResult
-                {
-                    Success = false,
-                    Message = ex.Message,
-                    Exception = ex
-                };
-            }
-        }
-
-        /// <summary>
-        /// 获取当前设备状态（设备驱动 → UI）
-        /// </summary>
-        public override DeviceState GetCurrentState()
-        {
-            double currentDensity;
-            lock (_densityLock)
-            {
-                currentDensity = _currentDensity;
-            }
-
-            return new DeviceState
-            {
-                States = new Dictionary<string, object>
-                {
-                    ["CurrentFlow"] = _currentFlow,
-                    ["Density"] = currentDensity,
-                    ["ComId"] = this.ComId
-                }
-            };
-        }
-
-        #endregion
-
-        #region 参数转换辅助方法
+        // ── 参数转换辅助方法 ──
 
         /// <summary>
         /// 将 Dictionary 参数转换为 DeviceParameters
@@ -239,31 +169,8 @@ namespace FlowMeter_ModbusTCP
             };
         }
 
-        #endregion
 
-        #region  新增：UI 命令内部实现
-
-      
-
-        private void RaiseControlStateChanged(string stateName, object stateValue, Dictionary<string, object> additionalData = null)
-        {
-            ControlStateChanged?.Invoke(this, new DeviceControlStateChangedEventArgs
-            {
-                DeviceId = this.DeviceId,
-                ComId = this.ComId,
-                StateName = stateName,
-                StateValue = stateValue,
-                Timestamp = DateTime.Now,
-                AdditionalData = additionalData ?? new Dictionary<string, object>()
-            });
-
-            InfoLog($"状态变化通知: {stateName} = {stateValue}");
-        }
-
-
-        #endregion
-
-        #region 设备初始化和其他方法
+        // ── 设备初始化和其他方法 ──
 
         public FlowMeter_ModbusTCP()
         {
@@ -296,197 +203,7 @@ namespace FlowMeter_ModbusTCP
             InitializeCommands();
         }
 
-        #endregion
-
-        #region 命令初始化
-
-        private void InitializeCommands()
-        {
-            // 1. 获取基准流量
-            Commands.Add(new DeviceCommand
-            {
-                Name = "获取基准流量",
-                ImageLocation = "pack://siteoforigin:,,,/Resources/CommadIcon/flowrate.png",
-                HelpText = "读取ModbusTCP地址40030获取基准质量流量",
-                InputParameters = new DeviceParameters(),
-                OutputParameters = new DeviceParameters
-                {
-                    Variables = new ObservableCollection<ParameterBase>
-        {
-            new NumberParameter("BaseFlow", 0, MAX_FLOW_RATE, 0, "基准质量流量",        true, UnitMassFlow),
-            new NumberParameter("CurrentDensity", MIN_DENSITY, MAX_DENSITY, 0, "当前液体密度", true, UnitDensity)
-        }
-                },
-                Action = WrapAction("获取基准流量", async delegate (DeviceParameters parameters)
-                {
-                    ComId = Parameters.GetValue<string>("DeviceId");
-                    double baseFlow = 0;
-                    double currentDensity;
-
-                    lock (_densityLock)
-                    {
-                        currentDensity = _currentDensity;
-                    }
-
-                    try
-                    {
-                        if (DeviceConnectionConfig.CommunicationMode == CommunicationMode.ModbusTcp && ConnectionManager != null && !IsSimulationMode)
-                        {
-                            baseFlow = await ConnectionManager.ReadAsync<double>(ComId, "_FT0101_g_m");
-                            InfoLog($"从ModbusTCP地址40030获取基准质量流量: {baseFlow} g/min (密度: {currentDensity} g/cm³)");
-                        }
-                        else if (IsSimulationMode)
-                        {
-                            lock (_stateLock)
-                            {
-                                double targetFlow = _currentFlow;
-
-                                // 初始化模拟流量
-                                if (_simulatedFlow == 0)
-                                {
-                                    _simulatedFlow = targetFlow;
-                                }
-
-                                // 计算时间间隔
-                                var now = DateTime.Now;
-                                double deltaTime = (now - _lastSimulationTime).TotalSeconds;
-                                _lastSimulationTime = now;
-
-                                // 趋势衰减（逐渐回归目标值）
-                                double returnRate = 0.1; // 10% 回归速率
-                                _flowTrend += (targetFlow - _simulatedFlow) * returnRate * deltaTime;
-
-                                // 添加随机扰动
-                                double randomChange = (Random.Shared.NextDouble() - 0.5) * 2 * targetFlow * 0.01; // ±1%
-                                _flowTrend += randomChange;
-
-                                // 限制趋势变化速率
-                                double maxTrendChange = targetFlow * 0.05; // 最大 5%/秒
-                                _flowTrend = Math.Clamp(_flowTrend, -maxTrendChange, maxTrendChange);
-
-                                // 更新模拟流量
-                                _simulatedFlow += _flowTrend * deltaTime;
-
-                                // 限制在合理范围
-                                _simulatedFlow = Math.Clamp(_simulatedFlow, targetFlow * 0.7, targetFlow * 1.3);
-                                _simulatedFlow = Math.Max(0, _simulatedFlow);
-
-                                baseFlow = _simulatedFlow;
-                            }
-                            InfoLog($"模拟模式获取基准质量流量: {baseFlow} g/min (密度: {currentDensity} g/cm³)");
-                        }
-                        else
-                        {
-                            throw new InvalidOperationException("设备未配置为ModbusTCP模式且非模拟模式");
-                        }
-
-                        //  通知UI：当前流量已更新
-                        RaiseControlStateChanged("CurrentFlow", baseFlow);
-                    }
-                    catch (Exception ex)
-                    { //  通知UI：命令执行异常
-                        RaiseControlStateChanged("CommandState_获取基准流量", CommandExecutionState.Error,
-                            new Dictionary<string, object> { ["ErrorMessage"] = ex.Message });
-                        ErrorLog($"获取基准流量失败: {ex.Message}");
-                        throw;
-                    }
-
-                    return new DeviceParameters
-                    {
-                        Variables = new ObservableCollection<ParameterBase>
-        {
-            new NumberParameter("BaseFlow", 0, MAX_FLOW_RATE, Math.Round(baseFlow, 2), "基准质量流量",            true, UnitMassFlow),
-            new NumberParameter("CurrentDensity", MIN_DENSITY, MAX_DENSITY, Math.Round(currentDensity, 2), "当前液体密度", true, UnitDensity)
-        }
-                    };
-                })
-            });
-
-
-            // 5. 设置液体密度命令
-            Commands.Add(new DeviceCommand
-            {
-                Name = "设置液体密度",
-                ImageLocation = "pack://siteoforigin:,,,/Resources/CommadIcon/density.png",
-                HelpText = "单独设置液体密度参数，用于不同液体的切换",
-                InputParameters = new DeviceParameters
-                {
-                    Variables = new ObservableCollection<ParameterBase>
-        {
-            new NumberParameter("Density", MIN_DENSITY, MAX_DENSITY, DEFAULT_WATER_DENSITY, "液体密度(g/cm³)")
-            {
-                HelpText = "常见液体密度：水=1.0，乙醇=0.789，导热油=0.8-0.9，甘油=1.26"
-            }
-        }
-                },
-                OutputParameters = new DeviceParameters
-                {
-                    Variables = new ObservableCollection<ParameterBase>
-{
-    new BooleanParameter("Success", false, "设置成功") { IsVisibleInVariableManager = true },
-    new NumberParameter("SetDensity", MIN_DENSITY, MAX_DENSITY, 0, "设置的密度",      true, UnitDensity),
-    new NumberParameter("PreviousDensity", MIN_DENSITY, MAX_DENSITY, 0, "之前的密度", true, UnitDensity)
-}
-                },
-                Action = WrapAction("设置液体密度", async delegate (DeviceParameters parameters)
-                {
-                    //  1. 通知UI：开始执行
-                    RaiseControlStateChanged("CommandState_设置液体密度", CommandExecutionState.Running);
-
-                    double newDensity = parameters.GetValue<double>("Density");
-                    double previousDensity;
-                    bool success = false;
-
-                    // 参数验证和限制
-                    newDensity = Math.Max(MIN_DENSITY, Math.Min(MAX_DENSITY, newDensity));
-
-                    try
-                    {
-                        lock (_densityLock)
-                        {
-                            previousDensity = _currentDensity;
-                            _currentDensity = newDensity;
-                        }
-
-                        success = true;
-                        InfoLog($"液体密度已更新: {previousDensity:F2} → {newDensity:F2} g/cm³");
-
-                        //  2. 通知UI：密度已更新
-                        RaiseControlStateChanged("Density", newDensity);
-
-                    }
-                    catch (Exception ex)
-                    {
-                        ErrorLog($"设置液体密度失败: {ex.Message}");
-
-                        lock (_densityLock)
-                        {
-                            previousDensity = _currentDensity;
-                        }
-
-                        //  通知UI：命令执行异常
-                        RaiseControlStateChanged("CommandState_设置液体密度", CommandExecutionState.Error,
-                            new Dictionary<string, object> { ["ErrorMessage"] = ex.Message });
-
-                        throw;
-                    }
-
-                    return new DeviceParameters
-                    {
-                        Variables = new ObservableCollection<ParameterBase>
-{
-    new BooleanParameter("Success", success, "设置成功") { IsVisibleInVariableManager = true },
-    new NumberParameter("SetDensity", MIN_DENSITY, MAX_DENSITY, newDensity, "设置的密度",        true, UnitDensity),
-    new NumberParameter("PreviousDensity", MIN_DENSITY, MAX_DENSITY, previousDensity, "之前的密度", true, UnitDensity)
-}
-                    };
-                })
-            });
-        }
-
-        #endregion
-
-        #region IFlowLifecycleAware Implementation
+        // ── IFlowLifecycleAware Implementation ──
 
         public virtual async Task<bool> OnFlowStartedAsync(FlowStartContext context)
         {
@@ -549,9 +266,7 @@ namespace FlowMeter_ModbusTCP
             }
         }
 
-        #endregion
-
-        #region 基类重写方法
+        // ── 基类重写方法 ──
 
         public override void Initialize()
         {
@@ -635,8 +350,6 @@ namespace FlowMeter_ModbusTCP
             return true;
         }
 
-        #endregion
-
         private Func<DeviceParameters, DeviceParameters> WrapAction(string commandName, Func<DeviceParameters, Task<DeviceParameters>> innerAsync)
         {
             return (DeviceParameters parameters) =>
@@ -674,130 +387,5 @@ namespace FlowMeter_ModbusTCP
             }
         }
 
-        #region 当前流量轮询
-
-        private async Task StartCurrentFlowPollingAsync()
-        {
-            InfoLog("启动流量轮询任务");
-            try
-            {
-                if (!_currentFlowPollingTask?.IsCompleted ?? false)
-                {
-                    InfoLog("已有流量轮询任务，先停止");
-                    await StopCurrentFlowPollingAsync();
-                }
-
-                _flowPollingTaskCts = new CancellationTokenSource();
-                _currentFlowPollingTask = Task.Run(async () => await CurrentFlowPollingAsync(_flowPollingTaskCts.Token), _flowPollingTaskCts.Token);
-
-                InfoLog("流量轮询已启动");
-            }
-            catch (Exception e)
-            {
-                ErrorLog("流量轮询启动失败", e);
-            }
-        }
-
-        private async Task CurrentFlowPollingAsync(CancellationToken token)
-        {
-            InfoLog("当前流量轮询任务已启动");
-
-            while (!token.IsCancellationRequested)
-            {
-                try
-                {
-                    ComId = Parameters.GetValue<string>("DeviceId");
-                    double flowValue = 0;
-                    bool changed = false;
-
-                    if (IsSimulationMode)
-                    {
-                        Random random = new Random();
-                        flowValue = random.NextDouble() + 10;
-                    }
-                    else if (ConnectionManager != null && DeviceConnectionConfig.CommunicationMode == CommunicationMode.ModbusTcp)
-                    {
-                        flowValue = await ConnectionManager.ReadAsync<double>(ComId, "_FT0101_g_m");
-                    }
-                    else
-                    {
-                        return;
-                    }
-
-                    lock (_stateLock)
-                    {
-                        if (_currentFlow != flowValue)
-                        {
-                            _currentFlow = flowValue;
-                            changed = true;
-                        }
-                    }
-                    // 更新UI界面
-                    if (changed)
-                    {
-                        RaiseControlStateChanged("CurrentFlow", flowValue);
-                    }
-                    // 等待
-                    await Task.Delay(1000, token);
-                }
-                catch(OperationCanceledException)
-                {
-                    InfoLog("当前流量轮询任务已取消");
-                    break;
-                }
-                catch (Exception e)
-                {
-                    ErrorLog("当前流量轮询任务异常", e);
-
-                    try
-                    {
-                        await Task.Delay(1000, token); // 发生异常，等待一段时间再进行轮询
-                    }
-                    catch (OperationCanceledException)
-                    {
-                        break; // 操作取消，结束轮询
-                    }
-                }
-            }
-
-            InfoLog("当前流量轮询任务已退出");
-        }
-
-        private async Task StopCurrentFlowPollingAsync()
-        {
-            try
-            {
-                if (_flowPollingTaskCts != null)
-                {
-                    InfoLog("正在停止流量轮询");
-                    _flowPollingTaskCts.Cancel();
-                    try
-                    {
-                        if (_currentFlowPollingTask != null)
-                        {
-                            // 等待任务结束
-                            await _currentFlowPollingTask.WaitAsync(TimeSpan.FromSeconds(2));
-                        }
-                    }
-                    catch (TimeoutException)
-                    {
-                        // 轮询 2 秒内没停下来：它还会继续读设备，记下来便于排查
-                        WarnLog("流量轮询 2 秒内没有停下来");
-                    }
-                    catch (Exception) { }   // 轮询任务被取消或自身出错：已经停了，不用管
-
-                    _flowPollingTaskCts.Dispose();
-                    _flowPollingTaskCts = null;
-                    _currentFlowPollingTask = null;
-                    InfoLog("流量轮询已停止");
-                }
-            }
-            catch (Exception e)
-            {
-                ErrorLog("停止轮询失败",e);
-            }
-        }
-
-        #endregion
     }
 }

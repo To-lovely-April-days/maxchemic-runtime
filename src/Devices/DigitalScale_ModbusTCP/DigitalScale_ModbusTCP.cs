@@ -24,9 +24,9 @@ namespace DigitalScale_ModbusTCP
     /// 原来在真设备上调出来的那些参数和规则整理在文档 8.5 节。旧代码在 git 历史里。
     /// </summary>
     [Export(typeof(IDevice))]
-    public class DigitalScale_ModbusTCP : Device, IDeviceUIInteraction, IControllableDevice, IFlowLifecycleAware
+    public partial class DigitalScale_ModbusTCP : Device, IDeviceUIInteraction, IControllableDevice, IFlowLifecycleAware
     {
-        #region 流程暂停 / 恢复 / 停止时对设备做什么
+        // ── 流程暂停 / 恢复 / 停止时对设备做什么 ──
 
         // 这台设备的状态只是记个账：流程暂停 / 恢复 / 停止时不对设备发指令（原来就是这样）
         protected override Task OnPauseStateAsync(DeviceActiveState state) => Task.CompletedTask;
@@ -44,8 +44,6 @@ namespace DigitalScale_ModbusTCP
             catch (Exception ex) { ErrorLog("停止所有状态失败", ex); return false; }
         }
 
-        #endregion
-
 
         private readonly ILogService _logger;
 
@@ -61,7 +59,7 @@ namespace DigitalScale_ModbusTCP
         private const string UnitFlowRate = "g/min";
         private const string UnitTimeSec = "s";
 
-        #region ── 基础状态字段 ───────────────────────────────────────
+        // ── 基础状态字段 ──
 
         private double _currentWeight = 0.0;
         private double _totalWeight = 0.0;
@@ -83,198 +81,7 @@ namespace DigitalScale_ModbusTCP
         private Task _statusPollingTask;
         private const int WEIGHT_POLLING_MS = 500;
 
-        #endregion
-
-        #region ── IDeviceUIInteraction ────────────────────────────────
-
-        public event EventHandler<DeviceControlStateChangedEventArgs> ControlStateChanged;
-
-        public async Task<CommandExecutionResult> ExecuteUICommandAsync(
-            string commandName,
-            Dictionary<string, object> parameters = null)
-        {
-            try
-            {
-                InfoLog($"收到UI命令: {commandName}");
-                switch (commandName)
-                {
-                    case "开机": return await PowerOnAsync();
-                    case "关机": return await PowerOffAsync();
-                    case "去皮": return await TareAsync();
-                    case "取消去皮": return await CancelTareAsync();
-                    case "切换单位":
-                        if (parameters == null || !parameters.ContainsKey("TargetUnit"))
-                            return new CommandExecutionResult { Success = false, Message = "缺少目标单位参数" };
-                        return await SwitchUnitAsync(parameters["TargetUnit"]);
-                    default:
-                        return new CommandExecutionResult { Success = false, Message = $"未识别的命令: {commandName}" };
-                }
-            }
-            catch (Exception ex)
-            {
-                ErrorLog($"执行UI命令失败: {commandName}", ex);
-                return new CommandExecutionResult { Success = false, Message = ex.Message, Exception = ex };
-            }
-        }
-
-        public override DeviceState GetCurrentState()
-        {
-            return new DeviceState
-            {
-                States = new Dictionary<string, object>
-                {
-                    ["IsPoweredOn"] = _isPoweredOn,
-                    ["WeightValue"] = _currentWeight,
-                    ["CurrentUnit"] = _currentUnit,
-                    ["IsTared"] = _isTared,
-                    ["TareValue"] = _tareWeight,
-                    ["TotalWeight"] = _totalWeight,
-                }
-            };
-        }
-
-        #endregion
-
-        #region ── UI 命令内部实现 ────────────────────────────────────
-
-        private async Task<CommandExecutionResult> PowerOnAsync()
-        {
-            try
-            {
-                RaiseControlStateChanged("CommandState_开机", CommandExecutionState.Running);
-                await Task.Delay(300);
-                lock (_stateLock) { _isPoweredOn = true; }
-                RaiseControlStateChanged("IsPoweredOn", true);
-                RaiseControlStateChanged("CommandState_开机", CommandExecutionState.Succeeded);
-                InfoLog("电子秤已开机");
-                return new CommandExecutionResult
-                {
-                    Success = true,
-                    Message = "开机成功",
-                    OutputData = new Dictionary<string, object> { ["IsPoweredOn"] = true, ["Timestamp"] = DateTime.Now }
-                };
-            }
-            catch (Exception ex)
-            {
-                ErrorLog($"开机失败: {ex.Message}");
-                return new CommandExecutionResult { Success = false, Message = ex.Message, Exception = ex };
-            }
-        }
-
-        private async Task<CommandExecutionResult> PowerOffAsync()
-        {
-            try
-            {
-                RaiseControlStateChanged("CommandState_关机", CommandExecutionState.Running);
-                await Task.Delay(300);
-                lock (_stateLock) { _isPoweredOn = false; }
-                RaiseControlStateChanged("IsPoweredOn", false);
-                RaiseControlStateChanged("CommandState_关机", CommandExecutionState.Succeeded);
-                InfoLog("电子秤已关机");
-                return new CommandExecutionResult
-                {
-                    Success = true,
-                    Message = "关机成功",
-                    OutputData = new Dictionary<string, object> { ["IsPoweredOn"] = false, ["Timestamp"] = DateTime.Now }
-                };
-            }
-            catch (Exception ex)
-            {
-                ErrorLog($"关机失败: {ex.Message}");
-                return new CommandExecutionResult { Success = false, Message = ex.Message, Exception = ex };
-            }
-        }
-
-        private async Task<CommandExecutionResult> TareAsync()
-        {
-            try
-            {
-                RaiseControlStateChanged("CommandState_去皮", CommandExecutionState.Running);
-                double currentWeight = 0;
-                if (DeviceConnectionConfig.CommunicationMode == CommunicationMode.ModbusTcp
-                    && ConnectionManager != null && !IsSimulationMode)
-                    currentWeight = await ConnectionManager.ReadAsync<double>(ComId, $"_{_scaleId}_g");
-                else if (IsSimulationMode)
-                    lock (_stateLock) { currentWeight = _currentWeight; }
-
-                lock (_stateLock) { _tareWeight = currentWeight; _isTared = true; }
-
-                RaiseControlStateChanged("IsTared", true);
-                RaiseControlStateChanged("CommandState_去皮", CommandExecutionState.Succeeded);
-                AddActiveState($"ScaleTared_{_scaleId}", "去皮", "取消去皮",
-                    stateData: new ScaleStateData { TareValue = _tareWeight, ScaleId = _scaleId });
-                InfoLog($"电子秤已去皮 - 去皮值:{_tareWeight}g");
-
-                return new CommandExecutionResult
-                {
-                    Success = true,
-                    Message = "去皮成功",
-                    OutputData = new Dictionary<string, object>
-                    { ["TareValue"] = _tareWeight, ["IsTared"] = true, ["Timestamp"] = DateTime.Now }
-                };
-            }
-            catch (Exception ex)
-            {
-                ErrorLog($"去皮失败: {ex.Message}");
-                return new CommandExecutionResult { Success = false, Message = ex.Message, Exception = ex };
-            }
-        }
-
-        private async Task<CommandExecutionResult> CancelTareAsync()
-        {
-            try
-            {
-                await Task.Delay(50);
-                lock (_stateLock) { _tareWeight = 0; _isTared = false; }
-                RaiseControlStateChanged("IsTared", false);
-                RemoveActiveState($"ScaleTared_{_scaleId}");
-                InfoLog("电子秤已取消去皮");
-                return new CommandExecutionResult
-                {
-                    Success = true,
-                    Message = "取消去皮成功",
-                    OutputData = new Dictionary<string, object> { ["IsTared"] = false, ["Timestamp"] = DateTime.Now }
-                };
-            }
-            catch (Exception ex)
-            {
-                ErrorLog($"取消去皮失败: {ex.Message}");
-                return new CommandExecutionResult { Success = false, Message = ex.Message, Exception = ex };
-            }
-        }
-
-        private async Task<CommandExecutionResult> SwitchUnitAsync(object targetUnit)
-        {
-            try
-            {
-                await Task.Delay(50);
-                string newUnit = targetUnit switch
-                {
-                    int i => i switch { 0 => "g", 1 => "kg", 2 => "lb", 3 => "oz", _ => "g" },
-                    WeightUnit w => GetUnitString(w),
-                    string s => s,
-                    _ => "g"
-                };
-                lock (_stateLock) { _currentUnit = newUnit; }
-                RaiseControlStateChanged("CurrentUnit", newUnit);
-                InfoLog($"单位已切换为: {newUnit}");
-                return new CommandExecutionResult
-                {
-                    Success = true,
-                    Message = $"单位已切换为 {newUnit}",
-                    OutputData = new Dictionary<string, object> { ["CurrentUnit"] = newUnit, ["Timestamp"] = DateTime.Now }
-                };
-            }
-            catch (Exception ex)
-            {
-                ErrorLog($"切换单位失败: {ex.Message}");
-                return new CommandExecutionResult { Success = false, Message = ex.Message, Exception = ex };
-            }
-        }
-
-        #endregion
-
-        #region ── 重量状态轮询 ───────────────────────────────────────
+        // ── 重量状态轮询 ──
 
         private void StartWeightPolling()
         {
@@ -345,9 +152,7 @@ namespace DigitalScale_ModbusTCP
             }
         }
 
-        #endregion
-
-        #region ── 辅助：读重量 ─────────────────────────────
+        // ── 辅助：读重量 ──
 
         /// <summary>
         /// 模拟模式:按经过时间持续扣减料瓶重量,使电子秤读数"一直减少"。
@@ -387,28 +192,7 @@ namespace DigitalScale_ModbusTCP
             throw new InvalidOperationException("设备未配置为 ModbusTCP 模式且非模拟模式");
         }
 
-        #endregion
-
-        #region ── 事件触发 ───────────────────────────────────────────
-
-        private void RaiseControlStateChanged(
-            string stateName, object stateValue,
-            Dictionary<string, object> additionalData = null)
-        {
-            ControlStateChanged?.Invoke(this, new DeviceControlStateChangedEventArgs
-            {
-                DeviceId = this.DeviceId,
-                ComId = this.ComId,
-                StateName = stateName,
-                StateValue = stateValue,
-                Timestamp = DateTime.Now,
-                AdditionalData = additionalData ?? new Dictionary<string, object>()
-            });
-        }
-
-        #endregion
-
-        #region ── IFlowLifecycleAware ────────────────────────────────
+        // ── IFlowLifecycleAware ──
 
         public virtual async Task<bool> OnFlowStartedAsync(FlowStartContext context)
         {
@@ -476,9 +260,7 @@ namespace DigitalScale_ModbusTCP
             catch (Exception ex) { ErrorLog("流程失败处理异常", ex); return false; }
         }
 
-        #endregion
-
-        #region ── 构造函数 ───────────────────────────────────────────
+        // ── 构造函数 ──
 
         public DigitalScale_ModbusTCP()
         {
@@ -507,150 +289,7 @@ namespace DigitalScale_ModbusTCP
             InitializeCommands();
         }
 
-        #endregion
-
-        #region ── 命令初始化 ─────────────────────────────────────────
-
-        private void InitializeCommands()
-        {
-            // ── 命令 1：获取称重值 ─────────────────────────────────────────────
-            Commands.Add(new DeviceCommand
-            {
-                Name = "获取称重值",
-                HelpText = "获取电子秤当前重量和累计重量",
-                InputParameters = new DeviceParameters
-                {
-                    Variables = new ObservableCollection<ParameterBase>
-                    {
-                        new EnumParameter("Unit", typeof(WeightUnit), WeightUnit.Gram, "重量单位"),
-                        new BooleanParameter("ApplyTare", true, "是否应用去皮值")
-                    }
-                },
-                OutputParameters = new DeviceParameters
-                {
-                    Variables = new ObservableCollection<ParameterBase>
-        {
-            new StringParameter("Status",        "PENDING", "执行状态")    { IsVisibleInVariableManager = false },
-            new NumberParameter("CurrentWeight", -1000, 10000, 0, "当前重量", true, UnitGram),
-            new NumberParameter("TotalWeight",   0, 999999, 0, "累计重量",   true, UnitGram),
-            new StringParameter("Unit",          "g",       "重量单位")    { IsVisibleInVariableManager = false },
-            new StringParameter("Timestamp",     "",        "采集时间")    { IsVisibleInVariableManager = false }
-        }
-                },
-                Action = WrapAction("获取称重值", async delegate (DeviceParameters parameters)
-                {
-                    var unit = parameters.GetValue<WeightUnit>("Unit");
-                    _scaleId = Parameters.GetValue<string>("ScaleId");
-
-                    double currentWeight = 0, totalWeight = 0;
-                    try
-                    {
-                        if (DeviceConnectionConfig.CommunicationMode == CommunicationMode.ModbusTcp
-                            && ConnectionManager != null && !IsSimulationMode)
-                        {
-                            currentWeight = await ConnectionManager.ReadAsync<double>(_scaleId, $"_{_scaleId}_g");
-                            totalWeight = await ConnectionManager.ReadAsync<double>(_scaleId, $"_{_scaleId}_Add_g");
-                        }
-                        else if (IsSimulationMode)
-                        {
-                            SimAdvanceWeight();   // 持续减重
-                            lock (_stateLock) { currentWeight = _currentWeight; totalWeight = _totalWeight; }
-                        }
-                        else throw new InvalidOperationException("设备未连接且非模拟模式");
-
-                        lock (_stateLock) { _currentWeight = currentWeight; _totalWeight = totalWeight; }
-                    }
-                    catch (Exception ex)
-                    {
-                        throw new InvalidOperationException($"获取称重值失败: {ex.Message}", ex);
-                    }
-
-                    return new DeviceParameters
-                    {
-                        Variables = new ObservableCollection<ParameterBase>
-        {
-            new StringParameter("Status", "OK", "") { IsVisibleInVariableManager = false },
-            new NumberParameter("CurrentWeight", -1000, 10000,
-                Math.Round(ConvertWeight(currentWeight, WeightUnit.Gram, unit), 3), "当前重量",
-                true, GetUnitString(unit)),
-            new NumberParameter("TotalWeight", 0, 999999,
-                Math.Round(ConvertWeight(totalWeight, WeightUnit.Gram, unit), 2), "累计重量",
-                true, GetUnitString(unit)),
-            new StringParameter("Unit",      GetUnitString(unit), "") { IsVisibleInVariableManager = false },
-            new StringParameter("Timestamp", DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss.fff"), "")
-                { IsVisibleInVariableManager = false }
-        }
-                    };
-                }),
-                ImageLocation = "pack://siteoforigin:,,,/Resources/CommadIcon/flowrate.png",
-            });
-
-            // ── 命令 2：定时计量验证（手动测试工具） ───────────
-            Commands.Add(new DeviceCommand
-            {
-                Name = "定时计量验证",
-                HelpText = "手动精确计时：这段时间重量少了多少，折成每分钟多少克（只读，不动任何设备）",
-                InputParameters = new DeviceParameters
-                {
-                    Variables = new ObservableCollection<ParameterBase>
-                    {
-                        new NumberParameter("MeasureDurationSec", 10, 300, 60, "计量时长(秒)")
-                    }
-                },
-                OutputParameters = new DeviceParameters
-                {
-                    Variables = new ObservableCollection<ParameterBase>
-        {
-            new NumberParameter("W1",             -1000, 99999, 0, "起始重量",      true, UnitGram),
-            new NumberParameter("W2",             -1000, 99999, 0, "结束重量",      true, UnitGram),
-            new NumberParameter("Consumed",           0,  9999, 0, "消耗重量",      true, UnitGram),
-            new NumberParameter("ActualDtSec",        0,  9999, 0, "实际计时",      true, UnitTimeSec),
-            new NumberParameter("ActualFlowRate",     0,   500, 0, "实际流量",      true, UnitFlowRate)
-        }
-                },
-                Action = WrapAction("定时计量验证", async delegate (DeviceParameters parameters)
-                {
-                    double duration = parameters.GetValue<double>("MeasureDurationSec");
-                    _scaleId = Parameters.GetValue<string>("ScaleId");
-
-                    double w1 = await ReadWeightAsync();
-                    var t1 = DateTime.UtcNow;
-                    InfoLog($"[计量验证] 开始 W1={w1:F3}g，等待{duration:F0}秒...");
-
-                    await Task.Delay(TimeSpan.FromSeconds(duration));
-
-                    double w2 = await ReadWeightAsync();
-                    var t2 = DateTime.UtcNow;
-
-                    double actualDtSec = (t2 - t1).TotalSeconds;
-                    double actualDtMin = actualDtSec / 60.0;
-                    double consumed = w1 - w2;
-                    double actualFlow = consumed / actualDtMin;
-
-                    InfoLog($"[计量验证] 结束 W2={w2:F3}g");
-                    InfoLog($"[计量验证] 实际耗时={actualDtSec:F2}s  消耗={consumed:F3}g  实际流量={actualFlow:F4}g/min");
-
-                    return new DeviceParameters
-                    {
-                        Variables = new ObservableCollection<ParameterBase>
-        {
-            new NumberParameter("W1",           -1000, 99999, Math.Round(w1, 3),         "起始重量",      true, UnitGram),
-            new NumberParameter("W2",           -1000, 99999, Math.Round(w2, 3),         "结束重量",      true, UnitGram),
-            new NumberParameter("Consumed",         0,  9999, Math.Round(consumed, 3),   "消耗重量",      true, UnitGram),
-            new NumberParameter("ActualDtSec",      0,  9999, Math.Round(actualDtSec, 2),"实际计时",      true, UnitTimeSec),
-            new NumberParameter("ActualFlowRate",   0,   500, Math.Round(actualFlow, 4), "实际流量",      true, UnitFlowRate)
-        }
-                    };
-
-
-                }),
-                ImageLocation = "pack://siteoforigin:,,,/Resources/CommadIcon/flowrate.png",
-            });
-        }
-
-        #endregion
-
-        #region ── 设备生命周期 ───────────────────────────────────────
+        // ── 设备生命周期 ──
 
         public override void Initialize()
         {
@@ -729,9 +368,7 @@ namespace DigitalScale_ModbusTCP
             catch { return false; }
         }
 
-        #endregion
-
-        #region ── 单位转换 ───────────────────────────────────────────
+        // ── 单位转换 ──
 
         private double ConvertWeight(double valueInGrams, WeightUnit fromUnit, WeightUnit toUnit)
         {
@@ -763,9 +400,7 @@ namespace DigitalScale_ModbusTCP
             _ => "g"
         };
 
-        #endregion
-
-        #region ── 日志封装 ───────────────────────────────────────────
+        // ── 日志封装 ──
 
         private Func<DeviceParameters, DeviceParameters> WrapAction(
             string commandName,
@@ -797,9 +432,7 @@ namespace DigitalScale_ModbusTCP
         protected void ErrorLog(string msg, Exception ex = null) => _logger.LogError(ex, $"[{Name}({_scaleId})] {msg}");
         protected void DebugLog(string msg) => _logger.LogDebug($"[{Name}({_scaleId})] {msg}");
 
-        #endregion
-
-        #region ── 枚举与数据类 ───────────────────────────────────────
+        // ── 枚举与数据类 ──
 
         public enum WeightUnit { Gram, Kilogram, Pound, Ounce }
 
@@ -809,6 +442,5 @@ namespace DigitalScale_ModbusTCP
             public double TareValue { get; set; }
         }
 
-        #endregion
     }
 }
