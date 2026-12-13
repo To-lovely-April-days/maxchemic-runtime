@@ -58,72 +58,15 @@ namespace MagneticStirrer_ModbusRTU
         private byte[] BuildReadCmd(ushort register, ushort count) => ModbusRtuFrame.ReadHolding(GetSlaveAddress(), register, count);
 
         /// <summary>写命令。自动重试 3 次以应对工业链路偶发抖动。</summary>
-        private async Task<bool> WriteAsync(byte[] buffers, int offset, int count, CancellationToken token)
-        {
-            Exception? lastException = null;
-            for (int attempt = 1; attempt <= MaxRetries; attempt++)
-            {
-                try
-                {
-                    return await WriteOnceAsync(buffers, offset, count, token).ConfigureAwait(false);
-                }
-                catch (TimeoutException ex)
-                {
-                    lastException = ex;
-                    if (attempt < MaxRetries)
-                    {
-                        _logger?.LogWarning("Modbus 写入超时 (第 {Attempt}/{Total} 次),{Delay}ms 后重试",
-                            attempt, MaxRetries, RetryDelayMs);
-                        await Task.Delay(RetryDelayMs, token).ConfigureAwait(false);
-                    }
-                }
-            }
-            throw new TimeoutException($"Modbus 写入失败,{MaxRetries} 次尝试后仍超时", lastException);
-        }
+        private Task<bool> WriteAsync(byte[] buffers, int offset, int count, CancellationToken token)
+            => RetryOnTimeoutAsync(_logger, "写入", MaxRetries, RetryDelayMs, false, token, () => WriteOnceAsync(buffers, offset, count, token));
 
-        private async Task<bool> WriteOnceAsync(byte[] buffers, int offset, int count, CancellationToken token)
-        {
-            var sem = GetInstanceLock();
-            await sem.WaitAsync(token).ConfigureAwait(false);
-            try
-            {
-                using var transport = await GetTransportAsync().ConfigureAwait(false);
-                return await transport.SendAsync(buffers, offset, count, token).ConfigureAwait(false);
-            }
-            finally
-            {
-                sem.Release();
-            }
-        }
+        private Task<bool> WriteOnceAsync(byte[] buffers, int offset, int count, CancellationToken token)
+            => SendOnceAsync(GetTransportAsync, buffers, offset, count, token);
 
         /// <summary>发送 FC03 读命令并解析应答中的 N 个 Int16 寄存器(自动重试 3 次)。</summary>
-        private async Task<short[]> SendAndParseInt16ArrayAsync(byte[] sendCmd, int expectedCount, CancellationToken token)
-        {
-            Exception? lastException = null;
-            for (int attempt = 1; attempt <= MaxRetries; attempt++)
-            {
-                try
-                {
-                    return await SendAndParseInt16ArrayOnceAsync(sendCmd, expectedCount, token).ConfigureAwait(false);
-                }
-                catch (TimeoutException ex)
-                {
-                    lastException = ex;
-                    if (attempt < MaxRetries)
-                    {
-                        _logger?.LogWarning("Modbus 读取超时 (第 {Attempt}/{Total} 次),{Delay}ms 后重试",
-                            attempt, MaxRetries, RetryDelayMs);
-                        await Task.Delay(RetryDelayMs, token).ConfigureAwait(false);
-                    }
-                }
-                catch (Exception ex)
-                {
-                    _logger?.LogError(ex, "Modbus 读取失败(非超时,不重试)");
-                    throw;
-                }
-            }
-            throw new TimeoutException($"Modbus 读取失败,{MaxRetries} 次尝试后仍超时", lastException);
-        }
+        private Task<short[]> SendAndParseInt16ArrayAsync(byte[] sendCmd, int expectedCount, CancellationToken token)
+            => RetryOnTimeoutAsync(_logger, "读取", MaxRetries, RetryDelayMs, true, token, () => SendAndParseInt16ArrayOnceAsync(sendCmd, expectedCount, token));
 
         private async Task<short[]> SendAndParseInt16ArrayOnceAsync(byte[] sendCmd, int expectedCount, CancellationToken token)
         {
@@ -177,20 +120,7 @@ namespace MagneticStirrer_ModbusRTU
         }
 
         /// <summary>通过基类的 CreateTransportAsync 获取 Transport(串口/网关)。</summary>
-        private Task<IDeviceTransport> GetTransportAsync()
-        {
-            var serialConfig = new SerialPortConfig
-            {
-                PortName = Parameters.GetValue<string>("串口号") ?? "COM1",
-                BaudRate = int.Parse(Parameters.GetValue<string>("波特率") ?? "9600"),
-                Parity = Parameters.GetValue<string>("校验位") ?? "None",
-                DataBits = int.Parse(Parameters.GetValue<string>("数据位") ?? "8"),
-                StopBits = Parameters.GetValue<string>("停止位") ?? "One",
-                ReadTimeoutMs = 3000,
-                WriteTimeoutMs = 3000,
-            };
-            return CreateTransportAsync(serialConfig);
-        }
+        private Task<IDeviceTransport> GetTransportAsync() => OpenSerialAsync();
 
         /// <summary>ZLanGateway 模式下的连接实现:读一个寄存器,收到合法应答即视为连通。</summary>
         protected override async Task<bool> OnConnectViaGatewayAsync()

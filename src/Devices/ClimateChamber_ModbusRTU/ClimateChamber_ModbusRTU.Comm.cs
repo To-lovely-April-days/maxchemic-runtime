@@ -70,20 +70,7 @@ namespace ClimateChamber_ModbusRTU
 
         private byte GetSlaveAddress() => ModbusStation(3);
 
-        private Task<IDeviceTransport> GetTransportAsync()
-        {
-            var cfg = new SerialPortConfig
-            {
-                PortName = Parameters.GetValue<string>("串口号") ?? "COM1",
-                BaudRate = int.TryParse(Parameters.GetValue<string>("波特率"), out var b) ? b : 9600,
-                Parity = Parameters.GetValue<string>("校验位") ?? "Even",
-                DataBits = int.TryParse(Parameters.GetValue<string>("数据位"), out var d) ? d : 8,
-                StopBits = Parameters.GetValue<string>("停止位") ?? "One",
-                ReadTimeoutMs = IoTimeoutMs,
-                WriteTimeoutMs = IoTimeoutMs,
-            };
-            return CreateTransportAsync(cfg);
-        }
+        private Task<IDeviceTransport> GetTransportAsync() => OpenSerialAsync(parity: "Even", timeoutMs: IoTimeoutMs, lenient: true);
 
         /// <summary>读保持寄存器(0x03)。</summary>
         private Task<ushort[]> ReadHoldingAsync(ushort start, ushort count, CancellationToken token)

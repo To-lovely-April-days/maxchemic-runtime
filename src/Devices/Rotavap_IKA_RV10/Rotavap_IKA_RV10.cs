@@ -550,22 +550,7 @@ namespace Rotavap_IKA_RV10
             return Task.FromResult(true);
         }
 
-        private Task<IDeviceTransport> GetTransportAsync()
-        {
-            var serialConfig = new SerialPortConfig
-            {
-                PortName = Parameters.GetValue<string>("串口号") ?? "COM1",
-                BaudRate = int.Parse(Parameters.GetValue<string>("波特率") ?? "9600"),
-                Parity = Parameters.GetValue<string>("校验位") ?? "Even",
-                DataBits = int.Parse(Parameters.GetValue<string>("数据位") ?? "7"),
-                StopBits = Parameters.GetValue<string>("停止位") ?? "One",
-                ReadTimeoutMs = 3000,
-                WriteTimeoutMs = 3000,
-                Framing = SerialFraming.AsciiLine,
-                ReplyTerminator = "\r\n",
-            };
-            return CreateTransportAsync(serialConfig);
-        }
+        private Task<IDeviceTransport> GetTransportAsync() => OpenSerialAsync(parity: "Even", dataBits: 7, more: c => { c.Framing = SerialFraming.AsciiLine; c.ReplyTerminator = "\r\n"; });
 
         #endregion
 

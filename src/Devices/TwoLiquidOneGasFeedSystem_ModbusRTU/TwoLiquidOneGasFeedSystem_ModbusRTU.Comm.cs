@@ -58,45 +58,11 @@ namespace TwoLiquidOneGasFeedSystem_ModbusRTU
         /// <summary>
         /// 写命令并自动重试 3 次。
         /// </summary>
-        private async Task<bool> WriteAsync(byte[] buffers, int offset, int count, CancellationToken token)
-        {
-            Exception lastException = null;
+        private Task<bool> WriteAsync(byte[] buffers, int offset, int count, CancellationToken token)
+            => RetryOnTimeoutAsync(_logger, "写入", MaxRetries, RetryDelayMs, false, token, () => WriteOnceAsync(buffers, offset, count, token));
 
-            for (int attempt = 1; attempt <= MaxRetries; attempt++)
-            {
-                try
-                {
-                    return await WriteOnceAsync(buffers, offset, count, token).ConfigureAwait(false);
-                }
-                catch (TimeoutException ex)
-                {
-                    lastException = ex;
-                    if (attempt < MaxRetries)
-                    {
-                        _logger?.LogWarning("Modbus 写入超时 (第 {Attempt}/{Total} 次),{Delay}ms 后重试",
-                            attempt, MaxRetries, RetryDelayMs);
-                        await Task.Delay(RetryDelayMs, token).ConfigureAwait(false);
-                    }
-                }
-            }
-
-            throw new TimeoutException($"Modbus 写入失败,{MaxRetries} 次尝试后仍超时", lastException);
-        }
-
-        private async Task<bool> WriteOnceAsync(byte[] buffers, int offset, int count, CancellationToken token)
-        {
-            var sem = GetInstanceLock();
-            await sem.WaitAsync(token).ConfigureAwait(false);
-            try
-            {
-                using var transport = await GetTransportAsync().ConfigureAwait(false);
-                return await transport.SendAsync(buffers, offset, count, token).ConfigureAwait(false);
-            }
-            finally
-            {
-                sem.Release();
-            }
-        }
+        private Task<bool> WriteOnceAsync(byte[] buffers, int offset, int count, CancellationToken token)
+            => SendOnceAsync(GetTransportAsync, buffers, offset, count, token);
 
         /// <summary>
         /// 通用读寄存器:发送 + 解析校验 + 提取 N 个寄存器原始值 (ushort)。
@@ -260,37 +226,7 @@ namespace TwoLiquidOneGasFeedSystem_ModbusRTU
         /// <summary>
         /// 通过基类的 CreateTransportAsync 获取 Transport。
         /// </summary>
-        private Task<IDeviceTransport> GetTransportAsync()
-        {
-            var serialConfig = new SerialPortConfig
-            {
-                PortName = Parameters.GetValue<string>("串口号") ?? "COM1",
-                BaudRate = int.Parse(Parameters.GetValue<string>("波特率") ?? "9600"),
-                Parity = Parameters.GetValue<string>("校验位") ?? "None",
-                DataBits = int.Parse(Parameters.GetValue<string>("数据位") ?? "8"),
-                StopBits = Parameters.GetValue<string>("停止位") ?? "One",
-                ReadTimeoutMs = 3000,
-                WriteTimeoutMs = 3000,
-            };
-            return CreateTransportAsync(serialConfig);
-        }
+        private Task<IDeviceTransport> GetTransportAsync() => OpenSerialAsync();
         public string ScreenKey => "TwoLiquidOneGasFeed";
-        /// <summary>
-        /// 反转字节数组 (用于大小端转换)。
-        /// </summary>
-        private static void ReverseArray(byte[] buffers)
-        {
-            if (buffers == null || buffers.Length == 0)
-                throw new ArgumentException("输入数据为空", nameof(buffers));
-
-            int middle = buffers.Length / 2;
-            int last = buffers.Length - 1;
-            for (int i = 0; i < middle; i++)
-            {
-                byte temp = buffers[i];
-                buffers[i] = buffers[last - i];
-                buffers[last - i] = temp;
-            }
-        }
     }
 }

@@ -42,20 +42,7 @@ namespace PeristalticPumpSN100CQ_ModbusRTU
 
         private byte GetSlaveAddress() => ModbusStation(1);
 
-        private Task<IDeviceTransport> GetTransportAsync()
-        {
-            var cfg = new SerialPortConfig
-            {
-                PortName = Parameters.GetValue<string>("串口号") ?? "COM1",
-                BaudRate = int.TryParse(Parameters.GetValue<string>("波特率"), out var b) ? b : 9600,
-                Parity = Parameters.GetValue<string>("校验位") ?? "None",
-                DataBits = int.TryParse(Parameters.GetValue<string>("数据位"), out var d) ? d : 8,
-                StopBits = Parameters.GetValue<string>("停止位") ?? "One",
-                ReadTimeoutMs = IoTimeoutMs,
-                WriteTimeoutMs = IoTimeoutMs,
-            };
-            return CreateTransportAsync(cfg);
-        }
+        private Task<IDeviceTransport> GetTransportAsync() => OpenSerialAsync(timeoutMs: IoTimeoutMs, lenient: true);
 
         /// <summary>
         /// 一次请求-应答:发一帧,校验站号 / 异常位 / 帧长 / CRC,返回整帧(不含多余字节)。
