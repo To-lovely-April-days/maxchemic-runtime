@@ -66,3 +66,83 @@ public class MergedCommandTests
         Assert.Contains("启动 / 停止", ex.Message);
     }
 }
+
+/// <summary>
+/// 只有单读的驱动拼一条全读（Device.AddReadAll）：按先后执行那几条单读、把读回来的合在一起；单读收起来但还能执行。
+/// </summary>
+public class ReadAllCommandTests
+{
+    private sealed class Reactor : Device
+    {
+        public readonly List<string> Calls = new();
+        public bool TemperatureOk = true;
+        private static DeviceParameters Out(params ParameterBase[] v) => new() { Variables = new ObservableCollection<ParameterBase>(v) };
+        public Reactor(bool withInput = false)
+        {
+            Commands.Add(new DeviceCommand
+            {
+                Name = "读压力",
+                OutputParameters = Out(new StringParameter("DeviceId", "", "设备ID"), new NumberParameter("P", 0, 100, 0, "压力"), new BooleanParameter("Success", false, "读取成功")),
+                AsyncAction = _ => { Calls.Add("读压力"); return Task.FromResult(Out(new StringParameter("DeviceId", "R1", "设备ID"), new NumberParameter("P", 0, 100, 1.5, "压力"), new BooleanParameter("Success", true, "读取成功"))); },
+            });
+            Commands.Add(new DeviceCommand
+            {
+                Name = "读温度",
+                InputParameters = withInput ? Out(new NumberParameter("Offset", 0, 10, 0, "偏移")) : new DeviceParameters(),
+                OutputParameters = Out(new StringParameter("DeviceId", "", "设备ID"), new NumberParameter("T", 0, 500, 0, "温度"), new BooleanParameter("Success", false, "读取成功")),
+                Action = _ => { Calls.Add("读温度"); return Out(new StringParameter("DeviceId", "R1", "设备ID"), new NumberParameter("T", 0, 500, 80, "温度"), new BooleanParameter("Success", TemperatureOk, "读取成功")); },
+            });
+            Commands.Add(new DeviceCommand { Name = "设温度", Action = _ => new DeviceParameters() });
+            AddReadAll("获取所有数据", "一次读回压力和温度", "读压力", "读温度");
+        }
+        protected override Task<bool> OnConnectAsync() => Task.FromResult(true);
+        protected override Task<bool> OnDisconnectAsync() => Task.FromResult(true);
+        protected override Task<bool> OnCheckConnectionAsync() => Task.FromResult(true);
+    }
+
+    [Fact]
+    public async Task 全读按先后执行单读并把结果合在一起()
+    {
+        var d = new Reactor();
+        Assert.Equal(new[] { "读压力", "读温度", "获取所有数据", "设温度" }, d.Commands.Select(c => c.Name).ToArray());
+        var all = d.Commands.First(c => c.Name == "获取所有数据");
+        Assert.Equal(new[] { "DeviceId", "P", "Success", "T" }, all.OutputParameters.Variables.Select(v => v.Name).ToArray());
+
+        var r = await all.ExecuteAsync(new DeviceParameters());
+        Assert.True(r.Success);
+        Assert.Equal(new[] { "读压力", "读温度" }, d.Calls.ToArray());
+        Assert.Equal(new[] { "DeviceId", "P", "T", "Success" }, r.OutputParameters.Variables.Select(v => v.Name).ToArray());
+        Assert.Equal(1.5, r.OutputParameters.GetValue<double>("P"));
+        Assert.Equal(80, r.OutputParameters.GetValue<double>("T"));
+        Assert.True(r.OutputParameters.GetValue<bool>("Success"));
+    }
+
+    [Fact]
+    public async Task 单读收起来了但还能执行()
+    {
+        var d = new Reactor();
+        var one = d.Commands.First(c => c.Name == "读压力");
+        Assert.True(one.Hidden);
+        Assert.Equal("获取所有数据", one.MergedInto);
+        Assert.False(d.Commands.First(c => c.Name == "设温度").Hidden);
+        var r = await one.ExecuteAsync(new DeviceParameters());
+        Assert.True(r.Success);
+        Assert.Equal(1.5, r.OutputParameters.GetValue<double>("P"));
+    }
+
+    [Fact]
+    public async Task 有一条没读成全读就不算成功()
+    {
+        var d = new Reactor { TemperatureOk = false };
+        var all = d.Commands.First(c => c.Name == "获取所有数据");
+        var p = await all.AsyncAction!(new DeviceParameters());
+        Assert.False(p.GetValue<bool>("Success"));
+    }
+
+    [Fact]
+    public void 带输入参数的单读不让拼()
+    {
+        var ex = Assert.Throws<InvalidOperationException>(() => new Reactor(withInput: true));
+        Assert.Contains("带输入参数", ex.Message);
+    }
+}

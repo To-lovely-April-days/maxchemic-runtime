@@ -4,7 +4,8 @@
 名称：管式反应器
 分类：Reactors
 设备参数：DeviceId="R0102"
-命令：获取出口压力、获取出口温度
+命令：获取出口压力、获取出口温度、获取所有数据
+指令库里不再列的：获取出口压力→获取所有数据、获取出口温度→获取所有数据
 
 ## 连接
 结果：True，驱动状态 Connected
@@ -18,4 +19,9 @@
 输入：（无）
 结果：成功
 输出：DeviceId="R0102"; TT0113_Temperature=0; Success=false
+
+## 命令 获取所有数据
+输入：（无）
+结果：成功
+输出：DeviceId="R0102"; PT0113_Pressure=0; TT0113_Temperature=0; Success=false
 

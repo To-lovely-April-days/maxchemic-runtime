@@ -97,6 +97,8 @@ namespace PeristalticPumps_ModbusTCP
             InitializeCommands();
             // 只差「做哪一个」的几条指令并成一条（Device.MergeCommands）：原来的还在、还能执行，老流程不受影响
             MergeCommands("启停泵", "启动或者停止泵", "动作", ("启动", "启动泵"), ("停止", "停止泵"));
+            // 四条单读拼成一条全读（Device.AddReadAll）：发给设备的和单读一样；单读收起来，老流程照样能跑
+            AddReadAll("获取所有数据", "一次读回泵速、出口压力、出口温度、出口流量", "获取泵速", "获取出口压力", "获取出口温度", "获取出口流量");
         }
 
         // ── 基类重写方法 ──

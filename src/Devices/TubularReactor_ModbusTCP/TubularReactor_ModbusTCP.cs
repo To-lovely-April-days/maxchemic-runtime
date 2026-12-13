@@ -369,6 +369,8 @@ namespace TubularReactor_ModbusTCP
             });
 
             InitializeCommands();
+            // 两条单读拼成一条全读（Device.AddReadAll）：发给设备的和单读一样；单读收起来，老流程照样能跑
+            AddReadAll("获取所有数据", "一次读回出口压力和出口温度", "获取出口压力", "获取出口温度");
         }
 
         private void InitializeCommands()
