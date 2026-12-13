@@ -29,8 +29,14 @@ namespace Scales_ModbusTCP
         private readonly ILogService _logger;
         private readonly object _stateLock = new object();
 
-        // 注意:本驱动的模拟读值路径有副作用(按「约 3 秒一次」的调用间隔假设扣重/累计),
-        // 不能声明 CollectableParameters 提频调用;电子秤自动采集由 DigitalScale_ModbusTCP 承担。
+        // 往外发的读数：称重值、累计值，每秒读一次「天平全部数据」（2026-12-13 加）。
+        // 以前不发，是因为模拟读值每读一次就把重量、累计往上加一点，读得越勤涨得越快；
+        // 现在模拟读值不再随着读的次数变（见 ReadCurrentWeightAsync、SimulatedCumulative），可以放心定时读。
+        public override IReadOnlyList<CollectableParameter> CollectableParameters { get; } = new[]
+        {
+            new CollectableParameter("Weight", "称重值", "g", source: "天平全部数据", isKey: true),
+            new CollectableParameter("CumulativeWeight", "累计值", "g", source: "天平全部数据"),
+        };
 
         // 天平基础数据缓存
         private readonly Dictionary<string, double> _scaleData = new Dictionary<string, double>();
@@ -179,15 +185,10 @@ namespace Scales_ModbusTCP
                 }
                 else if (IsSimulationMode)
                 {
-                    // 模拟：重量在原地带一点噪声（这个驱动不再管泵，不知道泵速，不再按泵速往下扣）
-                    lock (_stateLock)
-                    {
-                        var rng = new Random();
-                        double noise = (rng.NextDouble() - 0.5) * 0.4; // ±0.2g 噪声
-
-                        _simulatedWeight = Math.Max(0, _simulatedWeight + noise);
-                        return _simulatedWeight;
-                    }
+                    // 模拟：重量停在原地，每次读带一点噪声（这个驱动不管泵，不知道泵速，不往下扣）。
+                    // 噪声不存回去——存回去的话读得越勤漂得越远，定时采集就不能用了。
+                    double noise = (Random.Shared.NextDouble() - 0.5) * 0.4; // ±0.2g 噪声
+                    return Math.Max(0, _simulatedWeight + noise);
                 }
                 else
                 {
@@ -198,6 +199,21 @@ namespace Scales_ModbusTCP
             {
                 ErrorLog($"读取重量失败: {ex.Message}");
                 throw;
+            }
+        }
+
+        /// <summary>
+        /// 模拟的累计值：第一次读时定一个数，以后不变（模拟的天平没有东西加上去）。
+        /// 以前每读一次就往上加一截，读得越勤涨得越快，和真设备对不上。
+        /// </summary>
+        private double SimulatedCumulative()
+        {
+            lock (_stateLock)
+            {
+                string key = $"{ComId}_cumulative";
+                if (!_scaleData.TryGetValue(key, out var v))
+                    _scaleData[key] = v = 100 + Random.Shared.NextDouble() * 5000;
+                return v;
             }
         }
 
@@ -314,14 +330,7 @@ namespace Scales_ModbusTCP
                         }
                         else if (IsSimulationMode)
                         {
-                            lock (_stateLock)
-                            {
-                                string key = $"{ComId}_cumulative";
-                                _scaleData[key] = _scaleData.ContainsKey(key)
-                                    ? _scaleData[key] + new Random().NextDouble() * 10
-                                    : 100 + new Random().NextDouble() * 5000;
-                                cumulative = _scaleData[key];
-                            }
+                            cumulative = SimulatedCumulative();
                             success = true;
                         }
                         else throw new InvalidOperationException("设备未配置为有效通信模式");
@@ -380,19 +389,13 @@ namespace Scales_ModbusTCP
                         else if (IsSimulationMode)
                         {
                             weight = await ReadCurrentWeightAsync();
-                            lock (_stateLock)
-                            {
-                                string key = $"{ComId}_cumulative";
-                                _scaleData[key] = _scaleData.ContainsKey(key)
-                                    ? _scaleData[key] + weight * 0.1
-                                    : 100 + new Random().NextDouble() * 5000;
-                                cumulative = _scaleData[key];
-                            }
+                            cumulative = SimulatedCumulative();
                             success = true;
                         }
                         else throw new InvalidOperationException("设备未配置为有效通信模式");
 
-                        InfoLog($"天平 {ComId} 全量: 称重={weight:F3}g 累计={cumulative:F3}g");
+                        // 定时采集每秒读一次这条，记成调试级，不刷运行日志
+                        DebugLog($"天平 {ComId} 全量: 称重={weight:F3}g 累计={cumulative:F3}g");
                     }
                     catch (Exception ex) { ErrorLog($"读取天平全量失败: {ex.Message}"); }
 

@@ -16,6 +16,18 @@ namespace DevicePlugins.Devices
     public abstract partial class Device
     {
         /// <summary>
+        /// 给一条命令包一层：记开始 / 完成 / 出错（带用了多久），出错统一包成 DeviceCommandExecutionException。
+        /// 以前每个驱动各抄一份（AsyncWrapAction / WrapAction），只有日志开头那几个字不一样；现在驱动里只留一行调这里。
+        /// </summary>
+        /// <param name="log">驱动自己的日志（日志的类别不变）</param>
+        /// <param name="head">日志开头到「-开始]」之前的字，比如 "[磁力搅拌器命令"</param>
+        /// <param name="logStart">记不记「开始」那一条（有的驱动原来就不记）</param>
+        /// <param name="requireSuccess">读回里有 Success 且是 false 的当成出错（不让「执行成功」盖住「设置失败」）</param>
+        /// <param name="before">开始之前先做的事（比如两条命令之间隔够时间）</param>
+        /// <summary>合并出来的指令里，「做哪一个」那个参数的名字。</summary>
+        public const string MergedChoiceParameter = "Action";
+
+        /// <summary>
         /// 把几条只差「做哪一个」的指令（启动 / 停止、打开 / 关闭……）并成一条，多一个选项参数（2026-12-12）。
         /// 新指令不自己发帧：按选的那一项去执行原来那条指令，所以发给设备的东西一个字节都不变。
         /// 原来那几条标成 Hidden：指令库里不再列，但还在、还能执行——老流程里写着旧名字的步骤照样能跑。
@@ -142,11 +154,6 @@ namespace DevicePlugins.Devices
         {
             if (output.Variables.Any(v => v.Name == "Success") && !output.GetValue<bool>("Success"))
                 throw new InvalidOperationException("设备未确认命令成功,请查看通信日志中的应答和异常码");
-        }
-
-        ~Device()
-        {
-            Dispose(false);
         }
     }
 }

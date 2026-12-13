@@ -56,16 +56,9 @@ namespace DevicePlugins.Devices
             }
         }
 
-        /// <summary>
-        /// 给一条命令包一层：记开始 / 完成 / 出错（带用了多久），出错统一包成 DeviceCommandExecutionException。
-        /// 以前每个驱动各抄一份（AsyncWrapAction / WrapAction），只有日志开头那几个字不一样；现在驱动里只留一行调这里。
-        /// </summary>
-        /// <param name="log">驱动自己的日志（日志的类别不变）</param>
-        /// <param name="head">日志开头到「-开始]」之前的字，比如 "[磁力搅拌器命令"</param>
-        /// <param name="logStart">记不记「开始」那一条（有的驱动原来就不记）</param>
-        /// <param name="requireSuccess">读回里有 Success 且是 false 的当成出错（不让「执行成功」盖住「设置失败」）</param>
-        /// <param name="before">开始之前先做的事（比如两条命令之间隔够时间）</param>
-        /// <summary>合并出来的指令里，「做哪一个」那个参数的名字。</summary>
-        public const string MergedChoiceParameter = "Action";
+        ~Device()
+        {
+            Dispose(false);
+        }
     }
 }
