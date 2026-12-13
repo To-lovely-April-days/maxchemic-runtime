@@ -485,13 +485,19 @@ export function Stage({ canvas, fitKey, zoom, setZoom, sel, onSelect, onDrag, on
   );
 }
 
-/** 一段可以点选、拖动的管道：选中时外面一圈 1.5px 靛蓝；点的范围比管子本身宽一点，好点中。 */
+/** 一段可以点选、拖动的管道：选中时外面一圈直角虚线；点的范围比管子本身宽一点，好点中。 */
 function PipeItem({ p, s, selected, flowing, onPointerDown }: { p: CanvasPipeDto; s: number; selected: boolean; flowing: boolean; onPointerDown: (e: React.PointerEvent) => void }) {
   const { d } = geometry(p);
   const base = pipeThickness(p);
   return (
     <g data-pipe={p.id}>
-      {selected ? <path d={d} transform={pipeTransform(p)} fill="none" style={{ stroke: "var(--ind)", strokeWidth: base + 3 / s }} /> : null}
+      {selected ? (() => {
+        // 选中：管子占的范围外面一圈直角虚线，和设备的选中一个样子（线宽、虚线不跟着画布缩放）
+        const [x0, y0, x1, y1] = pipeExtent(p);
+        const pad = 3 / s - base * 0.15;   // pipeExtent 四边各留了一个管径，收回来一点，框贴着接头
+        return <rect x={x0 - pad} y={y0 - pad} width={x1 - x0 + pad * 2} height={y1 - y0 + pad * 2} rx={1 / s} fill="none"
+          style={{ stroke: "var(--ind)", strokeWidth: 1.5 / s, strokeDasharray: `${5 / s} ${3 / s}`, pointerEvents: "none" }} />;
+      })() : null}
       <Pipe pipe={p} flowing={flowing} />
       <path d={d} transform={pipeTransform(p)} fill="none" data-pipe={p.id} stroke="transparent" strokeWidth={Math.max(base, 16 / s)} style={{ pointerEvents: "stroke", cursor: "move" }} onPointerDown={onPointerDown} />
     </g>

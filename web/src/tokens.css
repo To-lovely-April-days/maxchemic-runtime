@@ -252,3 +252,10 @@ header.top { border-bottom: 0 !important; }
    导航那一栏 56 → 48；每页最上面放页面名字和按钮的那一块，上下的留白 16 → 10。 */
 header.top { min-height: 48px !important; padding-top: 4px !important; padding-bottom: 4px !important; }
 main.page > .card:first-child { padding-top: 10px !important; padding-bottom: 10px !important; }
+
+/* 画布上选中东西时旁边的小面板里的输入框（2026-12-13）：灰底、没有边，名称写在框里面，数字靠右、等宽 */
+.insf { display: flex; align-items: center; gap: 6px; height: 30px; padding: 0 9px; background: #F3F4F6; border-radius: 6px; min-width: 0; cursor: text; }
+.insf > i { font-style: normal; color: var(--faint); font-size: 11.5px; flex: none; white-space: nowrap; }
+.insf > input { flex: 1; min-width: 0; width: 100%; border: 0; outline: none; background: none; height: 100%; font-family: var(--mono); font-weight: 600; font-size: 12px; text-align: right; color: var(--text); }
+.insf.text > input { font-family: inherit; font-weight: 500; font-size: 12.5px; text-align: left; }
+.insf:focus-within { background: #fff; box-shadow: inset 0 0 0 1.5px var(--ind); }

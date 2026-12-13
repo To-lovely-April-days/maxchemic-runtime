@@ -82,7 +82,18 @@ export function DeviceNode({ d, x, y, w, h, live, tagsOn, lost, mode, display, p
 
   return (
     <div style={{ ...css("position: absolute; cursor: move; touch-action: none"), left: x, top: y, width: w, height: h }} onPointerDown={onPointerDown} data-device={d.id}>
-      {selected ? <div aria-hidden="true" style={css("position: absolute; inset: -6px; border-radius: 12px; box-shadow: 0 0 0 1.5px var(--ind); background: rgba(31,49,87,0.04); pointer-events: none")}></div> : null}
+      {selected ? (
+        // 选中：直角虚线框 + 四角小手柄 + 上面一个写着大小的小标签（2026-12-13 用户定：选中要用虚线）。手柄只是标记，不能拖。
+        <div aria-hidden="true" style={css("position: absolute; inset: -6px; border: 1.5px dashed var(--ind); border-radius: 1px; pointer-events: none; z-index: 1")}>
+          {(["left: -5px; top: -5px", "right: -5px; top: -5px", "left: -5px; bottom: -5px", "right: -5px; bottom: -5px"] as const).map((at) => (
+            <span key={at} style={css("position: absolute; width: 8px; height: 8px; background: #fff; border: 1.5px solid var(--ind); border-radius: 2px; " + at)}></span>
+          ))}
+          {/* 名字和读数摆在设备上面时，标签放到下面，不压住名字 */}
+          <span className="mono" style={{ ...css("position: absolute; left: 50%; transform: translateX(-50%); background: var(--ind); color: #fff; font-size: 10.5px; font-weight: 600; line-height: 1.5; padding: 1px 6px; border-radius: 4px; white-space: nowrap"), ...(place === "above" ? { bottom: -25 } : { top: -25 }) }}>
+            {Math.round(d.width)} × {Math.round(d.height)}
+          </span>
+        </div>
+      ) : null}
       {img ? (
         <img src={img} alt="" draggable={false} title={tt("双击打开设备面板")} onDoubleClick={(e) => { e.stopPropagation(); onOpenPanel?.(); }} style={{ ...css("object-fit: contain; display: block; position: relative"), width: w, height: h, ...(down ? css("opacity: .45; filter: grayscale(1);") : {}) }} />
       ) : (
