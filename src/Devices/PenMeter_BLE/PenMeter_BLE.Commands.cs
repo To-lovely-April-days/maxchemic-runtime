@@ -80,7 +80,7 @@ namespace PenMeter_BLE
                 v => PenMeterProtocol.BuildSetMeasureMode((byte)v));
 
             AddRawCommand("切换工作模式",
-                "0=关机,1=测量模式,2=配置模式,4=校准模式(改设置前需先切到配置模式)", 0, 4,
+                "0=关机,1=测量模式,2=配置模式,4=校准模式。改设置前需先切到配置模式", 0, 4,
                 v => PenMeterProtocol.BuildSetWorkMode((byte)v));
 
             AddRawCommand("数据保持",
@@ -251,7 +251,7 @@ namespace PenMeter_BLE
                 {
                     Variables = new ObservableCollection<ParameterBase>
                     {
-                        new NumberParameter("TargetValue", min, max, min, help)
+                        new NumberParameter("TargetValue", min, max, min, help).WithChoices(help, ParameterChoice.NameOf(name))
                     }
                 },
                 OutputParameters = SuccessOnly(),
@@ -270,6 +270,7 @@ namespace PenMeter_BLE
         {
             var input = new NumberParameter("TargetValue", min, max, min, help, false, unit);
             input.DecimalPlaces = decimals;
+            input.WithChoices(help, ParameterChoice.NameOf(name));
 
             Commands.Add(new DeviceCommand
             {

@@ -1,4 +1,5 @@
 // ShakingIncubator_ModbusRTU 的一部分：指令。整个驱动的说明在 ShakingIncubator_ModbusRTU.cs 里。
+using System.Linq;
 using DevicePlugins.Devices;
 using MaxChemical.Core;
 using MaxChemical.Logging;
@@ -57,7 +58,7 @@ namespace ShakingIncubator_ModbusRTU
                 {
                     Variables = new ObservableCollection<ParameterBase>
                     {
-                        new NumberParameter("TargetValue", 0, 5, 0, "0 定值 / 1~5 程式", false)
+                        new NumberParameter("TargetValue", 0, 5, 0, "模式", false).WithChoices(ModeChoices(true))
                     }
                 },
                 OutputParameters = SuccessOnly(),
@@ -102,7 +103,7 @@ namespace ShakingIncubator_ModbusRTU
                 {
                     Variables = new ObservableCollection<ParameterBase>
                     {
-                        new NumberParameter("Mode", 1, 5, 1, "程式模式 1~5", false),
+                        new NumberParameter("Mode", 1, 5, 1, "程式模式", false).WithChoices(ModeChoices(false)),
                         new NumberParameter("Segment", 1, 100, 1, "要修改的段号", false),
                         new NumberParameter("TotalCycle", 0, 999, 1, "此模式的总周期", false),
                         new NumberParameter("TotalSegment", 1, 100, 1, "此模式的总段数", false),
@@ -125,7 +126,7 @@ namespace ShakingIncubator_ModbusRTU
                 {
                     Variables = new ObservableCollection<ParameterBase>
                     {
-                        new NumberParameter("Mode", 0, 5, 0, "0 定值 / 1~5 程式", false),
+                        new NumberParameter("Mode", 0, 5, 0, "模式", false).WithChoices(ModeChoices(true)),
                         new NumberParameter("Segment", 1, 100, 1, "段号(定值模式忽略)", false),
                     }
                 },
@@ -155,7 +156,7 @@ namespace ShakingIncubator_ModbusRTU
                 {
                     Variables = new ObservableCollection<ParameterBase>
                     {
-                        new NumberParameter("Enable", 0, 1, 0, "0 关闭预约 / 1 开启预约", false),
+                        new NumberParameter("Enable", 0, 1, 0, "预约", false).WithChoices((0, "关闭预约"), (1, "开启预约")),
                         new NumberParameter("Year", 2015, 2037, 2026, "年", false),
                         new NumberParameter("Month", 1, 12, 1, "月", false),
                         new NumberParameter("Day", 1, 31, 1, "日", false),
@@ -209,6 +210,10 @@ namespace ShakingIncubator_ModbusRTU
             });
         }
 
+        /// <summary>模式的选项：0 定值，1~5 程式 1~5。</summary>
+        private static (double, string)[] ModeChoices(bool withFixed)
+            => Enumerable.Range(withFixed ? 0 : 1, withFixed ? 6 : 5).Select(i => ((double)i, i == 0 ? "定值" : $"程式 {i}")).ToArray();
+
         /// <summary>0/1 参数的开关命令(照明/灭菌)。</summary>
         private void AddOnOffCommand(string name, string help, ushort reg)
         {
@@ -220,7 +225,7 @@ namespace ShakingIncubator_ModbusRTU
                 {
                     Variables = new ObservableCollection<ParameterBase>
                     {
-                        new NumberParameter("TargetValue", 0, 1, 0, help, false)
+                        new NumberParameter("TargetValue", 0, 1, 0, help, false) { Label = name }.WithChoices((0, "关闭"), (1, "开启"))
                     }
                 },
                 OutputParameters = SuccessOnly(),

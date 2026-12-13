@@ -196,13 +196,16 @@ public sealed class DeviceTypeEntry
         => (Template.Commands ?? new List<DeviceCommand>()).Where(c => c != null).Select(c => new DeviceCommandDto(
             c.Name, c.HelpText ?? "", Params(c.InputParameters), Params(c.OutputParameters), c.Hidden, c.MergedInto)).ToList();
 
+    private static IReadOnlyList<ParameterChoiceDto>? Choices(ParameterBase p)
+        => p.Choices is { Count: > 0 } c ? c.Select(x => new ParameterChoiceDto(x.Value, x.Label)).ToList() : null;
+
     private static IReadOnlyList<CommandParameterDto> Params(DeviceParameters? p)
         => (p?.Variables ?? new System.Collections.ObjectModel.ObservableCollection<ParameterBase>()).Where(v => v != null).Select(v => v switch
         {
             NumberParameter n => new CommandParameterDto(n.Name, Label(n), "number", Raw(n.Value),
                 double.IsFinite(n.MinValue) && n.MinValue > double.MinValue ? n.MinValue : null,
-                double.IsFinite(n.MaxValue) && n.MaxValue < double.MaxValue ? n.MaxValue : null, n.DecimalPlaces, n.Unit, Array.Empty<string>()),
-            BooleanParameter b => new CommandParameterDto(b.Name, Label(b), "boolean", b.Value is true ? "true" : "false", null, null, null, b.Unit, Array.Empty<string>()),
+                double.IsFinite(n.MaxValue) && n.MaxValue < double.MaxValue ? n.MaxValue : null, n.DecimalPlaces, n.Unit, Array.Empty<string>(), Choices(n)),
+            BooleanParameter b => new CommandParameterDto(b.Name, Label(b), "boolean", b.Value is true ? "true" : "false", null, null, null, b.Unit, Array.Empty<string>(), Choices(b)),
             EnumParameter e => new CommandParameterDto(e.Name, Label(e), "enum", e.Value?.ToString(), null, null, null, e.Unit,
                 e.EnumType == null ? Array.Empty<string>() : Enum.GetNames(e.EnumType)),
             StringParameter s => new CommandParameterDto(s.Name, Label(s), "text", s.Value?.ToString(), null, null, null, s.Unit,
@@ -210,7 +213,7 @@ public sealed class DeviceTypeEntry
             _ => new CommandParameterDto(v.Name, Label(v), "text", v.Value?.ToString(), null, null, null, v.Unit, Array.Empty<string>()),
         }).ToList();
 
-    private static string Label(ParameterBase p) => string.IsNullOrWhiteSpace(p.HelpText) ? p.Name : p.HelpText;
+    private static string Label(ParameterBase p) => !string.IsNullOrWhiteSpace(p.Label) ? p.Label : string.IsNullOrWhiteSpace(p.HelpText) ? p.Name : p.HelpText;
 
     private static string? Raw(object? v) => v switch
     {

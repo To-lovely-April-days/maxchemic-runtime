@@ -132,7 +132,12 @@ public sealed record CommandParameterDto(
     int? Decimals,
     string Unit,
     // enum / 带可选项的 text：可选的值
-    IReadOnlyList<string> Options);
+    IReadOnlyList<string> Options,
+    // 数或者开关其实是「几选一」时：每个值是什么意思（界面上画成按钮 / 下拉，存的、发的还是 Value）。没有就是 null
+    IReadOnlyList<ParameterChoiceDto>? Choices = null);
+
+/// <summary>参数的一个选项：Value 是存进流程、发给设备的值，Label 是界面上写的意思。</summary>
+public sealed record ParameterChoiceDto(string Value, string Label);
 
 /// <summary>Hidden：这条指令已经并进 MergedInto 那一条里了，指令库里不再列，但老流程里用着它的步骤照样能跑。</summary>
 public sealed record DeviceCommandDto(string Name, string HelpText, IReadOnlyList<CommandParameterDto> Inputs, IReadOnlyList<CommandParameterDto> Outputs,

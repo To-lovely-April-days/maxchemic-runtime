@@ -75,7 +75,7 @@ namespace WaterQualityMeter_UART
                 {
                     Variables = new ObservableCollection<ParameterBase>
                     {
-                        new NumberParameter("TargetValue", 0, 8, 0, "目标模式码", false)
+                        new NumberParameter("TargetValue", 0, 8, 0, "测量模式", false).WithChoices("0=PH 1=MV 2=ORP 3=COND 4=RES 5=TDS 6=SAL 7=DO 8=SAT")
                     }
                 },
                 OutputParameters = new DeviceParameters { Variables = BuildAckOutputs() },
@@ -264,6 +264,7 @@ namespace WaterQualityMeter_UART
         {
             var input = new NumberParameter("TargetValue", min, max, min, help, false, unit);
             input.DecimalPlaces = decimals;
+            input.WithChoices(help, ParameterChoice.NameOf(name));
 
             Commands.Add(new DeviceCommand
             {

@@ -1,4 +1,4 @@
-import type { CommandParameterDto, DeviceCommandDto, FlowDiagnosticDto, FlowValidationDto } from "../../api/types";
+import { choiceOf, type CommandParameterDto, type DeviceCommandDto, type FlowDiagnosticDto, type FlowValidationDto } from "../../api/types";
 import { commandForm, commandIcon, type CommandForm } from "../../flow/commandIcon";
 import { combineOf, moreConds, props, str, timeLimitOf, waitMode, walk, type EditNode, type Raw } from "../../flow/archive";
 
@@ -181,6 +181,8 @@ export function overrides(n: EditNode): Record<string, string> {
 /** 参数值显示：变量写成「x」，数带单位 */
 export function paramText(p: CommandParameterDto, v: string): string {
   if (isExpr(v)) return `${operand(v)}${p.unit ? " " + p.unit : ""}`;
+  const choice = choiceOf(p, v);
+  if (choice) return choice.label;   // 几选一的参数：步骤上写意思，不写数
   if (p.kind === "boolean") return v.toLowerCase() === "true" ? "是" : "否";
   return `${v}${p.unit ? " " + p.unit : ""}`;
 }

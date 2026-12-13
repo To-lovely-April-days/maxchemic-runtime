@@ -30,7 +30,7 @@ namespace PeristalticPumpSN100CQ_ModbusRTU
             {
                 Name = "设置全速",
                 HelpText = "0=取消全速,1=全速(线圈 1)。全速时泵按手控最大转速跑,常用于灌管/排空",
-                InputParameters = OneInput(new NumberParameter("TargetValue", 0, 1, 0, "0 取消 / 1 全速", false)),
+                InputParameters = OneInput(new NumberParameter("TargetValue", 0, 1, 0, "0 取消 / 1 全速", false).WithChoices("0 取消 / 1 全速", "全速")),
                 OutputParameters = SuccessOnly(),
                 AsyncAction = AsyncWrapAction("设置全速", async p =>
                 {
@@ -44,7 +44,7 @@ namespace PeristalticPumpSN100CQ_ModbusRTU
             {
                 Name = "设置方向",
                 HelpText = "0=逆时针,1=顺时针(保持寄存器 1)",
-                InputParameters = OneInput(new NumberParameter("TargetValue", 0, 1, 1, "0 逆时针 / 1 顺时针", false)),
+                InputParameters = OneInput(new NumberParameter("TargetValue", 0, 1, 1, "0 逆时针 / 1 顺时针", false).WithChoices("0 逆时针 / 1 顺时针", "方向")),
                 OutputParameters = SuccessOnly(),
                 AsyncAction = AsyncWrapAction("设置方向", async p =>
                 {
@@ -100,7 +100,7 @@ namespace PeristalticPumpSN100CQ_ModbusRTU
             {
                 Name = "设置波特率",
                 HelpText = "0=2400 1=4800 2=9600 3=19200 4=38400,掉电保存。写成功后本设备的「波特率」参数要同步改并重新连接",
-                InputParameters = OneInput(new NumberParameter("TargetValue", 0, 4, 2, "波特率代号", false)),
+                InputParameters = OneInput(new NumberParameter("TargetValue", 0, 4, 2, "波特率", false).WithChoices((0, "2400"), (1, "4800"), (2, "9600"), (3, "19200"), (4, "38400"))),
                 OutputParameters = SuccessOnly(),
                 AsyncAction = AsyncWrapAction("设置波特率", async p =>
                 {

@@ -176,7 +176,7 @@ namespace HighPreactor_ModbusRTU
                 {
                     Variables = new ObservableCollection<ParameterBase>()
                     {
-                        new NumberParameter("Start/Stop", 0, 1, 0,"启动或停止搅拌", true)
+                        new NumberParameter("Start/Stop", 0, 1, 0,"搅拌", true).WithChoices((1, "启动"), (0, "停止"))
                     }
                 },
 
@@ -289,7 +289,7 @@ namespace HighPreactor_ModbusRTU
                 {
                     Variables = new ObservableCollection<ParameterBase>()
                     {
-                        new NumberParameter("Heat", 0, 1, 0,"加热", true)
+                        new NumberParameter("Heat", 0, 1, 0,"加热", true).WithChoices((1, "开"), (0, "关"))
                     }
                 },
 

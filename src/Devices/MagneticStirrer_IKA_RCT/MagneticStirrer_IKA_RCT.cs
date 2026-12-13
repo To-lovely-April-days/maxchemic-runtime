@@ -165,7 +165,7 @@ namespace MagneticStirrer_IKA_RCT
                     Variables = new ObservableCollection<ParameterBase>()
                     {
                         new NumberParameter("TargetTemperature", 0, 310, 0, "温度设定值", true, "℃"),
-                        new BooleanParameter("TemperatureSwitch", false, "温度开关(关=停止, 开=启动)", true)
+                        new BooleanParameter("TemperatureSwitch", false, "加热", true).WithLabels("启动", "停止")
                     }
                 },
                 OutputParameters = new DeviceParameters()
@@ -239,7 +239,7 @@ namespace MagneticStirrer_IKA_RCT
                     Variables = new ObservableCollection<ParameterBase>()
                     {
                         new NumberParameter("TargetSpeed", 0, 1500, 0, "速度设定值", true, "RPM"),
-                        new BooleanParameter("SpeedSwitch", false, "速度开关(关=停止, 开=启动)", true),
+                        new BooleanParameter("SpeedSwitch", false, "搅拌", true).WithLabels("启动", "停止"),
                         new NumberParameter("TimeHour", 0, 99, 0, "时间设定-小时(本机不支持,忽略)", true, "小时"),
                         new NumberParameter("TimeMinute", 0, 59, 0, "时间设定-分钟(本机不支持,忽略)", true, "分钟"),
                         new NumberParameter("TimeSecond", 0, 59, 0, "时间设定-秒(本机不支持,忽略)", true, "秒")

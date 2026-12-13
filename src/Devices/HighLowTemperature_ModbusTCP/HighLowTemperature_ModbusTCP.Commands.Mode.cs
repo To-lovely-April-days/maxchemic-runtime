@@ -23,7 +23,7 @@ namespace HighLowTemperature_ModbusTCP
                 {
                     Variables = new ObservableCollection<ParameterBase>()
                     {
-                        new BooleanParameter("TargetValue", false, "目标运行模式 (ON：定值，OFF：程式)", true)
+                        new BooleanParameter("TargetValue", false, "运行模式", true).WithLabels("定值", "程式")
                     }
                 },
 

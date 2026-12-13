@@ -195,6 +195,7 @@ namespace PhMeter_TouchScreen
         {
             var input = new NumberParameter("TargetValue", min, max, min, help, false, unit);
             input.DecimalPlaces = decimals;
+            input.WithChoices(help, ParameterChoice.NameOf(name));
 
             Commands.Add(new DeviceCommand
             {

@@ -24,7 +24,20 @@ export type DeviceTypeDto = {
 export type CommandParameterDto = {
   name: string; label: string; kind: "number" | "boolean" | "enum" | "text"; default: string | null;
   min: number | null; max: number | null; decimals: number | null; unit: string; options: string[];
+  /** 数或者开关其实是「几选一」时：每个值是什么意思。界面画成按钮 / 下拉，存的、发的还是 value。没有就是 null */
+  choices?: ParameterChoiceDto[] | null;
 };
+export type ParameterChoiceDto = { value: string; label: string };
+/** 一个值对应哪个选项：数按大小比（"1" 和 "1.0" 是同一个），开关不分大小写。没有对应的返回 undefined */
+export function choiceOf(p: CommandParameterDto, value: string | null | undefined): ParameterChoiceDto | undefined {
+  const v = (value ?? "").trim();
+  if (v === "" || !p.choices?.length) return undefined;
+  if (p.kind === "number") {
+    const n = Number(v);
+    return Number.isFinite(n) ? p.choices.find((c) => Number(c.value) === n) : undefined;
+  }
+  return p.choices.find((c) => c.value.toLowerCase() === v.toLowerCase());
+}
 /** hidden：这条指令已经并进 mergedInto 那一条了，指令库里不再列；老流程里用着它的步骤照样能跑 */
 export type DeviceCommandDto = { name: string; helpText: string; inputs: CommandParameterDto[]; outputs: CommandParameterDto[]; hidden?: boolean; mergedInto?: string | null };
 export type ManualCommandResultDto = {

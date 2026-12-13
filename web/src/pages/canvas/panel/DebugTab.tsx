@@ -3,7 +3,7 @@ import { css } from "../../../design/css";
 import { t as tt } from "../../../i18n";
 import { api } from "../../../api/rest";
 import { useLive } from "../../../api/live";
-import type { CanvasDeviceDto, CommandParameterDto, DeviceCommandDto, DeviceDto, ManualCommandResultDto } from "../../../api/types";
+import { choiceOf, type CanvasDeviceDto, type CommandParameterDto, DeviceCommandDto, DeviceDto, ManualCommandResultDto } from "../../../api/types";
 import { currentUser } from "../../../app/router";
 import { clock } from "../../../app/format";
 import { DOT, errText, show, stateText, VIA } from "./common";
@@ -216,7 +216,7 @@ export function DebugTab({ d, deployed, live, values, active, onClose }: {
                 <div style={css("max-width: 360px")} key={p.name}>
                   <div style={css("display: flex; justify-content: space-between; gap: 10px; font-size: 12px; color: var(--text-2); padding-bottom: 6px")}>
                     <span>{p.label && p.label !== p.name ? `${p.label} ${p.name}` : p.name}</span>
-                    <span className="mono" style={css("font-size: 11px; color: var(--faint)")}>{rangeText(p)}</span>
+                    <span className="mono" style={css("font-size: 11px; color: var(--faint)")}>{p.choices?.length ? "" : rangeText(p)}</span>
                   </div>
                   <Input p={p} value={inputs[p.name] ?? ""} onChange={(v) => setInputs((x) => ({ ...x, [p.name]: v }))} onEnter={() => { if (!gate.why && !problem && !sending) void send(); }} />
                 </div>
@@ -314,6 +314,29 @@ export function DebugTab({ d, deployed, live, values, active, onClose }: {
 
 /** 命令参数的输入：有选项的下拉，布尔的是 / 否，别的输入框（灰字是默认值）。 */
 function Input({ p, value, onChange, onEnter }: { p: CommandParameterDto; value: string; onChange: (v: string) => void; onEnter: () => void }) {
+  // 数或者开关其实是几选一：写的是意思，发的还是原来那个值
+  if (p.choices?.length) {
+    const cur = (choiceOf(p, value) ?? choiceOf(p, p.default))?.value ?? "";
+    const send = (v: string) => onChange(p.kind === "boolean" ? (v.toLowerCase() === "true" ? "True" : "False") : v);
+    if (p.choices.length <= 3) {
+      return (
+        <div className="seg" style={css("display: flex")}>
+          {p.choices.map((c) => (
+            <button type="button" key={c.value} className={cur === c.value ? "on" : ""} title={p.kind === "number" ? `发 ${c.value}` : undefined} onClick={() => send(c.value)}>{c.label}</button>
+          ))}
+        </div>
+      );
+    }
+    return (
+      <span className="sel" style={css("position: relative")}>
+        <select value={cur} onChange={(e) => send(e.target.value)} aria-label={p.label || p.name}
+          style={css("appearance: none; border: 0; outline: none; background: none; font: inherit; flex: 1; min-width: 0; height: 100%; cursor: pointer")}>
+          {p.choices.map((c) => <option key={c.value} value={c.value}>{c.label}</option>)}
+        </select>
+        <span className="ms" aria-hidden="true" style={css("font-size: 20px; pointer-events: none")}>{"expand_more"}</span>
+      </span>
+    );
+  }
   if (p.kind === "boolean") {
     const cur = (value || p.default || "").toLowerCase();
     return (

@@ -3,7 +3,7 @@ import { api } from "../../api/rest";
 import { css } from "../../design/css";
 import { t as tt } from "../../i18n";
 import { deviceIcon, deviceImage } from "../../app/deviceImages";
-import type { CommandParameterDto, DeviceUsageDto, NotifyChannelBriefDto, NotifyPersonDto, SampleLocationDto } from "../../api/types";
+import { choiceOf, type CommandParameterDto, type DeviceUsageDto, NotifyChannelBriefDto, NotifyPersonDto, SampleLocationDto } from "../../api/types";
 import { combineOf, execOf, moreConds, policyOf, props, setExec, setParam, setPolicy, setProps, setTimeLimit, str, timeLimitOf, walk, waitMode, type EditNode, type MoreCond, type Policy, type Raw } from "../../flow/archive";
 import {
   cleanVar, commandOf, deviceName, deviceOf, isExpr, mentions, nodeId, OPS, overrides, suggestions, symbolOf, TIME_UNITS, title, whoDoes, type Ctx,
@@ -516,7 +516,7 @@ function DevicePanel({ ctx, node, change }: { ctx: Ctx; node: EditNode; change: 
       ) : (
         <div style={css("display: grid; grid-template-columns: 1fr 1fr; gap: 0 10px")}>
           {cmd.inputs.map((p) => (
-            <ParamField key={p.name} p={p} value={ov[p.name] ?? ""} onChange={(v) => setP(p.name, v)} wide={p.kind === "enum" && p.options.length > 2} />
+            <ParamField key={p.name} p={p} value={ov[p.name] ?? ""} onChange={(v) => setP(p.name, v)} wide={(p.kind === "enum" && p.options.length > 2) || (p.choices?.length ?? 0) > 2} />
           ))}
         </div>
       )}
@@ -551,7 +551,20 @@ function ParamField({ p, value, onChange, wide }: { p: CommandParameterDto; valu
   const def = p.default ?? "";
   let field: ReactNode;
   let problem: string | null = null;
-  if (p.kind === "boolean") {
+  const choices = p.choices ?? [];
+  // 数其实是几选一：画成选项。已经填了 $变量、或者填的数不在选项里的，还是输入框（不然那个值就看不见了）
+  const typed = value !== "" && !choiceOf(p, value);
+  const [asText, setAsText] = useState(false);
+  const pick = choices.length > 0 && !(p.kind === "number" && (typed || asText));
+  if (pick) {
+    const cur = (choiceOf(p, value) ?? choiceOf(p, def))?.value ?? "";
+    const isDef = (v: string) => choiceOf(p, def)?.value === v;
+    field = choices.length <= 3 ? (
+      <Seg value={cur} onChange={(v) => onChange(isDef(v) ? null : v)} options={choices.map((c) => ({ value: c.value, label: c.label }))} />
+    ) : (
+      <Select value={cur} onChange={(v) => onChange(isDef(v) ? null : v)} options={choices.map((c) => ({ value: c.value, label: isDef(c.value) ? `${c.label}（默认）` : c.label }))} />
+    );
+  } else if (p.kind === "boolean") {
     const on = (value || def).toLowerCase() === "true";
     field = <Check on={on} onChange={(v) => onChange(String(v))}>{on ? tt("是") : tt("否")}</Check>;
   } else if (p.kind === "enum") {
@@ -570,14 +583,24 @@ function ParamField({ p, value, onChange, wide }: { p: CommandParameterDto; valu
         else if (p.decimals != null && (value.split(".")[1]?.length ?? 0) > p.decimals) problem = `最多 ${p.decimals} 位小数`;
       }
     }
-    field = <NumBox value={value} onChange={(v) => onChange(v)} unit={p.unit} mono={p.kind === "number"} placeholder={def} bad={!!problem} />;
+    field = <NumBox value={value} onChange={(v) => onChange(v)} unit={choices.length ? "" : p.unit} mono={p.kind === "number"} placeholder={def} bad={!!problem} />;
   }
+  // 选项和输入框之间来回换：用变量决定选哪个的流程要能写 $变量
+  const swap = p.kind === "number" && choices.length > 0 ? (
+    <button type="button" className="link" style={css("font-size: 12px; margin-top: 4px")}
+      onClick={() => { if (pick) setAsText(true); else { setAsText(false); if (typed) onChange(null); } }}>
+      {pick ? tt("改用 $变量") : tt("改回选项")}
+    </button>
+  ) : null;
+  const meaning = !pick && choices.length ? choices.map((c) => `${c.value} = ${c.label}`).join("，") : "";
   return (
     <div style={wide ? css("grid-column: 1 / -1") : undefined}>
-      <Label hint={range ? `· ${range}` : undefined}>{label}</Label>
+      <Label hint={range && !pick ? `· ${range}` : undefined}>{label}</Label>
       {field}
+      {meaning ? <Hint>{meaning}</Hint> : null}
+      {swap}
       {problem ? <div className="perr" style={css("margin-top: 4px")}>{problem}</div>
-        : p.kind !== "boolean" && p.kind !== "enum" && value === "" ? <Hint>{def !== "" ? `不填就用默认值 ${def}${p.unit ? " " + p.unit : ""}` : tt("不填就用驱动的默认值")}</Hint>
+        : !pick && p.kind !== "boolean" && p.kind !== "enum" && value === "" ? <Hint>{def !== "" ? `不填就用默认值 ${def}${p.unit ? " " + p.unit : ""}` : tt("不填就用驱动的默认值")}</Hint>
           : null}
     </div>
   );

@@ -275,7 +275,8 @@ namespace DynamicTubularReactor_ModbusRTU
                 {
                     Variables = new ObservableCollection<ParameterBase>()
                     {
-                        new NumberParameter("TargetValue",0,1,0,"目标值",true)
+                        // 哪个数是运行：照「获取搅拌 ON/OFF」读同一个寄存器(8)时写的说明——1：停止，0：运行
+                        new NumberParameter("TargetValue",0,1,0,"搅拌",true).WithChoices((0, "运行"), (1, "停止"))
                     }
                 },
 

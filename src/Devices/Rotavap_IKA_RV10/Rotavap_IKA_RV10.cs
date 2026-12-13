@@ -141,7 +141,7 @@ namespace Rotavap_IKA_RV10
                     Variables = new ObservableCollection<ParameterBase>()
                     {
                         new NumberParameter("TargetSpeed", 0, 280, 0, "转速设定值", true, "RPM"),
-                        new BooleanParameter("RotationSwitch", false, "旋转开关", true)
+                        new BooleanParameter("RotationSwitch", false, "旋转", true).WithLabels("启动", "停止")
                     }
                 },
                 OutputParameters = new DeviceParameters()
@@ -211,7 +211,7 @@ namespace Rotavap_IKA_RV10
                     Variables = new ObservableCollection<ParameterBase>()
                     {
                         new NumberParameter("TargetTemperature", 0, 180, 0, "水浴温度设定值", true, "℃"),
-                        new BooleanParameter("HeatingSwitch", false, "加热开关", true)
+                        new BooleanParameter("HeatingSwitch", false, "加热", true).WithLabels("启动", "停止")
                     }
                 },
                 OutputParameters = new DeviceParameters()
@@ -281,7 +281,7 @@ namespace Rotavap_IKA_RV10
                 {
                     Variables = new ObservableCollection<ParameterBase>()
                     {
-                        new BooleanParameter("LiftUp", true, "true=抬起, false=放下", true)
+                        new BooleanParameter("LiftUp", true, "升降", true).WithLabels("抬起", "放下")
                     }
                 },
                 OutputParameters = new DeviceParameters()

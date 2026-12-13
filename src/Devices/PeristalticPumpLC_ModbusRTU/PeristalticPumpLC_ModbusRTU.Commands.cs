@@ -53,7 +53,7 @@ namespace PeristalticPumpLC_ModbusRTU
             {
                 Name = "设置运转模式",
                 HelpText = "0=传输 1=定量 2=定时 3=定时定量(寄存器 12,写入时加 0x8000),掉电不存",
-                InputParameters = OneInput(new NumberParameter("TargetValue", 0, 3, 0, "模式码", false)),
+                InputParameters = OneInput(new NumberParameter("TargetValue", 0, 3, 0, "运转模式", false).WithChoices((0, "传输"), (1, "定量"), (2, "定时"), (3, "定时定量"))),
                 OutputParameters = SuccessOnly(),
                 AsyncAction = AsyncWrapAction("设置运转模式", async p =>
                 {
@@ -70,7 +70,7 @@ namespace PeristalticPumpLC_ModbusRTU
             {
                 Name = "设置方向",
                 HelpText = "寄存器 13。按手册寄存器表 1=顺时针 0=逆时针(示例段写的相反,以真机为准)",
-                InputParameters = OneInput(new NumberParameter("TargetValue", 0, 1, 1, "0 / 1", false)),
+                InputParameters = OneInput(new NumberParameter("TargetValue", 0, 1, 1, "方向", false).WithChoices((1, "顺时针"), (0, "逆时针"))),
                 OutputParameters = SuccessOnly(),
                 AsyncAction = AsyncWrapAction("设置方向", async p =>
                 {
@@ -84,7 +84,7 @@ namespace PeristalticPumpLC_ModbusRTU
             {
                 Name = "设置全速",
                 HelpText = "0=取消全速,1=全速(寄存器 14)。常用于灌管/排空",
-                InputParameters = OneInput(new NumberParameter("TargetValue", 0, 1, 0, "0 取消 / 1 全速", false)),
+                InputParameters = OneInput(new NumberParameter("TargetValue", 0, 1, 0, "0 取消 / 1 全速", false).WithChoices("0 取消 / 1 全速", "全速")),
                 OutputParameters = SuccessOnly(),
                 AsyncAction = AsyncWrapAction("设置全速", async p =>
                 {
@@ -101,7 +101,7 @@ namespace PeristalticPumpLC_ModbusRTU
             {
                 Name = "设置泵头",
                 HelpText = "泵头编号 0~15:0 YZ1515x 1 YZ15M 2 313D 3 TX315 4 YZ2515x 5 YZ25M 6 BZ25 7 KZ25 8 DG(6) 9 LP15 10 BZ15 11 YZ25L 12 LP25 13 YZ35 14 KZ50 15 DG(10)。写入时加 0x8000,掉电存储",
-                InputParameters = OneInput(new NumberParameter("TargetValue", 0, 15, 12, "泵头编号", false)),
+                InputParameters = OneInput(new NumberParameter("TargetValue", 0, 15, 12, "泵头", false).WithChoices("0 YZ1515x / 1 YZ15M / 2 313D / 3 TX315 / 4 YZ2515x / 5 YZ25M / 6 BZ25 / 7 KZ25 / 8 DG(6) / 9 LP15 / 10 BZ15 / 11 YZ25L / 12 LP25 / 13 YZ35 / 14 KZ50 / 15 DG(10)")),
                 OutputParameters = SuccessOnly(),
                 AsyncAction = AsyncWrapAction("设置泵头", async p =>
                 {

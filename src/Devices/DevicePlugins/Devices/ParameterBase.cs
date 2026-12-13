@@ -160,6 +160,15 @@ namespace DevicePlugins.Devices
         public abstract object Clone();
 
         /// <summary>
+        /// 这个参数其实是「几选一」时的选项（见 ParameterChoice.cs）：界面上画成按钮 / 下拉，写的是意思，不是数。
+        /// 发给设备的值不变。空的 = 不是选项，照常填。
+        /// </summary>
+        public System.Collections.Generic.IReadOnlyList<ParameterChoice> Choices { get; set; } = Array.Empty<ParameterChoice>();
+
+        /// <summary>界面上这个参数叫什么。不写就用 HelpText（多数参数的 HelpText 本来就是名字）。</summary>
+        public string Label { get; set; }
+
+        /// <summary>
         /// 获取参数值(类型安全的辅助方法)
         /// </summary>
         public T GetValue<T>()
@@ -334,7 +343,9 @@ namespace DevicePlugins.Devices
             {
                 IsRequired = IsRequired,
                 IsReadOnly = IsReadOnly,
-                DecimalPlaces = DecimalPlaces
+                DecimalPlaces = DecimalPlaces,
+                Choices = Choices,
+                Label = Label
             };
             return cloned;
         }
@@ -366,7 +377,9 @@ namespace DevicePlugins.Devices
                 Value is bool b ? b : false, HelpText, IsVisibleInVariableManager, Unit)
             {
                 IsRequired = IsRequired,
-                IsReadOnly = IsReadOnly
+                IsReadOnly = IsReadOnly,
+                Choices = Choices,
+                Label = Label
             };
             return cloned;
         }

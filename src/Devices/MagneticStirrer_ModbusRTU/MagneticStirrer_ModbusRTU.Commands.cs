@@ -25,7 +25,7 @@ namespace MagneticStirrer_ModbusRTU
                     Variables = new ObservableCollection<ParameterBase>()
                     {
                         new NumberParameter("TargetTemperature", 0, 600, 0, "温度设定值", true, "℃"),
-                        new BooleanParameter("TemperatureSwitch", false, "温度开关(关=停止, 开=启动)", true)
+                        new BooleanParameter("TemperatureSwitch", false, "加热", true).WithLabels("启动", "停止")
                     }
                 },
 
@@ -108,7 +108,7 @@ namespace MagneticStirrer_ModbusRTU
                         new NumberParameter("TimeMinute", 0, 59, 0, "时间设定-分钟", true, "分钟"),
                         new NumberParameter("TimeSecond", 0, 59, 0, "时间设定-秒", true, "秒"),
                         new NumberParameter("TargetSpeed", 0, 6000, 0, "速度设定值", true, "RPM"),
-                        new BooleanParameter("SpeedSwitch", false, "速度开关(关=停止, 开=启动)", true)
+                        new BooleanParameter("SpeedSwitch", false, "搅拌", true).WithLabels("启动", "停止")
                     }
                 },
 

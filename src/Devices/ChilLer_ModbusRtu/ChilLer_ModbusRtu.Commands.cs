@@ -1,4 +1,5 @@
 ﻿// Chiller_ModbusRTU 的一部分：指令。整个驱动的说明在 ChilLer_ModbusRtu.cs 里。
+using System.Linq;
 using DevicePlugins.Devices;
 using MaxChemical.Core;
 using MaxChemical.Logging;
@@ -71,7 +72,8 @@ namespace Chiller_ModbusRTU
                 {
                     Variables = new ObservableCollection<ParameterBase>
                     {
-                        new NumberParameter("FaultIndex", 0, 15, 0, "故障信息序号 1~15;0 表示清除全部")
+                        new NumberParameter("FaultIndex", 0, 15, 0, "清除哪一条故障")
+                            .WithChoices(Enumerable.Range(0, 16).Select(i => ((double)i, i == 0 ? "全部" : $"第 {i} 条")).ToArray())
                     }
                 },
                 OutputParameters = SuccessOnly(),
@@ -114,7 +116,7 @@ namespace Chiller_ModbusRTU
                 {
                     Variables = new ObservableCollection<ParameterBase>
                     {
-                        new NumberParameter("TargetValue", 0, 2, 0, "起停方式", false)
+                        new NumberParameter("TargetValue", 0, 2, 0, "起停方式", false).WithChoices("0=本地 / 1=本地+远程 / 2=远程")
                     }
                 },
                 OutputParameters = SuccessOnly(),
@@ -135,7 +137,7 @@ namespace Chiller_ModbusRTU
                 {
                     Variables = new ObservableCollection<ParameterBase>
                     {
-                        new NumberParameter("TargetValue", 1, 2, 1, "压缩机选择", false)
+                        new NumberParameter("TargetValue", 1, 2, 1, "压缩机选择", false).WithChoices((1, "1# 压缩机"), (2, "2# 压缩机"))
                     }
                 },
                 OutputParameters = SuccessOnly(),
@@ -177,7 +179,7 @@ namespace Chiller_ModbusRTU
                 {
                     Variables = new ObservableCollection<ParameterBase>
                     {
-                        new NumberParameter("TargetValue", 0, 2, 1, "波特率编码", false)
+                        new NumberParameter("TargetValue", 0, 2, 1, "波特率", false).WithChoices((0, "19200"), (1, "9600"), (2, "4800"))
                     }
                 },
                 OutputParameters = SuccessOnly(),
@@ -198,7 +200,7 @@ namespace Chiller_ModbusRTU
                 {
                     Variables = new ObservableCollection<ParameterBase>
                     {
-                        new NumberParameter("TargetValue", 0, 2, 0, "校验位编码", false)
+                        new NumberParameter("TargetValue", 0, 2, 0, "校验位", false).WithChoices((0, "无校验"), (1, "奇校验"), (2, "偶校验"))
                     }
                 },
                 OutputParameters = SuccessOnly(),
@@ -353,7 +355,7 @@ namespace Chiller_ModbusRTU
                 {
                     Variables = new ObservableCollection<ParameterBase>
                     {
-                        new NumberParameter("TargetValue", min, max, min, help, false)
+                        new NumberParameter("TargetValue", min, max, min, help, false).WithChoices(help, ParameterChoice.NameOf(name))
                     }
                 },
                 OutputParameters = SuccessOnly(),

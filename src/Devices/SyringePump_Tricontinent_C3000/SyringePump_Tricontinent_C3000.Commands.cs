@@ -1,4 +1,5 @@
 ﻿// SyringePump_Tricontinent_C3000 的一部分：指令。整个驱动的说明在 SyringePump_Tricontinent_C3000.cs 里。
+using System.Linq;
 using DevicePlugins.Devices;
 using MaxChemical.Core;
 using MaxChemical.Logging;
@@ -10,6 +11,10 @@ namespace SyringePump_Tricontinent_C3000
 {
     public partial class SyringePump_Tricontinent_C3000
     {
+        /// <summary>初始化用哪个口：0 是泵自己的默认，1~6 是口的编号。</summary>
+        private static (double, string)[] PortChoices()
+            => Enumerable.Range(0, 7).Select(i => ((double)i, i == 0 ? "默认" : $"{i} 号口")).ToArray();
+
         private void InitializeCommands()
         {
             // ════════════ 初始化 ════════════
@@ -23,9 +28,9 @@ namespace SyringePump_Tricontinent_C3000
                 {
                     Variables = new ObservableCollection<ParameterBase>()
                     {
-                        new BooleanParameter("Clockwise", true, "true=顺时针编号(Z), false=逆时针编号(Y)", true),
-                        new NumberParameter("InputPort", 0, 6, 0, "初始化用的进液口(0=默认)", true),
-                        new NumberParameter("OutputPort", 0, 6, 0, "初始化用的出液口(0=默认)", true)
+                        new BooleanParameter("Clockwise", true, "阀位编号方向", true).WithLabels("顺时针 (Z)", "逆时针 (Y)"),
+                        new NumberParameter("InputPort", 0, 6, 0, "初始化用的进液口", true).WithChoices(PortChoices()),
+                        new NumberParameter("OutputPort", 0, 6, 0, "初始化用的出液口", true).WithChoices(PortChoices())
                     }
                 },
                 OutputParameters = new DeviceParameters()

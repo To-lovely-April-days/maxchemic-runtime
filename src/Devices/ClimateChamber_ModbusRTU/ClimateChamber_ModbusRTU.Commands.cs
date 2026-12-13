@@ -141,7 +141,7 @@ namespace ClimateChamber_ModbusRTU
                 {
                     Variables = new ObservableCollection<ParameterBase>
                     {
-                        new NumberParameter("Channel", 1, 4, 1, "1/2/3 = light1~3(互斥),4 = UV", false),
+                        new NumberParameter("Channel", 1, 4, 1, "通道(灯 1~3 互斥,UV 独立)", false).WithChoices((1, "灯 1"), (2, "灯 2"), (3, "灯 3"), (4, "UV")),
                         new NumberParameter("Value", 0, 65535, 0, "写入值", false),
                     }
                 },
@@ -249,7 +249,7 @@ namespace ClimateChamber_ModbusRTU
                 {
                     Variables = new ObservableCollection<ParameterBase>
                     {
-                        new NumberParameter("TargetValue", 0, 2, 0, help, false)
+                        new NumberParameter("TargetValue", 0, 2, 0, help, false).WithChoices(help, ParameterChoice.NameOf(name))
                     }
                 },
                 OutputParameters = SuccessOnly(),
