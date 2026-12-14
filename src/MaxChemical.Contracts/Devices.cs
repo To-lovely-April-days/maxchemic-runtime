@@ -159,3 +159,6 @@ public sealed record ManualCommandResultDto(
 
 /// <summary>这台电脑上的一个串口，和现在谁在用。</summary>
 public sealed record SerialPortDto(string Name, string? UsedBy);
+
+/// <summary>一种驱动能不能经网关走 MQTT：Ready = 这台电脑上有它的说明文件；没有的话把 File 放进 Folder 再重启 Runtime。</summary>
+public sealed record MqttSupportDto(bool Ready, string File, string Folder);

@@ -85,4 +85,25 @@ namespace MaxChemical.Core
         /// </summary>
         public string ReplyTerminator { get; set; } = "\r\n";
     }
+
+    /// <summary>
+    /// 通信方式 = MQTT 的设备怎么连。设备接在网关上，网关在 MQTT 上按这种设备的说明文件收发；
+    /// 驱动这边还是读写寄存器，由它在中间翻译。
+    /// </summary>
+    public interface IMqttDeviceGateway
+    {
+        /// <summary>这种驱动有没有 MQTT 说明文件（没有就连不了）。</summary>
+        bool Supports(string deviceTypeName);
+
+        /// <summary>连上 MQTT 服务、订这台设备的主题。连不上抛异常，原因写在里面。</summary>
+        Task ConnectAsync(string deviceTypeName, string deviceInstanceId, string mqttDeviceNo);
+
+        /// <summary>现在算不算在线；不在线时 why 是原因。</summary>
+        bool IsAlive(string deviceInstanceId, out string why);
+
+        void Disconnect(string deviceInstanceId);
+
+        /// <summary>给驱动用的字节通道：收的是 Modbus RTU 帧，回的也是。</summary>
+        IDeviceTransport CreateTransport(string deviceInstanceId);
+    }
 }

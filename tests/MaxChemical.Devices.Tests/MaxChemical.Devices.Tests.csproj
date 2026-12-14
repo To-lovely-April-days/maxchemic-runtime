@@ -27,6 +27,13 @@
   </ItemGroup>
 
   <ItemGroup>
+    <!-- 通信方式 = MQTT：拿真的驱动接 Runtime 的 MQTT 那一层跑（假网关和说明文件和 Runtime 测试共用一份） -->
+    <ProjectReference Include="..\..\src\MaxChemical.Runtime.Core\MaxChemical.Runtime.Core.csproj" />
+    <Compile Include="..\MaxChemical.Runtime.Tests\Mqtt\MqttFakeGateway.cs" Link="Mqtt\MqttFakeGateway.cs" />
+    <None Include="..\MaxChemical.Runtime.Tests\Mqtt\HP1000.sample.json" Link="Mqtt\HP1000.sample.json" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+
+  <ItemGroup>
     <Content Include="xunit.runner.json" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 

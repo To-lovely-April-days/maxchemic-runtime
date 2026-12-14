@@ -411,6 +411,8 @@ export const api = {
     call<ManualCommandResultDto>("POST", `/devices/${encodeURIComponent(id)}/commands/${encodeURIComponent(command)}`, { parameters, operator }),
   commandHistory: (id: string) => call<{ blocked: string | null; history: ManualCommandResultDto[] }>("GET", `/devices/${encodeURIComponent(id)}/commands/history`),
   serialPorts: () => call<SerialPortDto[]>("GET", "/system/serial-ports"),
+  /** 这种驱动能不能经网关走 MQTT（这台电脑上有没有它的 MQTT 说明文件） */
+  mqttSupport: (typeName: string) => call<{ ready: boolean; file: string; folder: string }>("GET", `/device-types/${encodeURIComponent(typeName)}/mqtt`),
 
   tagSnapshot: (devices?: string[], tags?: string[]) =>
     call<TagDto[]>("GET", `/tags/snapshot?${new URLSearchParams({ ...(devices ? { devices: devices.join(",") } : {}), ...(tags ? { tags: tags.join(",") } : {}) })}`),

@@ -49,6 +49,46 @@ public sealed class DevicePluginCatalog : IDisposable
     /// <summary>MQTT 说明文件放哪个文件夹。</summary>
     public string MqttModelPath => _mqttModelPath;
 
+    /// <summary>
+    /// 通信方式选 MQTT 的设备要用的说明文件：文件夹里每份 .json 给一种驱动用，
+    /// 是哪种驱动看文件里的 meta.driver，没写就看文件名（HighPreactor_ModbusRTU.json）。
+    /// 读不了、对不上驱动的文件只丢它自己，列进「没加载上的插件」。
+    /// </summary>
+    private void LoadMqttModels()
+    {
+        var gateway = Mqtt.MqttGateway.Instance;
+        MaxChemical.Core.DeviceServices.MqttGateway = gateway;
+        if (!Directory.Exists(_mqttModelPath)) return;
+        var seen = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var file in Directory.EnumerateFiles(_mqttModelPath, "*.json").OrderBy(f => f, StringComparer.Ordinal))
+        {
+            var name = Path.GetFileName(file);
+            try
+            {
+                var model = Mqtt.MqttProductModel.Parse(File.ReadAllText(file));
+                var driver = model.Driver != "" ? model.Driver : Path.GetFileNameWithoutExtension(file);
+                if (!_types.ContainsKey(driver))
+                {
+                    _logger.LogWarning("MQTT 说明文件 {File}：没有叫 {Driver} 的驱动", name, driver);
+                    _errors.Add(new PluginLoadErrorDto(name, $"MQTT 说明文件对不上驱动：没有叫 {driver} 的驱动。文件名要和驱动的类型名一样（比如 HighPreactor_ModbusRTU.json）。"));
+                    continue;
+                }
+                if (!seen.Add(driver))
+                {
+                    _errors.Add(new PluginLoadErrorDto(name, $"驱动 {driver} 已经有另一份 MQTT 说明文件了，这一份没用上"));
+                    continue;
+                }
+                gateway.Register(driver, model);
+                _logger.LogInformation("MQTT 说明文件 {File} → 驱动 {Driver}（{Reads} 个寄存器能读，{Writes} 个能写）", name, driver, model.Registers.Count, model.Writes.Count(w => w.Input != ""));
+            }
+            catch (Exception ex)
+            {
+                _logger.LogWarning("MQTT 说明文件 {File} 读不了：{Error}", name, ex.Message);
+                _errors.Add(new PluginLoadErrorDto(name, "MQTT 说明文件读不了：" + ex.Message));
+            }
+        }
+    }
+
     public string PluginPath => _pluginPath;
 
     public IReadOnlyCollection<DeviceTypeEntry> Types => _types.Values;
@@ -64,8 +104,7 @@ public sealed class DevicePluginCatalog : IDisposable
 
         if (!Directory.Exists(_pluginPath))
         {
-            _logger.LogWarning("驱动插件目录不存在：{Path}。没有驱动插件。", _pluginPath);
-            LoadMqttModels();
+            _logger.LogWarning("驱动插件目录不存在：{Path}。没有可用的设备类型。", _pluginPath);
             return;
         }
 
@@ -140,36 +179,6 @@ public sealed class DevicePluginCatalog : IDisposable
         _logger.LogInformation("驱动插件加载完成，共 {Count} 种设备类型，目录 {Path}", _types.Count, _pluginPath);
     }
 
-    /// <summary>
-    /// 经网关上云的设备：MQTT 说明文件夹里每份 .json 是一种设备（Mqtt.MqttProductModel），不用写驱动。
-    /// 一份文件读不了只丢它自己，列进「没加载上的插件」。
-    /// </summary>
-    private void LoadMqttModels()
-    {
-        if (!Directory.Exists(_mqttModelPath)) return;
-        foreach (var file in Directory.EnumerateFiles(_mqttModelPath, "*.json").OrderBy(f => f, StringComparer.Ordinal))
-        {
-            var name = Path.GetFileName(file);
-            try
-            {
-                var model = Mqtt.MqttProductModel.Parse(File.ReadAllText(file));
-                if (_types.ContainsKey(model.TypeName))
-                {
-                    _logger.LogWarning("MQTT 说明文件 {File} 的型号 {Key} 已经有了，后一个忽略", name, model.ProductKey);
-                    _errors.Add(new PluginLoadErrorDto(name, $"型号 {model.ProductKey} 已经有另一份说明文件了，这一份没用上"));
-                    continue;
-                }
-                _types[model.TypeName] = new DeviceTypeEntry(model.TypeName, new Mqtt.MqttModelDevice(model), () => new Mqtt.MqttModelDevice(model), "MQTT 说明文件 " + name, model.ModelVersion);
-                _logger.LogInformation("MQTT 设备：{Name}（{Type}，{Fields} 个读数，{Services} 条指令）", model.ModelName, model.TypeName, model.Fields.Count, model.Services.Count);
-            }
-            catch (Exception ex)
-            {
-                _logger.LogWarning("MQTT 说明文件 {File} 读不了：{Error}", name, ex.Message);
-                _errors.Add(new PluginLoadErrorDto(name, "MQTT 说明文件读不了：" + ex.Message));
-            }
-        }
-    }
-
     /// <summary>不加载程序集，只读元数据，看它是否引用了 DevicePlugins。</summary>
     private static bool ReferencesDevicePlugins(string path)
     {
@@ -213,37 +222,16 @@ public sealed class DevicePluginCatalog : IDisposable
 /// <summary>一种设备类型：驱动类 + 一个只读元数据的模板实例。</summary>
 public sealed class DeviceTypeEntry
 {
-    private readonly Func<IDevice> _create;
-    private readonly string _assembly;
-    private readonly string? _version;
-
     public DeviceTypeEntry(Type type, IDevice template)
     {
         Type = type;
-        TypeName = type.Name;
         Template = template;
-        _create = () => (IDevice)Activator.CreateInstance(type)!;
-        _assembly = type.Assembly.GetName().Name ?? "";
-        _version = type.Assembly.GetName().Version?.ToString();
-    }
-
-    /// <summary>不是一个类一种设备的（MQTT 说明文件生成的）：类型名、怎么建、从哪来都自己给。</summary>
-    public DeviceTypeEntry(string typeName, IDevice template, Func<IDevice> create, string source, string? version)
-    {
-        Type = template.GetType();
-        TypeName = typeName;
-        Template = template;
-        _create = create;
-        _assembly = source;
-        _version = string.IsNullOrWhiteSpace(version) ? null : version;
     }
 
     public Type Type { get; }
-    /// <summary>存档里记的类型名。驱动插件是类名；MQTT 设备是 Mqtt_ + 型号。</summary>
-    public string TypeName { get; }
     public IDevice Template { get; }
 
-    public IDevice CreateInstance() => _create();
+    public IDevice CreateInstance() => (IDevice)Activator.CreateInstance(Type)!;
 
     /// <summary>驱动的配置参数（串口号、站号……，部署时按存档里设备的 Parameters 套上去）。</summary>
     public IReadOnlyList<CommandParameterDto> ConfigParameters() => Params(Template.Parameters);
@@ -284,16 +272,16 @@ public sealed class DeviceTypeEntry
     };
 
     public DeviceTypeDto ToDto() => new(
-        TypeName,
+        Type.Name,
         Template.Name,
         Template.Category,
         Template.Manufacturer,
-        _assembly,
+        Type.Assembly.GetName().Name ?? "",
         Template.SupportsZLanGateway,
         typeof(ISafeStateCapable).IsAssignableFrom(Type),
         Template.Commands?.Where(c => !c.Hidden).Select(c => c.Name).ToList() ?? new List<string>(),
         (Template as Device)?.CollectableParameters.Select(p => new CollectableParameterDto(p.Name, p.DisplayName, p.Unit)).ToList()
             ?? new List<CollectableParameterDto>(),
-        _version,
+        Type.Assembly.GetName().Version?.ToString(),
         (Template.AllowedRegions ?? new List<MaxChemical.Core.RegionType>()).Where(r => r != MaxChemical.Core.RegionType.None).Distinct().Select(r => r.ToString()).ToList());
 }

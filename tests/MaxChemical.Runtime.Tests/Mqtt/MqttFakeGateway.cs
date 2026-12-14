@@ -1,7 +1,9 @@
 using System.Text.Json;
 using System.Text.Json.Nodes;
 
-namespace MaxChemical.Runtime.Core.Mqtt;
+using MaxChemical.Runtime.Core.Mqtt;
+
+namespace MaxChemical.Runtime.Tests.Mqtt;
 
 /// <summary>
 /// 假网关：照说明文件装成一台设备，按文件里的主题和消息格式说话。模拟模式和测试用，不连外网、不动真设备。

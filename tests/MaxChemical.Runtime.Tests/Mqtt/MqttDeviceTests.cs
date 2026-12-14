@@ -18,30 +18,6 @@ public class MqttDeviceTests
     private static string SampleJson => File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "Mqtt", "HP1000.sample.json"));
     private static MqttProductModel Sample() => MqttProductModel.Parse(SampleJson);
 
-    private static DeviceParameters With(params (string Name, double Value)[] values)
-    {
-        var p = new DeviceParameters();
-        foreach (var (n, v) in values) p.Variables.Add(new NumberParameter(n, -1e12, 1e12, v, n));
-        return p;
-    }
-
-    /// <summary>一台接在内存 MQTT 上的设备，对面是假网关（不自己定时报，测试里要报就手动报）。</summary>
-    private static async Task<(MqttModelDevice Device, InMemoryMqttLink Link, MqttFakeGateway Gateway)> Connected(string timeoutSeconds = "2")
-    {
-        var model = Sample();
-        var link = new InMemoryMqttLink();
-        var device = new MqttModelDevice(model) { DeviceId = "reactor-1", LinkOverride = link };
-        device.Parameters.Variables.First(v => v.Name == MqttModelDevice.DeviceNoParam).Value = "GW001";
-        device.Parameters.Variables.First(v => v.Name == MqttModelDevice.TimeoutParam).Value = double.Parse(timeoutSeconds);
-        await link.ConnectAsync(default);
-        var gateway = new MqttFakeGateway(link, model, "GW001");
-        Assert.True(await device.ConnectAsync());
-        await gateway.StartAsync(0);
-        return (device, link, gateway);
-    }
-
-    private static DeviceCommand Cmd(IDevice d, string name) => d.Commands.First(c => c.Name == name);
-
     // ---- 说明文件 ----
 
     [Fact]
@@ -49,7 +25,13 @@ public class MqttDeviceTests
     {
         var m = Sample();
         Assert.Equal("HP1000", m.ProductKey);
-        Assert.Equal("Mqtt_HP1000", m.TypeName);
+        // 网关那头的寄存器表、写入表（地址换成从 0 数）
+        Assert.Equal(41, m.Registers.Count);
+        var pv = m.Registers.First(r => r.Identifier == "bathTempPv");
+        Assert.Equal((0, 2, true, 0.01), (pv.Address, pv.Count, pv.Is32, pv.Scale));
+        var sv = m.Writes.First(w => w.Service == "setTargetTemp");
+        Assert.Equal(("bathTempSv", 0x32, 2, 100d), (sv.Input, sv.Address, sv.Count, sv.Scale));
+        Assert.Equal(2, m.Writes.Count(w => w.Service == "emergencyStop" && w.Input == ""));
         Assert.Equal("微型反应釜 (Modbus RTU)", m.ModelName);
         Assert.Equal(41, m.Fields.Count);
         Assert.Equal(15, m.Services.Count);
@@ -80,198 +62,86 @@ public class MqttDeviceTests
         Assert.Contains(says, ex.Message);
     }
 
-    // ---- 设备长什么样 ----
+    // ---- Modbus 帧 ↔ MQTT ----
 
-    [Fact]
-    public void 一份说明文件生成一种设备_指令带选项_读数带意思()
-    {
-        var d = new MqttModelDevice(Sample());
-        Assert.Equal("Mqtt_HP1000", DeviceTypeNames.Of(d));
-        Assert.Equal(16, d.Commands.Count);   // 15 条指令 + 获取所有数据
-        Assert.Equal(d.Commands.Count, d.Commands.Select(c => c.Name).Distinct().Count());
-        Assert.Equal(41, d.CollectableParameters.Count);
-        Assert.Equal(new[] { "bathTempPv", "furnaceTempPv" }, d.CollectableParameters.Where(c => c.IsKey).Select(c => c.Name));
-
-        // 加热控制：0 关闭 / 1 开启，画成选项
-        var heater = (NumberParameter)Cmd(d, "加热控制").InputParameters.Variables.Single();
-        Assert.Equal("0:关闭|1:开启", string.Join("|", heater.Choices.Select(c => $"{c.Value}:{c.Label}")));
-        // 设置控制模式：指令的参数自己没写选项，用同名读数的那一套
-        var ctrl = (NumberParameter)Cmd(d, "设置控制模式").InputParameters.Variables.Single();
-        Assert.Equal(8, ctrl.Choices.Count);
-        Assert.Contains(ctrl.Choices, c => $"{c.Value}" == "3" && c.Label == "程序控制");
-        // 设定目标温度：照文件的范围和单位
-        var temp = (NumberParameter)Cmd(d, "设定目标温度").InputParameters.Variables.Single();
-        Assert.Equal((0d, 350d, "℃"), (temp.MinValue, temp.MaxValue, temp.Unit));
-        // 读回来的控制模式带意思，采集成读数时也带得上
-        var mode = d.CollectableParameters.First(c => c.Name == "ctrlMode");
-        Assert.Contains("3:程序控制", DeviceTagBridgeMeaning(d, mode));
-    }
-
-    private static string DeviceTagBridgeMeaning(IDevice d, CollectableParameter cp)
-        => string.Join("|", MaxChemical.Runtime.Core.Tags.DeviceTagBridge.SampleMeaning(d, cp).Select(c => $"{c.Value}:{c.Label}"));
-
-    // ---- 读数 ----
-
-    [Fact]
-    public async Task 网关报的数就是读数_别人改了设定值这里跟着变()
-    {
-        var (device, _, gateway) = await Connected();
-        var read = Cmd(device, MqttModelDevice.ReadAll);
-
-        var first = await read.ExecuteAsync(new DeviceParameters());
-        Assert.True(first.Success);
-        Assert.Equal(25d, first.OutputParameters.GetValue<double>("bathTempPv"));
-        Assert.Equal(25d, first.OutputParameters.GetValue<double>("bathTempSv"));
-
-        // 手机 APP 改了设定温度：网关把新值报上来，我们什么都不用做
-        gateway.Set("bathTempSv", 92);
-        await gateway.ReportAsync();
-        var second = await read.ExecuteAsync(new DeviceParameters());
-        Assert.Equal(92d, second.OutputParameters.GetValue<double>("bathTempSv"));
-    }
-
-    [Fact]
-    public async Task 还没收到读数时_读命令说清楚_不拿零充数()
+    private static async Task<(MqttModbusTransport T, MqttDeviceSession S, InMemoryMqttLink Link, MqttFakeGateway Fake)> Transport()
     {
         var model = Sample();
         var link = new InMemoryMqttLink();
-        var device = new MqttModelDevice(model) { LinkOverride = link };
-        device.Parameters.Variables.First(v => v.Name == MqttModelDevice.DeviceNoParam).Value = "GW001";
-        await device.ConnectAsync();
-
-        var r = await Cmd(device, MqttModelDevice.ReadAll).ExecuteAsync(new DeviceParameters());
-        Assert.False(r.Success);
-        Assert.Contains("还没收到", r.ErrorMessage);
+        await link.ConnectAsync(default);
+        var fake = new MqttFakeGateway(link, model, "GW001");
+        var session = new MqttDeviceSession(model, link, "reactor1", "GW001");
+        await session.StartAsync();
+        await fake.StartAsync(0);
+        return (new MqttModbusTransport(session), session, link, fake);
     }
 
-    // ---- 指令 ----
+    private static byte[] Frame(params byte[] body) => Crc16Modbus.AppendCrc(body, 0, body.Length);
 
     [Fact]
-    public async Task 发指令_按文件里的参数名发_等到回执才算做成()
+    public async Task 读寄存器的帧_拿网关报的数拼成Modbus应答()
     {
-        var (device, link, gateway) = await Connected();
+        var (t, _, _, fake) = await Transport();
+        fake.Set("bathTempPv", 78.53);    // 0x0000 起两个寄存器，int32，×0.01
+        fake.Set("stirSpeedPv", 300);     // 0x00FB，uint16
+        fake.Set("stirSpeedSv", 500);     // 0x00FC
+        await fake.ReportAsync();
 
-        var r = await Cmd(device, "设定目标温度").ExecuteAsync(With(("bathTempSv", 80.5)));
-        Assert.True(r.Success, r.ErrorMessage);
-        Assert.Equal(80.5, gateway.Get("bathTempSv"));
+        var recv = new byte[64];
+        var n = await t.SendAndReceiveAsync(Frame(1, 0x03, 0x00, 0x00, 0x00, 0x02), recv, 3000, default);
+        Assert.Equal(9, n);
+        Assert.True(Crc16Modbus.Verify(recv[..n]));
+        Assert.Equal(new byte[] { 1, 0x03, 4, 0x00, 0x00, 0x1E, 0xAD }, recv[..7]);   // 7853 = 0x00001EAD
 
-        var sent = link.Sent.Last(m => m.Topic == "device/GW001/command");
-        using var doc = JsonDocument.Parse(sent.Payload);
-        Assert.Equal("setTargetTemp", doc.RootElement.GetProperty("command").GetString());
-        Assert.Equal("GW001", doc.RootElement.GetProperty("deviceId").GetString());
-        Assert.Equal(80.5, doc.RootElement.GetProperty("params").GetProperty("bathTempSv").GetDouble());
-        Assert.StartsWith(MqttLinks.ClientName + "-", doc.RootElement.GetProperty("commandId").GetString());
+        // 连着读两个不同读数的寄存器
+        n = await t.SendAndReceiveAsync(Frame(1, 0x03, 0x00, 0xFB, 0x00, 0x02), recv, 3000, default);
+        Assert.Equal(new byte[] { 1, 0x03, 4, 0x01, 0x2C, 0x01, 0xF4 }, recv[..7]);
 
-        // 整数类型的参数发整数（搅拌转速 uint16）
-        await Cmd(device, "设置搅拌转速").ExecuteAsync(With(("stirSpeedSv", 500)));
-        using var speed = JsonDocument.Parse(link.Sent.Last(m => m.Topic == "device/GW001/command").Payload);
-        Assert.Equal("500", speed.RootElement.GetProperty("params").GetProperty("stirSpeedSv").GetRawText());
-
-        // 发完马上读得到新值（假网关回执后会再报一遍）
-        var read = await Cmd(device, MqttModelDevice.ReadAll).ExecuteAsync(new DeviceParameters());
-        Assert.Equal(500d, read.OutputParameters.GetValue<double>("stirSpeedSv"));
+        // 表里没有的寄存器：不回 0，直接说
+        var ex = await Assert.ThrowsAsync<InvalidOperationException>(() => t.SendAndReceiveAsync(Frame(1, 0x03, 0x30, 0x00, 0x00, 0x01), recv, 3000, default));
+        Assert.Contains("0x3000", ex.Message);
     }
 
     [Fact]
-    public async Task 超出文件里写的范围_不发出去()
+    public async Task 写寄存器的帧_变成指令_超范围的不发()
     {
-        var (device, link, gateway) = await Connected();
+        var (t, _, link, fake) = await Transport();
+
+        // 0x0032 写两个寄存器 = 8050 → setTargetTemp bathTempSv 80.5
+        var recv = new byte[64];
+        var n = await t.SendAndReceiveAsync(Frame(1, 0x10, 0x00, 0x32, 0x00, 0x02, 0x04, 0x00, 0x00, 0x1F, 0x72), recv, 3000, default);
+        Assert.Equal(8, n);
+        Assert.Equal(new byte[] { 1, 0x10, 0x00, 0x32, 0x00, 0x02 }, recv[..6]);
+        Assert.Equal(80.5, fake.Get("bathTempSv"), 3);
+        using (var doc = JsonDocument.Parse(link.Sent.Last(m => m.Topic == "device/GW001/command").Payload))
+        {
+            Assert.Equal("setTargetTemp", doc.RootElement.GetProperty("command").GetString());
+            Assert.StartsWith(MqttLinks.ClientName + "-", doc.RootElement.GetProperty("commandId").GetString());
+        }
+
+        // 只发不等应答的那种写法也一样
+        Assert.True(await t.SendAsync(Frame(1, 0x10, 0x00, 0xFC, 0x00, 0x01, 0x02, 0x01, 0xF4), 0, 11, default));
+        Assert.Equal(500, fake.Get("stirSpeedSv"));
+
+        // 999 ℃ 超出文件里写的 0 ～ 350：不发
         var before = link.Sent.Count(m => m.Topic == "device/GW001/command");
-
-        var r = await Cmd(device, "设定目标温度").ExecuteAsync(With(("bathTempSv", 999)));
-        Assert.False(r.Success);
+        var ex = await Assert.ThrowsAsync<InvalidOperationException>(() => t.SendAsync(Frame(1, 0x10, 0x00, 0x32, 0x00, 0x02, 0x04, 0x00, 0x01, 0x86, 0x3C), 0, 13, default));
+        Assert.Contains("不在范围里", ex.Message);
         Assert.Equal(before, link.Sent.Count(m => m.Topic == "device/GW001/command"));
-        Assert.Equal(25d, gateway.Get("bathTempSv"));
     }
-
-    [Fact]
-    public async Task 网关回失败_这一步算没做成_带上网关说的原因()
-    {
-        var (device, link, gateway) = await Connected();
-        gateway.Dispose();   // 换一个只会说「失败」的网关
-        await link.SubscribeAsync("device/GW001/command", payload =>
-        {
-            using var doc = JsonDocument.Parse(payload);
-            var id = doc.RootElement.GetProperty("commandId").GetString();
-            _ = link.PublishAsync("device/GW001/command/reply",
-                $"{{\"params\":{{\"commandId\":\"{id}\",\"result\":{{\"response\":\"1\",\"desc\":\"Modbus从站无响应\"}}}}}}", default);
-        }, default);
-
-        var r = await Cmd(device, "加热控制").ExecuteAsync(With(("heaterOn", 1)));
-        Assert.False(r.Success);
-        Assert.Contains("Modbus从站无响应", r.ErrorMessage);
-    }
-
-    [Fact]
-    public async Task 别人的回执不认_自己的没等到算超时()
-    {
-        var (device, link, gateway) = await Connected(timeoutSeconds: "2");
-        gateway.Dispose();   // 没有网关接指令了
-        // 别的订阅方的指令的回执也会到我们这里
-        await link.SubscribeAsync("device/GW001/command", payload =>
-        {
-            link.PublishAsync("device/GW001/command/reply", "{\"params\":{\"commandId\":\"app-123\",\"result\":{\"response\":\"0\",\"desc\":\"success\"}}}", default);
-        }, default);
-
-        var r = await Cmd(device, "紧急停机").ExecuteAsync(new DeviceParameters());
-        Assert.False(r.Success);
-        Assert.Contains("没等到网关的回执", r.ErrorMessage);
-    }
-
-    // ---- 在不在线 ----
-
-    [Fact]
-    public async Task 网关说离线了就算掉线_连接断了也算()
-    {
-        var (device, link, _) = await Connected();
-        Assert.True(await device.CheckConnectionAsync());
-
-        await link.PublishAsync("device/GW001/online", "{\"deviceId\":\"GW001\",\"status\":\"offline\"}", default);
-        Assert.Equal("网关说这台设备离线了", device.Health().Why);
-        Assert.False(await device.CheckConnectionAsync());
-        Assert.False(device.IsConnected);
-
-        var (device2, link2, _) = await Connected();
-        link2.Drop();
-        Assert.Equal("和 MQTT 服务的连接断了", device2.Health().Why);
-    }
-
-    [Fact]
-    public async Task 没填设备编号_连接时直接说()
-    {
-        var device = new MqttModelDevice(Sample()) { LinkOverride = new InMemoryMqttLink() };
-        var ex = await Assert.ThrowsAsync<InvalidOperationException>(() => device.ConnectAsync());
-        Assert.Contains("设备编号", ex.Message);
-    }
-
-    [Fact]
-    public async Task 模拟模式_不连外网_自己起一个假网关()
-    {
-        var device = new MqttModelDevice(Sample()) { DeviceId = "sim-1", IsSimulationMode = true };
-        Assert.True(await device.ConnectAsync());
-        Assert.NotNull(device.Fake);
-
-        var r = await Cmd(device, "设定目标温度").ExecuteAsync(With(("bathTempSv", 60)));
-        Assert.True(r.Success, r.ErrorMessage);
-        var read = await Cmd(device, MqttModelDevice.ReadAll).ExecuteAsync(new DeviceParameters());
-        Assert.Equal(60d, read.OutputParameters.GetValue<double>("bathTempSv"));
-        await device.DisconnectAsync();
-    }
-
-    // ---- 报警 ----
 
     [Fact]
     public async Task 网关报的报警交出去_恢复正常也交出去()
     {
-        var (device, _, gateway) = await Connected();
+        var (_, _, _, fake) = await Transport();
         var got = new List<MqttAlarmMessage>();
-        void On(MqttAlarmMessage m) { if (m.DeviceId == device.DeviceId) lock (got) got.Add(m); }
+        void On(MqttAlarmMessage m) { if (m.DeviceId == "reactor1") lock (got) got.Add(m); }
         MqttAlarmHub.Received += On;
         try
         {
-            await gateway.AlarmAsync("motorAlarm", 1);
-            await gateway.AlarmAsync("bathTempAlarm", 1);
-            await gateway.AlarmAsync("bathTempAlarm", 0);
+            await fake.AlarmAsync("motorAlarm", 1);
+            await fake.AlarmAsync("bathTempAlarm", 1);
+            await fake.AlarmAsync("bathTempAlarm", 0);
         }
         finally { MqttAlarmHub.Received -= On; }
 
@@ -339,31 +209,54 @@ public class MqttDeviceTests
         }
     }
 
-    // ---- 设备库 ----
+    // ---- 手动联调用：本机起一个 MQTT 服务 + 假网关 ----
 
+    /// <summary>
+    /// 没有真设备时在本机把整条路走一遍。平时这条什么都不做；设了环境变量才跑：
+    ///   MC_FAKE_GATEWAY_PORT=18830 MC_FAKE_GATEWAY_DEVICE=GW001 MC_FAKE_GATEWAY_SECONDS=600 dotnet test --filter 本机假网关
+    /// 然后把说明文件里的 mqtt.broker 改成 127.0.0.1、port 改成 18830，设备的通信方式选 MQTT、MQTT设备编号填 GW001。
+    /// </summary>
     [Fact]
-    public void 说明文件夹里的文件变成设备库里的设备类型_坏文件只丢它自己()
+    public async Task 本机假网关_手动联调用()
     {
-        var dir = Path.Combine(Path.GetTempPath(), "mc-mqtt-" + Guid.NewGuid().ToString("N"));
-        Directory.CreateDirectory(dir);
+        if (!int.TryParse(Environment.GetEnvironmentVariable("MC_FAKE_GATEWAY_PORT"), out var port)) return;
+        var deviceNo = Environment.GetEnvironmentVariable("MC_FAKE_GATEWAY_DEVICE") is { Length: > 0 } n ? n : "GW001";
+        var seconds = int.TryParse(Environment.GetEnvironmentVariable("MC_FAKE_GATEWAY_SECONDS"), out var s) ? s : 600;
+
+        using var server = new MqttFactory().CreateMqttServer(new MqttServerOptionsBuilder().WithDefaultEndpoint().WithDefaultEndpointBoundIPAddress(IPAddress.Loopback).WithDefaultEndpointPort(port).Build());
+        await server.StartAsync();
         try
         {
-            File.WriteAllText(Path.Combine(dir, "a-reactor.json"), SampleJson);
-            File.WriteAllText(Path.Combine(dir, "b-broken.json"), "{ \"meta\": {} }");
-            var options = Microsoft.Extensions.Options.Options.Create(new DeviceHostOptions { PluginPath = Path.Combine(dir, "no-plugins"), MqttModelPath = dir });
+            using var link = new MqttNetLink(new MqttBroker { Host = "127.0.0.1", Port = port }, "fake-gateway-" + deviceNo);
+            await link.ConnectAsync(default);
+            using var fake = new MqttFakeGateway(link, Sample(), deviceNo);
+            await fake.StartAsync(2000);
+            await Task.Delay(TimeSpan.FromSeconds(seconds));
+        }
+        finally
+        {
+            await server.StopAsync();
+        }
+    }
+
+    // ---- 说明文件夹 ----
+
+    [Fact]
+    public void 说明文件对不上驱动_读不了_都列出来()
+    {
+        var dir = Path.Combine(Path.GetTempPath(), "mc-mqtt-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(Path.Combine(dir, "plugins"));
+        try
+        {
+            File.WriteAllText(Path.Combine(dir, "NoSuchDriver.json"), SampleJson);
+            File.WriteAllText(Path.Combine(dir, "broken.json"), "{ \"meta\": {} }");
+            var options = Microsoft.Extensions.Options.Options.Create(new DeviceHostOptions { PluginPath = Path.Combine(dir, "plugins"), MqttModelPath = dir });
             using var catalog = new DevicePluginCatalog(options, NullLogger<DevicePluginCatalog>.Instance);
             catalog.Load();
 
-            Assert.True(catalog.TryGetType("Mqtt_HP1000", out var entry));
-            var dto = entry!.ToDto();
-            Assert.Equal(("Mqtt_HP1000", "微型反应釜 (Modbus RTU)（MQTT）", "霍桐工厂"), (dto.TypeName, dto.Name, dto.Manufacturer));
-            Assert.Contains("设定目标温度", dto.Commands);
-            Assert.NotSame(entry.CreateInstance(), entry.CreateInstance());
-            Assert.Contains(entry.Commands().First(c => c.Name == "加热控制").Inputs.Single().Choices!, c => c.Label == "开启");
-
-            var bad = Assert.Single(catalog.LoadErrors);
-            Assert.Equal("b-broken.json", bad.File);
-            Assert.Contains("productKey", bad.Error);
+            Assert.Contains(catalog.LoadErrors, e => e.File == "NoSuchDriver.json" && e.Error.Contains("没有叫 NoSuchDriver 的驱动"));
+            Assert.Contains(catalog.LoadErrors, e => e.File == "broken.json" && e.Error.Contains("productKey"));
+            Assert.False(MqttGateway.Instance.Supports("NoSuchDriver"));
         }
         finally
         {

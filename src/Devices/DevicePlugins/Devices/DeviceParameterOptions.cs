@@ -46,7 +46,23 @@ namespace DevicePlugins.Devices
         public static ObservableCollection<string> StopBitsOptions() => New(Enum.GetNames(typeof(StopBits)));
 
         /// <summary>通信方式:取自 MaxChemical.Core.CommunicationMode,新增传输方式后各驱动自动可选。</summary>
-        public static ObservableCollection<string> CommunicationModes() => New(Enum.GetNames(typeof(CommunicationMode)));
+        /// <remarks>MQTT 不在里面：只有带了 MQTT 说明文件的设备才能选，驱动自己用 <see cref="AddMqtt"/> 加。</remarks>
+        public static ObservableCollection<string> CommunicationModes()
+            => New(Enum.GetNames(typeof(CommunicationMode)).Where(n => n != nameof(CommunicationMode.Mqtt)));
+
+        /// <summary>
+        /// 给一个驱动加上「经网关走 MQTT」：通信方式里多一个 Mqtt，再多一项「MQTT设备编号」。
+        /// 在驱动把「通信方式」加进 Parameters 以后调。还要有这种设备的 MQTT 说明文件（文件名 = 驱动类名）。
+        /// </summary>
+        public static void AddMqtt(DeviceParameters parameters)
+        {
+            if (parameters.Variables.FirstOrDefault(v => v.Name == "通信方式") is StringParameter mode
+                && mode.Options != null && !mode.Options.Contains(nameof(CommunicationMode.Mqtt)))
+                mode.Options.Add(nameof(CommunicationMode.Mqtt));
+            if (parameters.Variables.All(v => v.Name != Device.MqttDeviceNoParameter))
+                parameters.Variables.Add(new StringParameter(Device.MqttDeviceNoParameter, "",
+                    "通信方式选 Mqtt 时要填：网关上这台设备的编号（MQTT 主题里的 deviceId）"));
+        }
 
         /// <summary>
         /// 一次性把 RTU 驱动都要的六个通信参数加进去,顺序与原来各驱动手写的一致:

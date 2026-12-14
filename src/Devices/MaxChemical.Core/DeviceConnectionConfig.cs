@@ -64,6 +64,12 @@ namespace MaxChemical.Core
         /// 转发到云端 DTU 网关，按设备序列号路由。原始 Modbus 字节透传。
         /// </summary>
         RemoteServer,
+
+        /// <summary>
+        /// 经网关走 MQTT：设备接在网关上，网关把读数发到 MQTT 服务，指令也经 MQTT 发给网关。
+        /// 驱动照旧读写寄存器，通信层照这种设备的 MQTT 说明文件换成 MQTT 消息。
+        /// </summary>
+        Mqtt,
     }
 
     /// <summary>

@@ -22,7 +22,7 @@ namespace DevicePlugins.Devices
         /// 优先用本设备实例的参数 "通信方式" (每个设备实例可自选)。
         /// 没设这个参数时,fall back 到 DeviceConnectionConfig.CommunicationMode (全局默认)。
         /// </summary>
-        protected virtual CommunicationMode GetDeviceCommunicationMode()
+        protected CommunicationMode GetDeviceCommunicationMode()
         {
             try
             {
@@ -44,12 +44,16 @@ namespace DevicePlugins.Devices
                 CommunicationMode.PLC => "PLC模式",
                 CommunicationMode.ModbusTcp => "ModbusTcp模式",
                 CommunicationMode.ZLanGateway => "ZLAN网关模式",
+                CommunicationMode.Mqtt => IsSimulationMode ? "模拟模式" : "MQTT模式",
                 CommunicationMode.Direct => IsSimulationMode ? "模拟模式" : "直连模式",
                 _ => "未知模式"
             };
         }
 
         // ── 连接管理方法 ──
+
+        /// <summary>通信方式 = MQTT 时要填的那一项：网关上这台设备的编号（主题里的 deviceId）。</summary>
+        public const string MqttDeviceNoParameter = "MQTT设备编号";
 
         public virtual async Task<bool> ConnectAsync()
         {
@@ -62,6 +66,29 @@ namespace DevicePlugins.Devices
             ConnectionStatus = DeviceConnectionStatus.Connecting;
             var mode = GetDeviceCommunicationMode();
             InfoLog($"开始连接设备 ({GetConnectionModeDescription(mode)})");
+
+            // 经网关走 MQTT：连不上的原因（没填设备编号、没有说明文件、服务器连不上）要带出去，设备面板上写的是这句话
+            if (mode == CommunicationMode.Mqtt && !IsSimulationMode)
+            {
+                try
+                {
+                    var gateway = DeviceServices.MqttGateway
+                        ?? throw new InvalidOperationException("MQTT 通信还没准备好（Runtime 没有启动 MQTT 这一块）");
+                    var no = (Parameters?.GetValue<string>(MqttDeviceNoParameter) ?? "").Trim();
+                    if (no == "")
+                        throw new InvalidOperationException($"通信方式选了 MQTT，但还没填「{MqttDeviceNoParameter}」（网关上这台设备的编号）");
+                    await gateway.ConnectAsync(GetType().Name, DeviceId, no);
+                    ConnectionStatus = DeviceConnectionStatus.Connected;
+                    InfoLog($"MQTT 已订阅设备 {no} 的主题");
+                    return true;
+                }
+                catch (Exception ex)
+                {
+                    ConnectionStatus = DeviceConnectionStatus.Error;
+                    ErrorLog("MQTT 连接失败", ex);
+                    throw;
+                }
+            }
 
             try
             {
@@ -87,6 +114,10 @@ namespace DevicePlugins.Devices
                                 ? await OnConnectSimulationAsync()
                                 : await OnConnectAsync();
                         }
+                        break;
+
+                    case CommunicationMode.Mqtt:   // 走到这里的只有模拟
+                        result = await OnConnectSimulationAsync();
                         break;
 
                     case CommunicationMode.RemoteServer:
@@ -173,6 +204,11 @@ namespace DevicePlugins.Devices
                         result = await OnDisconnectAsync();
                         break;
 
+                    case CommunicationMode.Mqtt:
+                        if (IsSimulationMode) result = await OnDisconnectSimulationAsync();
+                        else { DeviceServices.MqttGateway?.Disconnect(DeviceId); result = true; }
+                        break;
+
                     case CommunicationMode.Direct:
                     default:
                         result = IsSimulationMode
@@ -223,6 +259,19 @@ namespace DevicePlugins.Devices
 
                     case CommunicationMode.ZLanGateway:
                         isAlive = await OnCheckConnectionViaGatewayAsync();
+                        break;
+
+                    case CommunicationMode.Mqtt:
+                        if (IsSimulationMode)
+                        {
+                            isAlive = await OnCheckConnectionSimulationAsync();
+                        }
+                        else
+                        {
+                            var why = "MQTT 通信还没准备好";
+                            isAlive = DeviceServices.MqttGateway?.IsAlive(DeviceId, out why) ?? false;
+                            if (!isAlive) WarnLog("MQTT 设备掉线：" + why);
+                        }
                         break;
 
                     case CommunicationMode.RemoteServer:

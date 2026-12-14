@@ -18,6 +18,7 @@ import { useControl } from "../../../app/control";
 /** 返回 null 表示都好了；否则是一句给人看的话。 */
 export type SaveParams = (values: Record<string, string | null>, redeploy: boolean) => Promise<{ ok: boolean; message: string }>;
 
+const MQTT_NO = "MQTT设备编号";
 const SERIAL = ["串口号", "波特率", "停止位", "数据位", "校验位"];
 const VIA_HINT: Record<string, string> = {
   Direct: "电脑的串口直接接设备，下面填串口参数。",
@@ -25,6 +26,7 @@ const VIA_HINT: Record<string, string> = {
   ModbusTcp: "经网线按 Modbus TCP 连。",
   ZLanGateway: "经 ZLAN 网关（串口服务器）转发。",
   RemoteServer: "经远程服务器连，要填 DTU 序列号。",
+  Mqtt: "设备接在网关上，读数是网关经 MQTT 推过来的（按网关的节奏，不是每秒现读），指令也经 MQTT 发给网关、等它回执。指令和流程还是原来那一套。",
 };
 /** 选项的人话（原值照样写在前面，和画板「None · 不校验」一样） */
 const OPTION_WORD: Record<string, Record<string, string>> = {
@@ -80,17 +82,25 @@ export function ConnTab({ d, canvas, deployed, live, params, paramsError, curren
   useEffect(() => {
     api.serialPorts().then(setPorts, (e) => setPortsError(errText(e)));
   }, []);
+  // 能不能选 MQTT：这台电脑上有没有这种设备的 MQTT 说明文件
+  const [mqtt, setMqtt] = useState<{ ready: boolean; file: string; folder: string } | null>(null);
+  const hasMqtt = !!params?.some((p) => p.name === "通信方式" && p.options.includes("Mqtt"));
+  useEffect(() => {
+    if (hasMqtt) api.mqttSupport(d.typeName).then(setMqtt, () => setMqtt(null));
+  }, [hasMqtt, d.typeName]);
 
   const value = (p: CommandParameterDto) => edits[p.name] ?? initial[p.name] ?? "";
   const set = (p: CommandParameterDto, v: string) => { setEdits((x) => ({ ...x, [p.name]: v })); setDone(null); };
   const changed = (params ?? []).filter((p) => edits[p.name] !== undefined && edits[p.name] !== initial[p.name]);
   const problems = (params ?? []).map((p) => bad(p, value(p))).filter(Boolean);
 
-  // 经网关上云的设备（照 MQTT 说明文件生成的）：不走串口，读数是网关推过来的
-  const mqtt = d.typeName.startsWith("Mqtt_");
   const via = params?.find((p) => p.name === "通信方式");
-  const serial = (params ?? []).filter((p) => SERIAL.includes(p.name)).sort((a, b) => SERIAL.indexOf(a.name) - SERIAL.indexOf(b.name));
-  const others = (params ?? []).filter((p) => p !== via && !SERIAL.includes(p.name));
+  const viaMqtt = !!via && value(via) === "Mqtt";
+  // 走 MQTT 时串口那几项用不上，不显示；「MQTT设备编号」只在走 MQTT 时显示
+  const serial = viaMqtt ? [] : (params ?? []).filter((p) => SERIAL.includes(p.name)).sort((a, b) => SERIAL.indexOf(a.name) - SERIAL.indexOf(b.name));
+  const mqttNo = viaMqtt ? (params ?? []).filter((p) => p.name === MQTT_NO) : [];
+  const others = (params ?? []).filter((p) => p !== via && !SERIAL.includes(p.name) && p.name !== MQTT_NO);
+  const mqttMissing = mqtt && !mqtt.ready ? `这台电脑上还没有这种设备的 MQTT 说明文件：把 ${mqtt.file} 放进 ${mqtt.folder}，再重启 Runtime` : null;
 
   const save = async () => {
     const patch: Record<string, string | null> = {};
@@ -191,20 +201,27 @@ export function ConnTab({ d, canvas, deployed, live, params, paramsError, curren
                   <>
                     <div className="seg" style={css("display: flex")}>
                       {(via.options.length ? via.options : [value(via)]).map((o) => (
-                        <button type="button" key={o} className={value(via) === o ? "on" : ""} aria-pressed={value(via) === o} onClick={() => set(via, o)}>{VIA[o] ?? o}</button>
+                        <button type="button" key={o} className={value(via) === o ? "on" : ""} aria-pressed={value(via) === o} onClick={() => set(via, o)}
+                          disabled={o === "Mqtt" && !!mqttMissing && value(via) !== o} title={o === "Mqtt" && mqttMissing ? mqttMissing : undefined}
+                          style={o === "Mqtt" && mqttMissing && value(via) !== o ? css("opacity: .45; cursor: not-allowed") : undefined}>{VIA[o] ?? o}</button>
                       ))}
                     </div>
                     <div style={css("font-size: 12px; color: var(--muted); padding-top: 8px")}>
                       {VIA_HINT[value(via)] ?? ""}
+                      {hasMqtt && mqttMissing ? <span style={css("display: block; padding-top: 4px; color: var(--amber)")}>{`MQTT 现在选不了：${mqttMissing}。`}</span> : null}
                       {current?.["通信方式"] !== undefined && current["通信方式"] !== value(via) ? <span style={css("color: var(--amber)")}>{` 现在在用「${VIA[current["通信方式"]] ?? current["通信方式"]}」。`}</span> : null}
                     </div>
                   </>
                 ) : (
-                  <div style={css("font-size: 12.5px; color: var(--muted)")}>{mqtt
-                    ? tt("经 MQTT 连：Runtime 订阅网关推过来的读数，指令也发给网关、等它回执。服务器地址和密钥在这种设备的 MQTT 说明文件里，这里只填是哪一台。")
-                    : tt("这种设备的驱动没有「通信方式」这一项，按驱动自己的方式连，这里改不了。")}</div>
+                  <div style={css("font-size: 12.5px; color: var(--muted)")}>{tt("这种设备的驱动没有「通信方式」这一项，按驱动自己的方式连，这里改不了。")}</div>
                 )}
               </div>
+              {mqttNo.length ? (
+                <div>
+                  <div className="sec">MQTT</div>
+                  <div className="g2">{mqttNo.map(field)}</div>
+                </div>
+              ) : null}
               {serial.length ? (
                 <div>
                   <div className="sec">{tt("串口")}</div>
@@ -244,8 +261,8 @@ export function ConnTab({ d, canvas, deployed, live, params, paramsError, curren
               </button>
             </div>
           </div>
-          {mqtt ? null : <div className="colh" style={css("padding-top: 18px")}>{tt("这台电脑上的串口")}</div>}
-          <div style={css(mqtt ? "display: none" : "background: #fff; border-radius: 14px; box-shadow: inset 0 0 0 1px #ECEEF2; padding: 4px 14px 6px")}>
+          <div className="colh" style={css("padding-top: 18px")}>{tt("这台电脑上的串口")}</div>
+          <div style={css("background: #fff; border-radius: 14px; box-shadow: inset 0 0 0 1px #ECEEF2; padding: 4px 14px 6px")}>
             {portsError ? <div style={css("font-size: 12px; color: var(--red); padding: 6px 0")}>{`读不出来：${portsError}`}</div> : null}
             {ports && ports.length === 0 ? <div style={css("font-size: 12px; color: var(--muted); padding: 6px 0")}>{tt("这台电脑上没有串口")}</div> : null}
             {(ports ?? []).map((x, i) => (

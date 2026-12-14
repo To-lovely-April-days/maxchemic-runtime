@@ -132,6 +132,9 @@ namespace HighPreactor_ModbusRTU
             // 自建云服务器参数（仅"通信方式=RemoteServer"时生效）
             Parameters.Variables.Add(new StringParameter("DTU序列号", "HTLWVDTTHLJV", "DTU 登录包(序列号)，需与云服务器侧该设备的 DTU 一致"));
 
+            // 经网关走 MQTT（通信方式里多一个 Mqtt，要填 MQTT设备编号）
+            DeviceParameterOptions.AddMqtt(Parameters);
+
             // 初始化命令
             InitializeCommands();
         }

@@ -33,6 +33,10 @@ public static class DeviceEndpoints
             return entry != null ? Results.Ok(entry.ConfigParameters()) : Results.Problem($"没有驱动「{typeName}」", statusCode: StatusCodes.Status404NotFound);
         });
 
+        // 这种驱动能不能选「经网关走 MQTT」：这台电脑上放没放它的 MQTT 说明文件
+        api.MapGet("/device-types/{typeName}/mqtt", (string typeName, DevicePluginCatalog catalog) =>
+            Results.Ok(new MqttSupportDto(MaxChemical.Runtime.Core.Mqtt.MqttGateway.Instance.Supports(typeName), typeName + ".json", catalog.MqttModelPath)));
+
         // 一台已部署设备现在实际用的配置参数（Default 字段就是当前值）
         api.MapGet("/devices/{id}/parameters", (string id, IDeviceRegistry registry) =>
             registry.TryGet(id, out var device) ? Results.Ok(DeviceTypeEntry.CurrentParameters(device)) : NotFound(id));

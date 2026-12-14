@@ -308,6 +308,14 @@ namespace DevicePlugins.Devices
                 return new RemoteGatewayTransport(serialNo);
             }
 
+            // 经网关走 MQTT：驱动照旧收发 Modbus 帧，通道那头照说明文件换成 MQTT 消息
+            if (mode == CommunicationMode.Mqtt)
+            {
+                var gateway = DeviceServices.MqttGateway
+                    ?? throw new InvalidOperationException("MQTT 通信还没准备好（Runtime 没有启动 MQTT 这一块）");
+                return gateway.CreateTransport(DeviceId);
+            }
+
             var factory = DeviceServices.TransportFactory
                 ?? throw new InvalidOperationException(
                     "IDeviceTransportFactory 未注册。请确保 Shell 在启动时设置 DeviceServices.TransportFactory。");

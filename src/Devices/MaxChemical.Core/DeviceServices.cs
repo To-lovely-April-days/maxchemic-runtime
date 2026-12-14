@@ -10,5 +10,8 @@
         /// 设备字节流通信工厂。Shell 启动时由 DI 容器解析并赋值。
         /// </summary>
         public static IDeviceTransportFactory TransportFactory { get; set; }
+
+        /// <summary>通信方式选 MQTT 的设备用它连（Runtime 启动时设）。</summary>
+        public static IMqttDeviceGateway MqttGateway { get; set; }
     }
 }

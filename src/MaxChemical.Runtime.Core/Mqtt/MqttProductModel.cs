@@ -35,7 +35,12 @@ public sealed class MqttProductModel
     public int OfflineTimeoutMs { get; private init; } = 90000;
 
     /// <summary>Runtime 里这种设备的类型名：存档里记的就是它，所以只跟 productKey 走。</summary>
-    public string TypeName => "Mqtt_" + new string(ProductKey.Where(c => char.IsLetterOrDigit(c) || c == '_').ToArray());
+    /// <summary>这份文件是给哪个驱动用的（meta.driver，驱动的类名）。没写就看文件名。</summary>
+    public string Driver { get; private init; } = "";
+    /// <summary>网关那头的寄存器表：哪个寄存器是哪个读数（modbus.registerMap）。</summary>
+    public IReadOnlyList<MqttRegister> Registers { get; private init; } = Array.Empty<MqttRegister>();
+    /// <summary>网关那头的写入表：哪条指令写哪个寄存器（modbus.writeMap）。</summary>
+    public IReadOnlyList<MqttRegisterWrite> Writes { get; private init; } = Array.Empty<MqttRegisterWrite>();
 
     private static readonly JsonDocumentOptions Lenient = new() { AllowTrailingCommas = true, CommentHandling = JsonCommentHandling.Skip };
 
@@ -98,8 +103,38 @@ public sealed class MqttProductModel
             foreach (var f in Arr(g, "fields"))
                 if (Str(f, "identifier") is { Length: > 0 } id) key.Add(id);
 
+        // 文件里的地址是 4xxxx 的写法（40001 = 第 0 个保持寄存器）
+        static int Pdu(double address) => (int)address >= 40001 ? (int)address - 40001 : (int)address;
+        var registers = Arr(modbus, "registerMap").Where(r => Str(r, "identifier") != "" && Num(r, "address") != null).Select(r => new MqttRegister
+        {
+            Identifier = Str(r, "identifier"),
+            Address = Pdu(Num(r, "address")!.Value),
+            Count = (int)Math.Clamp(Num(r, "registerCount") ?? 1, 1, 4),
+            DataType = Str(r, "dataType"),
+            Scale = Num(r, "scale") is { } sc && sc != 0 ? sc : 1,
+            Offset = Num(r, "offset") ?? 0,
+        }).ToList();
+        var writes = new List<MqttRegisterWrite>();
+        foreach (var w in Arr(modbus, "writeMap"))
+            foreach (var x in Arr(w, "writes"))
+            {
+                if (Str(w, "serviceIdentifier") == "" || Num(x, "address") == null) continue;
+                writes.Add(new MqttRegisterWrite
+                {
+                    Service = Str(w, "serviceIdentifier"),
+                    Input = Str(x, "inputIdentifier"),
+                    Address = Pdu(Num(x, "address")!.Value),
+                    Count = (int)Math.Clamp(Num(x, "registerCount") ?? 1, 1, 4),
+                    Scale = Num(x, "scale") is { } sc && sc != 0 ? sc : 1,
+                    Constant = Num(x, "value"),
+                });
+            }
+
         return new MqttProductModel
         {
+            Driver = Str(meta, "driver"),
+            Registers = registers,
+            Writes = writes,
             ProductKey = productKey,
             ModelName = Str(meta, "modelName") is { Length: > 0 } m ? m : productKey,
             Manufacturer = Str(meta, "manufacturer"),
@@ -224,4 +259,28 @@ public sealed class MqttAlarmEvent
     /// <summary>alert / error（文件里怎么写就怎么存）。</summary>
     public string Level { get; init; } = "";
     public IReadOnlyDictionary<string, string> Types { get; init; } = new Dictionary<string, string>();
+}
+
+/// <summary>寄存器表里的一行：读数 = 寄存器里的数 × Scale + Offset。</summary>
+public sealed class MqttRegister
+{
+    public string Identifier { get; init; } = "";
+    /// <summary>从 0 数的寄存器地址（文件里的 40001 是 0）。</summary>
+    public int Address { get; init; }
+    public int Count { get; init; } = 1;
+    public string DataType { get; init; } = "";
+    public double Scale { get; init; } = 1;
+    public double Offset { get; init; }
+    public bool Is32 => DataType.Contains("32", StringComparison.Ordinal);
+}
+
+/// <summary>写入表里的一行：指令的参数 × Scale 写进寄存器；没有参数的是写一个固定的数。</summary>
+public sealed class MqttRegisterWrite
+{
+    public string Service { get; init; } = "";
+    public string Input { get; init; } = "";
+    public int Address { get; init; }
+    public int Count { get; init; } = 1;
+    public double Scale { get; init; } = 1;
+    public double? Constant { get; init; }
 }

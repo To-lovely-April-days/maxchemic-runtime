@@ -57,7 +57,7 @@ export function connSummary(values: Record<string, string>): string {
 
 /** 「通信方式」的选项 → 人话（画板「怎么连」那一排）。 */
 export const VIA: Record<string, string> = {
-  Direct: "直连串口", PLC: "经 PLC", ModbusTcp: "Modbus TCP", ZLanGateway: "ZLAN 网关", RemoteServer: "远程服务器",
+  Direct: "直连串口", PLC: "经 PLC", ModbusTcp: "Modbus TCP", ZLanGateway: "ZLAN 网关", RemoteServer: "远程服务器", Mqtt: "MQTT（经网关）",
 };
 
 export function typeOf(types: DeviceTypeDto[] | null, typeName: string): DeviceTypeDto | undefined {
