@@ -22,7 +22,7 @@ namespace DevicePlugins.Devices
         /// 优先用本设备实例的参数 "通信方式" (每个设备实例可自选)。
         /// 没设这个参数时,fall back 到 DeviceConnectionConfig.CommunicationMode (全局默认)。
         /// </summary>
-        protected CommunicationMode GetDeviceCommunicationMode()
+        protected virtual CommunicationMode GetDeviceCommunicationMode()
         {
             try
             {

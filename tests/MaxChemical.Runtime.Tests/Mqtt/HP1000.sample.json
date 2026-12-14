@@ -1,0 +1,725 @@
+
+{
+  "mqtt": {
+    "broker": "mqtt.example.invalid",   
+    "port": 1883,                                   
+    "clientIdPrefix": "00-00-00-00-00-01",                 
+    "groupId": "GID_DEVICE",
+    "instanceId": "post-test",
+    "accessKey": "TESTKEY",
+    "secretKey": "TESTSECRET",
+    "keepAlive": 120,
+    "cleanSession": true,
+    "configVersion": "1.0.0"
+  },
+  "mqttTopics": {
+	"testtopic":	 "test_topic",
+	"deviceData":    "device/{deviceId}/data",           
+	"command":       "device/{deviceId}/command",         
+	"commandReply":  "device/{deviceId}/command/reply",   
+	"alarm":         "device/{deviceId}/alarm",           
+	"online":        "device/{deviceId}/online",          
+	"configUpdate":  "config/update/{productKey}"       
+  },
+  "dataFields": [
+    {"identifier": "bathTempPv",      "name": "釜温 PV",       "dataType": "float",  "unit": "℃",    "min": 0,   "max": 350,   "step": 0.01,   "required": true },
+    {"identifier": "bathTempSv",      "name": "设定温度 SV",   "dataType": "float",  "unit": "℃",    "min": 0,   "max": 350,   "step": 0.01,    "required": true },
+    {"identifier": "furnaceTempPv",   "name": "炉温 PV",       "dataType": "float",  "unit": "℃",   "min": 0,    "max": 500,   "step": 0.01,   "required": true},
+    {"identifier": "realtimeSv",      "name": "实时设定值",    "dataType": "float",  "unit": "℃",    "min": 0,    "max": 500,   "step": 0.01 ,  "required": true},
+    {"identifier": "pressure",        "name": "釜内压力",      "dataType": "float",  "unit": "Bar",   "min": -1,     "max": 160,   "step": 0.01,    "required": true },
+    {"identifier": "stirSpeedPv",     "name": "搅拌转速 PV",   "dataType": "int",    "unit": "RPM",   "min": 0,      "max":1500,    "step": 1 ,     "required": true },
+    {"identifier": "stirSpeedSv",     "name": "搅拌转速 SV",   "dataType": "int",    "unit": "RPM",   "min": 0,      "max": 1500,    "step": 1 ,    "required": true},
+    {"identifier": "stirRunning",     "name": "搅拌状态",      "dataType": "bool",   "options": {"0": "停止","1": "运行"}},
+    {"identifier": "heaterOn",        "name": "加热开关",      "dataType": "bool",   "options": {"0": "关闭","1": "开启"}},
+    
+    {"identifier": "ctrlMode",        "name": "控制模式",      "dataType": "enum",    "options": { "0": "釜温控制", "1": "斜率控制" ,"2": "内温-温差控温","3": "程序控制", "4": "炉温控制", "5": "外温-斜率控温", "6": "外温-温差控温", "7": "外温-程序控温"},     "required": true},
+    
+    {"identifier": "motoralarm",      "name":"电机堵转报警",   "dataType": "uint16", "unit": "",      "min": 0,      "max": 1,   "step": 1 ,     "required": true},
+    {"identifier": "bathTempalarm",   "name":"釜温上限报警",   "dataType": "uint16", "unit": "",      "min": 0,      "max": 1,   "step": 1 ,     "required": true},
+    {"identifier": "furnaceTempalarm","name":"炉温上限报警",   "dataType": "uint16", "unit": "",      "min": 0,      "max": 1,   "step": 1 ,     "required": true},
+    {"identifier": "pressurealarm",   "name":"压力上限报警",   "dataType": "uint16", "unit": "",      "min": 0,      "max": 1,   "step": 1 ,     "required": true},
+
+    {"identifier": "motorStatus",     "name": "电机状态码",    "dataType": "int",    "unit": "",      "min": 0,      "max": 100,   "step": 1 ,     "required": true},
+    {"identifier": "tempSlope",       "name": "升温斜率",      "dataType": "float",  "unit": "℃",    "min": 0.01,   "max": 10,    "step": 0.01 ,  "required": true},
+    {"identifier": "fitThreshold",    "name": "转换拟合阈值",  "dataType": "float",  "unit": "℃",     "min": 0.1,    "max": 30,   "step": 0.01 ,  "required": true},
+    
+    {"identifier": "runTime",              "name": "已运行时间", "dataType": "uint16", "unit": "MIN", "min": 0, "max": 9999, "step": 1, "required": true},
+    {"identifier": "setrunTime",           "name": "设定定值运行时间", "dataType": "uint16", "unit": "MIN", "min": 0, "max": 9999, "step": 1, "required": true},
+    
+    {"identifier": "runningSection",     "name": "当前运行段", "dataType": "int", "unit": "", "min": 0, "max": 8, "step": 1, "required": true},
+    {"identifier": "sectionRunTime",       "name": "当前段运行时间", "dataType": "float", "unit": "MIN", "min": 0, "max": 3200, "step": 0.1, "required": true},
+    {"identifier": "sectionRunTotal",    "name": "当前段总时间", "dataType": "float", "unit": "MIN", "min": 0, "max": 3200, "step": 0.1, "required": true},
+    {"identifier": "bathTempLimit",      "name": "釜温上限", "dataType": "float", "unit": "℃", "min": 0, "max": 350, "step": 0.01, "required": true},
+    {"identifier": "furnaceTempLimit",   "name": "炉温上限", "dataType": "float", "unit": "℃", "min": 0, "max": 500, "step": 0.01, "required": true},
+    {"identifier": "pressureLimit",      "name": "压力上限", "dataType": "float", "unit": "Bar", "min": -0.1, "max": 160, "step": 0.01, "required": true},
+    {"identifier": "sp2",                "name": "程序段温度 SP2", "dataType": "float", "unit": "℃", "min": -200, "max": 600, "step": 0.01, "required": true},
+    {"identifier": "st2",                "name": "程序段时间 ST2", "dataType": "float", "unit": "MIN", "min": -2, "max": 3200, "step": 0.1, "required": true},
+    
+    {"identifier": "sp1", "name": "程序段温度 SP1", "dataType": "float", "unit": "℃", "min": -200, "max": 600,"step": 0.01,"required": true},
+    {"identifier": "sp3", "name": "程序段温度 SP3", "dataType": "float", "unit": "℃", "min": -200, "max": 600,"step": 0.01,"required": true},
+    {"identifier": "sp4", "name": "程序段温度 SP4", "dataType": "float", "unit": "℃", "min": -200, "max": 600,"step": 0.01,"required": true},
+    {"identifier": "sp5", "name": "程序段温度 SP5", "dataType": "float", "unit": "℃", "min": -200, "max": 600,"step": 0.01,"required": true},
+    {"identifier": "sp6", "name": "程序段温度 SP6", "dataType": "float", "unit": "℃", "min": -200, "max": 600,"step": 0.01,"required": true},
+    {"identifier": "sp7", "name": "程序段温度 SP7", "dataType": "float", "unit": "℃", "min": -200, "max": 600,"step": 0.01,"required": true},
+    {"identifier": "sp8", "name": "程序段温度 SP8", "dataType": "float", "unit": "℃", "min": -200, "max": 600,"step": 0.01,"required": true},
+
+    {"identifier": "st1", "name": "程序段时间 ST1", "dataType": "float", "unit": "MIN", "min": -2, "max": 3200,"step": 0.1,"required": true},
+    {"identifier": "st3", "name": "程序段时间 ST3", "dataType": "float", "unit": "MIN", "min": -2, "max": 3200,"step": 0.1,"required": true},
+    {"identifier": "st4", "name": "程序段时间 ST4", "dataType": "float", "unit": "MIN", "min": -2, "max": 3200,"step": 0.1,"required": true},
+    {"identifier": "st5", "name": "程序段时间 ST5", "dataType": "float", "unit": "MIN", "min": -2, "max": 3200,"step": 0.1,"required": true},
+    {"identifier": "st6", "name": "程序段时间 ST6", "dataType": "float", "unit": "MIN", "min": -2, "max": 3200,"step": 0.1,"required": true},
+    {"identifier": "st7", "name": "程序段时间 ST7", "dataType": "float", "unit": "MIN", "min": -2, "max": 3200,"step": 0.1,"required": true},
+    {"identifier": "st8", "name": "程序段时间 ST8", "dataType": "float", "unit": "MIN", "min": -2, "max": 3200,"step": 0.1,"required": true}
+  ],
+
+  "serviceCommands": [
+    {
+      "identifier": "setctrlMode", "name": "设置控制模式",
+      "inputParams": [{ "identifier": "ctrlMode", "name": "控制模式", "dataType": "uint16", "unit": "", "min": 0, "max": 7, "step": 1 }],
+      "outputParams": [{ "identifier": "result", "name": "执行结果", "dataType": "enum", "options": { "0": "成功", "1": "失败" } }]
+    },
+    {
+      "identifier": "rebootDevice", "name": "远程重启设备",
+      "inputParams": [],
+      "outputParams": [{"identifier": "result", "name": "执行结果", "dataType": "enum", "options": {"0": "成功", "1": "失败" }}]
+    },
+    {
+      "identifier": "setTargetTemp", "name": "设定目标温度",
+      "inputParams": [{ "identifier": "bathTempSv", "name": "目标温度", "dataType": "float", "unit": "℃", "min": 0, "max": 350, "step": 0.1 }],
+      "outputParams": [{ "identifier": "result", "name": "执行结果", "dataType": "enum", "options": { "0": "成功", "1": "失败" } }]
+    },
+    {
+      "identifier": "setStirSpeed", "name": "设置搅拌转速",
+      "inputParams": [{"identifier": "stirSpeedSv", "name": "设置转速","dataType": "uint16","unit":"RPM","min": 0,"max": 1500,"step": 10 }],
+      "outputParams": [{"identifier": "result", "name": "执行结果", "dataType": "enum", "options":{"0":"成功","1":"失败" }}]
+    },
+
+    {
+      "identifier": "startStir", "name": "启动搅拌",
+      "inputParams": [{"identifier": "stirRunning", "name": "启动搅拌","dataType": "bool","options": {"0": "关闭","1": "开启"}}],
+      "outputParams": [{"identifier": "result", "name": "执行结果", "dataType": "enum", "options":{"0":"成功","1":"失败" }}]
+    },
+
+    {
+      "identifier": "setHeater", "name": "加热控制",
+      "inputParams": [{"identifier": "heaterOn", "name": "加热状态","dataType": "bool","options": {"0": "关闭","1": "开启"}}],
+      "outputParams": [{"identifier": "result", "name": "执行结果", "dataType": "enum", "options":{"0":"成功","1":"失败" }}]
+    },
+
+    {
+      "identifier": "emergencyStop", "name": "紧急停机",
+      "inputParams": [],
+      "outputParams": [{ "identifier": "result", "name": "执行结果", "dataType": "enum", "options": { "0": "成功", "1": "失败" } }]
+    },
+
+    {
+      "identifier": "setBathTempLimit", "name": "设定釜温上限",
+      "inputParams": [{ "identifier": "bathTempLimit","name": "釜温上限","dataType": "float","unit": "℃","min": 0,"max": 350,"step": 0.1}],
+      "outputParams": [{ "identifier": "result", "name": "执行结果", "dataType": "enum", "options": { "0": "成功", "1": "失败" } }]
+    },
+
+    {
+      "identifier": "setFurnaceTempLimit", "name": "设定炉温上限",
+      "inputParams": [{ "identifier": "furnaceTempLimit","name": "炉温上限","dataType": "float","unit": "℃","min": 0,"max": 500,"step": 0.1}],
+      "outputParams": [{ "identifier": "result", "name": "执行结果", "dataType": "enum", "options": { "0": "成功", "1": "失败" } }]
+    },
+
+    {
+      "identifier": "setPressureLimit", "name": "设定压力上限",
+      "inputParams": [{ "identifier": "pressureLimit","name": "压力上限","dataType": "float","unit": "Bar","min": -10,"max": 160,"step": 0.01}],
+      "outputParams": [{ "identifier": "result", "name": "执行结果", "dataType": "enum", "options": { "0": "成功", "1": "失败" } }]
+    },
+
+    {
+      "identifier": "setTempSlope", "name": "设定升温斜率",
+      "inputParams": [{"identifier": "tempSlope", "name": "升温斜率", "dataType": "float", "unit": "℃", "min": 0.01, "max": 10, "step": 0.01}],
+      "outputParams": [{"identifier": "result", "name": "执行结果", "dataType": "enum", "options": { "0": "成功", "1": "失败" }}]
+    },
+
+    {
+      "identifier": "setFitThreshold", "name": "设定转换拟合阈值",
+      "inputParams": [{"identifier": "fitThreshold", "name": "转换拟合阈值", "dataType": "float", "unit": "℃", "min": 0.1, "max": 30, "step": 0.01}],
+      "outputParams": [{"identifier": "result", "name": "执行结果", "dataType": "enum", "options": { "0": "成功", "1": "失败" }}]
+    },
+
+    {
+      "identifier": "setRunTime", "name": "设定定值运行时间",
+      "inputParams": [{"identifier": "setrunTime", "name": "运行时间", "dataType": "int", "unit": "MIN", "min": 0, "max": 9999, "step": 1 }],
+      "outputParams": [{"identifier": "result", "name": "执行结果", "dataType": "enum", "options": { "0": "成功", "1": "失败" }}]
+    },
+
+    {
+      "identifier": "setProgramTemps", "name": "设置程序段温度 SP1-8",
+      "inputParams": [{"identifier": "sp2", "name": "SP2", "dataType": "float", "unit": "℃", "min": -200, "max": 600, "step": 1},
+                      {"identifier": "sp1", "name": "SP1", "dataType": "float", "unit": "℃", "min": -200, "max": 600, "step": 1},
+                      {"identifier": "sp3", "name": "SP3", "dataType": "float", "unit": "℃", "min": -200, "max": 600, "step": 1},
+                      {"identifier": "sp4", "name": "SP4", "dataType": "float", "unit": "℃", "min": -200, "max": 600, "step": 1},
+                      {"identifier": "sp5", "name": "SP5", "dataType": "float", "unit": "℃", "min": -200, "max": 600, "step": 1},
+                      {"identifier": "sp6", "name": "SP6", "dataType": "float", "unit": "℃", "min": -200, "max": 600, "step": 1},
+                      {"identifier": "sp7", "name": "SP7", "dataType": "float", "unit": "℃", "min": -200, "max": 600, "step": 1},
+                      {"identifier": "sp8", "name": "SP8", "dataType": "float", "unit": "℃", "min": -200, "max": 600, "step": 1}
+                     ],
+      
+      "outputParams": [{"identifier": "result", "name": "执行结果", "dataType": "enum", "options": { "0": "成功", "1": "失败" }}]
+    },
+
+    {
+      "identifier": "setProgramTimes", "name": "设置程序段时间 ST1-8",
+      "inputParams": [{"identifier": "st2", "name": "ST2", "dataType": "float", "unit": "MIN", "min": -2, "max":3200 , "step": 1},
+                      {"identifier": "st1", "name": "ST1", "dataType": "float", "unit": "MIN", "min": -2, "max":3200 , "step": 1},
+                      {"identifier": "st3", "name": "ST3", "dataType": "float", "unit": "MIN", "min": -2, "max":3200 , "step": 1},
+                      {"identifier": "st4", "name": "ST4", "dataType": "float", "unit": "MIN", "min": -2, "max":3200 , "step": 1},
+                      {"identifier": "st5", "name": "ST5", "dataType": "float", "unit": "MIN", "min": -2, "max":3200 , "step": 1},
+                      {"identifier": "st6", "name": "ST6", "dataType": "float", "unit": "MIN", "min": -2, "max":3200 , "step": 1},
+                      {"identifier": "st7", "name": "ST7", "dataType": "float", "unit": "MIN", "min": -2, "max":3200 , "step": 1},
+                      {"identifier": "st8", "name": "ST8", "dataType": "float", "unit": "MIN", "min": -2, "max":3200 , "step": 1}
+                     ],
+      "outputParams": [{"identifier": "result", "name": "执行结果", "dataType": "enum", "options": { "0": "成功", "1": "失败" }}]
+    }
+
+  ],
+  "alarmEvents": [
+    {
+      "identifier": "bathTempAlarm", "name": "釜温异常报警", "level": "alert",
+      "triggerConditions": { "field": "bathTempalarm", "warningMax": 1, "dangerMax": 1, "warningMin": 0 },
+      "params": [
+        { "identifier": "alarmType", "name": "报警类型", "dataType": "enum", "options": { "1": "温度过高", "0": "温度正常"} },
+        { "identifier": "currentTemp", "name": "当前釜温", "dataType": "float", "unit": "℃" }
+      ]
+    },
+    {
+      "identifier": "furnaceTempAlarm", "name": "炉温异常报警", "level": "alert",
+      "triggerConditions": {"field": "furnaceTempalarm", "warningMax": 1, "dangerMax": 1, "warningMin": 1},
+      "params": [
+        {"identifier": "alarmType", "name": "报警类型", "dataType": "enum", "options": {"1": "温度过高","0": "温度正常"}},
+        {"identifier": "currentTemp", "name": "当前炉温", "dataType": "float", "unit": "℃"}
+      ]
+    },
+    {
+      "identifier": "pressureAlarm", "name": "压力异常报警", "level": "alert",
+      "triggerConditions": {"field": "pressurealarm", "warningMax": 1, "dangerMax": 1 },
+      "params": [
+        {"identifier": "alarmType", "name": "报警类型", "dataType": "enum", "options": {"1": "压力过高","0": "压力正常"}},
+        {"identifier": "currentPressure", "name": "当前压力", "dataType": "float", "unit": "Bar"}
+      ]
+    },
+    {
+      "identifier": "motorAlarm", "name": "设备故障", "level": "error",
+      "triggerConditions": {"field": "motoralarm", "warningMax": 1, "dangerMax": 1 },
+      "params": [
+        {"identifier": "alarmType", "name": "报警类型", "dataType": "enum", "options": {"0": "正常","1": "电机堵转"}},
+        {"identifier": "currentspeed", "name": "故障描述", "dataType": "float", "unit": "Rpm"}
+      ]
+    }
+  
+  ],
+  "meta": {
+    "productKey": "HP1000",
+    "modelName": "微型反应釜 (Modbus RTU)",
+    "modelVersion": "1.0.0",
+    "icon": "reactor_mini",
+    "description": "微型反应釜，自带加热炉与搅拌，Modbus RTU 接入；支持温度、压力、搅拌、程序段控制",
+    "manufacturer": "霍桐工厂",
+    "photo": "",
+    "cachePolicy": { "appCacheTTLMs": 86400000, "checkVersionOnLogin": true },
+    "qrCode": { "format": "url", "urlTemplate": "https://app.xxx.com/bind?gw={gatewayId}&pk={productKey}", "fields": ["gatewayId", "productKey"] }
+  },
+
+  "modbus": {
+    "ports": [
+      { "portId": "port1", "interface": "2", "protocol": "RTU", "baudRate": 9600, "dataBits": 8, "stopBits": 1, "parity": "none" }
+    ],
+    "slaveId": 1,
+    "pollIntervalMs": 1000,
+    "reportMode": "both",
+    "reportIntervalMs": 5000,
+    "changeThreshold": 0.5,
+    "heartbeatIntervalMs": 30000,
+    "offlineTimeoutMs": 90000,
+    "registerMap": [
+      {"identifier": "bathTempPv",        "portId": "port1", "address": 40001, "functionCode": 3, "dataType": "int32",  "registerCount": 2, "scale": 0.01,  "offset": 0, "byteOrder": "ABCD", "slaveId": 1, "retryCount": 3, "failAction": "reportFault" },
+      {"identifier": "furnaceTempPv",     "portId": "port1", "address": 40005, "functionCode": 3, "dataType": "int32",  "registerCount": 2, "scale": 0.01, "offset": 0, "byteOrder": "ABCD", "slaveId": 1, "retryCount": 3, "failAction": "reportFault" },
+      {"identifier": "bathTempSv",        "portId": "port1", "address": 40051, "functionCode": 3, "dataType": "uint32", "registerCount": 2, "scale": 0.01,  "offset": 0, "byteOrder": "ABCD", "slaveId": 1, "retryCount": 3, "failAction": "skip" },
+      {"identifier":"heaterOn",           "portId":"port1",  "address": 40055, "functionCode": 3, "dataType": "uint16", "registerCount": 1, "scale": 1,  "offset": 0, "byteOrder": "AB", "slaveId": 1, "retryCount": 3, "failAction": "skip"},
+      {"identifier":"ctrlMode",           "portId":"port1",  "address": 40057, "functionCode": 3, "dataType": "uint16", "registerCount": 2, "scale": 1,  "offset": 0, "byteOrder": "AB", "slaveId": 1, "retryCount": 3, "failAction": "skip"},
+      {"identifier":"fitThreshold",       "portId":"port1",  "address": 40128, "functionCode": 3, "dataType": "uint16",  "registerCount": 1, "scale": 0.01, "offset": 0, "byteOrder": "AB", "slaveId": 1, "retryCount": 3, "failAction": "skip"},
+      {"identifier":"tempSlope",          "portId":"port1",  "address": 40130, "functionCode": 3, "dataType": "uint16",  "registerCount": 1, "scale": 0.01, "offset": 0, "byteOrder": "AB", "slaveId": 1, "retryCount": 3, "failAction": "skip"},
+      {"identifier":"motorStatus",        "portId":"port1",  "address": 40251, "functionCode": 3, "dataType": "uint16",  "registerCount": 1, "scale": 1, "offset": 0, "byteOrder": "AB", "slaveId": 1, "retryCount": 3, "failAction": "skip"},
+      {"identifier":"stirSpeedPv",        "portId":"port1",  "address": 40252, "functionCode": 3, "dataType": "uint16", "registerCount": 1, "scale": 1,  "offset": 0, "byteOrder": "AB", "slaveId": 1, "retryCount": 3, "failAction": "reportFault"},
+      {"identifier":"stirSpeedSv",        "portId":"port1",  "address": 40253, "functionCode": 3, "dataType": "uint16", "registerCount": 1, "scale": 1, "offset": 0, "byteOrder": "AB", "slaveId": 1, "retryCount": 3, "failAction": "skip"},
+      {"identifier":"stirRunning",        "portId":"port1",  "address": 40254, "functionCode": 3, "dataType": "int16",  "registerCount": 1, "scale": 1, "offset": 0, "byteOrder": "AB", "slaveId": 1, "retryCount": 3, "failAction": "skip"},
+      {"identifier": "runTime",           "portId": "port1", "address": 40261, "functionCode": 3, "dataType": "int16", "registerCount": 1, "scale": 1, "offset": 0, "byteOrder": "AB", "slaveId" : 1, "retryCount": 3, "failAction": "skip"},
+      {"identifier": "setrunTime",        "portId": "port1", "address": 40262, "functionCode": 3, "dataType": "int16", "registerCount": 1, "scale": 1, "offset": 0, "byteOrder": "AB", "slaveId" : 1, "retryCount": 3, "failAction": "skip"},
+      {"identifier": "pressure",          "portId": "port1", "address": 40263, "functionCode": 3, "dataType": "int16", "registerCount": 1, "scale": 0.01, "offset": 0, "byteOrder": "AB", "slaveId" : 1, "retryCount": 3, "failAction": "reportFault"},
+      {"identifier": "bathTempLimit",     "portId": "port1", "address": 40271, "functionCode": 3, "dataType": "int32", "registerCount": 2, "scale": 0.01, "offset": 0, "byteOrder": "ABCD", "slaveId" : 1, "retryCount": 3, "failAction": "skip"},
+      {"identifier": "furnaceTempLimit",  "portId": "port1", "address": 40273, "functionCode": 3, "dataType": "int32", "registerCount": 2, "scale": 0.01, "offset": 0, "byteOrder": "ABCD", "slaveId" : 1, "retryCount": 3, "failAction": "skip"},
+      {"identifier": "pressureLimit",     "portId": "port1", "address": 40275, "functionCode": 3, "dataType": "int16", "registerCount": 1, "scale": 0.01, "offset": 0, "byteOrder": "AB", "slaveId" : 1, "retryCount": 3, "failAction": "skip"},
+      {"identifier": "runningSection",    "portId": "port1", "address": 40502, "functionCode": 3, "dataType": "int16", "registerCount": 1, "scale": 1, "offset": 0, "byteOrder": "AB", "slaveId" : 1, "retryCount": 3, "failAction": "skip"},
+      {"identifier": "sectionRunTime",    "portId": "port1", "address": 40503, "functionCode": 3, "dataType": "int16", "registerCount": 1, "scale": 0.1, "offset": 0, "byteOrder": "AB", "slaveId" : 1, "retryCount": 3, "failAction": "skip"},
+      {"identifier": "sectionRunTotal",   "portId": "port1", "address": 40504, "functionCode": 3, "dataType": "int16", "registerCount": 1, "scale": 0.1, "offset": 0, "byteOrder": "AB", "slaveId" : 1, "retryCount": 3, "failAction": "skip"},
+      {"identifier": "realtimeSv",        "portId": "port1", "address": 40505, "functionCode": 3, "dataType": "int16", "registerCount": 1, "scale": 0.01, "offset": 0, "byteOrder": "ABCD", "slaveId" : 1, "retryCount": 3, "failAction": "skip"},
+      
+      {"identifier": "motoralarm",        "portId": "port1", "address": 40287, "functionCode": 3, "dataType": "uint16", "registerCount": 1, "scale": 1, "offset": 0, "byteOrder": "AB", "slaveId" : 1, "retryCount": 3, "failAction": "reportFault"},
+      {"identifier": "bathTempalarm",     "portId": "port1", "address": 40284, "functionCode": 3, "dataType": "uint16", "registerCount": 1, "scale": 1, "offset": 0, "byteOrder": "AB", "slaveId" : 1, "retryCount": 3, "failAction": "reportFault"},
+      {"identifier": "furnaceTempalarm",  "portId": "port1", "address": 40285, "functionCode": 3, "dataType": "uint16", "registerCount": 1, "scale": 1, "offset": 0, "byteOrder": "AB", "slaveId" : 1, "retryCount": 3, "failAction": "reportFault"},
+      {"identifier": "pressurealarm",      "portId": "port1", "address": 40286, "functionCode": 3, "dataType": "uint16", "registerCount": 1, "scale": 1, "offset": 0, "byteOrder": "AB", "slaveId" : 1, "retryCount": 3, "failAction": "reportFault"},
+      
+      {"identifier": "sp2",               "portId": "port1", "address": 40509, "functionCode": 3, "dataType": "int32", "registerCount": 2, "scale": 0.01, "offset": 0, "byteOrder": "ABCD", "slaveId" : 1, "retryCount": 3, "failAction": "skip"},
+      {"identifier": "st2",               "portId": "port1", "address": 40588, "functionCode": 3, "dataType": "int16", "registerCount": 1, "scale": 0.1, "offset": 0, "byteOrder": "AB", "slaveId" : 1, "retryCount": 3, "failAction": "skip"},
+
+      {"identifier": "sp1",               "portId": "port1", "address": 40507, "functionCode": 3, "dataType": "int32", "registerCount": 2, "scale": 0.01, "offset": 0, "byteOrder": "ABCD", "slaveId" : 1, "retryCount": 3, "failAction": "skip"},
+      {"identifier": "sp3",               "portId": "port1", "address": 40511, "functionCode": 3, "dataType": "int32", "registerCount": 2, "scale": 0.01, "offset": 0, "byteOrder": "ABCD", "slaveId" : 1, "retryCount": 3, "failAction": "skip"},
+      {"identifier": "sp4",               "portId": "port1", "address": 40513, "functionCode": 3, "dataType": "int32", "registerCount": 2, "scale": 0.01, "offset": 0, "byteOrder": "ABCD", "slaveId" : 1, "retryCount": 3, "failAction": "skip"},
+      {"identifier": "sp5",               "portId": "port1", "address": 40515, "functionCode": 3, "dataType": "int32", "registerCount": 2, "scale": 0.01, "offset": 0, "byteOrder": "ABCD", "slaveId" : 1, "retryCount": 3, "failAction": "skip"},
+      {"identifier": "sp6",               "portId": "port1", "address": 40517, "functionCode": 3, "dataType": "int32", "registerCount": 2, "scale": 0.01, "offset": 0, "byteOrder": "ABCD", "slaveId" : 1, "retryCount": 3, "failAction": "skip"},
+      {"identifier": "sp7",               "portId": "port1", "address": 40519, "functionCode": 3, "dataType": "int32", "registerCount": 2, "scale": 0.01, "offset": 0, "byteOrder": "ABCD", "slaveId" : 1, "retryCount": 3, "failAction": "skip"},
+      {"identifier": "sp8",               "portId": "port1", "address": 40521, "functionCode": 3, "dataType": "int32", "registerCount": 2, "scale": 0.01, "offset": 0, "byteOrder": "ABCD", "slaveId" : 1, "retryCount": 3, "failAction": "skip"},
+
+      {"identifier": "st1",               "portId": "port1", "address": 40587, "functionCode": 3, "dataType": "int16", "registerCount": 1, "scale": 0.1, "offset": 0, "byteOrder": "AB", "slaveId" : 1, "retryCount": 3, "failAction": "skip"},
+      {"identifier": "st3",               "portId": "port1", "address": 40589, "functionCode": 3, "dataType": "int16", "registerCount": 1, "scale": 0.1, "offset": 0, "byteOrder": "AB", "slaveId" : 1, "retryCount": 3, "failAction": "skip"},
+      {"identifier": "st4",               "portId": "port1", "address": 40590, "functionCode": 3, "dataType": "int16", "registerCount": 1, "scale": 0.1, "offset": 0, "byteOrder": "AB", "slaveId" : 1, "retryCount": 3, "failAction": "skip"},
+      {"identifier": "st5",               "portId": "port1", "address": 40591, "functionCode": 3, "dataType": "int16", "registerCount": 1, "scale": 0.1, "offset": 0, "byteOrder": "AB", "slaveId" : 1, "retryCount": 3, "failAction": "skip"},
+      {"identifier": "st6",               "portId": "port1", "address": 40592, "functionCode": 3, "dataType": "int16", "registerCount": 1, "scale": 0.1, "offset": 0, "byteOrder": "AB", "slaveId" : 1, "retryCount": 3, "failAction": "skip"},
+      {"identifier": "st7",               "portId": "port1", "address": 40593, "functionCode": 3, "dataType": "int16", "registerCount": 1, "scale": 0.1, "offset": 0, "byteOrder": "AB", "slaveId" : 1, "retryCount": 3, "failAction": "skip"},
+      {"identifier": "st8",               "portId": "port1", "address": 40594, "functionCode": 3, "dataType": "int16", "registerCount": 1, "scale": 0.1, "offset": 0, "byteOrder": "AB", "slaveId" : 1, "retryCount": 3, "failAction": "skip"}
+    
+    ],
+    "writeMap": [
+      {
+        "serviceIdentifier": "setTargetTemp",
+        "writes": [
+          {
+            "portId": "port1",
+            "inputIdentifier": "bathTempSv",
+            "address": 40051,
+            "functionCode": 16,
+            "registerCount": 2,
+            "dataType": "int32",
+            "byteOrder": "ABCD",
+            "valueFrom": "input",
+            "scale": 100,
+            "slaveId": 1,
+            "comment": "PDU 0x0032 (50) · 设置设定温度: 80.00℃→8000, int32 两个寄存器"
+          }
+        ]
+      },
+      {"serviceIdentifier": "setctrlMode","writes":[{"portId": "port1", "inputIdentifier": "ctrlMode", "address": 40057, "functionCode": 16,
+      "registerCount": 1, "valueFrom": "input", "scale": 1, "slaveId": 1, "comment": "PDU  (56) · 选择模式"}
+      ]},
+
+
+      {"serviceIdentifier": "startStir","writes":[{"portId": "port1", "inputIdentifier": "stirRunning", "address": 40254, "functionCode": 16,
+      "registerCount": 1, "valueFrom": "input", "scale": 1, "slaveId": 1, "comment": "PDU 0x00FC (253) · 写 0=停止搅拌,写 1= 开始搅拌"}
+      ]},
+
+      {"serviceIdentifier": "setStirSpeed","writes":[{"portId": "port1", "inputIdentifier": "stirSpeedSv", "address": 40253, "functionCode": 16,
+      "registerCount": 1,  "valueFrom": "input", "scale": 1, "slaveId": 1,
+      "comment": "PDU 0x00FC (252) · 设置搅拌速度 SV(RPM)"}]},
+
+      {"serviceIdentifier": "setHeater","writes":[{"portId": "port1", "inputIdentifier": "heaterOn", "address": 40055, "functionCode": 16,
+      "registerCount": 1,  "valueFrom": "input", "scale": 1, "slaveId": 1,
+      "comment": "PDU 0x0036 (54) · 加热开/关: 1=开 0=关"}]},
+
+      {"serviceIdentifier": "emergencyStop","writes":[{"portId": "port1",  "address": 40055, "functionCode": 16,
+      "registerCount": 1,  "value": "0", "slaveId": 1,
+      "comment": "PDU 0x0036 (54) · 加热关"},
+      {"portId": "port1","address": 40254,"functionCode": 16,"registerCount": 1,
+      "value": 0,"slaveId": 1,"comment": "PDU 0x00FD (253) · 搅拌停"}
+      ]},
+
+      {"serviceIdentifier": "setBathTempLimit","writes":[{"portId": "port1", "inputIdentifier": "bathTempLimit", "address": 40271, "functionCode": 16,
+      "registerCount": 2, "dataType": "int32", "byteOrder": "ABCD", "valueFrom": "input", "scale": 100, "slaveId": 1}]
+      },
+
+      {"serviceIdentifier": "setFurnaceTempLimit","writes":[{"portId": "port1", "inputIdentifier": "furnaceTempLimit", "address": 40273, "functionCode": 16,
+      "registerCount": 2, "dataType": "int32", "byteOrder": "ABCD", "valueFrom": "input", "scale": 100, "slaveId": 1}]
+      },
+
+      {"serviceIdentifier": "setPressureLimit","writes":[{"portId": "port1", "inputIdentifier": "pressureLimit", "address": 40275, "functionCode": 16,
+      "registerCount": 1,  "valueFrom": "input", "scale": 100, "slaveId": 1}]
+      },
+
+      {"serviceIdentifier": "setTempSlope","writes":[{"portId": "port1", "inputIdentifier": "tempSlope", "address": 40130, "functionCode": 16,
+      "registerCount": 1,  "valueFrom": "input", "scale": 100, "slaveId": 1}]
+      },
+
+      {"serviceIdentifier": "setFitThreshold","writes": [{"portId": "port1", "inputIdentifier": "fitThreshold","address": 40128,"functionCode": 16,
+      "registerCount": 1, "valueFrom": "input","scale": 100,"slaveId": 1}]
+      },
+
+      {"serviceIdentifier": "setRunTime","writes": [{
+        "portId": "port1","inputIdentifier": "setrunTime","address": 40262,"functionCode": 16,
+        "registerCount": 1,"valueFrom": "input","scale": 1,"slaveId": 1}]
+      },
+
+      {
+        "serviceIdentifier": "setRunningSection","writes": [{"portId": "port1","inputIdentifier": "section","address": 40502,"functionCode": 16,
+        "registerCount": 1,"valueFrom": "input","scale": 1,"slaveId": 1}]
+      },
+
+      {
+        "serviceIdentifier": "setProgramTemps","writes": [
+        {"portId": "port1","inputIdentifier": "sp2","address": 40509,"functionCode": 16,"registerCount": 2,"dataType": "int32","byteOrder": "ABCD","valueFrom": "input","scale": 100,"slaveId": 1},
+        {"portId": "port1","inputIdentifier": "sp1","address": 40507,"functionCode": 16,"registerCount": 2,"dataType": "int32","byteOrder": "ABCD","valueFrom": "input","scale": 100,"slaveId": 1},
+        {"portId": "port1","inputIdentifier": "sp3","address": 40511,"functionCode": 16,"registerCount": 2,"dataType": "int32","byteOrder": "ABCD","valueFrom": "input","scale": 100,"slaveId": 1},
+        {"portId": "port1","inputIdentifier": "sp4","address": 40513,"functionCode": 16,"registerCount": 2,"dataType": "int32","byteOrder": "ABCD","valueFrom": "input","scale": 100,"slaveId": 1},
+        {"portId": "port1","inputIdentifier": "sp5","address": 40515,"functionCode": 16,"registerCount": 2,"dataType": "int32","byteOrder": "ABCD","valueFrom": "input","scale": 100,"slaveId": 1},
+        {"portId": "port1","inputIdentifier": "sp6","address": 40517,"functionCode": 16,"registerCount": 2,"dataType": "int32","byteOrder": "ABCD","valueFrom": "input","scale": 100,"slaveId": 1},
+        {"portId": "port1","inputIdentifier": "sp7","address": 40519,"functionCode": 16,"registerCount": 2,"dataType": "int32","byteOrder": "ABCD","valueFrom": "input","scale": 100,"slaveId": 1},
+        {"portId": "port1","inputIdentifier": "sp8","address": 40521,"functionCode": 16,"registerCount": 2,"dataType": "int32","byteOrder": "ABCD","valueFrom": "input","scale": 100,"slaveId": 1}
+                                                         ]
+      },
+
+      {
+        "serviceIdentifier": "setProgramTimes","writes": [
+          {"portId": "port1","address": 40588,"functionCode": 16,"registerCount": 1,"inputIdentifier": "st2","scale": 10,"slaveId": 1},
+          {"portId": "port1","address": 40587,"functionCode": 16,"registerCount": 1,"inputIdentifier": "st1","scale": 10,"slaveId": 1},
+          {"portId": "port1","address": 40589,"functionCode": 16,"registerCount": 1,"inputIdentifier": "st3","scale": 10,"slaveId": 1},
+          {"portId": "port1","address": 40590,"functionCode": 16,"registerCount": 1,"inputIdentifier": "st4","scale": 10,"slaveId": 1},
+          {"portId": "port1","address": 40591,"functionCode": 16,"registerCount": 1,"inputIdentifier": "st5","scale": 10,"slaveId": 1},
+          {"portId": "port1","address": 40592,"functionCode": 16,"registerCount": 1,"inputIdentifier": "st6","scale": 10,"slaveId": 1},
+          {"portId": "port1","address": 40593,"functionCode": 16,"registerCount": 1,"inputIdentifier": "st7","scale": 10,"slaveId": 1},
+          {"portId": "port1","address": 40594,"functionCode": 16,"registerCount": 1,"inputIdentifier": "st8","scale": 10,"slaveId": 1}
+                                                         ]
+      }
+
+       ]},
+"gateway": {
+    "localCache": { "storage": "flash", "maxBufferSize": 10000, "maxBufferSizeMB": 10, "batchUploadSize": 50 },
+    "reconnect": { "initialDelayMs": 10000, "maxDelayMs": 300000, "backoffMultiplier": 2 }
+  },
+  "display": {
+    "groups": [
+      {
+        "groupId": "temp",
+        "groupName": "温度",
+        "sortOrder": 1,
+        "fields": [
+          {
+            "identifier": "bathTempPv",
+            "displayName": "釜温",
+            "widgetType": "pvSvGauge",
+            "config": {
+              "min": 0,
+              "max": 350,
+              "decimal": 1,
+              "pvIdentifier": "bathTempPv",
+              "svIdentifier": "bathTempSv",
+              "pvLabel": "实际温度",
+              "svLabel": "设定温度",
+              "zones": [
+                {
+                  "min": 0,
+                  "max": 60,
+                  "color": "#3B8BD4",
+                  "label": "低温"
+                },
+                {
+                  "min": 60,
+                  "max": 200,
+                  "color": "#639922",
+                  "label": "正常"
+                },
+                {
+                  "min": 200,
+                  "max": 270,
+                  "color": "#EF9F27",
+                  "label": "偏高"
+                },
+                {
+                  "min": 270,
+                  "max": 350,
+                  "color": "#E24B4A",
+                  "label": "危险"
+                }
+              ]
+            },
+            "alarm": {
+              "warningMax": 270,
+              "dangerMax": 300,
+              "message": "釜温超出安全范围"
+            },
+            "showTimestamp": true,
+            "staleTimeoutMs": 30000
+          },
+          
+          {
+            "identifier": "furnaceTempPv",
+            "displayName": "炉温",
+            "widgetType": "number",
+            "config": {
+              "decimal": 1,
+              "suffix": "℃",
+              "fontSize": "large",
+              "zones": [
+                {
+                  "min": 0,
+                  "max": 200,
+                  "color": "#639922"
+                },
+                {
+                  "min": 200,
+                  "max": 270,
+                  "color": "#EF9F27"
+                },
+                {
+                  "min": 270,
+                  "max": 350,
+                  "color": "#E24B4A"
+                }
+              ]
+            },
+            "alarm": {
+              "warningMax": 270,
+              "dangerMax": 300,
+              "message": "炉温超出安全范围"
+            },
+            
+            "showTimestamp": true,
+            "staleTimeoutMs": 30000
+          }
+        ]
+      }
+
+      
+    ],
+    "historyChart": {
+      "defaultRange": "24h",
+      "fields": [
+        "RealTimeTemp"
+        
+      ],
+      "chartType": "line",
+      "enableExport": true
+    }
+  },
+    
+
+   "commands": {
+    "groups": [
+      
+      {
+        "groupId": "temp_control",
+        "groupName": "温度控制",
+        "sortOrder": 2,
+        "items": [
+          {
+            "serviceIdentifier": "setTargetTemp",
+            "displayName": "设定目标温度",
+            "widgetType": "inputWithButton",
+            "config": {
+              "style": "primary",
+              "icon": "thermometer",
+              "confirmRequired": true,
+              "confirmMessage": "确认设定目标温度？"
+            },
+            "inputFields": [
+              {
+                "identifier": "targetTemp",
+                "widgetType": "numberInput",
+                "config": {
+                  "min": -200,
+                  "max": 600,
+                  "step": 0.1,
+                  "defaultValue": 80,
+                  "suffix": "℃",
+                  "placeholder": "输入目标温度"
+                }
+              }
+            ],
+            "disableWhen": null,
+            "feedbackConfig": {
+              "pendingText": "设定中...",
+              "successText": "设定成功",
+              "successDurationMs": 3000,
+              "failText": "设定失败",
+              "showFailReason": true
+            },
+            "requiredPermission": "control"
+          }
+          
+        ]
+      }
+      
+    ]
+  },
+
+  "mqttExample_data": {
+    "_网关": "采集Modbus→转换→组装→发布到此Topic",
+    "_APP": "订阅此Topic→用identifier匹配display控件→渲染",
+    "topic": "device/{deviceId}/data",
+    "payload": {
+      "id": "76",
+      "deviceId" : "{deviceId}",
+      "version": "1.0",
+      "sys": { "ack": 1 },
+      "configVersion": "1.0.0",
+      "method": "device/{deviceId}/data",
+      "data": {
+        "bathTempPv":       { "value": 78.5,   "time": 1793085195000 },
+        "bathTempSv":       { "value": 80,     "time": 1793085195000 },
+        "furnaceTempPv":    { "value": 83.2,   "time": 1793085195000 },
+        "realtimeSv":       { "value": 80,     "time": 1793085195000 },
+        "pressure":         { "value": 1.85,   "time": 1793085195000 },
+        "stirSpeedPv":      { "value": 498,    "time": 1793085195000 },
+        "stirSpeedSv":      { "value": 500,    "time": 1793085195000 },
+        "stirRunning":      { "value": 1,      "time": 1793085195000 },
+        "heaterOn":         { "value": 1,      "time": 1793085195000 },
+        "ctrlMode":         { "value": 1,      "time": 1793085195000 },
+        "motorStatus":      { "value": 0,      "time": 1793085195000 },
+        "tempSlope":        { "value": 1.0,    "time": 1793085195000 },
+        "fitThreshold":     { "value": 5.0,    "time": 1793085195000 },
+        "setrunTime":       { "value": 35,     "time": 1793085195000 },
+        "runTime":          { "value": 35,     "time": 1793085195000 },
+        "runningSection":   { "value": 2,      "time": 1793085195000 },
+        "sectionRunTime":   { "value": 12.5,   "time": 1793085195000 },
+        "sectionRunTotal":  { "value": 30,     "time": 1793085195000 },
+        "bathTempLimit":    { "value": 300,    "time": 1793085195000 },
+        "furnaceTempLimit": { "value": 300,    "time": 1793085195000 },
+        "pressureLimit":    { "value": 100,    "time": 1793085195000 },
+        "sp1":              { "value": 60,     "time": 1793085195000 },
+        "sp2":              { "value": 80,     "time": 1793085195000 },
+        "sp3":              { "value": 100,    "time": 1793085195000 },
+        "sp4":              { "value": 120,    "time": 1793085195000 },
+        "sp5":              { "value": 120,    "time": 1793085195000 },
+        "sp6":              { "value": 100,    "time": 1793085195000 },
+        "sp7":              { "value": 80,     "time": 1793085195000 },
+        "sp8":              { "value": 25,     "time": 1793085195000 },
+        "st1":              { "value": 10,     "time": 1793085195000 },
+        "st2":              { "value": 20,     "time": 1793085195000 },
+        "st3":              { "value": 30,     "time": 1793085195000 },
+        "st4":              { "value": 30,     "time": 1793085195000 },
+        "st5":              { "value": 60,     "time": 1793085195000 },
+        "st6":              { "value": 20,     "time": 1793085195000 },
+        "st7":              { "value": 20,     "time": 1793085195000 },
+        "st8":              { "value": 10,     "time": 1793085195000 }
+        
+      }
+      
+    }
+  },
+  "mqttExample_online": {
+    "topic": "device/{deviceId}/online",
+    "payload": { "deviceId": "000000000000000", "productKey": "GW1000", "timestamp": 1712736000000, "status": "online"}
+  },
+  "mqttExample_cmd_startStir": {
+    "_APP发布": "用户在界面上触发「启动搅拌」→ 发布到 command Topic",
+    "_网关收到": "匹配writeMap→FC16写40253=660×1=660 → FC16写40254=1",
+    "topic": "device/{deviceId}/command",
+    "payload": { "commandId": "cmd_002", "msgId": "xxxx","deviceId": "000000000000000", "command": "startStir", "params": { "targetSpeed": 660 } }
+  },
+  "mqttExample_cmd_stopStir": {
+    "_网关收到": "匹配writeMap→FC16写40254=0",
+    "topic": "device/{deviceId}/command",
+    "payload": { "commandId": "cmd_003", "msgId": "xxxx","deviceId": "000000000000000", "command": "stopStir", "params": {} }
+  },
+  "mqttExample_cmd_setTargetTemp": {
+    "_网关收到": "匹配writeMap→FC6写40051=92×10=920",
+    "topic": "device/{deviceId}/command",
+    "payload": { "commandId": "cmd_001", "msgId": "xxxx","deviceId": "000000000000000", "command": "setTargetTemp", "params": { "TargetTemperature": 92 } }
+  },
+  
+ "mqttExample_reply_success": {
+    "_网关": "按writeMap写Modbus成功→按嵌套格式组装→发布到commandReply Topic",
+    "_APP": "读 params[command] 或 params[业务键].response=='0' → 显示 feedbackConfig.successText",
+    "topic": "device/{deviceId}/command/reply",
+    "payload": {
+      "id": "4",
+      "version": "1.0",
+      "params": {
+        "commandId": "cmd_001",
+        "result": { "response": "0", "desc": "success" },
+        "command": "startStir"
+      },
+      "msgId": "xxxx",
+      "deviceId" : "{deviceId}",
+      "sys": { "ack": 1 },
+      "method": "device/{deviceId}/command/reply"
+    }
+  },
+  "mqttExample_reply_fail": {
+    "_网关": "Modbus写操作失败（从站无响应）→按同样嵌套格式发布失败回复",
+    "_APP": "读 params[业务键].response!='0' → 显示 feedbackConfig.failText + desc 内容",
+    "topic": "device/{deviceId}/command/reply",
+    "payload": {
+      "id": "5",
+      "version": "1.0",
+      "params": {
+        "commandId": "cmd_001",
+        "result": { "response": "1", "desc": "Modbus从站无响应，设备可能离线" },
+        "command": "startStir"
+      },
+      "msgId": "xxxx",
+      "deviceId" : "{deviceId}",
+      "sys": { "ack": 1 },
+      "method": "device/{deviceId}/command/reply"
+    }
+  },
+  "mqttExample_alarm_bathTempAlarm": {
+  "_网关": "检测到 炉温 超出阈值→组装嵌套格式→发布到 alarm Topic",
+  "_APP": "读 params.event 匹配 alarmEvents→按 params.alarmType 枚举显示文字，展示 currentTemp",
+  "topic": "device/{deviceId}/alarm",
+  "payload": {
+    "id": "6",
+    "version": "1.0",
+    "params": {
+      "event": "bathTempAlarm",
+      "level": "alert",
+      "alarmType": 1,
+      "currentTemp": 305.2,
+      "timestamp": 1712736060000
+    },
+    "sys": { "ack": 1 },
+    "method": "device/{deviceId}/alarm"
+  }
+},
+"mqttExample_alarm_furnaceTempAlarm": {
+  "_网关": "检测到 釜温 超出阈值→组装嵌套格式→发布到 alarm Topic",
+  "_APP": "读 params.event 匹配 alarmEvents→按 params.alarmType 枚举显示文字，展示 currentTemp",
+  "topic": "device/{deviceId}/alarm",
+  "payload": {
+    "id": "6",
+    "version": "1.0",
+    "params": {
+      "event": "furnaceTempAlarm",
+      "level": "alert",
+      "alarmType": 1,
+      "currentTemp": 310.8,
+      "timestamp": 1712736060000
+    },
+    "sys": { "ack": 1 },
+    "method": "device/{deviceId}/alarm"
+  }
+},
+  "mqttExample_alarm_pressureAlarm": {
+    "topic": "device/{deviceId}/alarm",
+    "payload": {
+    "id": "7",
+    "version": "1.0",
+    "params": {
+      "event": "pressureAlarm",
+      "level": "alert",
+      "alarmType": 1,
+      "currentPressure": 102.3,
+      "timestamp": 1712736060000
+    },
+    "sys": { "ack": 1 },
+    "method": "device/{deviceId}/alarm"
+  }},
+  "mqttExample_alarm_motorAlarm": {
+    "topic": "device/{deviceId}/alarm",
+    "payload": {
+    "id": "7",
+    "version": "1.0",
+    "params": {
+      "event": "motorAlarm",
+      "level": "alert",
+      "alarmType": 1,
+      "currentspeed": 102,
+      "timestamp": 1712736060000
+    },
+    "sys": { "ack": 1 },
+    "method": "device/{deviceId}/alarm"
+  }}
+  
+}

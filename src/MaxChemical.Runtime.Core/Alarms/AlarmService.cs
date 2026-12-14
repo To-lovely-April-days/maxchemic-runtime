@@ -75,6 +75,27 @@ public sealed class AlarmService : BackgroundService
         _logger = logger;
     }
 
+    /// <summary>
+    /// 设备自己报的报警（经网关走 MQTT 来的）：一种报警一条，报着就不重复；网关说恢复正常了按「恢复」处理。
+    /// 级别照说明文件：error 是紧急，别的是警告。
+    /// </summary>
+    public void OnDeviceReported(Mqtt.MqttAlarmMessage m)
+    {
+        var key = $"device:{m.DeviceId}:{m.Event}";
+        var now = _time.GetLocalNow();
+        if (!m.Active)
+        {
+            Return(key, now);
+            return;
+        }
+        lock (_lock)
+            if (_active.TryGetValue(key, out var a) && a.State is AlarmState.ActiveUnacked or AlarmState.ActiveAcked) return;
+        var name = _registry.Get(m.DeviceId)?.Name ?? m.DeviceId;
+        var priority = string.Equals(m.Level, "error", StringComparison.OrdinalIgnoreCase) ? AlarmPriority.Critical : AlarmPriority.Warning;
+        Activate(key, AlarmSource.System, priority, $"{name} {m.Name}", m.DeviceId, name, null, null, null, null,
+            string.IsNullOrEmpty(m.TypeLabel) ? "设备报的" : $"设备报的：{m.TypeLabel}", now, string.IsNullOrEmpty(m.Extra) ? null : m.Extra);
+    }
+
     /// <summary>有报警新出现、状态变了、被确认 / 屏蔽。推给 SignalR。</summary>
     public event EventHandler<AlarmDto>? Changed;
 
@@ -239,6 +260,7 @@ public sealed class AlarmService : BackgroundService
     {
         Load();
         _flows.RunChanged += OnRunChanged;
+        Mqtt.MqttAlarmHub.Received += OnDeviceReported;
         // 轮流用的设备：等太久、借太久、要人看（流程运行时报，这里记成系统报警）
         _flows.Alert = (key, title, rule) => RaiseSystem(key, AlarmPriority.Warning, title, rule, null);
         _flows.ClearAlert = ReturnSystem;
@@ -268,6 +290,7 @@ public sealed class AlarmService : BackgroundService
         finally
         {
             _flows.RunChanged -= OnRunChanged;
+            Mqtt.MqttAlarmHub.Received -= OnDeviceReported;
             _flows.Alert = null;
             _flows.ClearAlert = null;
             if (Interlocked.Exchange(ref _dirty, 0) == 1) Save();

@@ -86,6 +86,8 @@ export function ConnTab({ d, canvas, deployed, live, params, paramsError, curren
   const changed = (params ?? []).filter((p) => edits[p.name] !== undefined && edits[p.name] !== initial[p.name]);
   const problems = (params ?? []).map((p) => bad(p, value(p))).filter(Boolean);
 
+  // 经网关上云的设备（照 MQTT 说明文件生成的）：不走串口，读数是网关推过来的
+  const mqtt = d.typeName.startsWith("Mqtt_");
   const via = params?.find((p) => p.name === "通信方式");
   const serial = (params ?? []).filter((p) => SERIAL.includes(p.name)).sort((a, b) => SERIAL.indexOf(a.name) - SERIAL.indexOf(b.name));
   const others = (params ?? []).filter((p) => p !== via && !SERIAL.includes(p.name));
@@ -198,7 +200,9 @@ export function ConnTab({ d, canvas, deployed, live, params, paramsError, curren
                     </div>
                   </>
                 ) : (
-                  <div style={css("font-size: 12.5px; color: var(--muted)")}>{tt("这种设备的驱动没有「通信方式」这一项，按驱动自己的方式连，这里改不了。")}</div>
+                  <div style={css("font-size: 12.5px; color: var(--muted)")}>{mqtt
+                    ? tt("经 MQTT 连：Runtime 订阅网关推过来的读数，指令也发给网关、等它回执。服务器地址和密钥在这种设备的 MQTT 说明文件里，这里只填是哪一台。")
+                    : tt("这种设备的驱动没有「通信方式」这一项，按驱动自己的方式连，这里改不了。")}</div>
                 )}
               </div>
               {serial.length ? (
@@ -240,8 +244,8 @@ export function ConnTab({ d, canvas, deployed, live, params, paramsError, curren
               </button>
             </div>
           </div>
-          <div className="colh" style={css("padding-top: 18px")}>{tt("这台电脑上的串口")}</div>
-          <div style={css("background: #fff; border-radius: 14px; box-shadow: inset 0 0 0 1px #ECEEF2; padding: 4px 14px 6px")}>
+          {mqtt ? null : <div className="colh" style={css("padding-top: 18px")}>{tt("这台电脑上的串口")}</div>}
+          <div style={css(mqtt ? "display: none" : "background: #fff; border-radius: 14px; box-shadow: inset 0 0 0 1px #ECEEF2; padding: 4px 14px 6px")}>
             {portsError ? <div style={css("font-size: 12px; color: var(--red); padding: 6px 0")}>{`读不出来：${portsError}`}</div> : null}
             {ports && ports.length === 0 ? <div style={css("font-size: 12px; color: var(--muted); padding: 6px 0")}>{tt("这台电脑上没有串口")}</div> : null}
             {(ports ?? []).map((x, i) => (

@@ -27,4 +27,7 @@
     <Using Include="Xunit" />
   </ItemGroup>
 
+  <ItemGroup>
+    <None Include="Mqtt/*.json" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
 </Project>

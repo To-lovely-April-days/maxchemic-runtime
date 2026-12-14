@@ -10,6 +10,15 @@ public sealed class DeviceHostOptions
     /// <summary>驱动插件目录，相对路径相对于 Runtime 程序目录。</summary>
     public string PluginPath { get; set; } = "Plugins";
 
+    /// <summary>
+    /// 经网关上云的设备的 MQTT 说明文件放哪（每份 .json 一种设备），相对路径相对于 Runtime 程序目录。
+    /// 文件里有 MQTT 服务的密钥，所以这个文件夹不进 git。
+    /// </summary>
+    public string MqttModelPath { get; set; } = "MqttDevices";
+
+    /// <summary>这台 Runtime 在 MQTT 上叫什么（客户端 ID 的结尾）。不能和别的订阅方一样；不填按电脑名算一个。</summary>
+    public string? MqttClientName { get; set; }
+
     /// <summary>全局模拟开关的默认值（设备自己的 Simulation 优先）。Runtime:Simulation 也会读这里。</summary>
     public bool Simulation { get; set; } = true;
 

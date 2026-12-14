@@ -39,7 +39,7 @@ public sealed class RegistryFlowDevices : IFlowDevices
 
     public FlowDeviceStatus GetStatus(string deviceId)
         => _registry.TryGetSlot(deviceId, out var slot)
-            ? new FlowDeviceStatus(true, slot.Simulation, slot.State, slot.LastError, slot.Device.GetType().Name)
+            ? new FlowDeviceStatus(true, slot.Simulation, slot.State, slot.LastError, Devices.DeviceTypeNames.Of(slot.Device))
             : new FlowDeviceStatus(false, false, DeviceRuntimeState.Disconnected, null, "");
 
     public void RequestConnect(string deviceId) => _supervisor.RequestConnect(deviceId);

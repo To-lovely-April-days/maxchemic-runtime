@@ -226,7 +226,7 @@ public sealed class DeviceRegistry : IDeviceRegistry, IDisposable
                     var device = _factory.Create(config, simulation);
                     var slot = new DeviceSlot(config, device, simulation, OnSlotStatusChanged);
                     slots[config.Id] = slot;
-                    _logger.LogInformation("设备已部署：{Id}（{Type}{Sim}）", config.Id, device.GetType().Name, simulation ? "，模拟" : "");
+                    _logger.LogInformation("设备已部署：{Id}（{Type}{Sim}）", config.Id, DeviceTypeNames.Of(device), simulation ? "，模拟" : "");
                 }
                 catch (Exception ex)
                 {
@@ -458,7 +458,7 @@ internal sealed class DeviceSlot
             return new DeviceDto(
                 Id,
                 string.IsNullOrWhiteSpace(Config.Name) ? Device.Name : Config.Name!,
-                Device.GetType().Name,
+                DeviceTypeNames.Of(Device),
                 Device.Category,
                 Simulation,
                 State,

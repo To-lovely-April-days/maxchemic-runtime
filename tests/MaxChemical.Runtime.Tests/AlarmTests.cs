@@ -209,6 +209,28 @@ public class AlarmTests
     }
 
     [Fact]
+    public async Task Alarms_a_device_reports_over_mqtt_show_up_once_and_return_when_it_says_normal()
+    {
+        var (alarms, h, reg, _) = New();
+        await using var _h = h;
+        reg.Set("reactor1", DeviceRuntimeState.Connected);
+
+        var over = new MaxChemical.Runtime.Core.Mqtt.MqttAlarmMessage("reactor1", "bathTempAlarm", "釜温异常报警", "alert", true, "温度过高", "currentTemp 305.2");
+        alarms.OnDeviceReported(over);
+        alarms.OnDeviceReported(over);   // 网关每个周期都报一遍：还是那一条
+        var a = Assert.Single(alarms.Active());
+        Assert.Equal(("device:reactor1:bathTempAlarm", AlarmPriority.Warning, "reactor1", "currentTemp 305.2"), (a.Key, a.Priority, a.DeviceId, a.Context));
+        Assert.Contains("釜温异常报警", a.Title);
+        Assert.Contains("温度过高", a.Rule);
+
+        alarms.OnDeviceReported(new MaxChemical.Runtime.Core.Mqtt.MqttAlarmMessage("reactor1", "motorAlarm", "设备故障", "error", true, "电机堵转", ""));
+        Assert.Contains(alarms.Active(), x => x.Key == "device:reactor1:motorAlarm" && x.Priority == AlarmPriority.Critical);
+
+        alarms.OnDeviceReported(over with { Active = false, TypeLabel = "恢复正常" });
+        Assert.DoesNotContain(alarms.Active(), x => x.Key == "device:reactor1:bathTempAlarm" && x.State is AlarmState.ActiveUnacked or AlarmState.ActiveAcked);
+    }
+
+    [Fact]
     public async Task Alarms_survive_a_restart()
     {
         var (alarms, h, reg, _) = New();
