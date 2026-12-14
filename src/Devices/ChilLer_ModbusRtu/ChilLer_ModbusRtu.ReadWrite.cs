@@ -16,7 +16,7 @@ namespace Chiller_ModbusRTU
         private static ObservableCollection<ParameterBase> BuildAllOutputs() => new()
         {
             // 系统信息 0x0000~0x001E
-            new NumberParameter("RUN_STATE", 0, 4, 0, "机组运行状态 0空闲1准备启动2正常运行3延时停机4故障", true),
+            new NumberParameter("RUN_STATE", 0, 4, 0, "机组运行状态 0空闲1准备启动2正常运行3延时停机4故障", true) { Label = "机组运行状态" }.WithChoices((0, "空闲"), (1, "准备启动"), (2, "正常运行"), (3, "延时停机"), (4, "故障")),
             new StringParameter("RUN_STATE_TEXT", "", "运行状态文字"),
             new NumberParameter("INPUT_STATUS", 0, 65535, 0, "输入状态位域", true),
             new NumberParameter("ANTI_FREEZE_TEMP", -55.0, 99.9, 0, "防冻温度", true, "℃") { DecimalPlaces = 1 },
@@ -58,11 +58,11 @@ namespace Chiller_ModbusRTU
             new NumberParameter("SET_TEMP", 0, 350, 0, "设定温度", true, "℃") { DecimalPlaces = 1 },
             new NumberParameter("PARAM_0002", 0, 65535, 0, "常规参数 0x0002(备用)", true),
             new NumberParameter("START_STOP_MODE", 0, 2, 0, "起停方式 0本地1本地+远程2远程", true),
-            new NumberParameter("COMPRESSOR_SELECT", 1, 2, 1, "压缩机使用选择 1=1# / 2=2#", true),
+            new NumberParameter("COMPRESSOR_SELECT", 1, 2, 1, "压缩机使用选择 1=1# / 2=2#", true) { Label = "压缩机使用选择" }.WithChoices((1, "1# 压缩机"), (2, "2# 压缩机")),
             new NumberParameter("LANGUAGE", 0, 1, 0, "多语言 0中文1英文", true),
             new NumberParameter("COMM_ADDRESS", 0, 99, 0, "通讯地址", true),
-            new NumberParameter("BAUD_RATE", 0, 2, 0, "波特率编码 0=19200 / 1=9600 / 2=4800", true),
-            new NumberParameter("PARITY", 0, 2, 0, "校验位编码 0无1奇2偶", true),
+            new NumberParameter("BAUD_RATE", 0, 2, 0, "波特率编码 0=19200 / 1=9600 / 2=4800", true) { Label = "波特率" }.WithChoices((0, "19200"), (1, "9600"), (2, "4800")),
+            new NumberParameter("PARITY", 0, 2, 0, "校验位编码 0无1奇2偶", true) { Label = "校验位" }.WithChoices((0, "无校验"), (1, "奇校验"), (2, "偶校验")),
 
             // 厂家参数（按文档表 2-4 全部列出）
             // 真机没有厂家参数块(0x0500 返回 0x02 非法地址),以下输出全部不可读,仅保留清单备查

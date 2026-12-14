@@ -150,7 +150,7 @@ namespace Rotavap_IKA_RV10
                     {
                         new BooleanParameter("Success", false, "设置成功", true),
                         new NumberParameter("SetSpeed", 0, 280, 0, "设定的转速", true, "RPM"),
-                        new BooleanParameter("SetSwitch", false, "设定的旋转开关", true)
+                        new BooleanParameter("SetSwitch", false, "设定的旋转开关", true).WithLabels("启动", "停止")
                     }
                 },
                 AsyncAction = WrapAction("旋转控制", async parameter =>
@@ -194,7 +194,7 @@ namespace Rotavap_IKA_RV10
                         {
                             new BooleanParameter("Success", success, "设置成功", true),
                             new NumberParameter("SetSpeed", 0, 280, target, "设定的转速", true, "RPM"),
-                            new BooleanParameter("SetSwitch", onOff, "设定的旋转开关", true)
+                            new BooleanParameter("SetSwitch", onOff, "设定的旋转开关", true).WithLabels("启动", "停止")
                         }
                     };
                 })
@@ -220,7 +220,7 @@ namespace Rotavap_IKA_RV10
                     {
                         new BooleanParameter("Success", false, "设置成功", true),
                         new NumberParameter("SetTemperature", 0, 180, 0, "设定的温度", true, "℃"),
-                        new BooleanParameter("SetSwitch", false, "设定的加热开关", true)
+                        new BooleanParameter("SetSwitch", false, "设定的加热开关", true).WithLabels("启动", "停止")
                     }
                 },
                 AsyncAction = WrapAction("水浴控制", async parameter =>
@@ -264,7 +264,7 @@ namespace Rotavap_IKA_RV10
                         {
                             new BooleanParameter("Success", success, "设置成功", true),
                             new NumberParameter("SetTemperature", 0, 180, target, "设定的温度", true, "℃"),
-                            new BooleanParameter("SetSwitch", onOff, "设定的加热开关", true)
+                            new BooleanParameter("SetSwitch", onOff, "设定的加热开关", true).WithLabels("启动", "停止")
                         }
                     };
                 })
@@ -337,8 +337,8 @@ namespace Rotavap_IKA_RV10
                         new NumberParameter("BathTemperatureSV", 0, 180, 0, "水浴温度设定值", true, "℃"),
                         new NumberParameter("SafeTemperature", 0, 200, 0, "水浴安全温度", true, "℃"),
                         new StringParameter("StatusText", "", "状态描述", true),
-                        new BooleanParameter("RotationSwitch", false, "旋转开关(本地记录)", true),
-                        new BooleanParameter("HeatingSwitch", false, "加热开关(本地记录)", true),
+                        new BooleanParameter("RotationSwitch", false, "旋转开关(本地记录)", true).WithLabels("启动", "停止"),
+                        new BooleanParameter("HeatingSwitch", false, "加热开关(本地记录)", true).WithLabels("启动", "停止"),
                         new BooleanParameter("FaultNoRotation", false, "未旋转报警(E01)", true),
                         new BooleanParameter("FaultBathComm", false, "与加热浴失去通讯(E02)", true)
                     }
@@ -397,8 +397,8 @@ namespace Rotavap_IKA_RV10
                             new NumberParameter("BathTemperatureSV", 0, 180, tempSv, "水浴温度设定值", true, "℃"),
                             new NumberParameter("SafeTemperature", 0, 200, safeTemp, "水浴安全温度", true, "℃"),
                             new StringParameter("StatusText", DescribeStatus(status), "状态描述", true),
-                            new BooleanParameter("RotationSwitch", _lastRotating, "旋转开关(本地记录)", true),
-                            new BooleanParameter("HeatingSwitch", _lastHeating, "加热开关(本地记录)", true),
+                            new BooleanParameter("RotationSwitch", _lastRotating, "旋转开关(本地记录)", true).WithLabels("启动", "停止"),
+                            new BooleanParameter("HeatingSwitch", _lastHeating, "加热开关(本地记录)", true).WithLabels("启动", "停止"),
                             new BooleanParameter("FaultNoRotation", status == "E01", "未旋转报警(E01)", true),
                             new BooleanParameter("FaultBathComm", status == "E02", "与加热浴失去通讯(E02)", true)
                         }

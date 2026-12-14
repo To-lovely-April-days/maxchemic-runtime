@@ -8,6 +8,7 @@ import { t as tt } from "../../i18n";
 import { C, commandText, currentIter, loopTotal, nextOf, nodeIcon, policyText, type StepCtx } from "./model";
 import { StepIcon } from "./StepStrip";
 import { useControl } from "../../app/control";
+import { useMeanings } from "../../app/meanings";
 import { StopRunDialog } from "./StopDialog";
 
 /** 右边一栏：现在这一步（画板右侧卡片）、要人回复的请求、出错时怎么办、变量。 */
@@ -281,6 +282,8 @@ export function SidePanel({ flow, ctx, now, pausedAt, stepNo, onStop, onPause, c
   const anyTrouble = Object.values(nodes).some((e) => e.status === "Failed" || e.status === "Retrying");
 
   const outputs = focusEv?.outputs && Object.keys(focusEv.outputs).length ? focusEv.outputs : null;
+  const focusCmd = focus?.kind === "deviceCommand" ? focus : null;
+  const meaning = useMeanings([focusCmd?.deviceId]);
   const varNames = [...new Set([...flow.variables.map((v) => v.name), ...Object.keys(variables)])];
   const flowDevices = flow.deviceIds.map((id) => ({ id, name: deviceName(id), dev: devices.find((d) => d.id === id) }));
 
@@ -379,7 +382,7 @@ export function SidePanel({ flow, ctx, now, pausedAt, stepNo, onStop, onPause, c
           {focusActive ? <Row name="开始" mono>{clock(focusActive.startedAt, true)}</Row> : null}
           {focusActive ? <Row name="已经" mono>{duration(now - new Date(focusActive.startedAt).getTime())}</Row> : null}
           {focus?.kind === "deviceCommand" ? <Row name="要做的">{commandText(focus)}</Row> : null}
-          {outputs ? <Outputs outputs={outputs} /> : null}
+          {outputs ? <Outputs outputs={outputs} meaning={(k, v) => meaning(focusCmd?.deviceId, focusCmd?.commandName, k, v)} /> : null}
           {leafActives.length > 1 ? <Row name="同时在做">{leafActives.slice(1).map((a) => a.displayName).join("、")}</Row> : null}
           {focusId ? <Row name="下一步">{nextOf(focusId, info, iter) ?? tt("没有了")}</Row> : null}
           {run.message ? <Row name="Runtime 说">{run.message}</Row> : null}
@@ -485,11 +488,11 @@ function countSteps(nodes: FlowNode[]): number {
 }
 
 /** 设备命令回来的结果：Message 是设备回的一句话，Status 是 OK 时不用再说 */
-function Outputs({ outputs }: { outputs: Record<string, unknown> }) {
+function Outputs({ outputs, meaning }: { outputs: Record<string, unknown>; meaning: (name: string, v: unknown) => string | undefined }) {
   return (
     <>
       {Object.entries(outputs).filter(([k, v]) => !(k === "Status" && v === "OK") && k !== "Message").map(([k, v]) => (
-        <Row key={k} name={`上次读到 ${k}`} mono>{show(v)}</Row>
+        <Row key={k} name={`上次读到 ${k}`} mono>{meaning(k, v) ?? show(v)}</Row>
       ))}
       {typeof outputs.Message === "string" ? <Row name="设备上次回">{outputs.Message}</Row> : null}
     </>

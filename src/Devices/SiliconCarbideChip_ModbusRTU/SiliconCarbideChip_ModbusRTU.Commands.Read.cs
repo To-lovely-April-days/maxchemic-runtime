@@ -348,7 +348,7 @@ namespace SiliconCarbideChip_ModbusRTU
                         new NumberParameter("Mode",0,1000,0,"背压阀模式",true),
                         new NumberParameter("SV%",0,1000,0,"背压阀SV%",true),
                         new NumberParameter("P SV",0,1000,0,"背压阀P SV",true),
-                        new NumberParameter("ON/OFF",0,1,0,"背压阀ON/OFF(0:运行,1:停止)",true),
+                        new NumberParameter("ON/OFF",0,1,0,"背压阀ON/OFF(0:运行,1:停止)",true) { Label = "背压阀" }.WithChoices((0, "运行"), (1, "停止")),
                     }
                 },
 
@@ -406,7 +406,7 @@ namespace SiliconCarbideChip_ModbusRTU
                             new NumberParameter("Mode",0,1000,mode,"背压阀模式",true),
                             new NumberParameter("SV%",0,1000,svp,"背压阀SV%",true),
                             new NumberParameter("P SV",0,1000,psv,"背压阀P SV",true),
-                            new NumberParameter("ON/OFF",0,1,onoff,"背压阀ON/OFF(0:运行,1:停止)",true),
+                            new NumberParameter("ON/OFF",0,1,onoff,"背压阀ON/OFF(0:运行,1:停止)",true) { Label = "背压阀" }.WithChoices((0, "运行"), (1, "停止")),
                         }
                     };
                 })

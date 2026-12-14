@@ -3,7 +3,7 @@ import { css } from "../../../design/css";
 import { t as tt } from "../../../i18n";
 import { api } from "../../../api/rest";
 import { useLive } from "../../../api/live";
-import { choiceOf, type CanvasDeviceDto, type CommandParameterDto, DeviceCommandDto, DeviceDto, ManualCommandResultDto } from "../../../api/types";
+import { choiceOf, meaningOf, type CanvasDeviceDto, type CommandParameterDto, DeviceCommandDto, DeviceDto, ManualCommandResultDto } from "../../../api/types";
 import { currentUser } from "../../../app/router";
 import { clock } from "../../../app/format";
 import { DOT, errText, show, stateText, VIA } from "./common";
@@ -164,6 +164,12 @@ export function DebugTab({ d, deployed, live, values, active, onClose }: {
     return o && o.label && o.label !== name ? `${o.label} ${name}` : name;
   };
   const outUnit = (name: string) => cmd?.outputs.find((x) => x.name === name)?.unit ?? "";
+  // 设备回的是状态码时写成字，原来的数跟在后面（「正常运行（2）」）；开关写了两边叫什么的就只写字
+  const outText = (name: string, v: unknown) => {
+    const m = meaningOf(cmd?.outputs.find((x) => x.name === name)?.choices, v);
+    if (m === undefined) return `${show(v)}${outUnit(name) ? ` ${outUnit(name)}` : ""}`;
+    return typeof v === "number" ? `${m}（${show(v)}）` : m;
+  };
   const canConnect = !!live && (live.state === "Disconnected" || live.state === "Faulted");
 
   return (
@@ -246,7 +252,7 @@ export function DebugTab({ d, deployed, live, values, active, onClose }: {
                       {Object.entries(result.r.outputs ?? {}).map(([k, v]) => (
                         <div className="kv" key={k}>
                           <span>{outLabel(k)}</span>
-                          <span>{show(v)}{outUnit(k) ? ` ${outUnit(k)}` : ""}</span>
+                          <span>{outText(k, v)}</span>
                         </div>
                       ))}
                     </>

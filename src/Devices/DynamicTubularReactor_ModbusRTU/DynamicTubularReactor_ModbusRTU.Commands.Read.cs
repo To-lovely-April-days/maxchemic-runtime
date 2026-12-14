@@ -233,7 +233,7 @@ namespace DynamicTubularReactor_ModbusRTU
                 {
                     Variables = new ObservableCollection<ParameterBase>()
                     {
-                        new NumberParameter("ON/OFF", 0, 1, 0, "100ml动态管反 搅拌 ON/OFF(1：停止，0：运行)", true)
+                        new NumberParameter("ON/OFF", 0, 1, 0, "100ml动态管反 搅拌 ON/OFF(1：停止，0：运行)", true) { Label = "搅拌" }.WithChoices((0, "运行"), (1, "停止"))
                     }
                 },
 
@@ -267,7 +267,7 @@ namespace DynamicTubularReactor_ModbusRTU
                     {
                         Variables = new ObservableCollection<ParameterBase>()
                         {
-                            new NumberParameter("ON/OFF", 0, 1, pressure, "100ml动态管反 搅拌 ON/OFF(1：停止，0：运行)", true)
+                            new NumberParameter("ON/OFF", 0, 1, pressure, "100ml动态管反 搅拌 ON/OFF(1：停止，0：运行)", true) { Label = "搅拌" }.WithChoices((0, "运行"), (1, "停止"))
                         }
                     };
                 })
@@ -349,7 +349,7 @@ namespace DynamicTubularReactor_ModbusRTU
                 {
                     Variables = new ObservableCollection<ParameterBase>()
                     {
-                        new BooleanParameter("AlarmStatus", false, "获取100ml动态管反报警状态(0:无报警，1:有报警)", true)
+                        new BooleanParameter("AlarmStatus", false, "获取100ml动态管反报警状态(0:无报警，1:有报警)", true) { Label = "报警状态" }.WithLabels("有报警", "无报警")
                     }
                 },
 
@@ -383,7 +383,7 @@ namespace DynamicTubularReactor_ModbusRTU
                     {
                         Variables = new ObservableCollection<ParameterBase>()
                         {
-                            new BooleanParameter("AlarmStatus", pressure == 0 ? false : true, "获取100ml动态管反报警状态(0:无报警，1:有报警)", true)
+                            new BooleanParameter("AlarmStatus", pressure == 0 ? false : true, "获取100ml动态管反报警状态(0:无报警，1:有报警)", true) { Label = "报警状态" }.WithLabels("有报警", "无报警")
                         }
                     };
                 })
@@ -407,7 +407,7 @@ namespace DynamicTubularReactor_ModbusRTU
                         new NumberParameter("PV",          0, 1000, 0, "搅拌 PV",  true, "RPM"),
                         new NumberParameter("Temperature", 0, 1000, 0, "釜温",     true, "℃"),
                         new NumberParameter("Pressure",    0, 1000, 0, "压力",     true, "MPa"),
-                        new NumberParameter("ON/OFF",      0, 1,    0, "搅拌 ON/OFF(0:运行,1:停止)", true),
+                        new NumberParameter("ON/OFF",      0, 1,    0, "搅拌 ON/OFF(0:运行,1:停止)", true) { Label = "搅拌" }.WithChoices((0, "运行"), (1, "停止")),
                     }
                 },
 
@@ -451,7 +451,7 @@ namespace DynamicTubularReactor_ModbusRTU
                             new NumberParameter("PV",          0, 1000, pv,    "搅拌 PV",  true, "RPM"),
                             new NumberParameter("Temperature", 0, 1000, temp,  "釜温",     true, "℃"),
                             new NumberParameter("Pressure",    0, 1000, press, "压力",     true, "MPa"),
-                            new NumberParameter("ON/OFF",      0, 1,    onoff, "搅拌 ON/OFF(0:运行,1:停止)", true),
+                            new NumberParameter("ON/OFF",      0, 1,    onoff, "搅拌 ON/OFF(0:运行,1:停止)", true) { Label = "搅拌" }.WithChoices((0, "运行"), (1, "停止")),
                         }
                     };
                 })

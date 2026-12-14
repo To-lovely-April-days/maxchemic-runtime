@@ -97,11 +97,11 @@ namespace PhMeter_TouchScreen
             // 后者是"当前实际是否在自动温补"。正常两者一致,但要回读设置项就该用
             // 前者 —— 万一仪器设了 ATC 却因为没插温度探头而实际走 MTC,
             // 拿 is_ph_atc 回填下拉框会把用户的设定显示反。
-            new NumberParameter("PH_TEMP_SRC", 0, 1, 0, "PH 温度源设定 0=ATC 1=MTC", true),
+            new NumberParameter("PH_TEMP_SRC", 0, 1, 0, "PH 温度源设定 0=ATC 1=MTC", true) { Label = "PH 温度源" }.WithChoices((0, "ATC"), (1, "MTC")),
 
             new NumberParameter("PH_RESOLUTION", 0, 3, 2, "PH 分辨率编码(=小数位数)", true),
             new NumberParameter("PH_STD_TYPE",   0, 3, 0, "PH 标液系列 0国标/1NIST/2USA", true),
-            new NumberParameter("PH_H2O_TYPE",   0, 3, 0, "水类型 0普通水/1纯水/2加氨纯水", true),
+            new NumberParameter("PH_H2O_TYPE",   0, 3, 0, "水类型 0普通水/1纯水/2加氨纯水", true) { Label = "水类型" }.WithChoices((0, "普通水"), (1, "纯水"), (2, "加氨纯水")),
             new NumberParameter("PH_MTC_TEMP",   0, 100, 0, "PH 手动温度设定值", true, "℃"),
             new NumberParameter("COND_REF_TEMP", 0, 31, 25, "电导率基准温度", true, "℃"),
             new NumberParameter("COND_K",        0, 100, 0, "电导电极常数", true),

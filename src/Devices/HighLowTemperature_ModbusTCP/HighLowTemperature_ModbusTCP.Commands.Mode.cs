@@ -32,7 +32,7 @@ namespace HighLowTemperature_ModbusTCP
                     Variables = new ObservableCollection<ParameterBase>()
                     {
                         new BooleanParameter("Success", false, "设置成功", true),
-                        new BooleanParameter("SetOnOff", false, "设定的运行模式", true)
+                        new BooleanParameter("SetOnOff", false, "设定的运行模式", true).WithLabels("定值", "程式")
                     }
                 },
 
@@ -66,7 +66,7 @@ namespace HighLowTemperature_ModbusTCP
                             Variables = new ObservableCollection<ParameterBase>()
                             {
                                 new BooleanParameter("Success", success, "设置成功", true),
-                                new BooleanParameter("SetOnOff", mode, "设定的运行模式",true)
+                                new BooleanParameter("SetOnOff", mode, "设定的运行模式",true).WithLabels("定值", "程式")
                             }
                         };
                     }
@@ -88,7 +88,7 @@ namespace HighLowTemperature_ModbusTCP
                 {
                     Variables = new ObservableCollection<ParameterBase>()
                     {
-                        new BooleanParameter("On/Off", false,"运行模式",true)
+                        new BooleanParameter("On/Off", false,"运行模式",true).WithLabels("定值", "程式")
                     }
                 },
 
@@ -120,7 +120,7 @@ namespace HighLowTemperature_ModbusTCP
                         {
                             Variables = new ObservableCollection<ParameterBase>()
                             {
-                                new BooleanParameter("On/Off", outlet, "运行模式",true)
+                                new BooleanParameter("On/Off", outlet, "运行模式",true).WithLabels("定值", "程式")
                             }
                         };
                     }

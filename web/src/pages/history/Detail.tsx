@@ -7,6 +7,7 @@ import { css } from "../../design/css";
 import { t as tt } from "../../i18n";
 import { Chart, COLORS } from "./Chart";
 import { goData } from "../../app/router";
+import { useMeanings } from "../../app/meanings";
 import { ENDED, iterationOf, nodeLook, paramName, runDuration, spanOf, spanText, stateLook, whatText } from "./model";
 
 /** 在跑的那次：详情每次刷新（读数笔数变了）就重新取曲线；结束了的不变 */
@@ -230,6 +231,8 @@ export function OpRow({ a }: { a: AuditEntryDto }) {
 // ================= 步骤 =================
 
 export function Steps({ d }: { d: ExperimentDetailDto }) {
+  // 读回来的状态码写成字（设备还在、驱动写了意思的才有）
+  const meaning = useMeanings(d.devices.map((x) => x.deviceId));
   if (!d.nodes.length) return <Empty>{tt("这次运行没有步骤记录")}</Empty>;
   const cols = "display: grid; grid-template-columns: 70px minmax(0, 1.2fr) minmax(0, 1fr) 70px 78px; gap: 10px; align-items: baseline";
   return (
@@ -243,7 +246,7 @@ export function Steps({ d }: { d: ExperimentDetailDto }) {
         const depth = n.path.split("/").filter((x) => !x.startsWith("i")).length - 1;
         const what = whatText(n);
         const params = n.inputs ? Object.entries(n.inputs).map(([k, v]) => `${k}=${v}`).join(" · ") : "";
-        const outs = n.outputs ? Object.entries(n.outputs).map(([k, v]) => `${k}=${typeof v === "number" ? num(v) : v == null ? "—（没读到）" : String(v)}`).join(" · ") : "";
+        const outs = n.outputs ? Object.entries(n.outputs).map(([k, v]) => `${k}=${meaning(n.deviceId, n.commandName, k, v) ?? (typeof v === "number" ? num(v) : v == null ? "—（没读到）" : String(v))}`).join(" · ") : "";
         return (
           <div key={n.seq} style={css(cols + "; padding: 7px 0; border-bottom: 1px solid var(--line-soft); font-size: 12.5px")}>
             <span className="mono" style={css("color: var(--muted)")}>{clock(n.startedAt, true)}</span>

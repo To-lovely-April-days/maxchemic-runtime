@@ -1,5 +1,5 @@
 import { settingsNow } from "./settings";
-import type { TagDto } from "../api/types";
+import { meaningOf, type TagDto } from "../api/types";
 
 /** 没有值写「—」。 */
 export const NONE = "—";
@@ -60,7 +60,9 @@ export function when(iso: string | null | undefined): string {
 /** Tag 的读数怎么显示：过期 / 断了的值变灰，不当正常值显示（架构 4.3）。 */
 export function tagLook(t: TagDto | undefined, lost: boolean): { text: string; color: string; note: string | null } {
   if (!t) return { text: NONE, color: "var(--faint)", note: null };
-  const text = typeof t.value === "number" ? num(t.value) : t.value === null || t.value === undefined ? NONE : String(t.value);
+  // 状态码写成字（驱动说了 2 是「正常运行」）；开关没说就是「是 / 否」
+  const text = meaningOf(t.choices, t.value)
+    ?? (typeof t.value === "number" ? num(t.value) : typeof t.value === "boolean" ? (t.value ? "是" : "否") : t.value === null || t.value === undefined ? NONE : String(t.value));
   if (lost) return { text, color: "var(--faint)", note: "和 Runtime 失联" };
   if (t.quality === "Bad") return { text, color: "var(--faint)", note: "通讯中断" };
   if (t.quality === "Stale") {

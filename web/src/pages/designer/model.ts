@@ -1,4 +1,4 @@
-import { choiceOf, type CommandParameterDto, type DeviceCommandDto, type FlowDiagnosticDto, type FlowValidationDto } from "../../api/types";
+import { choiceOf, meaningOf, type CommandParameterDto, type ParameterChoiceDto, type DeviceCommandDto, type FlowDiagnosticDto, type FlowValidationDto } from "../../api/types";
 import { commandForm, commandIcon, type CommandForm } from "../../flow/commandIcon";
 import { combineOf, moreConds, props, str, timeLimitOf, waitMode, walk, type EditNode, type Raw } from "../../flow/archive";
 
@@ -242,12 +242,20 @@ export function unitOf(ctx: Ctx, s: string): string {
   return unit;
 }
 
+/** 条件左边是设备的一个状态码输出时：每个数是什么意思。只管数（开关怎么比不在这里说） */
+export function meaningsOf(ctx: Ctx, left: string): ParameterChoiceDto[] | null {
+  const out = outputOf(ctx, left)?.output;
+  return out && out.kind === "number" && out.choices?.length ? out.choices : null;
+}
+
 export function condText(ctx: Ctx, left: string, op: string, right: string): string {
   if (!left.trim()) return "条件还没写";
   const unit = unitOf(ctx, left);
   const l = varName(left) ?? left;
-  const r = right.trim() === "" ? "—" : isExpr(right) ? operand(right) : right;
-  return `${l} ${opLabel(op)} ${r}${unit && !isExpr(right) ? " " + unit : ""}`;
+  // 比的是状态码（设备.命令.输出 写了每个数的意思）：摘要里写意思，不写数
+  const meaning = isExpr(right) ? undefined : meaningOf(meaningsOf(ctx, left), right.trim());
+  const r = right.trim() === "" ? "—" : isExpr(right) ? operand(right) : meaning ?? right;
+  return `${l} ${opLabel(op)} ${r}${unit && !isExpr(right) && meaning === undefined ? " " + unit : ""}`;
 }
 
 /** 变量名统一成不带 $ 和 {} 的样子 */

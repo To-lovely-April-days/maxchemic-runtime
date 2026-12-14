@@ -149,13 +149,39 @@ public sealed class DeviceTagBridge : BackgroundService
                 var cp = collectables.FirstOrDefault(c => c.Name == v.Name);
                 var display = cp?.DisplayName ?? (string.IsNullOrEmpty(v.HelpText) ? v.Name : v.HelpText);
                 var unit = !string.IsNullOrEmpty(v.Unit) ? v.Unit : cp?.Unit ?? "";
-                _store.Write($"{slot.Id}.{v.Name}", v.Value, at, quality, new TagMeta(slot.Id, display, unit, staleAfter));
+                _store.Write($"{slot.Id}.{v.Name}", v.Value, at, quality, new TagMeta(slot.Id, display, unit, staleAfter, cp == null ? null : MeaningOf(slot.Device, cp)));
             }
         }
         catch (Exception ex)
         {
             // 订阅方出错不能影响驱动的采集循环
             _logger.LogError(ex, "处理设备 {Device} 的采集样本出错", e.DeviceId);
+        }
+    }
+
+    // 采集来的值都是数。它在驱动里要是个状态（开关，或者写了「0 是什么、1 是什么」的数），把每个数的意思带上，界面显示成字。
+    // 驱动是不会变的，一台设备的一个参数只查一次。
+    private readonly System.Runtime.CompilerServices.ConditionalWeakTable<IDevice, System.Collections.Concurrent.ConcurrentDictionary<string, IReadOnlyList<ParameterChoiceDto>>> _meanings = new();
+
+    private IReadOnlyList<ParameterChoiceDto> MeaningOf(IDevice device, CollectableParameter cp)
+        => _meanings.GetOrCreateValue(device).GetOrAdd(cp.Name, _ => SampleMeaning(device, cp));
+
+    /// <summary>可监控参数的来源（驱动某条读命令的某个输出）写的意思 → 采集值（数）对应的字。没写、不是状态就是空的。</summary>
+    public static IReadOnlyList<ParameterChoiceDto> SampleMeaning(IDevice device, CollectableParameter cp)
+    {
+        var source = device.Commands?.FirstOrDefault(c => c.Name == cp.SourceCommand)?
+            .OutputParameters?.Variables?.FirstOrDefault(v => v.Name == cp.SourceParam);
+        switch (source)
+        {
+            case BooleanParameter b:
+                // 开关采集成 1 / 0；驱动没写两边叫什么就是「是 / 否」
+                string on = b.Choices.FirstOrDefault(c => c.Value == "true")?.Label ?? "是";
+                string off = b.Choices.FirstOrDefault(c => c.Value == "false")?.Label ?? "否";
+                return new[] { new ParameterChoiceDto("1", on), new ParameterChoiceDto("0", off) };
+            case NumberParameter n when n.Choices.Count > 0:
+                return n.Choices.Select(c => new ParameterChoiceDto(c.Value, c.Label)).ToList();
+            default:
+                return Array.Empty<ParameterChoiceDto>();
         }
     }
 

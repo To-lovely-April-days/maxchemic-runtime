@@ -20,7 +20,7 @@ namespace ClimateChamber_ModbusRTU
             new NumberParameter("SPEED_PV", 0, 65535, 0, "转速测量值", true, "RPM"),
             new NumberParameter("SPEED_SET", 0, 65535, 0, "转速设定值", true, "RPM"),
 
-            new BooleanParameter("RUNNING", false, "设备是否运行", true),
+            new BooleanParameter("RUNNING", false, "设备是否运行", true).WithLabels("运行中", "已停止"),
             new BooleanParameter("MOTOR_RUN", false, "电机是否运行", true),
             new BooleanParameter("BUZZER_CLEAR", false, "蜂鸣器清除状态", true),
             new BooleanParameter("SUNLIGHT", false, "太阳光输出是否打开", true),

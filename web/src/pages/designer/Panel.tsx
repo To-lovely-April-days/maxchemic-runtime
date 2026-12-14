@@ -8,6 +8,7 @@ import { combineOf, execOf, moreConds, policyOf, props, setExec, setParam, setPo
 import {
   cleanVar, commandOf, deviceName, deviceOf, isExpr, mentions, nodeId, OPS, overrides, suggestions, symbolOf, TIME_UNITS, title, whoDoes, type Ctx,
   logItems, notifyChannels, regulateKind,
+  meaningsOf,
 } from "./model";
 import { Box, Check, DeviceDot, Hint, KV, Label, NOT_YET, Section, Seg, Select, StepSym, UnitSelect } from "./ui";
 import type { SlotTarget } from "./Lanes";
@@ -365,6 +366,7 @@ function CondRow({ ctx, left, op, right, onLeft, onOp, onRight }: { ctx: Ctx; le
         <Select value={op === "Equals" ? "Equal" : op} onChange={onOp} mono width="64px" options={OPS} />
         <Box value={right} onChange={onRight} width="110px" unit={unit} list="fd-sugg" placeholder={tt("值")} />
       </div>
+      <Meanings ctx={ctx} left={left} />
     </>
   );
 }
@@ -385,7 +387,7 @@ function MoreConds({ ctx, node, change }: { ctx: Ctx; node: EditNode; change: Ch
       {list.map((c, i) => {
         const unit = c.Left ? unitHint(ctx, c.Left) : "";
         return (
-          <div key={i} style={css("display: flex; align-items: center; gap: 6px; margin-bottom: 6px")}>
+          <div key={i} style={css("display: flex; align-items: center; flex-wrap: wrap; gap: 6px; margin-bottom: 6px")}>
             <span style={css("font-size: 12px; color: var(--muted); width: 14px; flex: none")}>{combineOf(node) === "Or" ? tt("或") : tt("且")}</span>
             <Box value={c.Left} onChange={(v) => upd(i, { Left: v }, "l")} mono={false} list="fd-sugg" placeholder={tt("$变量 或 设备.命令.输出")} width="auto" bad={!c.Left.trim()} />
             <Select value={c.Operator === "Equals" ? "Equal" : c.Operator} onChange={(v) => upd(i, { Operator: v })} mono width="64px" options={OPS} />
@@ -393,6 +395,7 @@ function MoreConds({ ctx, node, change }: { ctx: Ctx; node: EditNode; change: Ch
             <button type="button" className="link" aria-label={tt("去掉这一条")} style={css("color: var(--muted)")} onClick={() => setList(list.filter((_, k) => k !== i))}>
               <span className="ms" aria-hidden="true" style={css("font-size: 16px")}>{"close"}</span>
             </button>
+            {meaningsOf(ctx, c.Left) ? <div style={css("flex-basis: 100%")}><Meanings ctx={ctx} left={c.Left} /></div> : null}
           </div>
         );
       })}
@@ -404,6 +407,12 @@ function MoreConds({ ctx, node, change }: { ctx: Ctx; node: EditNode; change: Ch
       {list.length ? <Hint>{tt("再加的条件是新设计器才有的，旧程序打不开这个流程。")}</Hint> : null}
     </>
   );
+}
+
+/** 条件左边是个状态码：下面写清楚右边填哪个数是什么意思 */
+function Meanings({ ctx, left }: { ctx: Ctx; left: string }) {
+  const m = meaningsOf(ctx, left);
+  return m ? <Hint>{`右边填数：${m.map((c) => `${c.value} = ${c.label}`).join("，")}`}</Hint> : null;
 }
 
 function unitHint(ctx: Ctx, left: string): string {
@@ -526,6 +535,7 @@ function DevicePanel({ ctx, node, change }: { ctx: Ctx; node: EditNode; change: 
             {cmd.outputs.map((o) => (
               <KV key={o.name} k={`${o.label || o.name}${o.unit ? " · " + o.unit : ""}`}>
                 <span className="mono" style={css("font-size: 11.5px")}>{`${dev?.name}.${cmd.name}.${o.name}`}</span>
+                {o.choices?.length ? <span style={css("display: block; font-size: 11.5px; font-weight: 400; color: var(--muted)")}>{o.choices.map((c) => `${o.kind === "boolean" ? (c.value === "true" ? "是" : "否") : c.value} = ${c.label}`).join("，")}</span> : null}
               </KV>
             ))}
           </div>

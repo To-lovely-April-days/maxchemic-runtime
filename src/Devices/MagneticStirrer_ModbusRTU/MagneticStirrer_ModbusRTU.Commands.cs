@@ -35,7 +35,7 @@ namespace MagneticStirrer_ModbusRTU
                     {
                         new BooleanParameter("Success", false, "设置成功", true),
                         new NumberParameter("SetTemperature", 0, 600, 0, "设定的温度", true, "℃"),
-                        new BooleanParameter("SetSwitch", false, "设定的温度开关", true)
+                        new BooleanParameter("SetSwitch", false, "设定的温度开关", true).WithLabels("启动", "停止")
                     }
                 },
 
@@ -87,7 +87,7 @@ namespace MagneticStirrer_ModbusRTU
                         {
                             new BooleanParameter("Success", success, "设置成功", true),
                             new NumberParameter("SetTemperature", 0, 600, target, "设定的温度", true, "℃"),
-                            new BooleanParameter("SetSwitch", onOff, "设定的温度开关", true)
+                            new BooleanParameter("SetSwitch", onOff, "设定的温度开关", true).WithLabels("启动", "停止")
                         }
                     };
                 })
@@ -121,7 +121,7 @@ namespace MagneticStirrer_ModbusRTU
                         new NumberParameter("SetTimeMinute", 0, 59, 0, "设定的分钟", true, "分钟"),
                         new NumberParameter("SetTimeSecond", 0, 59, 0, "设定的秒", true, "秒"),
                         new NumberParameter("SetSpeed", 0, 6000, 0, "设定的速度", true, "RPM"),
-                        new BooleanParameter("SetSwitch", false, "设定的速度开关", true)
+                        new BooleanParameter("SetSwitch", false, "设定的速度开关", true).WithLabels("启动", "停止")
                     }
                 },
 
@@ -182,7 +182,7 @@ namespace MagneticStirrer_ModbusRTU
                             new NumberParameter("SetTimeMinute", 0, 59, minute, "设定的分钟", true, "分钟"),
                             new NumberParameter("SetTimeSecond", 0, 59, second, "设定的秒", true, "秒"),
                             new NumberParameter("SetSpeed", 0, 6000, speed, "设定的速度", true, "RPM"),
-                            new BooleanParameter("SetSwitch", onOff, "设定的速度开关", true)
+                            new BooleanParameter("SetSwitch", onOff, "设定的速度开关", true).WithLabels("启动", "停止")
                         }
                     };
                 })
@@ -212,8 +212,8 @@ namespace MagneticStirrer_ModbusRTU
                         new NumberParameter("TimerSecond", 0, 59, 0, "计时-秒", true, "秒"),
                         new NumberParameter("TempMaxSetting", 0, 600, 0, "温度最大设定值", true, "℃"),
                         new NumberParameter("TempMinSetting", 0, 600, 0, "温度最小设定值", true, "℃"),
-                        new BooleanParameter("TemperatureSwitch", false, "温度开关状态", true),
-                        new BooleanParameter("SpeedSwitch", false, "速度开关状态", true),
+                        new BooleanParameter("TemperatureSwitch", false, "温度开关状态", true).WithLabels("启动", "停止"),
+                        new BooleanParameter("SpeedSwitch", false, "速度开关状态", true).WithLabels("启动", "停止"),
                         new BooleanParameter("ExtTempAlarm", false, "外置温度异常", true),
                         new BooleanParameter("IntTempAlarm", false, "内置温度异常", true),
                         new BooleanParameter("UpperDeviationAlarm", false, "上偏差报警", true),
@@ -307,8 +307,8 @@ namespace MagneticStirrer_ModbusRTU
                             new NumberParameter("TimerSecond", 0, 59, timerS, "计时-秒", true, "秒"),
                             new NumberParameter("TempMaxSetting", 0, 600, tempMax, "温度最大设定值", true, "℃"),
                             new NumberParameter("TempMinSetting", 0, 600, tempMin, "温度最小设定值", true, "℃"),
-                            new BooleanParameter("TemperatureSwitch", tempOn, "温度开关状态", true),
-                            new BooleanParameter("SpeedSwitch", speedOn, "速度开关状态", true),
+                            new BooleanParameter("TemperatureSwitch", tempOn, "温度开关状态", true).WithLabels("启动", "停止"),
+                            new BooleanParameter("SpeedSwitch", speedOn, "速度开关状态", true).WithLabels("启动", "停止"),
                             new BooleanParameter("ExtTempAlarm", (bits & 0x0001) != 0, "外置温度异常", true),
                             new BooleanParameter("IntTempAlarm", (bits & 0x0002) != 0, "内置温度异常", true),
                             new BooleanParameter("UpperDeviationAlarm", (bits & 0x0004) != 0, "上偏差报警", true),

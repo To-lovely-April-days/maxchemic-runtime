@@ -174,7 +174,7 @@ namespace MagneticStirrer_IKA_RCT
                     {
                         new BooleanParameter("Success", false, "设置成功", true),
                         new NumberParameter("SetTemperature", 0, 310, 0, "设定的温度", true, "℃"),
-                        new BooleanParameter("SetSwitch", false, "设定的温度开关", true)
+                        new BooleanParameter("SetSwitch", false, "设定的温度开关", true).WithLabels("启动", "停止")
                     }
                 },
 
@@ -221,7 +221,7 @@ namespace MagneticStirrer_IKA_RCT
                         {
                             new BooleanParameter("Success", success, "设置成功", true),
                             new NumberParameter("SetTemperature", 0, 310, target, "设定的温度", true, "℃"),
-                            new BooleanParameter("SetSwitch", onOff, "设定的温度开关", true)
+                            new BooleanParameter("SetSwitch", onOff, "设定的温度开关", true).WithLabels("启动", "停止")
                         }
                     };
                 })
@@ -251,7 +251,7 @@ namespace MagneticStirrer_IKA_RCT
                     {
                         new BooleanParameter("Success", false, "设置成功", true),
                         new NumberParameter("SetSpeed", 0, 1500, 0, "设定的速度", true, "RPM"),
-                        new BooleanParameter("SetSwitch", false, "设定的速度开关", true)
+                        new BooleanParameter("SetSwitch", false, "设定的速度开关", true).WithLabels("启动", "停止")
                     }
                 },
 
@@ -297,7 +297,7 @@ namespace MagneticStirrer_IKA_RCT
                         {
                             new BooleanParameter("Success", success, "设置成功", true),
                             new NumberParameter("SetSpeed", 0, 1500, target, "设定的速度", true, "RPM"),
-                            new BooleanParameter("SetSwitch", onOff, "设定的速度开关", true)
+                            new BooleanParameter("SetSwitch", onOff, "设定的速度开关", true).WithLabels("启动", "停止")
                         }
                     };
                 })
@@ -322,8 +322,8 @@ namespace MagneticStirrer_IKA_RCT
                         new NumberParameter("SpeedSV", 0, 1500, 0, "速度设定值", true, "RPM"),
                         new NumberParameter("SafeTemperature", 0, 400, 0, "安全温度设定值", true, "℃"),
                         new NumberParameter("Viscosity", 0, 100000, 0, "粘度趋势值", true),
-                        new BooleanParameter("TemperatureSwitch", false, "温度开关(本地记录)", true),
-                        new BooleanParameter("SpeedSwitch", false, "速度开关(本地记录)", true)
+                        new BooleanParameter("TemperatureSwitch", false, "温度开关(本地记录)", true).WithLabels("启动", "停止"),
+                        new BooleanParameter("SpeedSwitch", false, "速度开关(本地记录)", true).WithLabels("启动", "停止")
                     }
                 },
 
@@ -385,8 +385,8 @@ namespace MagneticStirrer_IKA_RCT
                             new NumberParameter("SpeedSV", 0, 1500, speedSv, "速度设定值", true, "RPM"),
                             new NumberParameter("SafeTemperature", 0, 400, safeTemp, "安全温度设定值", true, "℃"),
                             new NumberParameter("Viscosity", 0, 100000, visc, "粘度趋势值", true),
-                            new BooleanParameter("TemperatureSwitch", _lastHeatOn, "温度开关(本地记录)", true),
-                            new BooleanParameter("SpeedSwitch", _lastStirOn, "速度开关(本地记录)", true)
+                            new BooleanParameter("TemperatureSwitch", _lastHeatOn, "温度开关(本地记录)", true).WithLabels("启动", "停止"),
+                            new BooleanParameter("SpeedSwitch", _lastStirOn, "速度开关(本地记录)", true).WithLabels("启动", "停止")
                         }
                     };
                 })

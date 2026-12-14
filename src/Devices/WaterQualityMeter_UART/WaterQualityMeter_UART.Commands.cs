@@ -120,7 +120,7 @@ namespace WaterQualityMeter_UART
         {
             new NumberParameter("VALUE",      -1e9, 1e9, 0, "当前测量值(含义随模式而定)", true),
             new NumberParameter("TEMP",       -50, 200, 0, "当前温度", true),
-            new NumberParameter("MODE_CODE",  0, 15, 0, "测量模式码 0PH 1MV 2ORP 3COND 4RES 5TDS 6SAL 7DO 8SAT", true),
+            new NumberParameter("MODE_CODE",  0, 15, 0, "测量模式码 0PH 1MV 2ORP 3COND 4RES 5TDS 6SAL 7DO 8SAT", true) { Label = "测量模式" }.WithChoices((0, "PH"), (1, "MV"), (2, "ORP"), (3, "COND"), (4, "RES"), (5, "TDS"), (6, "SAL"), (7, "DO"), (8, "SAT")),
             new StringParameter("MODE", "", "测量模式代号,如 PH / COND / DO"),
             new StringParameter("MODE_NAME", "", "测量模式中文名"),
             new StringParameter("UNIT", "", "测量值单位"),
@@ -146,15 +146,15 @@ namespace WaterQualityMeter_UART
             new NumberParameter("COND_K",        0, 100, 1, "电导率电极常数", true),
             new NumberParameter("DO_SAL",        0, 100, 0, "溶解氧盐度补偿", true),
             new NumberParameter("DO_PRESSURE",   0, 2000, 0, "溶解氧大气压补偿", true),
-            new NumberParameter("TEMP_UNIT_CODE", 0, 1, 0, "温度单位 0=℃ 1=℉", true),
+            new NumberParameter("TEMP_UNIT_CODE", 0, 1, 0, "温度单位 0=℃ 1=℉", true) { Label = "温度单位" }.WithChoices((0, "℃"), (1, "℉")),
             new BooleanParameter("BEEP", false, "提示音开关", true),
             new BooleanParameter("DEVICE_LOCK", false, "设备锁(锁定后仪器按键失效)", true),
             new NumberParameter("BG_LIGHT",      0, 100, 0, "背光亮度 3~100", true),
             new NumberParameter("SHUTDOWN_MIN",  0, 255, 5, "自动关机时间(分钟)", true),
-            new NumberParameter("PH_WATER_TYPE", 0, 2, 0, "pH 纯水类型 0无 1纯水 2氨水", true),
+            new NumberParameter("PH_WATER_TYPE", 0, 2, 0, "pH 纯水类型 0无 1纯水 2氨水", true) { Label = "pH 纯水类型" }.WithChoices((0, "无"), (1, "纯水"), (2, "氨水")),
             new NumberParameter("PH_STD_TYPE",   0, 2, 0, "pH 标液体系 0CH 1NIST 2USA", true),
             new NumberParameter("PH_DISP_RES",   0, 3, 2, "pH 显示小数位 2/3", true),
-            new NumberParameter("COND_STD_TYPE", 0, 1, 0, "电导率标液体系 0CH 1USA", true),
+            new NumberParameter("COND_STD_TYPE", 0, 1, 0, "电导率标液体系 0CH 1USA", true) { Label = "电导率标液体系" }.WithChoices((0, "CH"), (1, "USA")),
             new BooleanParameter("Success", false, "是否读到", true),
         };
 

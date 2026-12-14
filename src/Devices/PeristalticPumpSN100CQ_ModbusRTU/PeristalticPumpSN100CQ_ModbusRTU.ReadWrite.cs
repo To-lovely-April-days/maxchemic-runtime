@@ -15,11 +15,11 @@ namespace PeristalticPumpSN100CQ_ModbusRTU
 
         private static ObservableCollection<ParameterBase> BuildAllOutputs() => new()
         {
-            new BooleanParameter("RUNNING", false, "是否运行(线圈 0)", true),
+            new BooleanParameter("RUNNING", false, "是否运行(线圈 0)", true).WithLabels("运行中", "已停止"),
             new BooleanParameter("FULL_SPEED", false, "是否全速(线圈 1)", true),
             new NumberParameter("SPEED_PV",  0, 1000, 0, "实际转速", true, "rpm"),
             new NumberParameter("SPEED_SET", 0, 1000, 0, "设定转速", true, "rpm"),
-            new NumberParameter("DIRECTION", 0, 1, 1, "方向 0 逆时针 / 1 顺时针", true),
+            new NumberParameter("DIRECTION", 0, 1, 1, "方向 0 逆时针 / 1 顺时针", true) { Label = "方向" }.WithChoices((0, "逆时针"), (1, "顺时针")),
             new StringParameter("DIRECTION_TEXT", "", "方向文字"),
             new NumberParameter("MAX_SPEED", 0, 1000, 150, "手控最大转速", true, "rpm"),
             new NumberParameter("ANALOG_HI", 0, 1000, 0, "模拟速度上限", true, "rpm"),

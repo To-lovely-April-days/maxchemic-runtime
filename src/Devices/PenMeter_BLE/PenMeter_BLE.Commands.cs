@@ -176,7 +176,7 @@ namespace PenMeter_BLE
             new BooleanParameter("OVER_HIGH",  false, "是否超上限", true),
             new BooleanParameter("OVER_LOW",   false, "是否超下限", true),
 
-            new NumberParameter("MODE", 0, 5, 0, "测量模式码 0PH/1ORP/2Cond/3TDS/4Sal/5Res", true),
+            new NumberParameter("MODE", 0, 5, 0, "测量模式码 0PH/1ORP/2Cond/3TDS/4Sal/5Res", true) { Label = "测量模式" }.WithChoices((0, "PH"), (1, "ORP"), (2, "Cond"), (3, "TDS"), (4, "Sal"), (5, "Res")),
             new StringParameter("MODE_TEXT", "PH", "测量模式"),
 
             new NumberParameter("BATTERY", 0, 100, 0, "电量", true, "%"),
@@ -192,29 +192,29 @@ namespace PenMeter_BLE
 
         private static ObservableCollection<ParameterBase> BuildSettingOutputs() => new()
         {
-            new NumberParameter("TEMP_UNIT",       0, 1,   0, "温度单位 0=℃ 1=℉", true),
+            new NumberParameter("TEMP_UNIT",       0, 1,   0, "温度单位 0=℃ 1=℉", true) { Label = "温度单位" }.WithChoices((0, "℃"), (1, "℉")),
             new NumberParameter("AUTO_LOCK",       0, 20,  0, "自动锁定 0=不锁定 5~20=秒", true, "s"),
             new NumberParameter("AUTO_BACKLIGHT",  0, 8,   0, "自动背光 0=关闭 1~8=分钟", true, "min"),
             new NumberParameter("AUTO_POWEROFF",   0, 20,  0, "自动关机 0=关闭 10~20=分钟", true, "min"),
-            new NumberParameter("PH_BUFFER",       0, 2,   0, "PH 缓冲液 0=CH 1=USA 2=NIST", true),
-            new NumberParameter("PH_RESOLUTION",   0, 2,   0, "PH 分辨率 0=1 1=0.1 2=0.01", true),
+            new NumberParameter("PH_BUFFER",       0, 2,   0, "PH 缓冲液 0=CH 1=USA 2=NIST", true) { Label = "PH 缓冲液" }.WithChoices((0, "CH"), (1, "USA"), (2, "NIST")),
+            new NumberParameter("PH_RESOLUTION",   0, 2,   0, "PH 分辨率 0=1 1=0.1 2=0.01", true) { Label = "PH 分辨率" }.WithChoices((0, "1"), (1, "0.1"), (2, "0.01")),
             new NumberParameter("PH_REMIND_HOUR",  0, 255, 0, "PH 校准提醒 小时", true, "h"),
             new NumberParameter("PH_REMIND_DAY",   0, 255, 0, "PH 校准提醒 天", true, "d"),
             new NumberParameter("COND_REF_TEMP",   0, 255, 25, "电导率参比温度", true, "℃"),
             new NumberParameter("COND_TEMP_COEF",  0, 9.99, 0, "电导率温度补偿系数", true, "%"),
             new NumberParameter("TEMP_COMP",       0, 99,  0, "电导率/PH 温度补偿值", true, "℃"),
-            new NumberParameter("COND_STD",        0, 1,   0, "电导率标准液 0=CH 1=USA", true),
+            new NumberParameter("COND_STD",        0, 1,   0, "电导率标准液 0=CH 1=USA", true) { Label = "电导率标准液" }.WithChoices((0, "CH"), (1, "USA")),
             new NumberParameter("CELL_CONSTANT",   0, 2,   1, "电导率电极常数", true),
             new NumberParameter("COND_REMIND_HOUR",0, 255, 0, "电导率校准提醒 小时", true, "h"),
             new NumberParameter("COND_REMIND_DAY", 0, 255, 0, "电导率校准提醒 天", true, "d"),
             new NumberParameter("TDS_FACTOR",      0, 2,   0, "TDS 系数", true),
-            new NumberParameter("SALINITY_UNIT",   0, 1,   0, "盐度单位 0=ppt 1=mg/L", true),
+            new NumberParameter("SALINITY_UNIT",   0, 1,   0, "盐度单位 0=ppt 1=mg/L", true) { Label = "盐度单位" }.WithChoices((0, "ppt"), (1, "mg/L")),
             new BooleanParameter("Success", false, "是否取到有效配置", true),
         };
 
         private static ObservableCollection<ParameterBase> BuildCalibrationOutputs() => new()
         {
-            new NumberParameter("CAL_TYPE", 0, 1, 0, "校准类型 0=PH 1=Cond", true),
+            new NumberParameter("CAL_TYPE", 0, 1, 0, "校准类型 0=PH 1=Cond", true) { Label = "校准类型" }.WithChoices((0, "PH"), (1, "Cond")),
             new StringParameter("CAL_TYPE_TEXT", "PH 校准", "校准类型"),
             new NumberParameter("MEASURED", -100000, 100000, 0, "当前测量值", true),
             new StringParameter("MEASURED_UNIT", "pH", "测量值单位"),
@@ -230,9 +230,9 @@ namespace PenMeter_BLE
 
         private static ObservableCollection<ParameterBase> BuildStatusOutputs() => new()
         {
-            new NumberParameter("WORK_MODE", 0, 4, 1, "工作模式码 0关机/1测量/2配置/4校准", true),
+            new NumberParameter("WORK_MODE", 0, 4, 1, "工作模式码 0关机/1测量/2配置/4校准", true) { Label = "工作模式" }.WithChoices((0, "关机"), (1, "测量"), (2, "配置"), (4, "校准")),
             new StringParameter("WORK_MODE_TEXT", "测量模式", "工作模式"),
-            new NumberParameter("ALARM", 0, 2, 0, "报警状态 0=无 1=超上限 2=超下限", true),
+            new NumberParameter("ALARM", 0, 2, 0, "报警状态 0=无 1=超上限 2=超下限", true) { Label = "报警状态" }.WithChoices((0, "无"), (1, "超上限"), (2, "超下限")),
             new NumberParameter("ERROR_CODE", 0, 255, 0, "仪器错误编号", true),
             new BooleanParameter("Success", true, "是否成功", true),
         };

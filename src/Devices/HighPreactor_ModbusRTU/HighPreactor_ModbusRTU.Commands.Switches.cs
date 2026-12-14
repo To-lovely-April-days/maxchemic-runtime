@@ -32,14 +32,14 @@ namespace HighPreactor_ModbusRTU
                         new NumberParameter("SpeedPv",-1000, 10000, 0, "反应釜搅拌速度 PV", true, "RPM"),
                         new NumberParameter("Pressure",-1000, 10000, 0, "反应釜压力", true, "Mpa"),
                         new NumberParameter("CtrlMode", 0, 7, 0, "当前控制模式", true),
-                        new BooleanParameter("Start/Stop", false,"启动或停止搅拌", true),
+                        new BooleanParameter("Start/Stop", false,"启动或停止搅拌", true) { Label = "搅拌" }.WithLabels("启动", "停止"),
                         new NumberParameter("Slope", 0.01, 10, 0,"反应釜升温斜率",true,"℃"),
                         new NumberParameter("Threshold", 0.1, 30, 0,"反应釜转换拟合阈值",true,"℃"),
                         new NumberParameter("RunTime", 0, 9999,0,"反应釜已运行时间",true,"MIN"),
                         new NumberParameter("RunningSection", 0, 8,0,"反应釜当前运行段",true),
                         new NumberParameter("SectionRunTime", 0, 3200,0,"当前段运行时间",true,"MIN"),
                         new NumberParameter("SectionRunTotal", 0, 3200,0,"当前段运行总时间",true,"MIN"),
-                        new BooleanParameter("Open/Close", false,"加热开或关", true),
+                        new BooleanParameter("Open/Close", false,"加热开或关", true) { Label = "加热" }.WithLabels("开", "关"),
                         new NumberParameter("StatusCode", 0, 100,0,"电机运行状态码",true)
                     }
                 },
@@ -146,14 +146,14 @@ namespace HighPreactor_ModbusRTU
                                 new NumberParameter("SpeedPv",-1000, 10000, speedPv, "反应釜搅拌速度 PV", true, "RPM"),
                                 new NumberParameter("Pressure",-1000, 10000, pressure/100.0, "反应釜压力", true, "Mpa"),
                                 new NumberParameter("CtrlMode", 0, 7, mode, "当前控制模式", true),
-                                new BooleanParameter("Start/Stop", start == 1,"启动或停止搅拌", true),
+                                new BooleanParameter("Start/Stop", start == 1,"启动或停止搅拌", true) { Label = "搅拌" }.WithLabels("启动", "停止"),
                                 new NumberParameter("Slope", 0.01, 10, slope/100.0,"反应釜升温斜率",true,"℃"),
                                 new NumberParameter("Threshold", 0.1, 30, threshold/100.0,"反应釜转换拟合阈值",true,"℃"),
                                 new NumberParameter("RunTime", 0, 9999,runTime,"反应釜已运行时间",true,"MIN"),
                                 new NumberParameter("RunningSection", 0, 8, section,"反应釜当前运行段",true),
                                 new NumberParameter("SectionRunTime", 0, 3200, duration/10.0,"当前段运行时间",true,"MIN"),
                                 new NumberParameter("SectionRunTotal", 0, 3200, total/10.0,"当前段运行总时间",true,"MIN"),
-                                new BooleanParameter("Open/Close", heat == 1,"加热开或关", true),
+                                new BooleanParameter("Open/Close", heat == 1,"加热开或关", true) { Label = "加热" }.WithLabels("开", "关"),
                                 new NumberParameter("StatusCode", 0, 100, status,"电机运行状态码",true)
                             }
                         };

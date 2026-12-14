@@ -205,6 +205,22 @@ namespace TwoLiquidOneGasFeedSystem_ModbusRTU
         /// <summary>
         /// 批量读 Int16 (功能码 0x03, 一次读取多个连续 Int16 寄存器, 按需输出为 Bool 或 Number)。
         /// </summary>
+        // 读回来的状态值是什么意思（界面上显示成字）。MFC 和泵的 0 / 1 是反的：MFC 0 运行，泵 1 运行。
+        private static ParameterBase WithMeaning(ParameterBase p)
+        {
+            switch (p)
+            {
+                case NumberParameter n when n.Name == "MFC_OnOff":
+                    n.Label = "MFC"; return n.WithChoices((0, "运行"), (1, "停止"));
+                case NumberParameter n when n.Name == "Pump1_OnOff" || n.Name == "Pump2_OnOff":
+                    n.Label = n.Name == "Pump1_OnOff" ? "泵1" : "泵2"; return n.WithChoices((1, "运行"), (0, "停止"));
+                case BooleanParameter b when b.Name == "AlarmStatus":
+                    b.Label = "报警状态"; return b.WithLabels("有报警", "无报警");
+                default:
+                    return p;
+            }
+        }
+
         private void AddBatchReadInt16Command(
             string name,
             string helpText,
@@ -218,9 +234,9 @@ namespace TwoLiquidOneGasFeedSystem_ModbusRTU
             foreach (var (key, desc, asBool) in intFields)
             {
                 if (asBool)
-                    defaultOutputs.Add(new BooleanParameter(key, false, desc, true));
+                    defaultOutputs.Add(WithMeaning(new BooleanParameter(key, false, desc, true)));
                 else
-                    defaultOutputs.Add(new NumberParameter(key, -32768, 32767, 0, desc, true));
+                    defaultOutputs.Add(WithMeaning(new NumberParameter(key, -32768, 32767, 0, desc, true)));
             }
 
             Commands.Add(new DeviceCommand()
@@ -320,8 +336,8 @@ namespace TwoLiquidOneGasFeedSystem_ModbusRTU
                 defaultOutputs.Add(new NumberParameter(key, -1000000, 1000000, 0, desc, true, unit));
             foreach (var (key, desc, asBool) in ints)
             {
-                if (asBool) defaultOutputs.Add(new BooleanParameter(key, false, desc, true));
-                else defaultOutputs.Add(new NumberParameter(key, -32768, 32767, 0, desc, true));
+                if (asBool) defaultOutputs.Add(WithMeaning(new BooleanParameter(key, false, desc, true)));
+                else defaultOutputs.Add(WithMeaning(new NumberParameter(key, -32768, 32767, 0, desc, true)));
             }
 
             Commands.Add(new DeviceCommand()

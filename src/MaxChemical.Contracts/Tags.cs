@@ -18,7 +18,7 @@ public enum TagQuality
     Simulated,
 }
 
-/// <summary>一个 Tag 的当前值。Value 是数字、true/false 或字符串。</summary>
+/// <summary>一个 Tag 的当前值。Value 是数字、true/false 或字符串。Choices：这个值其实是状态码时，每个数是什么意思（界面上显示成字）；不是就是 null。</summary>
 public sealed record TagDto(
     string Tag,
     string? DeviceId,
@@ -27,7 +27,8 @@ public sealed record TagDto(
     string Unit,
     object? Value,
     DateTimeOffset Timestamp,
-    TagQuality Quality);
+    TagQuality Quality,
+    IReadOnlyList<ParameterChoiceDto>? Choices = null);
 
 /// <summary>一个 Tag 最近一段时间的数值（只有数值型 Tag 有历史）。点太多时按时间分段、每段保留最小和最大值。</summary>
 public sealed record TagHistoryDto(string Tag, string Unit, IReadOnlyList<TagPointDto> Points);

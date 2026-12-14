@@ -2,7 +2,11 @@
 // JSON 是 camelCase，枚举是字符串。
 
 export type TagQuality = "Good" | "Stale" | "Bad" | "Simulated";
-export type TagDto = { tag: string; deviceId: string | null; name: string; displayName: string; unit: string; value: unknown; timestamp: string; quality: TagQuality };
+export type TagDto = {
+  tag: string; deviceId: string | null; name: string; displayName: string; unit: string; value: unknown; timestamp: string; quality: TagQuality;
+  /** 值是状态码时每个数的意思（「2 = 正常运行」）；不是状态就没有 */
+  choices?: ParameterChoiceDto[] | null;
+};
 export type TagPointDto = { t: string; v: number | null; q: TagQuality };
 export type TagHistoryDto = { tag: string; unit: string; points: TagPointDto[] };
 
@@ -37,6 +41,23 @@ export function choiceOf(p: CommandParameterDto, value: string | null | undefine
     return Number.isFinite(n) ? p.choices.find((c) => Number(c.value) === n) : undefined;
   }
   return p.choices.find((c) => c.value.toLowerCase() === v.toLowerCase());
+}
+/**
+ * 读回来的值是什么意思（设备回 2 → 「正常运行」）：驱动写了才有，没写的返回 undefined，照旧显示数。
+ * 数按大小比；开关（true / false）和采集成 1 / 0 的开关算同一个。
+ */
+export function meaningOf(choices: ParameterChoiceDto[] | null | undefined, value: unknown): string | undefined {
+  if (!choices?.length || value === null || value === undefined || value === "") return undefined;
+  const key = (x: unknown): string => {
+    if (typeof x === "boolean") return x ? "1" : "0";
+    const s = String(x).trim().toLowerCase();
+    if (s === "true") return "1";
+    if (s === "false") return "0";
+    const n = Number(s);
+    return Number.isFinite(n) ? String(n) : s;
+  };
+  const k = key(value);
+  return choices.find((c) => key(c.value) === k)?.label;
 }
 /** hidden：这条指令已经并进 mergedInto 那一条了，指令库里不再列；老流程里用着它的步骤照样能跑 */
 export type DeviceCommandDto = { name: string; helpText: string; inputs: CommandParameterDto[]; outputs: CommandParameterDto[]; hidden?: boolean; mergedInto?: string | null };

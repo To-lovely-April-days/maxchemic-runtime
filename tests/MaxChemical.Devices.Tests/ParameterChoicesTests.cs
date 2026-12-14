@@ -59,4 +59,46 @@ public class ParameterChoicesTests
         Assert.True(problems.Count == 0, string.Join("\n", problems));
         Assert.True(count > 50, $"只找到 {count} 个带选项的参数，少得不对");
     }
+
+    // 读回来的值写了意思的（状态码 → 字）：每个数都得是设备真能回的数，同一个数不能有两种说法。
+    // 和上面不一样的是：读回来的可以只写一部分（没写的数界面照旧显示数）。
+    [Fact]
+    public void Read_back_meanings_only_name_values_the_device_can_return()
+    {
+        var problems = new List<string>();
+        var count = 0;
+        foreach (var (_, type) in DriverDiscovery.All.OrderBy(k => k.Key, StringComparer.Ordinal))
+        {
+            var d = (IDevice)Activator.CreateInstance(type)!;
+            foreach (var c in d.Commands)
+                foreach (var p in c.OutputParameters?.Variables ?? new())
+                {
+                    if (p.Choices.Count == 0) continue;
+                    count++;
+                    var where = $"{d.Name} / {c.Name} / {p.Name}";
+                    var values = p.Choices.Select(x => x.Value).ToList();
+                    if (values.Distinct().Count() != values.Count) problems.Add($"{where}：同一个值写了两遍");
+                    if (p.Choices.Any(x => string.IsNullOrWhiteSpace(x.Label))) problems.Add($"{where}：有值没写意思");
+                    switch (p)
+                    {
+                        case NumberParameter n:
+                            foreach (var v in values)
+                            {
+                                var x = double.Parse(v, CultureInfo.InvariantCulture);
+                                if (x < n.MinValue || x > n.MaxValue || x != Math.Floor(x)) problems.Add($"{where}：{v} 不在 {n.MinValue}–{n.MaxValue} 里");
+                            }
+                            break;
+                        case BooleanParameter:
+                            if (!values.OrderBy(v => v).SequenceEqual(new[] { "false", "true" })) problems.Add($"{where}：开关只能写 true / false 两边");
+                            break;
+                        default:
+                            problems.Add($"{where}：这种值不该带意思");
+                            break;
+                    }
+                }
+
+        }
+        Assert.True(problems.Count == 0, string.Join("\n", problems));
+        Assert.True(count > 40, $"只找到 {count} 个写了意思的读回值，少得不对");
+    }
 }

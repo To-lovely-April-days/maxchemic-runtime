@@ -23,7 +23,9 @@ public sealed class TagOptions
 }
 
 /// <summary>写 Tag 时附带的说明。为 null 的字段保持原值。</summary>
-public sealed record TagMeta(string? DeviceId = null, string? DisplayName = null, string? Unit = null, TimeSpan? StaleAfter = null);
+public sealed record TagMeta(string? DeviceId = null, string? DisplayName = null, string? Unit = null, TimeSpan? StaleAfter = null,
+    // 值是状态码时每个数的意思；null = 不动原来的
+    IReadOnlyList<ParameterChoiceDto>? Choices = null);
 
 /// <summary>
 /// 实时数据中心（架构 4.3）：所有实时数据都经过这里，每个值带时间戳和质量。
@@ -173,6 +175,7 @@ public sealed class TagStore
         private string _displayName;
         private string _unit = "";
         private TimeSpan _staleAfter;
+        private IReadOnlyList<ParameterChoiceDto>? _choices;
 
         public TagEntry(string tag, int capacity)
         {
@@ -197,6 +200,7 @@ public sealed class TagStore
                     if (!string.IsNullOrEmpty(meta.DisplayName)) _displayName = meta.DisplayName!;
                     if (meta.Unit != null) _unit = meta.Unit;
                     if (meta.StaleAfter != null) _staleAfter = meta.StaleAfter.Value;
+                    if (meta.Choices != null) _choices = meta.Choices.Count > 0 ? meta.Choices : null;
                 }
 
                 // 比当前值旧的写入（迟到的事件、连接时补的快照比事件还晚到）直接丢掉，免得新值被旧值盖掉、历史乱序
@@ -242,7 +246,7 @@ public sealed class TagStore
         {
             lock (_lock)
             {
-                return new TagDto(Tag, DeviceId, Name, _displayName, _unit, _value, _timestamp, _quality);
+                return new TagDto(Tag, DeviceId, Name, _displayName, _unit, _value, _timestamp, _quality, _choices);
             }
         }
 

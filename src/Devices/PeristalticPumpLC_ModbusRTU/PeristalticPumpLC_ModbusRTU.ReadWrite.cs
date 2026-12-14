@@ -15,7 +15,7 @@ namespace PeristalticPumpLC_ModbusRTU
 
         private static ObservableCollection<ParameterBase> BuildAllOutputs() => new()
         {
-            new BooleanParameter("RUNNING", false, "是否运行(寄存器 0)", true),
+            new BooleanParameter("RUNNING", false, "是否运行(寄存器 0)", true).WithLabels("运行中", "已停止"),
             new NumberParameter("FILL_VOLUME", 0, 1e7, 0, "灌装量", true, "mL"),
             new NumberParameter("FILL_TIME",   0, 1e7, 0, "灌装时间", true, "s"),
             new NumberParameter("FLOW",        0, 1e7, 0, "流速", true, "mL/min"),
@@ -24,9 +24,9 @@ namespace PeristalticPumpLC_ModbusRTU
             new StringParameter("HEAD_NAME", "", "泵头型号"),
             new NumberParameter("TUBE_CODE",   -1, 255, 0, "泵管编号(按手册'读值-1'换算)", true),
             new NumberParameter("TUBE_RAW",    0, 65535, 0, "泵管寄存器原始值", true),
-            new NumberParameter("MODE",        0, 3, 0, "运转模式 0传输 1定量 2定时 3定时定量", true),
+            new NumberParameter("MODE",        0, 3, 0, "运转模式 0传输 1定量 2定时 3定时定量", true) { Label = "运转模式" }.WithChoices((0, "传输"), (1, "定量"), (2, "定时"), (3, "定时定量")),
             new StringParameter("MODE_TEXT", "", "运转模式文字"),
-            new NumberParameter("DIRECTION",   0, 1, 1, "方向寄存器值", true),
+            new NumberParameter("DIRECTION",   0, 1, 1, "方向寄存器值", true) { Label = "方向" }.WithChoices((1, "顺时针"), (0, "逆时针")),
             new StringParameter("DIRECTION_TEXT", "", "方向文字(按寄存器表 1=顺时针)"),
             new BooleanParameter("FULL_SPEED", false, "是否全速", true),
             new NumberParameter("BACK_SPEED",  0, 300, 0, "回吸速度", true, "rpm"),
