@@ -73,9 +73,7 @@ export function AccessDevices() {
             <div key={d.id} style={css("border-bottom: 1px solid var(--line-soft); padding: 12px 0")}>
               <div style={{ ...css("display: grid; gap: 14px; align-items: center; font-size: 13px"), gridTemplateColumns: COLS }}>
                 <div style={css("display: flex; align-items: center; gap: 12px; min-width: 0")}>
-                  <span style={css("width: 34px; height: 34px; border-radius: 10px; background: var(--track); display: inline-flex; align-items: center; justify-content: center; flex: none")}>
-                    <span className="ms line" aria-hidden="true" style={css("font-size: 18px; color: #16181D;")}>{"door_front"}</span>
-                  </span>
+                  <img src={`${import.meta.env.BASE_URL}access-device.svg`} alt="" aria-hidden="true" style={css("width: 40px; height: 40px; flex: none")} />
                   <div style={css("min-width: 0")}>
                     <div style={css("font-weight: 600; overflow-wrap: anywhere")}>{d.name}</div>
                     <div className="mono" style={css("font-size: 11px; color: var(--muted)")}>{[d.model, d.serial].filter(Boolean).join(" · ") || "—"}</div>
@@ -100,12 +98,12 @@ export function AccessDevices() {
                 </div>
               </div>
               {tr && tr !== "busy" ? (
-                <div style={css(tr.ok ? "font-size: 12px; color: #1D9E75; margin: 8px 0 0 46px" : "font-size: 12px; color: var(--red); margin: 8px 0 0 46px")}>
+                <div style={css(tr.ok ? "font-size: 12px; color: #1D9E75; margin: 8px 0 0 52px" : "font-size: 12px; color: var(--red); margin: 8px 0 0 52px")}>
                   {tt(tr.ok ? `连上了${[tr.model, tr.serial ? "序列号 " + tr.serial : null, tr.version ? "版本 " + tr.version : null].filter(Boolean).map((x) => " · " + x).join("")}` : `没连上：${tr.text}`)}
                 </div>
               ) : null}
               {d.simulated && d.state === "Online" ? (
-                <div style={css("display: flex; align-items: center; gap: 10px; margin: 10px 0 0 46px; font-size: 12.5px")}>
+                <div style={css("display: flex; align-items: center; gap: 10px; margin: 10px 0 0 52px; font-size: 12.5px")}>
                   <span className="muted">{tt("模拟刷卡")}</span>
                   <input className="mono" value={swipe[d.id] ?? ""} onChange={(e) => setSwipe((x) => ({ ...x, [d.id]: e.target.value }))} placeholder={tt("卡号，比如 A1B2C3D4")} aria-label={tt("模拟刷卡的卡号")}
                     onKeyDown={(e) => { if (e.key === "Enter") void doSwipe(d); }}

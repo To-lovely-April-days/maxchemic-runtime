@@ -1,0 +1,74 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 220 220" role="img" aria-label="人脸门禁一体机">
+  <defs>
+    <linearGradient id="body" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#2B2C30"/>
+      <stop offset="0.45" stop-color="#121214"/>
+      <stop offset="1" stop-color="#1D1E21"/>
+    </linearGradient>
+    <linearGradient id="screen" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#DDE3EA"/>
+      <stop offset="1" stop-color="#B7C0CB"/>
+    </linearGradient>
+    <linearGradient id="bar" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#7DB45A"/>
+      <stop offset="1" stop-color="#5E9740"/>
+    </linearGradient>
+    <clipPath id="clip"><rect x="34" y="42" width="152" height="100" rx="2"/></clipPath>
+  </defs>
+
+  <!-- 机身 -->
+  <rect x="5" y="5" width="210" height="210" rx="13" fill="url(#body)"/>
+  <rect x="5.75" y="5.75" width="208.5" height="208.5" rx="12.25" fill="none" stroke="#4A4C52" stroke-width="1.5"/>
+  <path d="M18 8 H150 L60 214 H18 A12 12 0 0 1 6 202 V20 A12 12 0 0 1 18 8 Z" fill="#FFFFFF" opacity="0.035"/>
+
+  <!-- 顶上的两个摄像头 / 补光 -->
+  <circle cx="92" cy="23" r="5" fill="#0A0A0B" stroke="#34363B" stroke-width="1"/>
+  <circle cx="92" cy="23" r="1.8" fill="#3A4660"/>
+  <circle cx="128" cy="23" r="5" fill="#0A0A0B" stroke="#34363B" stroke-width="1"/>
+  <circle cx="128" cy="23" r="1.8" fill="#3A4660"/>
+
+  <!-- 屏幕 -->
+  <rect x="32" y="40" width="156" height="104" rx="3" fill="#050506"/>
+  <rect x="34" y="42" width="152" height="100" rx="2" fill="url(#screen)"/>
+  <g clip-path="url(#clip)">
+    <!-- 画面里的人（剪影） -->
+    <path d="M70 150 C70 122 88 112 110 112 C132 112 150 122 150 150 Z" fill="#23262D"/>
+    <path d="M97 114 L110 132 L123 114 L118 108 H102 Z" fill="#F4F5F7"/>
+    <path d="M98 113 L110 131 L104 136 L93 117 Z" fill="#2E323A"/>
+    <path d="M122 113 L110 131 L116 136 L127 117 Z" fill="#2E323A"/>
+    <rect x="104" y="98" width="12" height="14" rx="4" fill="#E9C3A6"/>
+    <ellipse cx="110" cy="82" rx="15" ry="18" fill="#F1CFB4"/>
+    <path d="M92 86 C88 62 100 54 111 54 C124 54 133 63 129 88 C128 76 124 68 116 66 C108 72 98 72 95 74 C94 78 93 82 92 86 Z" fill="#1B1C20"/>
+    <path d="M92 84 C89 96 90 108 94 116 L100 110 C96 102 95 92 95 84 Z" fill="#1B1C20"/>
+    <path d="M129 84 C132 96 131 108 127 116 L121 110 C125 102 126 92 126 84 Z" fill="#1B1C20"/>
+    <!-- 「请看镜头」的绿条 -->
+    <rect x="84" y="119" width="68" height="13" rx="6.5" fill="url(#bar)"/>
+    <g fill="#FFFFFF" opacity="0.95">
+      <rect x="100" y="124" width="7" height="3" rx="1.5"/>
+      <rect x="109.5" y="124" width="7" height="3" rx="1.5"/>
+      <rect x="119" y="124" width="7" height="3" rx="1.5"/>
+      <rect x="128.500" y="124" width="7" height="3" rx="1.5"/>
+    </g>
+  </g>
+  <!-- 屏幕左边的三个圆按钮 -->
+  <g>
+    <circle cx="46" cy="72" r="6.5" fill="#6FA84C"/>
+    <rect x="43" y="69" width="6" height="6" rx="1" fill="none" stroke="#FFFFFF" stroke-width="1.2"/>
+    <circle cx="46" cy="92" r="6.5" fill="#6FA84C"/>
+    <path d="M43.400 89.400 L48.600 94.600 M48.600 89.400 L43.400 94.600" stroke="#FFFFFF" stroke-width="1.3" stroke-linecap="round"/>
+    <circle cx="46" cy="112" r="6.5" fill="#6FA84C"/>
+    <path d="M46 115.500 C42.500 113 42.500 109.500 44.600 109.500 C45.400 109.500 46 110.200 46 110.800 C46 110.200 46.600 109.500 47.400 109.500 C49.500 109.500 49.500 113 46 115.500 Z" fill="none" stroke="#FFFFFF" stroke-width="1.1" stroke-linejoin="round"/>
+  </g>
+
+  <!-- 刷卡的地方 -->
+  <g fill="none" stroke="#C9CCD2" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M113 160 H104 A3 3 0 0 0 101 163 V175 A3 3 0 0 0 104 178 H116 A3 3 0 0 0 119 175 V168"/>
+    <path d="M109 170 H121 M117.500 166 L121.500 170 L117.500 174"/>
+  </g>
+
+  <!-- 底下的品牌字 -->
+  <g>
+    <path d="M86 203 C82 203 80 200.500 80 197.500 C80 194 82.500 192 86 192 H89 V203 Z M86 195 C84.500 195 83.500 196 83.500 197.500 C83.500 199 84.500 200 86 200 Z" fill="#E1251B" fill-rule="evenodd"/>
+    <text x="92" y="203" font-family="Arial, Helvetica, sans-serif" font-size="15" font-weight="700" fill="#FFFFFF" letter-spacing="0.3">lhua</text>
+  </g>
+</svg>
