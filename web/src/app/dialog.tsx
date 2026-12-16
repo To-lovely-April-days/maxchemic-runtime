@@ -24,12 +24,15 @@ export function Modal({ label, width = 660, onClose, children }: { label: string
   );
 }
 
-export function Head({ icon, title, sub, warn, onClose }: { icon: string; title: string; sub?: ReactNode; warn?: ReactNode; onClose: () => void }) {
+/** image 给了就用这张图当图标（不带底下的圆），不用 icon 的字形 */
+export function Head({ icon, image, title, sub, warn, onClose }: { icon: string; image?: string; title: string; sub?: ReactNode; warn?: ReactNode; onClose: () => void }) {
   return (
     <div style={css("display: flex; align-items: flex-start; gap: 14px; padding: 20px 24px 14px; border-bottom: 1px solid var(--line-soft)")}>
-      <span style={css("width: 40px; height: 40px; border-radius: 50%; background: var(--track); display: inline-flex; align-items: center; justify-content: center; flex: none")}>
-        <span className="ms" aria-hidden="true" style={css("font-size: 22px; color: #16181D;")}>{icon}</span>
-      </span>
+      {image ? <img src={image} alt="" aria-hidden="true" style={css("width: 40px; height: 40px; flex: none")} /> : (
+        <span style={css("width: 40px; height: 40px; border-radius: 50%; background: var(--track); display: inline-flex; align-items: center; justify-content: center; flex: none")}>
+          <span className="ms" aria-hidden="true" style={css("font-size: 22px; color: #16181D;")}>{icon}</span>
+        </span>
+      )}
       <div style={css("flex: 1; min-width: 0")}>
         <div style={css("font-size: 18px; font-weight: 600")}>{tt(title)}</div>
         {sub ? <div style={css("font-size: 12.5px; color: var(--text-2); margin-top: 3px")}>{sub}</div> : null}

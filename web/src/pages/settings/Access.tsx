@@ -184,7 +184,7 @@ function DeviceDialog({ device, onClose, onSaved }: { device: AccessDeviceDto | 
   };
   return (
     <Modal label={device ? "改门禁" : "加一台门禁"} width={560} onClose={onClose}>
-      <Head icon="door_front" title={device ? `改门禁：${device.name}` : "加一台门禁"} sub={tt("人脸门禁一体机，Runtime 通过它的 HTTP 接口下发人、卡、人脸，收进出记录")} onClose={onClose} />
+      <Head icon="door_front" image={`${import.meta.env.BASE_URL}access-device.svg`} title={device ? `改门禁：${device.name}` : "加一台门禁"} sub={tt("人脸门禁一体机，Runtime 通过它的 HTTP 接口下发人、卡、人脸，收进出记录")} onClose={onClose} />
       <Body>
         <Label text="名字" first />
         <TextBox value={name} onChange={setName} label="名字" placeholder="比如 实验室正门" autoFocus />

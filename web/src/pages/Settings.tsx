@@ -47,7 +47,9 @@ export function Settings() {
             return (
               <button key={t.id} type="button" aria-current={on ? "page" : undefined} onClick={() => goSettings(t.id)}
                 style={css(on ? "display: flex; align-items: center; gap: 12px; width: 100%; padding: 10px 12px; border-radius: 10px; text-align: left; background: var(--text); color: #fff" : "display: flex; align-items: center; gap: 12px; width: 100%; padding: 10px 12px; border-radius: 10px; text-align: left")}>
-                <span className={on ? "ms" : "ms line"} aria-hidden="true" style={css(on ? "font-size: 20px; color: #fff" : "font-size: 20px; color: var(--slate)")}>{t.icon}</span>
+                {t.id === "access"
+                  ? <img src={`${import.meta.env.BASE_URL}access-device.svg`} alt="" aria-hidden="true" style={css("width: 20px; height: 20px; flex: none")} />
+                  : <span className={on ? "ms" : "ms line"} aria-hidden="true" style={css(on ? "font-size: 20px; color: #fff" : "font-size: 20px; color: var(--slate)")}>{t.icon}</span>}
                 <span>
                   <span style={css(on ? "display: block; font-size: 13.5px; font-weight: 600" : "display: block; font-size: 13.5px; font-weight: 500")}>{tt(t.title)}</span>
                   <span style={css(on ? "display: block; font-size: 11.5px; color: #C9CDD4" : "display: block; font-size: 11.5px; color: var(--muted)")}>{tt(t.sub)}</span>
