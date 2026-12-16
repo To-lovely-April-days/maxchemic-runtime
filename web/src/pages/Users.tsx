@@ -262,7 +262,7 @@ export function Users() {
                     <span style={css("font-size: 12px; color: var(--text-2)")}>{tt("门禁")}</span>
                     <span style={css("flex: 1")}></span>
                     <button type="button" className="link" style={css("color: var(--text); font-size: 12.5px")} onClick={() => setDlg({ kind: "access", user: sel })}>
-                      <span className="ms" aria-hidden="true" style={css("font-size: 15px;")}>{"door_front"}</span>
+                      <img src={`${import.meta.env.BASE_URL}access-device.svg`} alt="" aria-hidden="true" style={css("width: 16px; height: 16px; flex: none")} />
                       {tt("卡、人脸、记录…")}
                     </button>
                   </div>

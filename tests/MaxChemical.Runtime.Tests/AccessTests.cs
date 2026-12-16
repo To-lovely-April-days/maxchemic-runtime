@@ -45,9 +45,11 @@ public sealed class AccessTests : IDisposable
     private static UserDto User(string id, string name, string no, bool disabled = false)
         => new(id, name, null, no, null, null, UserRole.Operator, null, null, true, false, false, disabled, null, null, null, null, null, null, false, Array.Empty<string>(), DateTimeOffset.UnixEpoch);
 
+    private int _poll = 10;
+
     private AccessService New()
     {
-        var o = new AccessOptions { File = Path.Combine(_dir, "access.json"), RecordsFile = Path.Combine(_dir, "records.jsonl"), FacesFolder = Path.Combine(_dir, "faces"), RetrySeconds = 5, ReadCardSeconds = 2 };
+        var o = new AccessOptions { File = Path.Combine(_dir, "access.json"), RecordsFile = Path.Combine(_dir, "records.jsonl"), FacesFolder = Path.Combine(_dir, "faces"), RetrySeconds = 5, ReadCardSeconds = 2, PollSeconds = _poll };
         return new AccessService(new AccessClientFactory(_fakes, _time), _fakes, new Rot(), _time, new TestOptions<AccessOptions>(o), NullLogger<AccessService>.Instance)
         {
             Accounts = () => _accounts.ToList(),
@@ -293,6 +295,26 @@ public sealed class AccessTests : IDisposable
         // 重启 Runtime：记录从文件读回来
         var again = New();
         Assert.Equal(2, again.Records("u1", null, 10).Count);
+    }
+
+    [Fact]
+    public async Task 长连接没报的记录_连着的时候定时查回来_读卡不认查回来的旧记录()
+    {
+        _poll = 1;
+        var (s, dev, fake) = await StartAsync();
+        await s.SavePersonAsync("u1", Cards("AD000001"), default);
+        AccessRecordDto? pushed = null;
+        s.RecordAdded += r => pushed = r;
+
+        // 门禁上刷了一次，但长连接没报：不用等重连，几秒内查回来，也推给界面
+        fake.Swipe("AD000001", null, _time.GetLocalNow(), raise: false);
+        await Until(() => s.Records("u1", null, 10).Count == 1);
+        await Until(() => pushed != null);
+
+        // 之后每次再查都会带回这一条：不重复记，读卡也不把它当成刚刷的
+        var ex = await Assert.ThrowsAsync<FlowRuntimeException>(() => s.ReadCardAsync(dev.Id, default));
+        Assert.Equal(408, ex.Status);
+        Assert.Single(s.Records(null, null, 10));
     }
 
     [Fact]

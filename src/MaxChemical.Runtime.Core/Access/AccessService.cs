@@ -26,6 +26,8 @@ public sealed class AccessOptions
     public int MaxFaceBytes { get; set; } = 200 * 1024;
     /// <summary>读卡等多久（秒）。</summary>
     public int ReadCardSeconds { get; set; } = 30;
+    /// <summary>连着的时候每隔几秒再去门禁上查一遍新记录：长连接漏报、或者这台门禁不往长连接里报时，记录也不会等到重连才来。0 = 不查。</summary>
+    public int PollSeconds { get; set; } = 10;
 }
 
 /// <summary>
@@ -791,14 +793,15 @@ public sealed class AccessService : BackgroundService
         {
             var dev = Load().Devices.FirstOrDefault(x => x.Id == deviceId);
             if (dev == null) return;
-            if (e.CardNo != null)
-            {
-                foreach (var w in RtOf(deviceId).CardWaiters.ToList()) w.TrySetResult(e);
-            }
             var key = $"{deviceId}|{e.At.ToUnixTimeSeconds()}|{e.CardNo}|{e.UserId}|{e.Method}|{e.Granted}";
             var id = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(key)))[..20];
             var records = LoadRecords();
             if (!_recordIds.Add(id)) return;
+            // 读卡只认新来的记录（定时查会把刚才的记录再带回来一遍，那些不算）
+            if (e.CardNo != null)
+            {
+                foreach (var w in RtOf(deviceId).CardWaiters.ToList()) w.TrySetResult(e);
+            }
             // 门禁没带人员编号、但卡是平台上绑着的：按卡找人
             var owner = e.UserId == null && e.CardNo != null ? Load().People.FirstOrDefault(p => p.Cards.Contains(e.CardNo))?.UserId : null;
             var account = e.UserId != null ? accounts.FirstOrDefault(a => string.Equals(a.EmployeeNo, e.UserId, StringComparison.OrdinalIgnoreCase)) : accounts.FirstOrDefault(a => a.Id == owner);
@@ -903,18 +906,29 @@ public sealed class AccessService : BackgroundService
                 }
                 try
                 {
-                    foreach (var e in (await client.FindRecordsAsync(from, now.AddMinutes(1), ct)).OrderBy(e => e.At)) OnEvent(deviceId, e);
+                    // 结束时间放宽一天：门禁的钟快了、或者报的是当地时间时，新记录也查得到
+                    foreach (var e in (await client.FindRecordsAsync(from, now.AddDays(1), ct)).OrderBy(e => e.At)) OnEvent(deviceId, e);
                 }
                 catch (Exception ex) when (ex is AccessDeviceException or HttpRequestException)
                 {
                     _logger.LogWarning("门禁 {Device} 补拉记录没成：{Error}", dev.Name, Explain(ex));
                 }
-                await client.ListenAsync(() =>
+                using var both = CancellationTokenSource.CreateLinkedTokenSource(ct);
+                var poll = PollRecordsAsync(client, deviceId, both.Token);
+                try
                 {
-                    delay = TimeSpan.FromSeconds(5);
-                    SetState(rt, "Online", "连着，在收记录");
-                    Kick();
-                }, e => OnEvent(deviceId, e), ct);
+                    await client.ListenAsync(() =>
+                    {
+                        delay = TimeSpan.FromSeconds(5);
+                        SetState(rt, "Online", "连着，在收记录");
+                        Kick();
+                    }, e => OnEvent(deviceId, e), ct);
+                }
+                finally
+                {
+                    both.Cancel();
+                    await poll;
+                }
                 SetState(rt, "Offline", "门禁把连接关了，正在重连");
             }
             catch (OperationCanceledException) when (ct.IsCancellationRequested) { break; }
@@ -925,6 +939,36 @@ public sealed class AccessService : BackgroundService
             try { await Task.Delay(delay, ct); }
             catch (OperationCanceledException) { break; }
             delay = TimeSpan.FromSeconds(Math.Min(60, delay.TotalSeconds * 2));
+        }
+    }
+
+    /// <summary>连着的时候隔几秒查一遍新记录（和长连接收到的按同一个办法去重）。查不成不算断线，下次再查。</summary>
+    private async Task PollRecordsAsync(IAccessDeviceClient client, string deviceId, CancellationToken ct)
+    {
+        if (O.PollSeconds <= 0) return;
+        var warned = false;
+        while (!ct.IsCancellationRequested)
+        {
+            try
+            {
+                await Task.Delay(TimeSpan.FromSeconds(O.PollSeconds), ct);
+                var now = _time.GetLocalNow();
+                DateTimeOffset from;
+                lock (_gate)
+                {
+                    var dev = Load().Devices.FirstOrDefault(x => x.Id == deviceId);
+                    if (dev == null) return;
+                    from = dev.LastRecordAt?.AddMinutes(-2) ?? now.AddMinutes(-10);
+                }
+                foreach (var e in (await client.FindRecordsAsync(from, now.AddDays(1), ct)).OrderBy(e => e.At)) OnEvent(deviceId, e);
+                warned = false;
+            }
+            catch (OperationCanceledException) { return; }
+            catch (Exception ex)
+            {
+                if (!warned) _logger.LogWarning("门禁 {Device} 定时查记录没成：{Error}", deviceId, Explain(ex));
+                warned = true;
+            }
         }
     }
 
