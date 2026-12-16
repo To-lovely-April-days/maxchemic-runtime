@@ -42,6 +42,7 @@ public static class Permissions
     public const string SampleMove = "sample.move";
     public const string KineticsEdit = "kinetics.edit";
     public const string InterlockTest = "interlock.test";
+    public const string AccessManage = "system.access";
 
     public sealed record Rule(string Key, string Group, string Action, UserRole MinRole, string Where, bool Sign, bool Reason, string Refusal);
 
@@ -78,6 +79,7 @@ public static class Permissions
         new(InterlockReset, "安全", "联锁触发后到现场复位", UserRole.Operator, "field", true, false, "只能看的账号不能复位联锁"),
         new(AuditRead, "系统", "看审计记录", UserRole.Engineer, "any", false, false, "审计记录只有工艺员和管理员能看"),
         new(UserManage, "系统", "管理账号和角色（加人、改角色、重设密码、停用）", UserRole.Admin, "any", true, false, "管理账号要管理员"),
+        new(AccessManage, "系统", "门禁：给人绑卡、录人脸、改有效期、下发到门禁、看进出记录（加 / 删门禁设备按「改设置」）", UserRole.Admin, "any", false, false, "门禁要管理员来管"),
         new(SystemSettings, "系统", "改设置（只能在现场）、看数据目录和驱动、现在备份一次、导出诊断信息", UserRole.Admin, "field", false, false, "设置要管理员"),
     };
 

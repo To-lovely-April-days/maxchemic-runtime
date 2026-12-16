@@ -673,3 +673,25 @@ export type KinReportDto = {
   generatedBy: string; generatedAt: string; station: string; fingerprint: string;
 };
 export type DoeReportDto = { doe: DoeDto; summary: DoeSummaryReportDto | null; summaryWhy: string | null; generatedBy: string; generatedAt: string; station: string; fingerprint: string };
+
+// ---- 门禁（/access） ----
+
+export type AccessDeviceDto = {
+  id: string; name: string; host: string; port: number; userName: string; passwordSet: boolean; simulated: boolean; enabled: boolean;
+  /** Online 连着 / Offline 没连上 / Off 关着 */
+  state: "Online" | "Offline" | "Off"; stateText: string | null; lastRecordAt: string | null; model: string | null; serial: string | null;
+  updatedBy: string | null; updatedAt: string | null;
+};
+export type SaveAccessDevice = { id: string | null; name: string; host: string | null; port: number | null; userName: string | null; password: string | null; simulated: boolean; enabled: boolean };
+export type AccessTestResultDto = { ok: boolean; text: string; model: string | null; serial: string | null; version: string | null };
+export type AccessSyncDto = { deviceId: string; deviceName: string; state: "Synced" | "Pending" | "Failed"; error: string | null; at: string | null };
+export type AccessPersonDto = {
+  userId: string; employeeNo: string; name: string; cards: string[]; hasFace: boolean; faceAt: string | null; faceBy: string | null;
+  validFrom: string | null; validTo: string | null; allowed: boolean; onDevice: boolean; whyNot: string | null; sync: AccessSyncDto[];
+};
+export type AccessCardReadDto = { cardNo: string; usedBy: string | null };
+export type AccessRecordDto = {
+  id: string; deviceId: string; deviceName: string; employeeNo: string | null; name: string | null; cardNo: string | null;
+  method: string; granted: boolean; error: string | null; door: number; at: string; receivedAt: string;
+};
+export type AccessFullSyncDto = { pushed: number; removed: number; failed: number; note: string | null };

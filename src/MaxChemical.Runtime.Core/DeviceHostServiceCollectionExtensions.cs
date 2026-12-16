@@ -160,6 +160,19 @@ public static class DeviceHostServiceCollectionExtensions
         });
         services.AddHostedService(sp => sp.GetRequiredService<Notify.NotificationService>());
 
+        // 门禁接入（人脸门禁一体机）：下发人 / 卡 / 人脸、收进出记录；ISecretProtector 由 Runtime 注册
+        services.Configure<Access.AccessOptions>(configuration.GetSection(Access.AccessOptions.Section));
+        services.AddSingleton<Access.FakeAccessDevices>();
+        services.AddSingleton<Access.IAccessClientFactory, Access.AccessClientFactory>();
+        services.AddSingleton(sp => new Access.AccessService(
+            sp.GetRequiredService<Access.IAccessClientFactory>(), sp.GetRequiredService<Access.FakeAccessDevices>(), sp.GetRequiredService<Assistant.ISecretProtector>(),
+            sp.GetRequiredService<TimeProvider>(), sp.GetRequiredService<IOptionsMonitor<Access.AccessOptions>>(), sp.GetRequiredService<ILogger<Access.AccessService>>())
+        {
+            // 用的时候才取账号服务，免得启动时互相等
+            Accounts = () => sp.GetRequiredService<Accounts.AccountService>().Users(),
+        });
+        services.AddHostedService(sp => sp.GetRequiredService<Access.AccessService>());
+
         // 账号、登录、签名和审计记录（架构 4.10）
         services.Configure<Audit.AuditOptions>(configuration.GetSection(Audit.AuditOptions.Section));
         services.AddSingleton<Audit.AuditLog>();

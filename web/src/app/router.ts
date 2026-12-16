@@ -147,7 +147,7 @@ export function goFlowDiff(projectId: string, left?: string, right?: string) {
   location.hash = "#/flowdiff/" + encodeURIComponent(projectId) + (s ? "?" + s : "");
 }
 
-export type SettingsTab = "general" | "notify" | "data" | "drivers" | "assistant" | "about";
+export type SettingsTab = "general" | "notify" | "data" | "drivers" | "access" | "assistant" | "about";
 
 /** 去设置页（#/settings/<分页>） */
 export function goSettings(tab: SettingsTab = "general") {

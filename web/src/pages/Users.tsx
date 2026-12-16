@@ -1,12 +1,13 @@
 import { useCallback, useEffect, useMemo, useState, type ReactNode } from "react";
 import { api } from "../api/rest";
-import type { PermissionCell, UserDto, UserRole } from "../api/types";
+import type { AccessPersonDto, PermissionCell, UserDto, UserRole } from "../api/types";
 import { css } from "../design/css";
 import { t as tt } from "../i18n";
 import { when } from "../app/format";
 import { stamp } from "../app/dialog";
 import { P, ROLES, ROLE_NAMES, can, useMe, usePermissionMatrix } from "../app/permissions";
 import { go } from "../app/router";
+import { AccessDialog, accessBrief, accessState } from "./users/access";
 import { AddUserDialog, DisableDialog, EditUserDialog, EnableDialog, ResetDialog, RoleDialog, fullName } from "./users/dialogs";
 
 /**
@@ -64,7 +65,7 @@ function Cell({ c, on }: { c: PermissionCell; on: boolean }) {
   );
 }
 
-type Dlg = { kind: "add" } | { kind: "edit" | "reset" | "disable" | "enable"; user: UserDto } | { kind: "role"; user: UserDto; preset?: UserRole };
+type Dlg = { kind: "add" } | { kind: "edit" | "reset" | "disable" | "enable" | "access"; user: UserDto } | { kind: "role"; user: UserDto; preset?: UserRole };
 
 export function Users() {
   const me = useMe();
@@ -81,6 +82,18 @@ export function Users() {
   const load = useCallback(() => {
     api.users().then((u) => { setUsers(u); setErr(null); }, (e) => setErr((e as Error).message));
   }, []);
+  // 门禁：每个人有几张卡、有没有人脸、同步得怎么样（管理员才取）
+  const canAccess = me ? can(P.AccessManage, me) : false;
+  const [door, setDoor] = useState<Record<string, AccessPersonDto>>({});
+  const loadDoor = useCallback(() => {
+    api.accessPeople().then((l) => setDoor(Object.fromEntries(l.map((x) => [x.userId, x]))), () => {});
+  }, []);
+  useEffect(() => {
+    if (!canAccess) return;
+    loadDoor();
+    window.addEventListener("mc-access", loadDoor);
+    return () => window.removeEventListener("mc-access", loadDoor);
+  }, [canAccess, loadDoor]);
   useEffect(() => {
     if (!allowed) return;
     load();
@@ -243,6 +256,20 @@ export function Users() {
               ) : sel.disableAt ? (
                 <Row k="要停用">{tt(`${stamp(sel.disableAt).slice(0, 16)}${sel.disableReason ? ` · ${sel.disableReason}` : ""}`)}</Row>
               ) : null}
+              {canAccess ? (
+                <>
+                  <div style={css("display: flex; align-items: baseline; margin: 16px 0 2px")}>
+                    <span style={css("font-size: 12px; color: var(--text-2)")}>{tt("门禁")}</span>
+                    <span style={css("flex: 1")}></span>
+                    <button type="button" className="link" style={css("color: var(--text); font-size: 12.5px")} onClick={() => setDlg({ kind: "access", user: sel })}>
+                      <span className="ms" aria-hidden="true" style={css("font-size: 15px;")}>{"door_front"}</span>
+                      {tt("卡、人脸、记录…")}
+                    </button>
+                  </div>
+                  <Row k="卡和人脸">{tt(accessBrief(door[sel.id]))}</Row>
+                  <Row k="门禁上"><span style={{ color: accessState(door[sel.id]).color }}>{tt(accessState(door[sel.id]).text)}</span></Row>
+                </>
+              ) : null}
               <span style={css("flex: 1; min-height: 12px")}></span>
               <div style={css("display: flex; align-items: center; gap: 12px; padding-top: 10px; border-top: 1px solid var(--line-soft); font-size: 12.5px")}>
                 {can(P.AuditRead, me) ? (
@@ -336,6 +363,7 @@ export function Users() {
       {dlg?.kind === "role" ? <RoleDialog user={dlg.user} matrix={matrix} preset={dlg.preset} onClose={() => setDlg(null)} onChanged={changed} /> : null}
       {dlg?.kind === "reset" ? <ResetDialog user={dlg.user} onClose={() => setDlg(null)} onChanged={changed} /> : null}
       {dlg?.kind === "disable" ? <DisableDialog user={dlg.user} onClose={() => setDlg(null)} onChanged={changed} /> : null}
+      {dlg?.kind === "access" ? <AccessDialog user={dlg.user} onClose={() => { setDlg(null); loadDoor(); }} onChanged={(x) => setDoor((d) => ({ ...d, [x.userId]: x }))} /> : null}
       {dlg?.kind === "enable" ? <EnableDialog user={dlg.user} onClose={() => setDlg(null)} onChanged={changed} /> : null}
     </main>
   );

@@ -57,6 +57,7 @@ builder.Services.AddHostedService<DeviceEventBroadcaster>();
 builder.Services.AddHostedService<TagBroadcaster>();
 builder.Services.AddHostedService<FlowEventBroadcaster>();
 builder.Services.AddHostedService<SessionBroadcaster>();
+builder.Services.AddHostedService<AccessBroadcaster>();
 
 var app = builder.Build();
 
@@ -108,6 +109,7 @@ app.MapKineticsEndpoints();
 app.MapDoeEndpoints();
 app.MapAssistantEndpoints();
 app.MapNotifyEndpoints();
+app.MapAccessEndpoints();
 app.MapHub<RuntimeHub>("/hubs/runtime");
 
 try

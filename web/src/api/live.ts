@@ -111,6 +111,9 @@ function connection(): HubConnection {
     set((s) => ({ alarms: a.state === "Ended" ? s.alarms.filter((x) => x.id !== a.id) : [...s.alarms.filter((x) => x.id !== a.id), a] })));
   conn.on("TagsUpdated", (tags: TagDto[]) => mergeTags(tags));
   // 登录作废了（退出、被停用、密码被重设、到期）：回登录页
+  // 门禁：连上 / 断了 / 同步情况变了、来了一条进出记录 → 发窗口事件，开着的页面自己再取
+  conn.on("AccessChanged", () => { window.dispatchEvent(new Event("mc-access")); });
+  conn.on("AccessRecord", (r: unknown) => { window.dispatchEvent(new CustomEvent("mc-access-record", { detail: r })); });
   conn.on("SessionEnded", (reason: string) => {
     // 登录页说一次为什么被退出（app/lock.tsx 的 endedReason）
     try { if (reason && reason !== "退出登录了") sessionStorage.setItem("mc.ended", reason); } catch { /* 无所谓 */ }

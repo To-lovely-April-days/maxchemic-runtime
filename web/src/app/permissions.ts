@@ -26,6 +26,7 @@ export const P = {
   AuditRead: "system.audit",
   UserManage: "system.users",
   SystemSettings: "system.settings",
+  AccessManage: "system.access",
   FlowSubmit: "design.submit",
   FlowPublish: "design.publish",
   InterlockEdit: "safety.interlock.edit",

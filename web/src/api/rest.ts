@@ -10,6 +10,7 @@ import type {
   MaterialsDto, MaterialNeedsDto, MaterialDto, MaterialLogDto, RefillMaterialRequest, RunQueueDto,
   AssistantModelDto, AssistantSettingsDto, AssistantStatusDto, AssistantReplyDto, AssistantTestResultDto,
   DoeDto, DoeEngineStatusDto, DoeSummaryDto, DoeCandidatesDto, DoeSuggestionDto, DoeSurfaceDto, EditDoeRequest, DoePreviewDto, DoeVariableDto, DoeSummaryReportDto, WriteBackPreviewDto, SamplesDto, FillWellsRequest, SampleScanDto, SampleMoveDto, SampleDto, SampleLocationDto, RegisterSampleRequest,
+  AccessDeviceDto, SaveAccessDevice, AccessTestResultDto, AccessPersonDto, AccessCardReadDto, AccessRecordDto, AccessFullSyncDto,
   KineticsDto, KinSeriesDto, KinPreviewDto, KinImportRequest, KinDatasetDto, KinFitDto, KinModel, KinSafetyInputDto, KinSafetyDto, KinReportDto, InterlockTestRunDto, DoeReportDto, RestoreStatusDto, LoopIdentifyResultDto, LoopPidDto, LoopProcessModelDto, LoopStepTestRequest, LoopStepTestStatusDto, LoopSuggestResultDto, LoopMpcStatusDto, LoopSimulationDto } from "./types";
 
 /**
@@ -296,6 +297,23 @@ export const api = {
   kinSafety: (input: KinSafetyInputDto) => call<KinSafetyDto>("POST", "/kinetics/safety", input),
   kinReport: (title: string | null, note: string | null) => call<KinReportDto>("POST", "/kinetics/report", { title, note }),
   // 小桐
+  // 门禁
+  accessDevices: () => call<AccessDeviceDto[]>("GET", "/access/devices"),
+  saveAccessDevice: (d: SaveAccessDevice) => call<AccessDeviceDto>("POST", "/access/devices", d),
+  deleteAccessDevice: (id: string) => call<AccessDeviceDto>("DELETE", `/access/devices/${encodeURIComponent(id)}`),
+  testAccessDevice: (id: string) => call<AccessTestResultDto>("POST", `/access/devices/${encodeURIComponent(id)}/test`),
+  fullSyncAccessDevice: (id: string) => call<AccessFullSyncDto>("POST", `/access/devices/${encodeURIComponent(id)}/sync`),
+  readAccessCard: (id: string) => call<AccessCardReadDto>("POST", `/access/devices/${encodeURIComponent(id)}/read-card`),
+  swipeAccessDevice: (id: string, cardNo: string | null, employeeNo: string | null) => call<{ ok: boolean }>("POST", `/access/devices/${encodeURIComponent(id)}/swipe`, { cardNo, employeeNo }),
+  accessPeople: () => call<AccessPersonDto[]>("GET", "/access/people"),
+  accessPerson: (userId: string) => call<AccessPersonDto>("GET", `/access/people/${encodeURIComponent(userId)}`),
+  saveAccessPerson: (userId: string, req: { cards: string[]; validFrom: string | null; validTo: string | null; allowed: boolean }) =>
+    call<AccessPersonDto>("PUT", `/access/people/${encodeURIComponent(userId)}`, req),
+  saveAccessFace: (userId: string, photo: string, consent: boolean) => call<AccessPersonDto>("POST", `/access/people/${encodeURIComponent(userId)}/face`, { photo, consent }),
+  deleteAccessFace: (userId: string) => call<AccessPersonDto>("DELETE", `/access/people/${encodeURIComponent(userId)}/face`),
+  clearAccessPerson: (userId: string) => call<AccessPersonDto>("DELETE", `/access/people/${encodeURIComponent(userId)}`),
+  resyncAccessPerson: (userId: string) => call<AccessPersonDto>("POST", `/access/people/${encodeURIComponent(userId)}/sync`),
+  accessRecords: (userId: string | null, limit = 100) => call<AccessRecordDto[]>("GET", `/access/records?limit=${limit}${userId ? "&userId=" + encodeURIComponent(userId) : ""}`),
   notifyChannelsBrief: () => call<NotifyChannelBriefDto[]>("GET", "/notify/channels/brief"),
   notifySettings: () => call<NotifySettingsDto>("GET", "/notify/settings"),
   saveNotifyChannel: (c: SaveNotifyChannel) => call<NotifyChannelDto>("POST", "/notify/channels", c),

@@ -121,6 +121,8 @@ public static class ApiGate
                 }
                 var readKey = p.StartsWith("audit", StringComparison.Ordinal) ? Permissions.AuditRead
                     : p == "users" || p.StartsWith("users/", StringComparison.Ordinal) ? Permissions.UserManage
+                    // 门禁：卡号、进出记录只给管理员看
+                    : p == "access" || p.StartsWith("access/", StringComparison.Ordinal) ? Permissions.AccessManage
                     // 数据目录、插件目录、系统版本这些只给管理员看
                     : p.StartsWith("system/", StringComparison.Ordinal) ? Permissions.SystemSettings
                     : Permissions.View;
@@ -278,6 +280,25 @@ public static class ApiGate
                     3 when parts[2] == "enable" => "启用账号",
                     _ => "管理账号",
                 });
+            case "access":
+                // 加 / 改 / 删门禁设备和改设置一样（只能在现场）；绑卡、人脸、下发是管理员在哪都能做，都记审计
+                if (parts.Length >= 2 && parts[1] == "devices")
+                {
+                    if (parts.Length == 2) return R(Permissions.SystemSettings, WriteKind.Edit, "加 / 改门禁");
+                    if (parts.Length == 3) return R(Permissions.SystemSettings, WriteKind.Edit, delete ? "删门禁" : "改门禁");
+                    return parts[3] switch
+                    {
+                        "test" => R(Permissions.AccessManage, WriteKind.None, "试连门禁", audit: false),
+                        "sync" => R(Permissions.AccessManage, WriteKind.None, "门禁全量同步"),
+                        "read-card" => R(Permissions.AccessManage, WriteKind.None, "门禁读卡", audit: false),
+                        "swipe" => R(Permissions.AccessManage, WriteKind.None, "模拟门禁刷一下"),
+                        _ => R(Permissions.AccessManage, WriteKind.None, "门禁操作"),
+                    };
+                }
+                if (parts.Length >= 3 && parts[1] == "people")
+                    return R(Permissions.AccessManage, WriteKind.None, parts.Length == 4 && parts[3] == "face" ? (delete ? "删门禁人脸" : "录门禁人脸")
+                        : parts.Length == 4 && parts[3] == "sync" ? "重新下发到门禁" : delete ? "清掉门禁信息" : "改门禁的卡和有效期");
+                return R(Permissions.AccessManage, WriteKind.None, "门禁操作");
             case "control":
                 var c = parts.Length > 1 ? parts[^1] : "";
                 return c switch
