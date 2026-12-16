@@ -310,6 +310,8 @@ export const api = {
   saveAccessPerson: (userId: string, req: { cards: string[]; validFrom: string | null; validTo: string | null; allowed: boolean }) =>
     call<AccessPersonDto>("PUT", `/access/people/${encodeURIComponent(userId)}`, req),
   saveAccessFace: (userId: string, photo: string, consent: boolean) => call<AccessPersonDto>("POST", `/access/people/${encodeURIComponent(userId)}/face`, { photo, consent }),
+  /** 录过的照片（要带登录凭证，所以拿 Blob） */
+  accessFace: async (userId: string) => (await send("GET", `/access/people/${encodeURIComponent(userId)}/face`)).blob(),
   deleteAccessFace: (userId: string) => call<AccessPersonDto>("DELETE", `/access/people/${encodeURIComponent(userId)}/face`),
   clearAccessPerson: (userId: string) => call<AccessPersonDto>("DELETE", `/access/people/${encodeURIComponent(userId)}`),
   resyncAccessPerson: (userId: string) => call<AccessPersonDto>("POST", `/access/people/${encodeURIComponent(userId)}/sync`),

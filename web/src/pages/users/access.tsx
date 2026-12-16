@@ -122,6 +122,21 @@ export function AccessDialog({ user, onClose, onChanged }: { user: UserDto; onCl
     return () => { window.removeEventListener("mc-access", refresh); window.removeEventListener("mc-access-record", loadRecords); };
   }, [user.id, take, loadRecords]);
 
+  // 录过的照片：取回来显示（换了、删了跟着变）
+  const [stored, setStored] = useState<string | null>(null);
+  const faceKey = p?.hasFace ? p.faceAt ?? "1" : null;
+  useEffect(() => {
+    if (!faceKey) { setStored(null); return; }
+    let url: string | null = null;
+    let gone = false;
+    api.accessFace(user.id).then((b) => {
+      if (gone) return;
+      url = URL.createObjectURL(b);
+      setStored(url);
+    }, () => setStored(null));
+    return () => { gone = true; if (url) URL.revokeObjectURL(url); };
+  }, [user.id, faceKey]);
+
   const stopCamera = useCallback(() => {
     stream.current?.getTracks().forEach((t) => t.stop());
     stream.current = null;
@@ -219,7 +234,7 @@ export function AccessDialog({ user, onClose, onChanged }: { user: UserDto; onCl
   const sim = reading?.device.simulated ? reading.device : null;
   return (
     <Modal label="门禁" width={720} onClose={onClose}>
-      <Head icon="door_front" title={`门禁 · ${user.name}`} sub={tt(`工号 ${user.employeeNo} · 门禁上的人员编号就是工号，名字以账号为准`)} onClose={onClose} />
+      <Head icon="door_front" image={`${import.meta.env.BASE_URL}access-device.svg`} title={`门禁 · ${user.name}`} sub={tt(`工号 ${user.employeeNo} · 门禁上的人员编号就是工号，名字以账号为准`)} onClose={onClose} />
       <div style={css("max-height: calc(100vh - 260px); overflow: auto")}>
         <Body>
           {!p ? <div className="muted" style={css("padding: 16px 0; font-size: 12.5px")}>{err ?? tt("在读…")}</div> : (
@@ -297,13 +312,14 @@ export function AccessDialog({ user, onClose, onChanged }: { user: UserDto; onCl
                 <div style={css("width: 132px; height: 164px; border-radius: 12px; background: var(--well); display: flex; align-items: center; justify-content: center; overflow: hidden; flex: none")}>
                   {camera ? <video ref={video} muted playsInline style={css("width: 100%; height: 100%; object-fit: cover")} />
                     : photo ? <img src={photo} alt={tt("要下发的照片")} style={css("width: 100%; height: 100%; object-fit: cover")} />
+                    : stored ? <img src={stored} alt={tt("录过的人脸照片")} style={css("width: 100%; height: 100%; object-fit: cover")} />
                     : <span className="ms line" aria-hidden="true" style={css("font-size: 40px; color: var(--faint)")}>{p.hasFace ? "how_to_reg" : "face"}</span>}
                 </div>
                 <div style={css("flex: 1; min-width: 0; font-size: 12.5px")}>
                   <div style={css("font-size: 13px")}>
                     {p.hasFace ? <>{tt("已经录了")}<span className="muted">{p.faceAt ? ` · ${when(p.faceAt)}` : ""}{p.faceBy ? ` · ${p.faceBy}` : ""}</span></> : <span className="muted">{tt("还没有录")}</span>}
                   </div>
-                  <div className="muted" style={css("font-size: 11.5px; margin-top: 2px")}>{tt(p.hasFace ? "录了的照片不再显示。要换就重新传一张。" : "正脸、光线均匀、不戴帽子和口罩。照片会自动缩到门禁收得下的大小。")}</div>
+                  <div className="muted" style={css("font-size: 11.5px; margin-top: 2px")}>{tt(p.hasFace ? "左边是录进去的照片。要换就重新传一张。" : "正脸、光线均匀、不戴帽子和口罩。照片会自动缩到门禁收得下的大小。")}</div>
                   <div style={css("display: flex; align-items: center; gap: 10px; margin-top: 10px; flex-wrap: wrap")}>
                     <input ref={fileInput} type="file" accept="image/*" style={css("display: none")} onChange={(e) => { void pickFile(e.target.files?.[0]); e.target.value = ""; }} />
                     <button type="button" className="btn line" style={css("height: 34px")} onClick={() => { stopCamera(); fileInput.current?.click(); }}>

@@ -7,7 +7,7 @@ namespace MaxChemical.Runtime.Api;
 /// <summary>
 /// 门禁（/api/v1/access）：门禁设备、每个人的卡 / 人脸 / 有效期、下发、读卡、进出记录。
 /// 看和改都要管理员（ApiGate）：加 / 改 / 删设备按「改设置」，别的按「门禁」；写操作都记审计（卡号只记后 4 位，照片不记）。
-/// 接口密码、人脸照片不往外给。
+/// 接口密码不往外给；人脸照片只有管理员能取回来看（GET /people/{id}/face）。
 /// </summary>
 public static class AccessEndpoints
 {
@@ -70,6 +70,18 @@ public static class AccessEndpoints
             http.Change((before.HasFace ? "换了人脸照片" : "录了人脸") + " · 已获书面同意" + Synced(after));
             return after;
         }));
+        // 录过的照片：只给管理员看（ApiGate），不让浏览器存缓存
+        api.MapGet("/people/{userId}/face", (string userId, HttpContext http, AccessService s) =>
+        {
+            try
+            {
+                var jpeg = s.Face(userId);
+                if (jpeg == null) return Results.NotFound();
+                http.Response.Headers.CacheControl = "no-store";
+                return Results.File(jpeg, "image/jpeg");
+            }
+            catch (FlowRuntimeException ex) { return Results.Problem(ex.Message, statusCode: ex.Status); }
+        });
         api.MapDelete("/people/{userId}/face", (string userId, HttpContext http, AccessService s, CancellationToken ct) => GuardAsync(async () =>
         {
             var before = s.Person(userId);

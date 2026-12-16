@@ -503,6 +503,18 @@ public sealed class AccessService : BackgroundService
         return Person(userId);
     }
 
+    /// <summary>录过的人脸照片（JPG），给管理员在门禁框里看；没录过是 null。</summary>
+    public byte[]? Face(string userId)
+    {
+        Account(userId);
+        lock (_gate)
+        {
+            if (Load().People.FirstOrDefault(x => x.UserId == userId)?.FaceHash == null) return null;
+        }
+        try { return ReadFace(userId); }
+        catch (AccessDeviceException ex) { throw FlowRuntimeException.Conflict(ex.Message); }
+    }
+
     private byte[]? ReadFace(string userId)
     {
         var path = FacePath(userId);

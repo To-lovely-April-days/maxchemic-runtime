@@ -168,6 +168,8 @@ public sealed class AccessTests : IDisposable
         Assert.True(p.HasFace);
         Assert.Equal("管理员", p.FaceBy);
         Assert.Equal(Jpeg, fake.With(f => f.Faces["HT900"]));
+        Assert.Equal(Jpeg, s.Face("u1"));   // 管理员能把录过的照片取回来看
+        Assert.Null(s.Face("u2"));
         var stored = File.ReadAllText(Directory.GetFiles(Path.Combine(_dir, "faces")).Single());
         Assert.DoesNotContain(photo, stored);
         Assert.DoesNotContain(photo, File.ReadAllText(Path.Combine(_dir, "access.json")));
