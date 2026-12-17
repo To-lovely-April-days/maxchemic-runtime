@@ -852,7 +852,7 @@ function Editor({ id }: { id: string }) {
             }}
             onDropDevice={(t, x, y) => placeDevice(t, x, y, false)}
             onDropPipe={(k, x, y) => placePipe(k, x, y, false)}
-            onRename={rename} liveOn={isDeployed} handle={stage}
+            onRename={rename} liveOn={isDeployed} loadedLive handle={stage}
             loops={loopsView} loopLive={loopLive}
             onZoneMenu={(index, x, y) => setZoneMenu({ index, x, y })} zonePick={zoneMenu?.index ?? null}
             flowing={isDeployed && !!run && run.state === "Running"}

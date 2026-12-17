@@ -44,7 +44,7 @@ type Drag = {
  * 编辑：点选、拖动设备和管道（拖的过程中画布范围不变，松手算一步撤销）、拖直管末端改长度、从设备库 / 管道卡片拖进来放下。
  * 鼠标位置换算成画布坐标：(屏幕坐标 − 画布左上角) ÷ 缩放 + 画布范围的起点。
  */
-export function Stage({ canvas, fitKey, zoom, setZoom, sel, onSelect, onDrag, onDragEnd, onDropDevice, onDropPipe, onRename, onOpenPanel, liveOn, flowing, handle, overlay, readOnly, badges, minFit = MIN_FIT, onZoneMenu, zonePick, loops, loopLive }: {
+export function Stage({ canvas, fitKey, zoom, setZoom, sel, onSelect, onDrag, onDragEnd, onDropDevice, onDropPipe, onRename, onOpenPanel, liveOn, loadedLive = false, flowing, handle, overlay, readOnly, badges, minFit = MIN_FIT, onZoneMenu, zonePick, loops, loopLive }: {
   loopLive?: Record<string, LoopLive>;
   /** 画布上的控制回路（不传就不画） */
   loops?: LoopView[];
@@ -60,6 +60,8 @@ export function Stage({ canvas, fitKey, zoom, setZoom, sel, onSelect, onDrag, on
   onOpenPanel: (id: string) => void;
   /** 这个项目正部署着：Runtime 里有的设备显示读数 */
   liveOn: boolean;
+  /** 项目没部署时：Runtime 里已经有的那几台（在设备面板里调试时建出来的）照样显示读数 */
+  loadedLive?: boolean;
   /** 这个项目的流程正在跑：管道画成在流（暂停、停了不画） */
   flowing?: boolean;
   handle: MutableRefObject<StageHandle | null>;
@@ -107,7 +109,8 @@ export function Stage({ canvas, fitKey, zoom, setZoom, sel, onSelect, onDrag, on
   const devices = useLive((s) => s.devices);
   const byId = useMemo(() => new Map<string, DeviceDto>(devices.map((d) => [d.id, d])), [devices]);
   // 只订阅部署着、Runtime 里也有的设备
-  const liveIds = useMemo(() => (liveOn ? devicesView.map((d) => d.id).filter((id) => devices.length === 0 || byId.has(id)) : []), [liveOn, devicesView, devices.length, byId]);
+  const liveIds = useMemo(() => (liveOn ? devicesView.map((d) => d.id).filter((id) => devices.length === 0 || byId.has(id))
+    : loadedLive ? devicesView.map((d) => d.id).filter((id) => byId.has(id)) : []), [liveOn, loadedLive, devicesView, devices.length, byId]);
   useTagSubscription(liveIds);
   const lost = useRuntimeLost();
 
@@ -197,7 +200,7 @@ export function Stage({ canvas, fitKey, zoom, setZoom, sel, onSelect, onDrag, on
     return best;
   };
 
-  const modeOf = (id: string): NodeMode => (!liveOn ? "plain" : devices.length === 0 || byId.has(id) ? "live" : "new");
+  const modeOf = (id: string): NodeMode => (!liveOn ? (loadedLive && byId.has(id) ? "live" : "plain") : devices.length === 0 || byId.has(id) ? "live" : "new");
 
   // ---- 坐标换算（拖动用的值放 ref：拖动中的 window 事件拿到的总是最新的） ----
   const panNow = useRef(pan);
@@ -444,7 +447,7 @@ export function Stage({ canvas, fitKey, zoom, setZoom, sel, onSelect, onDrag, on
               }) : null}
               {devicesView.map((d) => (
                 <DeviceNode key={d.id} d={d} x={ox + (d.x - bounds.x0) * s} y={oy + (d.y - bounds.y0) * s} place={place[d.id]} room={room(d)} w={d.width * s} h={d.height * s}
-                  live={byId.get(d.id)} mode={modeOf(d.id)} tagsOn={liveOn} lost={lost} display={displayOf(canvas, d.id)}
+                  live={byId.get(d.id)} mode={modeOf(d.id)} tagsOn={liveOn || modeOf(d.id) === "live"} lost={lost} display={displayOf(canvas, d.id)}
                   onOpenPanel={() => { setRenaming(null); onOpenPanel(d.id); }}
                   onPick={modeOf(d.id) === "live" ? (tag, at) => setCurve({ tag: tag.tag, device: d.name, at }) : undefined}
                   selected={sel?.kind === "device" && sel.id === d.id}
