@@ -73,7 +73,8 @@ public sealed class MqttDeviceSession : IDisposable
     private readonly IMqttLink _link;
     private readonly string _deviceId;      // Runtime 里这台设备的 ID（报警挂在它上面）
     private readonly string _topicId;       // 网关上的设备编号（主题里的 deviceId）
-    private readonly ConcurrentDictionary<string, double> _values = new(StringComparer.Ordinal);
+    // 网关报的名字大小写和说明文件不一定一样（实机上见过 motoralarm），按不分大小写找
+    private readonly ConcurrentDictionary<string, double> _values = new(StringComparer.OrdinalIgnoreCase);
     private readonly ConcurrentDictionary<string, TaskCompletionSource<(bool Ok, string Desc)>> _pending = new(StringComparer.Ordinal);
     private readonly List<IDisposable> _subs = new();
     private long _lastMessageTicks;
@@ -192,7 +193,8 @@ public sealed class MqttDeviceSession : IDisposable
         _ => null,
     };
 
-    // { "data": { "bathTempPv": { "value": 78.5, "time": ... }, ... } }；也认直接写数的（"bathTempPv": 78.5）
+    // { "data": { "bathTempPv": { "value": 78.5, "time": ... }, ... } }；也认直接写数的（"bathTempPv": 78.5）。
+    // 实机上网关发的是 { "id": "48376", "params": { ... } }：值放在 params 里，两种都认。
     private void OnData(string payload)
     {
         Interlocked.Increment(ref _dataMessages);
@@ -200,7 +202,9 @@ public sealed class MqttDeviceSession : IDisposable
         try
         {
             using var doc = JsonDocument.Parse(payload);
-            if (!doc.RootElement.TryGetProperty("data", out var data) || data.ValueKind != JsonValueKind.Object) return;
+            if (doc.RootElement.ValueKind != JsonValueKind.Object) return;
+            if ((!doc.RootElement.TryGetProperty("data", out var data) || data.ValueKind != JsonValueKind.Object)
+                && (!doc.RootElement.TryGetProperty("params", out data) || data.ValueKind != JsonValueKind.Object)) return;
             var any = false;
             foreach (var p in data.EnumerateObject())
             {

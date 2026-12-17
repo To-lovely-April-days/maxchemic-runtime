@@ -129,10 +129,11 @@ public class MqttDeviceTests
         Assert.Contains("\"payload\"", ex.Message);
         Assert.False(session.HasData);
 
-        // 读得出数了就正常
-        await link.PublishAsync(topic, "{\"data\":{\"bathTempPv\":{\"value\":78.53}}}", default);
+        // 读得出数了就正常。实机上网关把值放在 params 里、名字大小写也可能不一样：都认
+        await link.PublishAsync(topic, "{\"id\":\"48376\",\"params\":{\"BATHTEMPPV\":{\"value\":78.53,\"time\":1797484163000}}}", default);
         Assert.True(session.HasData);
         Assert.Equal(9, await t.SendAndReceiveAsync(Frame(1, 0x03, 0x00, 0x00, 0x00, 0x02), recv, 3000, default));
+        Assert.Equal(new byte[] { 1, 0x03, 4, 0x00, 0x00, 0x1E, 0xAD }, recv[..7]);
     }
 
     [Fact]
