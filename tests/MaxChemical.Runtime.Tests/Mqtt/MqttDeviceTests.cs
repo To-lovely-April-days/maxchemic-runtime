@@ -194,6 +194,41 @@ public class MqttDeviceTests
     }
 
     [Fact]
+    public async Task 等回执_写法不一样的也认_认不出的说清楚收到了什么()
+    {
+        var model = Sample();
+        var link = new InMemoryMqttLink();
+        await link.ConnectAsync(default);
+        var session = new MqttDeviceSession(model, link, "reactor1", "GW001") { ReplyTimeout = TimeSpan.FromMilliseconds(400) };
+        await session.StartAsync();
+        var service = model.Services.First(s => s.Identifier == "setStirSpeed");
+        var values = new Dictionary<string, double> { ["stirSpeedSv"] = 500 };
+        string LastId() { using var d = JsonDocument.Parse(link.Sent.Last(m => m.Topic == "device/GW001/command").Payload); return d.RootElement.GetProperty("commandId").GetString()!; }
+
+        // 一条都没回
+        var ex = await Assert.ThrowsAsync<InvalidOperationException>(() => session.SendAsync(service, values, default));
+        Assert.Contains("一条消息都没来", ex.Message);
+
+        // 回了，但编号不是这条的
+        var sending = session.SendAsync(service, values, default);
+        await link.PublishAsync("device/GW001/command/reply", "{\"id\":\"9\",\"params\":{\"commandId\":\"cmd_other\",\"result\":{\"response\":\"0\"}}}", default);
+        ex = await Assert.ThrowsAsync<InvalidOperationException>(() => sending);
+        Assert.Contains("认不出是这条指令的回执", ex.Message);
+        Assert.Contains("cmd_other", ex.Message);
+
+        // 编号和结果写在最外面的也认
+        sending = session.SendAsync(service, values, default);
+        await link.PublishAsync("device/GW001/command/reply", "{\"msgId\":\"" + LastId() + "\",\"result\":{\"response\":\"0\",\"desc\":\"success\"}}", default);
+        await sending;
+
+        // 认出来了但没写成没成：不当成功
+        sending = session.SendAsync(service, values, default);
+        await link.PublishAsync("device/GW001/command/reply", "{\"params\":{\"commandId\":\"" + LastId() + "\"}}", default);
+        ex = await Assert.ThrowsAsync<InvalidOperationException>(() => sending);
+        Assert.Contains("没有写成没成", ex.Message);
+    }
+
+    [Fact]
     public async Task 网关没报的那个值_单独说出来_别的照常读()
     {
         var model = MqttProductModel.Parse(File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "Mqtt", "HP1000.float-layout.sample.json")));

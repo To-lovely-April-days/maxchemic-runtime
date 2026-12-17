@@ -229,26 +229,56 @@ public sealed class MqttDeviceSession : IDisposable
     }
 
     // { "params": { "commandId": "...", "result": { "response": "0", "desc": "success" }, "command": "..." } }
+    // 指令编号和结果也认写在最外面的（实机上读数那条就和说明文件的写法不一样）。
     private void OnReply(string payload)
     {
         try
         {
             using var doc = JsonDocument.Parse(payload);
-            if (!doc.RootElement.TryGetProperty("params", out var p) || p.ValueKind != JsonValueKind.Object) return;
-            var id = p.TryGetProperty("commandId", out var c) ? c.ToString() : "";
-            // 别的订阅方发的指令，回执也会到这里：不是自己发的不理
-            if (id == "" || !_pending.TryRemove(id, out var waiting)) return;
+            var root = doc.RootElement;
+            if (root.ValueKind != JsonValueKind.Object) { Unmatched(payload); return; }
+            var p = root.TryGetProperty("params", out var inner) && inner.ValueKind == JsonValueKind.Object ? inner : default;
+            // 别的订阅方发的指令，回执也会到这里：编号不是自己发的不理
+            TaskCompletionSource<(bool Ok, string Desc)>? waiting = null;
+            foreach (var holder in new[] { p, root })
+            {
+                if (holder.ValueKind != JsonValueKind.Object) continue;
+                foreach (var key in new[] { "commandId", "msgId" })
+                    if (waiting == null && holder.TryGetProperty(key, out var c) && c.ToString() is { Length: > 0 } id && _pending.TryRemove(id, out var w)) waiting = w;
+            }
+            if (waiting == null) { Unmatched(payload); return; }
             var response = "";
             var desc = "";
-            if (p.TryGetProperty("result", out var r) && r.ValueKind == JsonValueKind.Object)
+            foreach (var holder in new[] { p, root })
             {
-                response = r.TryGetProperty("response", out var x) ? x.ToString().Trim() : "";
-                desc = r.TryGetProperty("desc", out var d) ? d.ToString() : "";
+                if (response != "" || holder.ValueKind != JsonValueKind.Object) continue;
+                if (holder.TryGetProperty("result", out var r) && r.ValueKind == JsonValueKind.Object)
+                {
+                    response = r.TryGetProperty("response", out var x) ? x.ToString().Trim() : "";
+                    desc = r.TryGetProperty("desc", out var d) ? d.ToString() : "";
+                }
+                else if (holder.TryGetProperty("response", out var x2))
+                {
+                    response = x2.ToString().Trim();
+                    desc = holder.TryGetProperty("desc", out var d2) ? d2.ToString() : "";
+                }
             }
+            // 认出是自己那条、但里面找不到结果：不当成功，把收到的原样说出来
+            if (response == "") { waiting.TrySetResult((false, "回执里没有写成没成（response），开头是：" + Head(payload))); return; }
             waiting.TrySetResult((response == "0", desc));
         }
-        catch (JsonException) { }
+        catch (JsonException) { Unmatched(payload); }
     }
+
+    // 回执主题上来了、但认不出是自己哪条指令的消息：等回执超时的时候拿来说明
+    private long _replySeen;
+    private volatile string? _lastUnmatchedReply;
+    private void Unmatched(string payload)
+    {
+        Interlocked.Increment(ref _replySeen);
+        _lastUnmatchedReply = Head(payload);
+    }
+    private static string Head(string payload) => payload.Length > 220 ? payload[..220] + "…" : payload;
 
     // { "deviceId": "...", "status": "online" | "offline" }
     private void OnOnline(string payload)
@@ -318,13 +348,21 @@ public sealed class MqttDeviceSession : IDisposable
 
         var waiting = new TaskCompletionSource<(bool Ok, string Desc)>(TaskCreationOptions.RunContinuationsAsynchronously);
         _pending[commandId] = waiting;
+        var seenBefore = Interlocked.Read(ref _replySeen);
         try
         {
             await _link.PublishAsync(MqttTopics.For(_model.Topics.Command, _topicId), payload.ToJsonString(), ct).ConfigureAwait(false);
             var done = await Task.WhenAny(waiting.Task, Task.Delay(ReplyTimeout, ct)).ConfigureAwait(false);
             ct.ThrowIfCancellationRequested();
             if (done != waiting.Task)
-                throw new InvalidOperationException($"「{service.Name}」发出去 {ReplyTimeout.TotalSeconds:0} 秒没等到网关的回执。设备做没做不知道，看读数确认。");
+            {
+                var seen = Interlocked.Read(ref _replySeen) - seenBefore;
+                var topic = MqttTopics.For(_model.Topics.CommandReply, _topicId);
+                throw new InvalidOperationException($"「{service.Name}」发出去 {ReplyTimeout.TotalSeconds:0} 秒没等到网关的回执。设备做没做不知道，看读数确认。"
+                    + (seen == 0
+                        ? $"这段时间 {topic} 上一条消息都没来（网关没回，或者没收到这条指令）。"
+                        : $"这段时间 {topic} 上来了 {seen} 条消息，但认不出是这条指令的回执（指令编号对不上，或者写法和说明文件不一样）。最近一条开头是：{_lastUnmatchedReply}"));
+            }
             var (ok, desc) = await waiting.Task.ConfigureAwait(false);
             if (!ok) throw new InvalidOperationException($"网关说「{service.Name}」没做成" + (desc != "" ? $"：{desc}" : ""));
         }
