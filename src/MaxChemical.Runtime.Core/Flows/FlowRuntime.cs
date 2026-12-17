@@ -129,7 +129,7 @@ public sealed class FlowRuntime : IRunObserver, IFlowRunControl
     public event EventHandler<RunProgressDto>? ProgressChanged;
     public event EventHandler<VariableChangedDto>? VariableChanged;
 
-    private sealed record Deployment(ProjectArchive Archive, FlowCompileResult Compile, string Version, DateTimeOffset At, IReadOnlyList<string> DeviceErrors)
+    private sealed record Deployment(ProjectArchive Archive, FlowCompileResult Compile, string Version, DateTimeOffset At, IReadOnlyList<string> DeviceErrors, bool TrialOnly = false)
     {
         public DeploymentDto ToDto() => new(Archive.ProjectId, Archive.ProjectName, Compile.Flow?.Version, At,
             Compile.Flow?.NodeCount ?? 0, Compile.Flow?.DeviceIds ?? Array.Empty<string>(), !Compile.HasErrors, Compile.Diagnostics, DeviceErrors);
@@ -150,12 +150,13 @@ public sealed class FlowRuntime : IRunObserver, IFlowRunControl
     /// </summary>
     /// <param name="rawJson">存档原文：给了就存到 Devices:SavedDeploymentFile，Runtime 重启后按它恢复设备和流程。</param>
     /// <param name="versionLabel">发布过的版本（"v7"）：流程版本写成 "v7+部署次数"，同一个发布版本部署几次都认得出是同一版。不给就是草稿。</param>
-    public async Task<DeploymentDto> DeployAsync(ProjectArchive archive, bool loadDevices, CancellationToken ct, string? rawJson = null, string? versionLabel = null)
+    /// <param name="trialOnly">发布过的项目的草稿：只能在模拟的设备上试跑，用到的设备里有一台是真机就不让开始。</param>
+    public async Task<DeploymentDto> DeployAsync(ProjectArchive archive, bool loadDevices, CancellationToken ct, string? rawJson = null, string? versionLabel = null, bool trialOnly = false)
     {
         await _gate.WaitAsync(ct).ConfigureAwait(false);
         try
         {
-            return await DeployCoreAsync(archive, loadDevices, ct, rawJson, versionLabel).ConfigureAwait(false);
+            return await DeployCoreAsync(archive, loadDevices, ct, rawJson, versionLabel, trialOnly).ConfigureAwait(false);
         }
         finally
         {
@@ -194,7 +195,7 @@ public sealed class FlowRuntime : IRunObserver, IFlowRunControl
     }
 
     // 在 _gate 里调
-    private async Task<DeploymentDto> DeployCoreAsync(ProjectArchive archive, bool loadDevices, CancellationToken ct, string? rawJson, string? versionLabel)
+    private async Task<DeploymentDto> DeployCoreAsync(ProjectArchive archive, bool loadDevices, CancellationToken ct, string? rawJson, string? versionLabel, bool trialOnly = false)
     {
             IReadOnlyList<string> deviceErrors = Array.Empty<string>();
             if (loadDevices)
@@ -213,12 +214,12 @@ public sealed class FlowRuntime : IRunObserver, IFlowRunControl
                 }
             }
 
-            if (rawJson != null) SaveDeployment(rawJson, versionLabel);
+            if (rawJson != null) SaveDeployment(rawJson, versionLabel, trialOnly);
 
             var count = Interlocked.Increment(ref _deployCounter);
             var version = versionLabel != null ? $"{versionLabel}+{count}" : $"{count}-{Guid.NewGuid().ToString("N")[..8]}";
             var result = _compiler.Compile(archive, _devices, version);
-            _deployment = new Deployment(archive, result, version, _time.GetLocalNow(), deviceErrors);
+            _deployment = new Deployment(archive, result, version, _time.GetLocalNow(), deviceErrors, trialOnly);
 
             foreach (var d in result.Diagnostics)
             {
@@ -232,7 +233,7 @@ public sealed class FlowRuntime : IRunObserver, IFlowRunControl
             return _deployment.ToDto();
     }
 
-    private void SaveDeployment(string rawJson, string? versionLabel)
+    private void SaveDeployment(string rawJson, string? versionLabel, bool trialOnly)
     {
         var file = _deviceOptions.CurrentValue.SavedDeploymentFile;
         if (string.IsNullOrWhiteSpace(file)) return;
@@ -246,6 +247,9 @@ public sealed class FlowRuntime : IRunObserver, IFlowRunControl
             // 部署的是发布的哪一版（「v7」），重启后接着这么叫；草稿没有
             if (versionLabel != null) File.WriteAllText(path + ".label", versionLabel, Encoding.UTF8);
             else if (File.Exists(path + ".label")) File.Delete(path + ".label");
+            // 发布过的项目的草稿（只能模拟试跑），重启后还得记着
+            if (trialOnly) File.WriteAllText(path + ".trial", "1", Encoding.UTF8);
+            else if (File.Exists(path + ".trial")) File.Delete(path + ".trial");
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
@@ -368,6 +372,10 @@ public sealed class FlowRuntime : IRunObserver, IFlowRunControl
             try
             {
                 lease = _devices.AcquireRunLease($"流程「{flow.Name}」");
+                if (deployment.TrialOnly && flow.DeviceIds.Where(id => _devices.GetStatus(id) is { Exists: true, Simulation: false }).ToList() is { Count: > 0 } real)
+                    throw FlowRuntimeException.Conflict("现在部署的是发布过的项目的草稿，只能在模拟的设备上试跑。这几台是真机："
+                        + string.Join("、", real.Select(id => flow.DeviceDisplayNames.TryGetValue(id, out var n) ? n : id))
+                        + "。要么在设备面板里把它们切到模拟，要么把草稿发布以后再跑");
                 simulation = await PrepareDevicesAsync(flow, request.Simulation, ct).ConfigureAwait(false);
             }
             catch
@@ -426,8 +434,9 @@ public sealed class FlowRuntime : IRunObserver, IFlowRunControl
     }
 
     /// <summary>
-    /// 运行前检查流程用到的设备：都部署了、模拟 / 真实和要求的一致、都连上了（没连上的要求监督器去连，最多等 ConnectTimeoutSeconds）。
-    /// 返回这次运行算不算模拟（用到的设备全是模拟的才算）。
+    /// 运行前检查流程用到的设备：都在、都连上了（没连上的要求监督器去连，最多等 ConnectTimeoutSeconds）。
+    /// 模拟和真机可以混着跑（每台设备在设备面板里单独选）；只有明说要「模拟跑」而里面有真机时不让开始，免得真设备动起来。
+    /// 返回这次运行算不算模拟（用到的设备全是模拟的才算，混着的算真机运行）。
     /// </summary>
     private async Task<bool> PrepareDevicesAsync(FlowDefinition flow, bool? requestedSimulation, CancellationToken ct)
     {
@@ -435,14 +444,14 @@ public sealed class FlowRuntime : IRunObserver, IFlowRunControl
 
         var missing = flow.DeviceIds.Where(id => !_devices.GetStatus(id).Exists).ToList();
         if (missing.Count > 0)
-            throw FlowRuntimeException.BadRequest("流程用到的设备没有部署：" + string.Join("、", missing.Select(Label)));
+            throw FlowRuntimeException.BadRequest("流程用到的设备 Runtime 里还没有（部署一次，或者在设备面板里打开它）：" + string.Join("、", missing.Select(Label)));
 
-        if (requestedSimulation is { } want)
+        if (requestedSimulation == true)
         {
-            var wrong = flow.DeviceIds.Where(id => _devices.GetStatus(id).Simulation != want).ToList();
-            if (wrong.Count > 0)
+            var real = flow.DeviceIds.Where(id => !_devices.GetStatus(id).Simulation).ToList();
+            if (real.Count > 0)
                 throw FlowRuntimeException.BadRequest(
-                    $"这些设备是按{(want ? "真实设备" : "模拟")}部署的，和要求的{(want ? "模拟" : "真实设备")}模式不一致：{string.Join("、", wrong.Select(Label))}。要换模式请改配置后重新部署。");
+                    $"要的是模拟跑，但这些设备现在是真机：{string.Join("、", real.Select(Label))}。先在设备面板里把它们切到模拟。");
         }
 
         var notConnected = flow.DeviceIds.Where(id => _devices.GetStatus(id).State != DeviceRuntimeState.Connected).ToList();
@@ -906,7 +915,8 @@ public sealed class FlowRuntime : IRunObserver, IFlowRunControl
         try
         {
             var label = File.Exists(path + ".label") ? File.ReadAllText(path + ".label", Encoding.UTF8).Trim() : null;
-            await DeployAsync(ProjectArchive.Load(path), loadDevices: false, ct, versionLabel: string.IsNullOrEmpty(label) ? null : label).ConfigureAwait(false);
+            await DeployAsync(ProjectArchive.Load(path), loadDevices: false, ct, versionLabel: string.IsNullOrEmpty(label) ? null : label,
+                trialOnly: string.IsNullOrEmpty(label) && File.Exists(path + ".trial")).ConfigureAwait(false);
         }
         catch (Exception ex) when (ex is IOException or JsonException or FormatException or UnauthorizedAccessException)
         {

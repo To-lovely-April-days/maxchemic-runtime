@@ -114,8 +114,9 @@ export function Projects() {
     if (busy) return;
     setBusy(true);
     try {
-      await api.createProject(`新建项目_${today()}`);
-      load();
+      // 建好直接进它的工艺画布（先摆设备）
+      const r = await api.createProject(`新建项目_${today()}`);
+      goCanvas(r.id);
     } catch (e) {
       setLoadError(null);
       setNotice({ id: "", text: "没建成：" + ((e as Error).message || "Runtime 没说原因"), bad: true });

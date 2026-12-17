@@ -79,6 +79,8 @@ public sealed class FakeFlowDevices : IFlowDevices
     public Dictionary<string, DeviceRuntimeState> States { get; } = new();
     public ConcurrentQueue<string> SafeStateCalls { get; } = new();
     public int Leases;
+    /// <summary>这几台算真机（别的都是模拟）。</summary>
+    public HashSet<string> Real { get; } = new();
 
     public FakeDevice Add(string id)
     {
@@ -98,7 +100,7 @@ public sealed class FakeFlowDevices : IFlowDevices
 
     public FlowDeviceStatus GetStatus(string deviceId)
         => Devices.ContainsKey(deviceId)
-            ? new FlowDeviceStatus(true, true, States.TryGetValue(deviceId, out var s) ? s : DeviceRuntimeState.Connected, null, nameof(FakeDevice))
+            ? new FlowDeviceStatus(true, !Real.Contains(deviceId), States.TryGetValue(deviceId, out var s) ? s : DeviceRuntimeState.Connected, null, nameof(FakeDevice))
             : new FlowDeviceStatus(false, false, DeviceRuntimeState.Disconnected, null, "");
 
     public void RequestConnect(string deviceId) { }

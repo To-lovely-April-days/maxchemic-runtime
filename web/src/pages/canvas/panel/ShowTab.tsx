@@ -184,7 +184,7 @@ export function ShowTab({ d, type, canvas, deployed, live, onClose, onSave }: {
           {rows.length === 0 ? (
             <div style={css("flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 8px; color: var(--muted); font-size: 13px; text-align: center")}>
               <span className="ms line" aria-hidden="true" style={css("font-size: 28px; color: var(--faint)")}>{"sensors_off"}</span>
-              {deployed && live ? tt("这台设备没有定时采集的读数，画布上不显示数。") : tt("部署以后才知道这台设备有哪些读数")}
+              {deployed && live ? tt("这台设备没有定时采集的读数，画布上不显示数。") : tt("设备在 Runtime 里建出来以后才知道它有哪些读数")}
             </div>
           ) : (
             <>

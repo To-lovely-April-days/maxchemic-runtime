@@ -19,8 +19,11 @@ public sealed class DeviceHostOptions
     /// <summary>这台 Runtime 在 MQTT 上叫什么（客户端 ID 的结尾）。不能和别的订阅方一样；不填按电脑名算一个。</summary>
     public string? MqttClientName { get; set; }
 
-    /// <summary>全局模拟开关的默认值（设备自己的 Simulation 优先）。Runtime:Simulation 也会读这里。</summary>
+    /// <summary>一台设备没有单独选过模拟 / 真机时用的默认值（在设备面板里选过的优先，其次是设备设置里的 Simulation）。</summary>
     public bool Simulation { get; set; } = true;
+
+    /// <summary>每台设备在设备面板里选的模拟 / 真机存在哪。空 = 只记在内存里。</summary>
+    public string ModesFile { get; set; } = "State/device-modes.json";
 
     /// <summary>
     /// 启动时从这个工艺存档（.mcp）读画布上的设备、编译流程。为空时只用 Instances。

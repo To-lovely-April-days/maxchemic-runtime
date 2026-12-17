@@ -40,13 +40,18 @@ public sealed class ManualCommandService
     public string? Blocked(string deviceId)
     {
         if (!_registry.TryGetSlot(deviceId, out var slot)) return "没有这台设备";
-        if (_flows.RunUsing(deviceId) is { } run && run.State is not (FlowRunState.Completed or FlowRunState.Stopped or FlowRunState.Error))
-            return $"流程「{run.FlowName}」正在用这台设备，调试要等流程结束或停止以后再做";
-        // 同时用的、按步骤借的：有在跑的实验会用到它（两步之间也可能马上就要用）
-        if (_flows.Active().FirstOrDefault(r => r.DeviceIds?.Contains(deviceId) == true || r.TurnDeviceIds?.Contains(deviceId) == true) is { } user)
-            return $"流程「{user.FlowName}」会用到这台设备，调试要等流程结束或停止以后再做";
+        if (UsedBy(deviceId) is { } flow) return $"流程「{flow}」{(_flows.RunUsing(deviceId) != null ? "正在用" : "会用到")}这台设备，调试要等流程结束或停止以后再做";
         if (slot.State != DeviceRuntimeState.Connected) return "设备没连上，命令发不出去";
         return null;
+    }
+
+    /// <summary>哪个没结束的流程在用（或者会用到）这台设备；没有是 null。</summary>
+    public string? UsedBy(string deviceId)
+    {
+        if (_flows.RunUsing(deviceId) is { } run && run.State is not (FlowRunState.Completed or FlowRunState.Stopped or FlowRunState.Error))
+            return run.FlowName;
+        // 同时用的、按步骤借的：有在跑的实验会用到它（两步之间也可能马上就要用）
+        return _flows.Active().FirstOrDefault(r => r.DeviceIds?.Contains(deviceId) == true || r.TurnDeviceIds?.Contains(deviceId) == true)?.FlowName;
     }
 
     public async Task<ManualCommandResultDto> ExecuteAsync(string deviceId, string commandName, ManualCommandRequest request, CancellationToken ct)

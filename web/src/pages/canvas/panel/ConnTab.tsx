@@ -244,7 +244,7 @@ export function ConnTab({ d, canvas, deployed, live, params, paramsError, curren
               <span>{tt("状态")}</span>
               <span style={css("display: inline-flex; align-items: center; gap: 6px; font-family: inherit")}>
                 <span style={{ ...css("width: 8px; height: 8px; border-radius: 50%"), background: live ? DOT[live.state] : "var(--faint)" }}></span>
-                {live ? stateText(live, now) : deployed ? tt("还没部署（新放的）") : tt("项目没部署")}
+                {live ? stateText(live, now) : tt("Runtime 里还没有")}
               </span>
             </div>
             {live ? (

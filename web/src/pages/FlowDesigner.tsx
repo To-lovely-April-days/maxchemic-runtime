@@ -533,7 +533,7 @@ function Designer({ id }: { id: string }) {
   const whyRun = control.why() ?? (dirty ? whyEdit : null);
   const runWhy = whyRun ? tt(whyRun) : runActive ? tt("这个项目的流程正在运行，先在运行页把它停下来")
     : errors.length ? `有 ${errors.length} 处要改，改好了才能跑`
-      : review?.versions.length ? tt(`试跑草稿：保存、部署草稿（不是发布的 v${review.versions[review.versions.length - 1].version}），在运行页从头跑一遍；只有 Runtime 在模拟模式时能跑草稿`)
+      : review?.versions.length ? tt(`试跑草稿：保存、部署草稿（不是发布的 v${review.versions[review.versions.length - 1].version}），在运行页从头跑一遍；用到的设备都是模拟的才能跑草稿`)
       : allSim ? tt("保存、部署这个项目，然后在运行页从头跑一遍（这些设备在 Runtime 里是模拟的）")
         : tt("保存、部署这个项目，然后在运行页从头跑一遍");
 

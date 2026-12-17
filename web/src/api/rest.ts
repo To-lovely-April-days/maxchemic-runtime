@@ -422,6 +422,10 @@ export const api = {
   emergencyStop: () => call<unknown>("POST", "/emergency-stop"),
   connectDevice: (id: string) => call<DeviceDto>("POST", `/devices/${encodeURIComponent(id)}/connect`),
   disconnectDevice: (id: string) => call<DeviceDto>("POST", `/devices/${encodeURIComponent(id)}/disconnect`),
+  /** 不部署就调试：把项目画布上的这台设备按现在存着的设置在 Runtime 里建出来（已经有、设置一样就不动） */
+  loadDevice: (id: string, projectId: string) => call<{ device: DeviceDto; created: boolean; note: string | null }>("POST", `/devices/${encodeURIComponent(id)}/load` + query({ project: projectId })),
+  /** 单独把一台设备切到模拟或真机（以后部署、重启都按这个）；设备还没建出来时回 204 */
+  setDeviceSimulation: (id: string, simulation: boolean) => call<DeviceDto | undefined>("POST", `/devices/${encodeURIComponent(id)}/simulation`, { simulation }),
   /** 驱动的配置参数（连接设置）；default 是驱动的默认值 */
   typeParameters: (typeName: string) => cached("par:" + typeName, () => call<CommandParameterDto[]>("GET", `/device-types/${encodeURIComponent(typeName)}/parameters`)),
   /** 已部署设备现在实际用的配置参数（default 字段是当前值） */

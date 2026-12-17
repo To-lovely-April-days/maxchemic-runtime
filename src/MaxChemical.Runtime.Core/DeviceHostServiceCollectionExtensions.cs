@@ -21,6 +21,7 @@ public static class DeviceHostServiceCollectionExtensions
         services.AddSingleton<ChannelManager>();
         services.AddSingleton<DevicePluginCatalog>();
         services.AddSingleton<DeviceInstanceFactory>();
+        services.AddSingleton<DeviceModeStore>(sp => new DeviceModeStore(sp.GetRequiredService<IOptionsMonitor<DeviceHostOptions>>(), sp.GetRequiredService<ILogger<DeviceModeStore>>()));
         services.AddSingleton<DeviceRegistry>();
         services.AddSingleton<IDeviceRegistry>(sp => sp.GetRequiredService<DeviceRegistry>());
         services.AddSingleton<DeviceSupervisor>();
@@ -62,6 +63,7 @@ public static class DeviceHostServiceCollectionExtensions
         services.AddSingleton<FlowRuntime>();
         services.AddSingleton<FlowValidator>();
         services.AddSingleton<ManualCommandService>();
+        services.AddSingleton<DeviceDebugService>();
         services.AddSingleton<Loops.LoopStepTestService>(sp => new Loops.LoopStepTestService(
             sp.GetRequiredService<TagStore>(), sp.GetRequiredService<ManualCommandService>(),
             sp.GetRequiredService<Microsoft.Extensions.Logging.ILogger<Loops.LoopStepTestService>>(), sp.GetService<TimeProvider>()));

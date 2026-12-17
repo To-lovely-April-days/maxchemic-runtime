@@ -616,7 +616,7 @@ function Editor({ id }: { id: string }) {
   const saveParams = async (devId: string, values: Record<string, string | null>, redeploy: boolean): Promise<{ ok: boolean; message: string }> => {
     apply((c) => setDeviceParams(c, devId, values));
     if (!(await doSave())) return { ok: false, message: tt("没存上，看页面上面的提示") };
-    if (!redeploy) return { ok: true, message: isDeployed ? tt("已保存。重新部署以后按新设置连") : tt("已保存。下次部署时生效") };
+    if (!redeploy) return { ok: true, message: isDeployed ? tt("已保存。重新部署以后按新设置连") : tt("已保存。这台设备马上按新设置重新连（没在跑流程的话）") };
     try {
       const d = await api.deployProject(id);
       savedThisSession.current = false;
@@ -722,7 +722,7 @@ function Editor({ id }: { id: string }) {
           <Lock on={!!whyStop} />
         </button>{" "}
         {modeDevices.length ? (
-          <label className="mode" title={allSim ? tt("现在是模拟运行，不动真实设备。要换模式得重新部署项目") : tt("运行模式跟着部署走：要换模式得重新部署项目")} style={css("margin-left: 6px; cursor: default")}>
+          <label className="mode" title={allSim ? tt("用到的设备现在都是模拟的，不动真实设备。要换哪台，在它的设备面板里切") : tt("每台设备单独选模拟还是真机：在设备面板里切；全是模拟才算模拟运行")} style={css("margin-left: 6px; cursor: default")}>
             <span className={allSim ? "msw" : "msw on"} aria-hidden="true"><span></span></span>
             {tt("实际运行")}
           </label>
@@ -894,7 +894,7 @@ function Editor({ id }: { id: string }) {
       </div>
 
       {panel && panelDevice ? (
-        <DevicePanel d={panelDevice} type={typeOf(types, panelDevice.typeName)} canvas={canvas} deployed={isDeployed} dirty={dirty}
+        <DevicePanel d={panelDevice} type={typeOf(types, panelDevice.typeName)} canvas={canvas} projectId={id ?? null} deployed={isDeployed} dirty={dirty}
           redeploy={redeployState} tab={panel.tab} onTab={(tab) => setPanel({ ...panel, tab })} onClose={closePanel}
           onSaveDisplay={(opts) => apply((c) => setDisplay(c, panelDevice.id, opts))}
           onSaveParams={async (values, redeploy) => saveParams(panelDevice.id, values, redeploy)} />

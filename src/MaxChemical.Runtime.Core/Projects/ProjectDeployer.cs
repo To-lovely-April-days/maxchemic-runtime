@@ -8,7 +8,7 @@ namespace MaxChemical.Runtime.Core.Projects;
 
 /// <summary>
 /// 部署一个项目：发布过的部署最新发布的版本，没发布过的部署草稿；
-/// 发布过的项目要跑草稿（draft=true）只能在模拟模式下。部署接口和队列共用。
+/// 发布过的项目要跑草稿（draft=true）只能在模拟的设备上试跑：用到的设备里有真机就不让开始。部署接口和队列共用。
 /// </summary>
 public sealed class ProjectDeployer
 {
@@ -35,7 +35,9 @@ public sealed class ProjectDeployer
     public async Task<(DeploymentDto Deployment, string Change)> DeployAsync(string id, bool draft, CancellationToken ct)
     {
         var (archive, json, label, change) = Prepare(id, draft);
-        return (await _flows.DeployAsync(archive, loadDevices: LoadDevices, ct, json, label).ConfigureAwait(false), change);
+        // 发布过的项目的草稿：只能在模拟的设备上试跑（开始时逐台看，有真机就不让开始）
+        var trialOnly = label == null && _reviews.Latest(id) != null;
+        return (await _flows.DeployAsync(archive, loadDevices: LoadDevices, ct, json, label, trialOnly).ConfigureAwait(false), change);
     }
 
     /// <summary>
@@ -58,8 +60,7 @@ public sealed class ProjectDeployer
         var latest = _reviews.Latest(id);
         if (draft && latest != null)
         {
-            if (!_devices.CurrentValue.Simulation)
-                throw FlowRuntimeException.Conflict($"这台 Runtime 连的是实际设备，只能跑发布过的版本（现在是 v{latest.Value.Version}）；草稿要发布以后才能跑");
+            // 草稿照部署；能不能跑在开始时看：用到的设备全是模拟的才行（FlowRuntime 的 TrialOnly）
         }
         else if (latest is { } l)
         {

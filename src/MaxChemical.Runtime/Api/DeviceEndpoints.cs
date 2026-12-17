@@ -58,6 +58,39 @@ public static class DeviceEndpoints
             }
         });
 
+        // 不部署就调试：把项目画布上的这台设备按现在的设置建出来（已经有、设置一样就不动）
+        api.MapPost("/devices/{id}/load", async (string id, string? project, HttpContext http, DeviceDebugService debug, CancellationToken ct) =>
+        {
+            if (string.IsNullOrWhiteSpace(project)) return Results.Problem("没说是哪个项目", statusCode: StatusCodes.Status400BadRequest);
+            try
+            {
+                var r = await debug.LoadAsync(project, id, ct);
+                http.Target(r.Device.Name ?? id);
+                http.Change(r.Created ? $"建出来调试（{(r.Device.Simulation ? "模拟" : "真机")}）" : "已经有了，没动");
+                return Results.Ok(r);
+            }
+            catch (FlowRuntimeException ex)
+            {
+                return Results.Problem(ex.Message, statusCode: ex.Status);
+            }
+        });
+
+        // 单独把一台设备切到模拟或真机（以后部署、重启都按这个）
+        api.MapPost("/devices/{id}/simulation", async (string id, SetDeviceSimulationRequest body, HttpContext http, DeviceDebugService debug, IDeviceRegistry registry, CancellationToken ct) =>
+        {
+            http.Target(DeviceName(registry, id));
+            http.Change(body.Simulation ? "切到模拟" : "切到真机");
+            try
+            {
+                var d = await debug.SetSimulationAsync(id, body.Simulation, ct);
+                return d != null ? Results.Ok(d) : Results.NoContent();
+            }
+            catch (FlowRuntimeException ex)
+            {
+                return Results.Problem(ex.Message, statusCode: ex.Status);
+            }
+        });
+
         // 最近手动发过的命令（每台设备 30 条，Runtime 重启后清空）和现在能不能发
         api.MapGet("/devices/{id}/commands/history", (string id, IDeviceRegistry registry, ManualCommandService manual) =>
             registry.Get(id) == null ? NotFound(id) : Results.Ok(new { blocked = manual.Blocked(id), history = manual.History(id) }));

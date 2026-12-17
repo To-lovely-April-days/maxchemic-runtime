@@ -356,6 +356,8 @@ public static class ApiGate
                     "commands" => R(Permissions.DeviceOperate, WriteKind.Operate, "发设备命令"),
                     "connect" => R(Permissions.DeviceOperate, WriteKind.Operate, "连接设备"),
                     "disconnect" => R(Permissions.DeviceOperate, WriteKind.Operate, "断开设备"),
+                    "load" => R(Permissions.DeviceOperate, WriteKind.Operate, "把设备建出来调试"),
+                    "simulation" => R(Permissions.DeviceOperate, WriteKind.Operate, "切换设备的模拟 / 真机"),
                     "safe-state" => R(Permissions.DeviceOperate, WriteKind.Operate, "让设备进入安全状态"),
                     "usage" when parts.Length >= 4 && parts[3] == "clear-attention" => R(Permissions.DeviceOperate, WriteKind.Operate, "确认「要人看」的设备"),
                     "usage" => R(Permissions.DeviceUsage, WriteKind.Edit, "改设备怎么用"),

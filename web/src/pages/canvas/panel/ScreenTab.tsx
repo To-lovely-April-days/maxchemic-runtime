@@ -77,7 +77,7 @@ export function ScreenTab({ d, deployed, live, active, onClose, onDebug }: {
           <div style={css("flex: 1; min-height: 0; overflow: auto; display: grid; grid-template-columns: 1.15fr 1fr; gap: 18px; padding: 16px 18px; border-radius: 18px; background: #fff; box-shadow: inset 0 0 0 1.5px #E2E4E9, 0 1px 0 #fff")}>
             <div style={css("display: grid; grid-template-columns: " + (cols.length > 1 ? "1fr 1fr" : "1fr") + "; gap: 0 18px; align-content: start")}>
               {!live ? (
-                <div style={css("font-size: 13px; color: var(--muted)")}>{deployed ? tt("Runtime 里还没有这台设备：部署以后才有读数") : tt("这个项目没部署：部署以后才有读数")}</div>
+                <div style={css("font-size: 13px; color: var(--muted)")}>{tt("Runtime 里还没有这台设备，所以没有读数（原因看面板顶上）")}</div>
               ) : tags.length === 0 ? (
                 <div style={css("font-size: 13px; color: var(--muted)")}>{tt("这台设备没有定时采集的读数")}</div>
               ) : cols.map((col, ci) => (

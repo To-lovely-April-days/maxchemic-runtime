@@ -41,7 +41,7 @@ export function useCommandGate(id: string, live: DeviceDto | undefined, deployed
   useEffect(() => {
     if (active) void refresh();
   }, [refresh, runKey, state, active]);
-  const why = whyControl ? whyControl : !deployed ? "这个项目没部署：部署以后才能给设备发命令" : !live ? "Runtime 里还没有这台设备：部署以后才能发命令" : blocked ?? error;
+  const why = whyControl ? whyControl : !deployed || !live ? "Runtime 里还没有这台设备，命令发不出去（原因看面板顶上）" : blocked ?? error;
   return { why, history, refresh };
 }
 
@@ -274,7 +274,7 @@ export function DebugTab({ d, deployed, live, values, active, onClose }: {
               <span>{tt("状态")}</span>
               <span style={css("display: inline-flex; align-items: center; gap: 6px; font-family: inherit")}>
                 <span style={{ ...css("width: 8px; height: 8px; border-radius: 50%"), background: live ? DOT[live.state] : "var(--faint)" }}></span>
-                {live ? stateText(live, now) : deployed ? tt("还没部署") : tt("项目没部署")}
+                {live ? stateText(live, now) : tt("Runtime 里还没有")}
               </span>
             </div>
             {serial ? <div className="kv"><span>{tt("串口")}</span><span>{serial}</span></div> : null}

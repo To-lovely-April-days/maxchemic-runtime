@@ -162,3 +162,9 @@ public sealed record SerialPortDto(string Name, string? UsedBy);
 
 /// <summary>一种驱动能不能经网关走 MQTT：Ready = 这台电脑上有它的说明文件；没有的话把 File 放进 Folder 再重启 Runtime。</summary>
 public sealed record MqttSupportDto(bool Ready, string File, string Folder);
+
+/// <summary>设备面板里不部署就调试：把画布上的一台设备建出来的结果。Created = 这次新建（或按新设置重建）的；Note = 要告诉人的话。</summary>
+public sealed record DeviceDebugLoadDto(DeviceDto Device, bool Created, string? Note);
+
+/// <summary>把一台设备切到模拟（true）或真机（false）。</summary>
+public sealed record SetDeviceSimulationRequest(bool Simulation);

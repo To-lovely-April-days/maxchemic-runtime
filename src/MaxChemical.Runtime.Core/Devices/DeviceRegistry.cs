@@ -64,8 +64,11 @@ public sealed class DeviceRegistry : IDeviceRegistry, IDisposable
     private readonly HashSet<RunLease> _leases = new();
     private volatile IReadOnlyDictionary<string, DeviceSlot> _slots = new Dictionary<string, DeviceSlot>();
 
-    public DeviceRegistry(DeviceInstanceFactory factory, IOptionsMonitor<DeviceHostOptions> options, ILogger<DeviceRegistry> logger)
+    private readonly DeviceModeStore _modes;
+
+    public DeviceRegistry(DeviceInstanceFactory factory, IOptionsMonitor<DeviceHostOptions> options, ILogger<DeviceRegistry> logger, DeviceModeStore? modes = null)
     {
+        _modes = modes ?? new DeviceModeStore();
         _factory = factory;
         _options = options;
         _logger = logger;
@@ -191,6 +194,48 @@ public sealed class DeviceRegistry : IDeviceRegistry, IDisposable
         }
     }
 
+    /// <summary>这台设备建出来会是模拟的还是真机：设备面板里选过的 → 设备设置里写的 → Devices:Simulation。</summary>
+    public bool WillSimulate(DeviceInstanceConfig config)
+        => _modes.Get(config.Id) ?? config.Simulation ?? _options.CurrentValue.Simulation;
+
+    /// <summary>
+    /// 加上一台，或者把已有的这一台按新设置重建（设备面板里不部署就调试、换了连接设置时用）。别的设备不动。
+    /// 调的人先确认没有流程在用它。建不出来时抛 InvalidOperationException，原来那台已经卸掉了。
+    /// </summary>
+    public async Task PutAsync(DeviceInstanceConfig config, CancellationToken ct)
+    {
+        await _deployLock.WaitAsync(ct).ConfigureAwait(false);
+        try
+        {
+            var slots = new Dictionary<string, DeviceSlot>(_slots, StringComparer.Ordinal);
+            if (slots.Remove(config.Id, out var old))
+            {
+                _slots = new Dictionary<string, DeviceSlot>(slots, StringComparer.Ordinal);   // 先摘下来，监督器不再碰它
+                await UnloadSlotsAsync(new[] { old }, ct).ConfigureAwait(false);
+            }
+            var errors = new List<string>();
+            Create(new[] { config }, slots, errors);
+            _slots = slots;
+            Changed?.Invoke(this, EventArgs.Empty);
+            if (errors.Count > 0) throw new InvalidOperationException(errors[0]);
+        }
+        finally
+        {
+            _deployLock.Release();
+        }
+    }
+
+    /// <summary>
+    /// 把一台设备切到模拟或真机：记下来（以后部署、重启都按这个），已经建出来的那台按新模式重建。
+    /// 调的人先确认没有流程在用它。
+    /// </summary>
+    public async Task SetSimulationAsync(string deviceId, bool simulation, CancellationToken ct)
+    {
+        _modes.Set(deviceId, simulation);
+        if (_slots.TryGetValue(deviceId, out var slot) && slot.Simulation != simulation)
+            await PutAsync(slot.Config, ct).ConfigureAwait(false);
+    }
+
     public DeviceInstanceConfig? ConfigOf(string deviceId) => _slots.TryGetValue(deviceId, out var s) ? s.Config : null;
 
     /// <summary>两份设备设置连的是不是同一台、同样的连法（参数字典按内容比；显示名、自动连接不算）。</summary>
@@ -222,7 +267,7 @@ public sealed class DeviceRegistry : IDeviceRegistry, IDisposable
                 }
                 try
                 {
-                    var simulation = config.Simulation ?? globalSimulation;
+                    var simulation = _modes.Get(config.Id) ?? config.Simulation ?? globalSimulation;
                     var device = _factory.Create(config, simulation);
                     var slot = new DeviceSlot(config, device, simulation, OnSlotStatusChanged);
                     slots[config.Id] = slot;
