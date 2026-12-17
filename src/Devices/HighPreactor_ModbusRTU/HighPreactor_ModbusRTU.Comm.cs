@@ -18,6 +18,8 @@ namespace HighPreactor_ModbusRTU
         /// 取当前配置的 Modbus 从机站号 (1~254)。
         /// </summary>
         private byte GetSlaveAddress() => ModbusStation(1);
+        // 走 MQTT 时网关没报的值：每个只在日志里说一次
+        private readonly HashSet<string> _mqttMissingSaid = new HashSet<string>();
 
         /// <summary>
         /// 构造 Modbus RTU 写单寄存器命令 (功能码 0x06),自动加 CRC。
@@ -381,6 +383,10 @@ namespace HighPreactor_ModbusRTU
                             attempt, MaxRetries, RetryDelayMs);
                         await Task.Delay(RetryDelayMs, token).ConfigureAwait(false);
                     }
+                }
+                catch (MqttValueMissingException)
+                {
+                    throw;   // 走 MQTT 时网关没报这个值：谁调的谁决定怎么办，这里不记错
                 }
                 catch (Exception ex)
                 {

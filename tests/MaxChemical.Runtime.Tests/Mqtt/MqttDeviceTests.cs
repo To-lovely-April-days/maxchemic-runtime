@@ -136,6 +136,83 @@ public class MqttDeviceTests
         Assert.Equal(new byte[] { 1, 0x03, 4, 0x00, 0x00, 0x1E, 0xAD }, recv[..7]);
     }
 
+    // 实机上网关换过控制器：说明文件的寄存器地址全换了（浮点），驱动发的还是它自己那套地址
+    [Fact]
+    public async Task 说明文件的寄存器换了_驱动的寄存器照驱动自己的表对到读数和指令()
+    {
+        var model = MqttProductModel.Parse(File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "Mqtt", "HP1000.float-layout.sample.json")));
+        model.DriverRegisters = MqttDriverMaps.For("HighPreactor_ModbusRTU");
+        Assert.NotNull(model.DriverRegisters);
+        var link = new InMemoryMqttLink();
+        await link.ConnectAsync(default);
+        var fake = new MqttFakeGateway(link, model, "GW001");
+        var session = new MqttDeviceSession(model, link, "reactor1", "GW001");
+        await session.StartAsync();
+        await fake.StartAsync(0);
+        var t = new MqttModbusTransport(session);
+        var recv = new byte[64];
+
+        // 读：驱动的 0x0000 两个寄存器是釜温 ×100，0x0106 是压力 ×100，0x01F5 起三个是当前段 / 段内时间 ×10 / 段总时间 ×10
+        fake.Set("bathTempPv", 78.53); fake.Set("pressure", 1.25);
+        fake.Set("runningSection", 2); fake.Set("sectionRunTime", 12.5); fake.Set("sectionRunTotal", 30);
+        await fake.ReportAsync();
+        await t.SendAndReceiveAsync(Frame(1, 0x03, 0x00, 0x00, 0x00, 0x02), recv, 3000, default);
+        Assert.Equal(new byte[] { 1, 0x03, 4, 0x00, 0x00, 0x1E, 0xAD }, recv[..7]);
+        await t.SendAndReceiveAsync(Frame(1, 0x03, 0x01, 0x06, 0x00, 0x01), recv, 3000, default);
+        Assert.Equal(new byte[] { 1, 0x03, 2, 0x00, 0x7D }, recv[..5]);
+        await t.SendAndReceiveAsync(Frame(1, 0x03, 0x01, 0xF5, 0x00, 0x03), recv, 3000, default);
+        Assert.Equal(new byte[] { 1, 0x03, 6, 0x00, 0x02, 0x00, 0x7D, 0x01, 0x2C }, recv[..9]);
+
+        // 写：0x0032 两个寄存器 8050 → setTargetTemp 80.5；0x00FC 500 → setStirSpeed；0x01F5 3 → setRunningSection
+        await t.SendAndReceiveAsync(Frame(1, 0x10, 0x00, 0x32, 0x00, 0x02, 0x04, 0x00, 0x00, 0x1F, 0x72), recv, 3000, default);
+        Assert.Equal(80.5, fake.Get("bathTempSv"), 3);
+        using (var doc = JsonDocument.Parse(link.Sent.Last(m => m.Topic == "device/GW001/command").Payload))
+        {
+            Assert.Equal("setTargetTemp", doc.RootElement.GetProperty("command").GetString());
+            Assert.Equal(80.5, doc.RootElement.GetProperty("params").GetProperty("bathTempSv").GetDouble(), 3);
+        }
+        await t.SendAndReceiveAsync(Frame(1, 0x06, 0x00, 0xFC, 0x01, 0xF4), recv, 3000, default);
+        Assert.Equal(500, fake.Get("stirSpeedSv"));
+        await t.SendAndReceiveAsync(Frame(1, 0x06, 0x01, 0xF5, 0x00, 0x03), recv, 3000, default);
+        Assert.Equal(3, fake.Get("runningSection"));
+        // 一段程序温度：新文件里十段温度和时间是一条指令，没改的用网关最近报的
+        fake.Set("sp2", 80); fake.Set("st4", 30);
+        await fake.ReportAsync();
+        await t.SendAndReceiveAsync(Frame(1, 0x10, 0x01, 0xFA, 0x00, 0x02, 0x04, 0x00, 0x00, 0x17, 0x70), recv, 3000, default);
+        using (var doc = JsonDocument.Parse(link.Sent.Last(m => m.Topic == "device/GW001/command").Payload))
+        {
+            Assert.Equal("setProgram", doc.RootElement.GetProperty("command").GetString());
+            Assert.Equal(60, doc.RootElement.GetProperty("params").GetProperty("sp1").GetDouble(), 3);
+            Assert.Equal(80, doc.RootElement.GetProperty("params").GetProperty("sp2").GetDouble(), 3);
+            Assert.Equal(30, doc.RootElement.GetProperty("params").GetProperty("st4").GetDouble(), 3);
+        }
+
+        // 驱动表里没有的寄存器：说不知道，不拿说明文件里碰巧同地址的那个顶（那是另一个量）
+        var ex = await Assert.ThrowsAsync<InvalidOperationException>(() => t.SendAndReceiveAsync(Frame(1, 0x03, 0x00, 0x0C, 0x00, 0x01), recv, 3000, default));
+        Assert.Contains("驱动的寄存器表里没有它", ex.Message);
+        await Assert.ThrowsAsync<InvalidOperationException>(() => t.SendAsync(Frame(1, 0x06, 0x00, 0x0C, 0x00, 0x01), 0, 8, default));
+    }
+
+    [Fact]
+    public async Task 网关没报的那个值_单独说出来_别的照常读()
+    {
+        var model = MqttProductModel.Parse(File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "Mqtt", "HP1000.float-layout.sample.json")));
+        model.DriverRegisters = MqttDriverMaps.For("HighPreactor_ModbusRTU");
+        var link = new InMemoryMqttLink();
+        await link.ConnectAsync(default);
+        var session = new MqttDeviceSession(model, link, "reactor1", "GW001");
+        await session.StartAsync();
+        var t = new MqttModbusTransport(session);
+        var recv = new byte[64];
+        await link.PublishAsync("device/GW001/data", "{\"id\":\"1\",\"params\":{\"bathTempPv\":{\"value\":78.53},\"motoralarm\":{\"value\":0}}}", default);
+
+        await t.SendAndReceiveAsync(Frame(1, 0x03, 0x00, 0x00, 0x00, 0x02), recv, 3000, default);
+        Assert.Equal(new byte[] { 1, 0x03, 4, 0x00, 0x00, 0x1E, 0xAD }, recv[..7]);
+        var ex = await Assert.ThrowsAsync<MaxChemical.Core.MqttValueMissingException>(() => t.SendAndReceiveAsync(Frame(1, 0x03, 0x00, 0x7F, 0x00, 0x01), recv, 3000, default));
+        Assert.Equal("fitThreshold", ex.Identifier);
+        Assert.Contains("转换拟合阈值", ex.Message);
+    }
+
     [Fact]
     public async Task 写寄存器的帧_变成指令_超范围的不发()
     {

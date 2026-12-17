@@ -31,6 +31,7 @@
     <ProjectReference Include="..\..\src\MaxChemical.Runtime.Core\MaxChemical.Runtime.Core.csproj" />
     <Compile Include="..\MaxChemical.Runtime.Tests\Mqtt\MqttFakeGateway.cs" Link="Mqtt\MqttFakeGateway.cs" />
     <None Include="..\MaxChemical.Runtime.Tests\Mqtt\HP1000.sample.json" Link="Mqtt\HP1000.sample.json" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="..\MaxChemical.Runtime.Tests\Mqtt\HP1000.float-layout.sample.json" Link="Mqtt\HP1000.float-layout.sample.json" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 
   <ItemGroup>

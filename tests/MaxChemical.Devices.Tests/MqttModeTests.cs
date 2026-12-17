@@ -84,6 +84,44 @@ public class MqttModeTests
         Assert.Equal(-12.5, (await Run(r.Device, "获取釜温")).OutputParameters.GetValue<double>("BathTemperature"), 2);
     }
 
+    // 实机上：说明文件的寄存器地址和驱动的不是一套，网关也不报转换拟合阈值
+    [Fact]
+    public async Task 说明文件换了寄存器_网关少报一个值_总览照出_只空那一个()
+    {
+        var model = MqttProductModel.Parse(File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "Mqtt", "HP1000.float-layout.sample.json")));
+        var link = new InMemoryMqttLink();
+        await link.ConnectAsync(default);
+        var gateway = new MqttGateway { LinkFor = _ => link };
+        gateway.Register("HighPreactor_ModbusRTU", model);
+        DeviceServices.MqttGateway = gateway;
+        var d = new HighPreactor_ModbusRTU.HighPreactor_ModbusRTU { DeviceId = "r1" };
+        d.Parameters.Variables.First(v => v.Name == "通信方式").Value = "Mqtt";
+        d.Parameters.Variables.First(v => v.Name == Device.MqttDeviceNoParameter).Value = "GW001";
+        Assert.True(await d.ConnectAsync());
+
+        // 网关把值放在 params 里，名字照新文件；fitThreshold 新文件的寄存器表里没有，网关不报
+        var values = new Dictionary<string, double>
+        {
+            ["bathTempPv"] = 78.53, ["bathTempSv"] = 80, ["furnaceTempPv"] = 83.2, ["pressure"] = 1.85, ["stirSpeedPv"] = 498, ["stirSpeedSv"] = 500,
+            ["stirRunning"] = 1, ["heaterOn"] = 1, ["ctrlMode"] = 1, ["motorStatus"] = 0, ["tempSlope"] = 1.5, ["runTime"] = 35,
+            ["runningSection"] = 2, ["sectionRunTime"] = 12.5, ["sectionRunTotal"] = 30, ["motoralarm"] = 0,
+        };
+        var body = string.Join(",", values.Select(v => $"\"{v.Key}\":{{\"value\":{v.Value.ToString(System.Globalization.CultureInfo.InvariantCulture)},\"time\":1797484163000}}"));
+        await link.PublishAsync("device/GW001/data", "{\"id\":\"48376\",\"params\":{" + body + "}}", default);
+
+        var r = await Run(d, "获取可视化界面参数");
+        Assert.True(r.Success, r.ErrorMessage);
+        var o = r.OutputParameters;
+        Assert.Equal(78.53, o.GetValue<double>("BathTemperaturePv"), 2);
+        Assert.Equal(80, o.GetValue<double>("BathTemperatureSv"), 2);
+        Assert.Equal(1.85, o.GetValue<double>("Pressure"), 2);
+        Assert.Equal(498, o.GetValue<double>("SpeedPv"), 0);
+        Assert.Equal(1.5, o.GetValue<double>("Slope"), 2);
+        Assert.Equal(12.5, o.GetValue<double>("SectionRunTime"), 1);
+        Assert.True(o.GetValue<bool>("Start/Stop"));
+        Assert.DoesNotContain(o.Variables, v => v.Name == "Threshold");   // 没报的不给数，也不给 0
+    }
+
     [Fact]
     public async Task 写寄存器变成MQTT指令_参数名和数照说明文件()
     {
@@ -137,7 +175,7 @@ public class MqttModeTests
         var before = r.Link.Sent.Count(m => m.Topic == "device/GW001/command");
         var write = await Run(r.Device, "设定运行时间", ("TargetTime", 30));
         Assert.False(write.Success);
-        Assert.Contains("0x0104", write.ErrorMessage);
+        Assert.Contains("已运行时间", write.ErrorMessage);   // 驱动写的 0x0104 是「已运行时间」，说明文件里没有改它的指令
         Assert.Contains("发不了", write.ErrorMessage);
         Assert.Equal(before, r.Link.Sent.Count(m => m.Topic == "device/GW001/command"));
     }

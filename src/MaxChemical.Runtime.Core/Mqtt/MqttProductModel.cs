@@ -41,6 +41,8 @@ public sealed class MqttProductModel
     public IReadOnlyList<MqttRegister> Registers { get; private init; } = Array.Empty<MqttRegister>();
     /// <summary>网关那头的写入表：哪条指令写哪个寄存器（modbus.writeMap）。</summary>
     public IReadOnlyList<MqttRegisterWrite> Writes { get; private init; } = Array.Empty<MqttRegisterWrite>();
+    /// <summary>驱动自己的寄存器表（<see cref="MqttDriverMaps"/>）。有它就不看上面两张表的地址：说明文件只出名字和指令。</summary>
+    public IReadOnlyList<MqttRegister>? DriverRegisters { get; set; }
 
     private static readonly JsonDocumentOptions Lenient = new() { AllowTrailingCommas = true, CommentHandling = JsonCommentHandling.Skip };
 
@@ -272,6 +274,7 @@ public sealed class MqttRegister
     public double Scale { get; init; } = 1;
     public double Offset { get; init; }
     public bool Is32 => DataType.Contains("32", StringComparison.Ordinal);
+    public bool Signed => DataType.StartsWith("int", StringComparison.OrdinalIgnoreCase);
 }
 
 /// <summary>写入表里的一行：指令的参数 × Scale 写进寄存器；没有参数的是写一个固定的数。</summary>

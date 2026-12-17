@@ -66,6 +66,19 @@ namespace HighPreactor_ModbusRTU
                         int heat = 0;
                         int status = 0;
 
+                        // 走 MQTT 时网关可能少报个别值：只把那一个空着，别的照常给（串口直连不会走到这里）
+                        var missing = new List<string>();
+                        async Task<T> Opt<T>(Task<T> read, params string[] names)
+                        {
+                            try { return await read.ConfigureAwait(false); }
+                            catch (MqttValueMissingException e)
+                            {
+                                missing.AddRange(names);
+                                if (_mqttMissingSaid.Add(e.Identifier)) WarnLog($"{e.Message}，界面上这一项空着");
+                                return default;
+                            }
+                        }
+
                         if (IsSimulationMode)
                         {
                             await Task.Delay(1000);
@@ -87,41 +100,41 @@ namespace HighPreactor_ModbusRTU
                         {
                             // 釜温 PV
                             byte[] frame = BuildReadCmd(0, 2);
-                            tempPv = await SendAndReceiveWrapperAsync(frame, CancellationToken.None, SendAndParseInt32Async);
+                            tempPv = await Opt(SendAndReceiveWrapperAsync(frame, CancellationToken.None, SendAndParseInt32Async), "BathTemperaturePv");
                             // 釜温 SV
                             frame = BuildReadCmd(0x0032, 2);
-                            tempSv = await SendAndReceiveWrapperAsync(frame, CancellationToken.None, SendAndParseInt32Async);
+                            tempSv = await Opt(SendAndReceiveWrapperAsync(frame, CancellationToken.None, SendAndParseInt32Async), "BathTemperatureSv");
                             // 压力
                             frame = BuildReadCmd(0x0106, 1);
-                            pressure = await SendAndReceiveWrapperAsync(frame, CancellationToken.None, SendAndParseInt16Async);
+                            pressure = await Opt(SendAndReceiveWrapperAsync(frame, CancellationToken.None, SendAndParseInt16Async), "Pressure");
                             // 搅拌速度 PV
                             frame = BuildReadCmd(251, 1);
-                            speedPv = await SendAndReceiveWrapperAsync(frame, CancellationToken.None, SendAndParseInt16Async);
+                            speedPv = await Opt(SendAndReceiveWrapperAsync(frame, CancellationToken.None, SendAndParseInt16Async), "SpeedPv");
                             // 搅拌速度 SV
                             frame = BuildReadCmd(252, 1);
-                            speedSv = await SendAndReceiveWrapperAsync(frame, CancellationToken.None, SendAndParseInt16Async);
+                            speedSv = await Opt(SendAndReceiveWrapperAsync(frame, CancellationToken.None, SendAndParseInt16Async), "SpeedSv");
                             // 炉温 PV
                             frame = BuildReadCmd(4, 2);
-                            furPv = await SendAndReceiveWrapperAsync(frame, CancellationToken.None, SendAndParseInt32Async);
+                            furPv = await Opt(SendAndReceiveWrapperAsync(frame, CancellationToken.None, SendAndParseInt32Async), "FurnacePv");
                             // 设备当前控制模式
                             frame = BuildReadCmd(56, 1);
-                            mode = await SendAndReceiveWrapperAsync(frame, CancellationToken.None, SendAndParseInt16Async);
+                            mode = await Opt(SendAndReceiveWrapperAsync(frame, CancellationToken.None, SendAndParseInt16Async), "CtrlMode");
                             // 搅拌是启动还是停止
                             frame = BuildReadCmd(253, 1);
-                            start = await SendAndReceiveWrapperAsync(frame, CancellationToken.None, SendAndParseInt16Async);
+                            start = await Opt(SendAndReceiveWrapperAsync(frame, CancellationToken.None, SendAndParseInt16Async), "Start/Stop");
                             // 升温斜率
                             frame = BuildReadCmd(0x0081, 1);
-                            slope = await SendAndReceiveWrapperAsync(frame, CancellationToken.None, SendAndParseInt16Async);
+                            slope = await Opt(SendAndReceiveWrapperAsync(frame, CancellationToken.None, SendAndParseInt16Async), "Slope");
                             // 转换拟合阈值
                             frame = BuildReadCmd(0x007F, 1);
-                            threshold = await SendAndReceiveWrapperAsync(frame, CancellationToken.None, SendAndParseInt16Async);
+                            threshold = await Opt(SendAndReceiveWrapperAsync(frame, CancellationToken.None, SendAndParseInt16Async), "Threshold");
                             // 运行时间
                             frame = BuildReadCmd(0x0104, 1);
-                            runTime = await SendAndReceiveWrapperAsync(frame, CancellationToken.None, SendAndParseInt16Async);
+                            runTime = await Opt(SendAndReceiveWrapperAsync(frame, CancellationToken.None, SendAndParseInt16Async), "RunTime");
                             // 当前段时间数据
                             frame = BuildReadCmd(0x01F5, 3);
-                            short[] result = await SendAndReceiveWrapperAsync(frame, CancellationToken.None, SendAndParseInt16ArrayAsync);
-                            if (result.Length == 3)
+                            short[] result = await Opt(SendAndReceiveWrapperAsync(frame, CancellationToken.None, SendAndParseInt16ArrayAsync), "RunningSection", "SectionRunTime", "SectionRunTotal");
+                            if (result != null && result.Length == 3)
                             {
                                 section = result[0];
                                 duration = result[1];
@@ -129,13 +142,13 @@ namespace HighPreactor_ModbusRTU
                             }
                             //加热启动 / 停止
                             frame = BuildReadCmd(54, 1);
-                            heat = await SendAndReceiveWrapperAsync(frame, CancellationToken.None, SendAndParseInt16Async);
+                            heat = await Opt(SendAndReceiveWrapperAsync(frame, CancellationToken.None, SendAndParseInt16Async), "Open/Close");
                             // 电机运行状态
                             frame = BuildReadCmd(250, 1);
-                            status = await SendAndReceiveWrapperAsync(frame, CancellationToken.None, SendAndParseInt16Async);
+                            status = await Opt(SendAndReceiveWrapperAsync(frame, CancellationToken.None, SendAndParseInt16Async), "StatusCode");
                         }
 
-                        return new DeviceParameters()
+                        var output = new DeviceParameters()
                         {
                             Variables = new ObservableCollection<ParameterBase>()
                             {
@@ -157,6 +170,8 @@ namespace HighPreactor_ModbusRTU
                                 new NumberParameter("StatusCode", 0, 100, status,"电机运行状态码",true)
                             }
                         };
+                        foreach (var gone in output.Variables.Where(v => missing.Contains(v.Name)).ToList()) output.Variables.Remove(gone);
+                        return output;
                     }
                     catch (Exception e)
                     {

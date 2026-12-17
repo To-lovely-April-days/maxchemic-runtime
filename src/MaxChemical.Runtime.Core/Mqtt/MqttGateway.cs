@@ -27,7 +27,11 @@ public sealed class MqttGateway : IMqttDeviceGateway
     public Func<MqttBroker, IMqttLink> LinkFor { get; set; } = broker => MqttLinks.For(broker);
 
     /// <summary>登记一种驱动的说明文件（驱动的类名 → 文件）。</summary>
-    public void Register(string deviceTypeName, MqttProductModel model) => _models[deviceTypeName] = model;
+    public void Register(string deviceTypeName, MqttProductModel model)
+    {
+        model.DriverRegisters ??= MqttDriverMaps.For(deviceTypeName);
+        _models[deviceTypeName] = model;
+    }
     public void Clear() { foreach (var id in _sessions.Keys) Disconnect(id); _models.Clear(); }
     public IReadOnlyCollection<string> Drivers => _models.Keys.ToList();
 
@@ -177,8 +181,11 @@ public sealed class MqttDeviceSession : IDisposable
         if (age > Offline) throw new InvalidOperationException($"{(int)age.TotalSeconds} 秒没收到这台设备的读数");
         return _values.TryGetValue(identifier, out var v)
             ? v
-            : throw new InvalidOperationException($"网关没有报「{NameOf(identifier)}」（{identifier}）这个值");
+            : throw new MaxChemical.Core.MqttValueMissingException(identifier, $"网关没有报「{NameOf(identifier)}」（{identifier}）这个值");
     }
+
+    /// <summary>网关报过这个值没有。</summary>
+    public bool Has(string identifier) => _values.ContainsKey(identifier);
 
     public string NameOf(string identifier) => _model.Fields.FirstOrDefault(f => f.Identifier == identifier)?.Name ?? identifier;
 
@@ -397,14 +404,18 @@ public sealed class MqttModbusTransport : IDeviceTransport
     private ushort[] Read(int address, int count)
     {
         var model = _session.Model;
+        var own = model.DriverRegisters;
+        var table = own ?? model.Registers;
         var words = new ushort[count];
         for (var i = 0; i < count; i++)
         {
             int reg = address + i;
             // 32 位的占两个寄存器；16 位的只认它的第一个寄存器（文件里有把 16 位写成占两个的，第二个放什么不知道）
-            var entry = model.Registers.FirstOrDefault(r => reg >= r.Address && reg < r.Address + (r.Is32 ? 2 : 1));
+            var entry = table.FirstOrDefault(r => reg >= r.Address && reg < r.Address + (r.Is32 ? 2 : 1));
             if (entry == null)
-                throw new InvalidOperationException($"寄存器 0x{reg:X4}（{reg}）不在这种设备的 MQTT 说明文件的寄存器表里，这个值经 MQTT 读不到");
+                throw new InvalidOperationException(own != null
+                    ? $"寄存器 0x{reg:X4}（{reg}）是哪个读数不知道（驱动的寄存器表里没有它），这个值经 MQTT 读不到"
+                    : $"寄存器 0x{reg:X4}（{reg}）不在这种设备的 MQTT 说明文件的寄存器表里，这个值经 MQTT 读不到");
             var raw = Math.Round((_session.Value(entry.Identifier) - entry.Offset) / entry.Scale);
             if (entry.Is32)
             {
@@ -423,6 +434,11 @@ public sealed class MqttModbusTransport : IDeviceTransport
     private async Task WriteAsync(int address, ushort[] words, CancellationToken ct)
     {
         var model = _session.Model;
+        if (model.DriverRegisters is { } own)
+        {
+            await WriteByNameAsync(own, address, words, ct).ConfigureAwait(false);
+            return;
+        }
         var at = model.Writes.Where(w => w.Address == address).ToList();
         var entry = at.FirstOrDefault(w => w.Input != "" && w.Count == words.Length)
             ?? at.FirstOrDefault(w => w.Input != "");
@@ -441,6 +457,39 @@ public sealed class MqttModbusTransport : IDeviceTransport
 
         var values = new Dictionary<string, double>(StringComparer.Ordinal) { [input.Identifier] = raw / entry.Scale };
         // 一条指令带好几个参数的（八段程序温度一次全发）：没改的那几个用网关最近报的值
+        foreach (var other in service.Inputs)
+            if (other.Identifier != input.Identifier) values[other.Identifier] = _session.Value(other.Identifier);
+        await _session.SendAsync(service, values, ct).ConfigureAwait(false);
+    }
+
+    // 驱动有自己的寄存器表时：寄存器 → 读数的名字（驱动的表）→ 改这个读数的指令（说明文件），不比说明文件里的地址
+    private async Task WriteByNameAsync(IReadOnlyList<MqttRegister> own, int address, ushort[] words, CancellationToken ct)
+    {
+        var model = _session.Model;
+        var reg = own.FirstOrDefault(r => r.Address == address)
+            ?? throw new InvalidOperationException($"寄存器 0x{address:X4}（{address}）是哪个读数不知道（驱动的寄存器表里没有它），这条指令经 MQTT 发不了");
+        if (words.Length != reg.Count)
+            throw new InvalidOperationException($"「{_session.NameOf(reg.Identifier)}」占 {reg.Count} 个寄存器，这一帧写了 {words.Length} 个，经 MQTT 发不了");
+
+        var name = model.Writes.FirstOrDefault(w => string.Equals(w.Input, reg.Identifier, StringComparison.OrdinalIgnoreCase))?.Service;
+        var service = (name != null ? model.Services.FirstOrDefault(s => s.Identifier == name) : null)
+            ?? model.Services.FirstOrDefault(s => s.Inputs.Any(f => string.Equals(f.Identifier, reg.Identifier, StringComparison.OrdinalIgnoreCase)));
+        var input = service?.Inputs.FirstOrDefault(f => string.Equals(f.Identifier, reg.Identifier, StringComparison.OrdinalIgnoreCase));
+        if (service == null || input == null)
+        {
+            // 老写法的说明文件：参数名和读数名不一样（section / runningSection），但地址就是驱动这套，那就照地址找
+            var legacy = model.Registers.Any(r => r.Address == address && r.Identifier == reg.Identifier)
+                ? model.Writes.FirstOrDefault(w => w.Address == address && w.Input != "") : null;
+            service = legacy != null ? model.Services.FirstOrDefault(s => s.Identifier == legacy.Service) : null;
+            input = service?.Inputs.FirstOrDefault(f => f.Identifier == legacy!.Input);
+            if (service == null || input == null)
+                throw new InvalidOperationException($"MQTT 说明文件里没有能改「{_session.NameOf(reg.Identifier)}」（{reg.Identifier}）的指令，这条指令经 MQTT 发不了");
+        }
+
+        long raw = reg.Is32
+            ? (reg.Signed ? unchecked((int)(((uint)words[0] << 16) | words[1])) : (long)(((uint)words[0] << 16) | words[1]))
+            : (reg.Signed || input.Min is < 0 ? unchecked((short)words[0]) : words[0]);
+        var values = new Dictionary<string, double>(StringComparer.Ordinal) { [input.Identifier] = Math.Round(raw * reg.Scale + reg.Offset, 6) };
         foreach (var other in service.Inputs)
             if (other.Identifier != input.Identifier) values[other.Identifier] = _session.Value(other.Identifier);
         await _session.SendAsync(service, values, ct).ConfigureAwait(false);
