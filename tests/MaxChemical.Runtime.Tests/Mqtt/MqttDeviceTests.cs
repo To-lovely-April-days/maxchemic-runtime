@@ -103,6 +103,39 @@ public class MqttDeviceTests
     }
 
     [Fact]
+    public async Task 订阅成了但没有读数_说清楚是没来消息还是格式对不上()
+    {
+        var model = Sample();
+        var link = new InMemoryMqttLink();
+        await link.ConnectAsync(default);
+        var session = new MqttDeviceSession(model, link, "reactor1", "GW001");
+        await session.StartAsync();
+        var t = new MqttModbusTransport(session);
+        var recv = new byte[64];
+        var topic = MqttTopics.For(model.Topics.Data, "GW001");
+
+        // 一条消息都没来：说订了哪个主题、现在填的编号是什么
+        Assert.False(session.HasData);
+        var ex = await Assert.ThrowsAsync<InvalidOperationException>(() => t.SendAndReceiveAsync(Frame(1, 0x03, 0x00, 0x00, 0x00, 0x02), recv, 3000, default));
+        Assert.Contains("还没收到这台设备的读数", ex.Message);
+        Assert.Contains(topic, ex.Message);
+        Assert.Contains("GW001", ex.Message);
+        Assert.Contains("一条读数都没来", ex.Message);
+
+        // 来了消息但读不出数：说格式对不上，带上消息的开头
+        await link.PublishAsync(topic, "{\"payload\":{\"bathTempPv\":78.5}}", default);
+        ex = await Assert.ThrowsAsync<InvalidOperationException>(() => t.SendAndReceiveAsync(Frame(1, 0x03, 0x00, 0x00, 0x00, 0x02), recv, 3000, default));
+        Assert.Contains("来了 1 条消息", ex.Message);
+        Assert.Contains("\"payload\"", ex.Message);
+        Assert.False(session.HasData);
+
+        // 读得出数了就正常
+        await link.PublishAsync(topic, "{\"data\":{\"bathTempPv\":{\"value\":78.53}}}", default);
+        Assert.True(session.HasData);
+        Assert.Equal(9, await t.SendAndReceiveAsync(Frame(1, 0x03, 0x00, 0x00, 0x00, 0x02), recv, 3000, default));
+    }
+
+    [Fact]
     public async Task 写寄存器的帧_变成指令_超范围的不发()
     {
         var (t, _, link, fake) = await Transport();

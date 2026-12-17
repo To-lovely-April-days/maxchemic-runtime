@@ -78,6 +78,11 @@ public sealed class MqttDeviceSession : IDisposable
     private readonly List<IDisposable> _subs = new();
     private long _lastMessageTicks;
     private long _lastDataTicks;
+    private long _startedTicks;
+    private long _messages;          // 这台设备的主题上一共收到几条消息
+    private long _dataMessages;      // 其中读数主题上的
+    private volatile string? _lastUnreadable;   // 最近一条读不出数的读数消息（开头一段），排查格式对不上用
+    private string _dataTopic = "";
     private volatile bool _saidOffline;
 
     /// <summary>发指令以后等回执最多等多久。</summary>
@@ -96,6 +101,8 @@ public sealed class MqttDeviceSession : IDisposable
     public async Task StartAsync()
     {
         Interlocked.Exchange(ref _lastMessageTicks, DateTime.UtcNow.Ticks);   // 刚连上：给网关一个报数周期的时间
+        Interlocked.Exchange(ref _startedTicks, DateTime.UtcNow.Ticks);
+        _dataTopic = string.IsNullOrEmpty(_model.Topics.Data) ? "" : MqttTopics.For(_model.Topics.Data, _topicId);
         await Subscribe(_model.Topics.Data, OnData).ConfigureAwait(false);
         await Subscribe(_model.Topics.CommandReply, OnReply).ConfigureAwait(false);
         await Subscribe(_model.Topics.Online, OnOnline).ConfigureAwait(false);
@@ -108,6 +115,7 @@ public sealed class MqttDeviceSession : IDisposable
         var sub = await _link.SubscribeAsync(MqttTopics.For(template, _topicId), payload =>
         {
             Interlocked.Exchange(ref _lastMessageTicks, DateTime.UtcNow.Ticks);
+            Interlocked.Increment(ref _messages);
             handler(payload);
         }, CancellationToken.None).ConfigureAwait(false);
         lock (_subs) _subs.Add(sub);
@@ -126,13 +134,35 @@ public sealed class MqttDeviceSession : IDisposable
 
     private TimeSpan Offline => TimeSpan.FromMilliseconds(_model.OfflineTimeoutMs);
 
-    /// <summary>现在算不算在线：MQTT 服务连着、网关没说离线、文件里写的那么久之内收到过这台设备的消息。</summary>
+    /// <summary>
+    /// 现在算不算在线：MQTT 服务连着、网关没说离线、文件里写的那么久之内收到过这台设备的消息，
+    /// 而且收到过读数（连上 MQTT 服务、订阅成了不等于设备在线：一直没有读数来，过了那么久就算没连上）。
+    /// </summary>
     public (bool Alive, string? Why) Health()
     {
         if (!_link.IsConnected) return (false, "和 MQTT 服务的连接断了");
         if (_saidOffline) return (false, "网关说这台设备离线了");
-        var quiet = DateTime.UtcNow - new DateTime(Interlocked.Read(ref _lastMessageTicks), DateTimeKind.Utc);
-        return quiet > Offline ? (false, $"{(int)quiet.TotalSeconds} 秒没收到这台设备的消息") : (true, null);
+        var now = DateTime.UtcNow;
+        var quiet = now - new DateTime(Interlocked.Read(ref _lastMessageTicks), DateTimeKind.Utc);
+        if (quiet > Offline) return (false, Interlocked.Read(ref _messages) == 0 ? NoDataWhy() : $"{(int)quiet.TotalSeconds} 秒没收到这台设备的消息");
+        if (Interlocked.Read(ref _lastDataTicks) == 0 && now - new DateTime(Interlocked.Read(ref _startedTicks), DateTimeKind.Utc) > Offline)
+            return (false, NoDataWhy());
+        return (true, null);
+    }
+
+    /// <summary>已经收到过这台设备的读数（没收到过时「已连接」只是订阅成了）。</summary>
+    public bool HasData => Interlocked.Read(ref _lastDataTicks) != 0;
+
+    /// <summary>为什么还没有读数：一条消息都没收到（编号不对 / 设备或网关不在线），还是收到了但读不出数（格式对不上）。</summary>
+    public string NoDataWhy()
+    {
+        var waited = (int)(DateTime.UtcNow - new DateTime(Interlocked.Read(ref _startedTicks), DateTimeKind.Utc)).TotalSeconds;
+        var topic = _dataTopic == "" ? "（说明文件里没写读数的主题）" : _dataTopic;
+        if (Interlocked.Read(ref _dataMessages) == 0)
+            return $"还没收到这台设备的读数：MQTT 服务连上了、订阅了 {topic}，等了 {waited} 秒一条读数都没来。"
+                 + $"看看「MQTT设备编号」（现在是 {_topicId}）对不对、设备和网关是不是开着在线";
+        return $"还没收到这台设备的读数：{topic} 上来了 {Interlocked.Read(ref _dataMessages)} 条消息，但里面读不出数（格式和说明文件对不上）。"
+             + (_lastUnreadable is { } s ? "最近一条开头是：" + s : "");
     }
 
     /// <summary>网关最近报上来的一个值。没收到过、或者太久没报了，抛异常（不拿旧数、不拿 0 充数）。</summary>
@@ -141,7 +171,7 @@ public sealed class MqttDeviceSession : IDisposable
         var (alive, why) = Health();
         if (!alive) throw new InvalidOperationException(why);
         if (Interlocked.Read(ref _lastDataTicks) == 0)
-            throw new InvalidOperationException("还没收到这台设备的读数（网关按自己的节奏报，等一个周期）");
+            throw new InvalidOperationException(NoDataWhy());
         var age = DateTime.UtcNow - new DateTime(Interlocked.Read(ref _lastDataTicks), DateTimeKind.Utc);
         if (age > Offline) throw new InvalidOperationException($"{(int)age.TotalSeconds} 秒没收到这台设备的读数");
         return _values.TryGetValue(identifier, out var v)
@@ -165,6 +195,8 @@ public sealed class MqttDeviceSession : IDisposable
     // { "data": { "bathTempPv": { "value": 78.5, "time": ... }, ... } }；也认直接写数的（"bathTempPv": 78.5）
     private void OnData(string payload)
     {
+        Interlocked.Increment(ref _dataMessages);
+        if (Interlocked.Read(ref _lastDataTicks) == 0) _lastUnreadable = payload.Length > 160 ? payload[..160] + "…" : payload;
         try
         {
             using var doc = JsonDocument.Parse(payload);
@@ -179,6 +211,7 @@ public sealed class MqttDeviceSession : IDisposable
             }
             if (!any) return;
             Interlocked.Exchange(ref _lastDataTicks, DateTime.UtcNow.Ticks);
+            _lastUnreadable = null;
             _saidOffline = false;   // 还在报数就不算离线
         }
         catch (JsonException) { /* 看不懂的消息当没收到 */ }

@@ -184,7 +184,9 @@ export function ShowTab({ d, type, canvas, deployed, live, onClose, onSave }: {
           {rows.length === 0 ? (
             <div style={css("flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 8px; color: var(--muted); font-size: 13px; text-align: center")}>
               <span className="ms line" aria-hidden="true" style={css("font-size: 28px; color: var(--faint)")}>{"sensors_off"}</span>
-              {deployed && live ? tt("这台设备没有定时采集的读数，画布上不显示数。") : tt("设备在 Runtime 里建出来以后才知道它有哪些读数")}
+              {deployed && live ? (type?.collectableParameters.length
+                ? tt(`这台设备有 ${type.collectableParameters.length} 个定时采集的读数，但现在一个都还没读到（真机没应答，或者网关还没报数）。读到以后这里会列出来。`)
+                : tt("这台设备没有定时采集的读数，画布上不显示数。")) : tt("设备在 Runtime 里建出来以后才知道它有哪些读数")}
             </div>
           ) : (
             <>
