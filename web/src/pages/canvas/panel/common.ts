@@ -46,9 +46,20 @@ export function paramValue(p: CommandParameterDto, saved: Record<string, string>
   return v !== undefined && v !== "" ? v : p.default ?? "";
 }
 
-/** 副标题里的关键连接参数：「COM1 · 9600 · 站号 1」，只列这种驱动有的。 */
+/**
+ * 副标题里的关键连接参数：「COM1 · 9600 · 站号 1」，只列这种驱动有的。
+ * 走 MQTT 时串口那几项用不上，写成「MQTT（经网关）· 设备编号 · 站号 1」；别的不是直连的方式前面写上是哪种。
+ */
 export function connSummary(values: Record<string, string>): string {
   const out: string[] = [];
+  const via = values["通信方式"];
+  if (via === "Mqtt") {
+    out.push(VIA.Mqtt);
+    out.push(values["MQTT设备编号"] || "还没填设备编号");
+    if (values["Modbus站号"]) out.push(`站号 ${values["Modbus站号"]}`);
+    return out.join(" · ");
+  }
+  if (via && via !== "Direct" && VIA[via]) out.push(VIA[via]);
   if (values["串口号"]) out.push(values["串口号"]);
   if (values["波特率"]) out.push(values["波特率"]);
   if (values["Modbus站号"]) out.push(`站号 ${values["Modbus站号"]}`);

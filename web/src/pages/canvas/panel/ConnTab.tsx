@@ -184,7 +184,7 @@ export function ConnTab({ d, canvas, deployed, live, params, paramsError, curren
     ? done.message
     : redeploy.ok ? "保存项目，再重新部署：所有设备按新设置重新连一遍"
       : deployed ? `${redeploy.why ?? "现在不能重新部署"}：先保存，下次部署时生效`
-        : "连接设置部署时才用上：保存以后，下次部署时生效";
+        : "保存以后这台设备马上按新设置重新连（流程在用它时等流程结束）；别的设备不动";
 
   return (
     <>
@@ -261,6 +261,8 @@ export function ConnTab({ d, canvas, deployed, live, params, paramsError, curren
               </button>
             </div>
           </div>
+          {viaMqtt ? null : (
+            <>
           <div className="colh" style={css("padding-top: 18px")}>{tt("这台电脑上的串口")}</div>
           <div style={css("background: #fff; border-radius: 14px; box-shadow: inset 0 0 0 1px #ECEEF2; padding: 4px 14px 6px")}>
             {portsError ? <div style={css("font-size: 12px; color: var(--red); padding: 6px 0")}>{`读不出来：${portsError}`}</div> : null}
@@ -272,6 +274,8 @@ export function ConnTab({ d, canvas, deployed, live, params, paramsError, curren
               </div>
             ))}
           </div>
+            </>
+          )}
         </div>
       </div>
       <div style={css("display: flex; align-items: center; gap: 10px; padding: 14px 22px; border-top: 1px solid var(--line-soft)")}>
