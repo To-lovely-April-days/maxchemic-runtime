@@ -10,7 +10,8 @@ namespace BoxunShaker_ModbusRTU
     /// 博讯 7 寸屏恒温摇床驱动（Modbus RTU / RS485）。依据厂家给的《博讯7寸摇床modbus通讯地址》。
     ///
     /// 通信：9600，8 位，偶校验，1 位停止位；设备地址 3。厂家写的是只支持 03（读）和 06（写一个寄存器）。
-    /// 现场实测过的只有一帧：03 06 10 05 00 01 5D 29（开照明）。
+    /// 现场实测过的：03 06 10 05 00 01 5D 29（开照明）；03 04 00 10 00 02 71 EC（04 读只读区，通）；
+    /// 03 06 07 D0 01 77 C9 13（往十进制 2000 写设定温度，通）；03 06 20 00 …（往 0x2000 写，不通）。
     ///
     /// 寄存器：
     ///   0x1000 设备启停（读 0 停止 / 1 运行；写 0 停止、1 启动）。厂家注明要设备有许可（lic_ok=1）才生效
@@ -20,8 +21,8 @@ namespace BoxunShaker_ModbusRTU
     ///   设定值：定值模式 温度 2000、时间 2009、转速 2010；程序段 1 是 2020 / 2029 / 2030，往后每段依次类推，最多 60 段
     ///
     /// 文档里没写清楚、这里按最可能的做成了设备参数的三件事（都没和真机核对过，接上真机先读一遍对一下）：
-    ///   1. 只读区用哪个功能码读：文档写「input」，又说只支持 03。默认「自动」：先用 04，设备不认再用 03，读通了的那个记下来。
-    ///   2. 2000 / 2009 / 2010 是十六进制还是十进制：文档没写 0x。默认按十六进制（别的地址都是十六进制，每段正好隔 0x20）。
+    ///   1. 只读区用哪个功能码读：文档写「input」，又说只支持 03。默认「自动」：先用 04，设备不认再用 03，读通了的那个记下来。（现场：04 是通的）
+    ///   2. 2000 / 2009 / 2010 是十六进制还是十进制：文档没写 0x。默认按十进制（现场试过：0x2000 不通，十进制 2000 通）。
     ///   3. 温度怎么换算：默认寄存器里是温度 ×10。时间的单位文档没写，这里原样读写寄存器里的数，不换算。
     /// 所以改设定值的指令都是：先读一次那个寄存器（读不通就不写）→ 写 → 再读回来对一下，对不上就报没写成。
     ///
@@ -96,9 +97,9 @@ namespace BoxunShaker_ModbusRTU
             {
                 Options = new ObservableCollection<string>() { "自动", "04", "03" },
             });
-            Parameters.Variables.Add(new StringParameter(SetpointBaseParameter, SetpointHex, "设定温度 / 时间 / 转速的地址。厂家文档写的是 2000 / 2009 / 2010，没说是十六进制还是十进制")
+            Parameters.Variables.Add(new StringParameter(SetpointBaseParameter, SetpointDecimal, "设定温度 / 时间 / 转速的地址。厂家文档写的是 2000 / 2009 / 2010，没说进制；现场试过十进制是通的")
             {
-                Options = new ObservableCollection<string>() { SetpointHex, SetpointDecimal },
+                Options = new ObservableCollection<string>() { SetpointDecimal, SetpointHex },
             });
             Parameters.Variables.Add(new StringParameter(TempDecimalsParameter, "1", "寄存器里的温度带几位小数（1 = 37.5 ℃ 存成 375）。厂家文档没写，没和真机核对过")
             {
@@ -121,7 +122,7 @@ namespace BoxunShaker_ModbusRTU
         internal (ushort Temp, ushort Time, ushort Speed) SetpointAddresses(int segment)
         {
             if (segment < 0 || segment > MaxSegment) throw new ArgumentOutOfRangeException(nameof(segment), $"程序段只有 1～{MaxSegment}");
-            var hex = (Parameters.GetValue<string>(SetpointBaseParameter) ?? SetpointHex) != SetpointDecimal;
+            var hex = Parameters.GetValue<string>(SetpointBaseParameter) == SetpointHex;
             // 十六进制：0x2000 / 0x2009 / 0x2010，每段隔 0x20；十进制：2000 / 2009 / 2010，每段隔 20
             int start = hex ? 0x2000 + segment * 0x20 : 2000 + segment * 20;
             return ((ushort)start, (ushort)(start + 9), (ushort)(start + (hex ? 0x10 : 10)));

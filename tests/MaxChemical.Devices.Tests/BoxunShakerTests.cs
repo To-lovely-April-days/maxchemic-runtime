@@ -88,8 +88,9 @@ public class BoxunShakerTests
         {
             [0x10] = 375, [0x11] = 370, [0x16] = 148, [0x17] = 150,
             [0x1000] = 0, [0x1002] = 0, [0x1005] = 0,
-            [0x2000] = 370, [0x2009] = 120, [0x2010] = 150,
-            [0x2020] = 300, [0x2029] = 30, [0x2030] = 100,
+            // 设定值地址是十进制的（现场试过）：定值 2000 / 2009 / 2010，程序段 1 是 2020 / 2029 / 2030
+            [2000] = 370, [2009] = 120, [2010] = 150,
+            [2020] = 300, [2029] = 30, [2030] = 100,
         },
     };
 
@@ -189,14 +190,17 @@ public class BoxunShakerTests
         var slave = Device();
         await With(slave, async d =>
         {
-            var r = await Run(d, "设置定值温度", ("TargetTemperature", 42.5));
+            var r = await Run(d, "设置定值温度", ("TargetTemperature", 37.5));
             Assert.True(r.Success, r.ErrorMessage);
-            Assert.Equal(425, slave.Holding[0x2000]);
+            Assert.Contains("030607D00177C913", slave.Frames);   // 现场试通的那一帧：03 06 07 D0 01 77 C9 13
+            r = await Run(d, "设置定值温度", ("TargetTemperature", 42.5));
+            Assert.True(r.Success, r.ErrorMessage);
+            Assert.Equal(425, slave.Holding[2000]);
             Assert.Equal(42.5, Num(r, "SetValue"), 3);
             Assert.True((await Run(d, "设置定值转速", ("TargetSpeed", 180d))).Success);
-            Assert.Equal(180, slave.Holding[0x2010]);
+            Assert.Equal(180, slave.Holding[2010]);
             Assert.True((await Run(d, "设置定值时间", ("TargetTime", 90d))).Success);
-            Assert.Equal(90, slave.Holding[0x2009]);
+            Assert.Equal(90, slave.Holding[2009]);
 
             r = await Run(d, "读取程序段", ("Segment", 1d));
             Assert.Equal(30.0, Num(r, "TemperatureSV"), 3);
@@ -204,7 +208,7 @@ public class BoxunShakerTests
             Assert.Equal(100, Num(r, "SpeedSV"));
             r = await Run(d, "设置程序段", ("Segment", 1d), ("TargetTemperature", 28d), ("TargetTime", 45d), ("TargetSpeed", 120d));
             Assert.True(r.Success, r.ErrorMessage);
-            Assert.Equal((280, 45, 120), (slave.Holding[0x2020], slave.Holding[0x2029], slave.Holding[0x2030]));
+            Assert.Equal((280, 45, 120), (slave.Holding[2020], slave.Holding[2029], slave.Holding[2030]));
 
             // 这一段设备上没有（地址读不通）：一个都不写
             var writes = slave.Frames.Count(f => f.StartsWith("0306"));
@@ -213,12 +217,12 @@ public class BoxunShakerTests
             Assert.Contains("没有这个地址", r.ErrorMessage);
             Assert.Equal(writes, slave.Frames.Count(f => f.StartsWith("0306")));
 
-            // 参数改成十进制：地址是 2000（0x07D0），这台假设备上没有 → 不写
-            d.Parameters.Variables.First(v => v.Name == BoxunShaker_ModbusRTU.BoxunShaker_ModbusRTU.SetpointBaseParameter).Value = BoxunShaker_ModbusRTU.BoxunShaker_ModbusRTU.SetpointDecimal;
+            // 参数改成十六进制：地址是 0x2000，这台假设备上没有 → 不写
+            d.Parameters.Variables.First(v => v.Name == BoxunShaker_ModbusRTU.BoxunShaker_ModbusRTU.SetpointBaseParameter).Value = BoxunShaker_ModbusRTU.BoxunShaker_ModbusRTU.SetpointHex;
             r = await Run(d, "设置定值温度", ("TargetTemperature", 50d));
             Assert.False(r.Success);
-            Assert.StartsWith("030307D00001", slave.Frames[^1]);
-            Assert.Equal(425, slave.Holding[0x2000]);
+            Assert.StartsWith("030320000001", slave.Frames[^1]);
+            Assert.Equal(425, slave.Holding[2000]);
             return 0;
         });
     }
