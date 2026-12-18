@@ -1,0 +1,108 @@
+# BoxunShaker_ModbusRTU.BoxunShaker_ModbusRTU（BoxunShaker_ModbusRTU） 通信方式 Direct
+
+## 设备
+名称：博讯恒温摇床
+分类：Reactors
+设备参数：DeviceId="BXS0001"; 串口号="/dev/cu.Bluetooth-Incoming-Port"; 波特率="9600"; 校验位="Even"; 数据位="8"; 停止位="One"; 通信方式="Direct"; DTU序列号=""; Modbus站号=3; 只读区功能码="自动"; 设定值地址="十六进制 0x2000"; 温度小数位="1"
+命令：获取所有数据、设备启停、电机启停、照明开关、读取定值设定、设置定值温度、设置定值转速、设置定值时间、读取程序段、设置程序段
+
+## 连接
+结果：True，驱动状态 Connected
+
+## 命令 获取所有数据
+输入：（无）
+[开通道] 方式=Direct 串口=/dev/cu.Bluetooth-Incoming-Port 波特率=9600 校验=Even 数据位=8 停止位=One 分帧=ModbusRtu
+→ 03 04 00 10 00 02 71 EC  ← 03 04 04 00 00 00 00 D8 44
+[开通道] 方式=Direct 串口=/dev/cu.Bluetooth-Incoming-Port 波特率=9600 校验=Even 数据位=8 停止位=One 分帧=ModbusRtu
+→ 03 04 00 16 00 02 91 ED  ← 03 04 04 00 00 00 00 D8 44
+…（之后开始重复，不再记录）
+结果：成功
+输出：Temperature=0; TemperatureSV=0; Speed=0; SpeedSV=0; Running=false; MotorRunning=false; Light=false
+
+## 命令 设备启停
+输入：Run=false
+[开通道] 方式=Direct 串口=/dev/cu.Bluetooth-Incoming-Port 波特率=9600 校验=Even 数据位=8 停止位=One 分帧=ModbusRtu
+→ 03 06 10 00 00 00 8C E8  ← 03 06 10 00 00 00 8C E8
+[开通道] 方式=Direct 串口=/dev/cu.Bluetooth-Incoming-Port 波特率=9600 校验=Even 数据位=8 停止位=One 分帧=ModbusRtu
+→ 03 03 10 00 00 01 81 28  ← 03 03 02 00 00 C1 84
+结果：成功
+输出：Success=true; Run=false
+
+## 命令 电机启停
+输入：Motor=false
+[开通道] 方式=Direct 串口=/dev/cu.Bluetooth-Incoming-Port 波特率=9600 校验=Even 数据位=8 停止位=One 分帧=ModbusRtu
+→ 03 06 10 02 00 00 2D 28  ← 03 06 10 02 00 00 2D 28
+[开通道] 方式=Direct 串口=/dev/cu.Bluetooth-Incoming-Port 波特率=9600 校验=Even 数据位=8 停止位=One 分帧=ModbusRtu
+→ 03 03 10 02 00 01 20 E8  ← 03 03 02 00 00 C1 84
+结果：成功
+输出：Success=true; Motor=false
+
+## 命令 照明开关
+输入：Light=false
+[开通道] 方式=Direct 串口=/dev/cu.Bluetooth-Incoming-Port 波特率=9600 校验=Even 数据位=8 停止位=One 分帧=ModbusRtu
+→ 03 06 10 05 00 00 9C E9  ← 03 06 10 05 00 00 9C E9
+[开通道] 方式=Direct 串口=/dev/cu.Bluetooth-Incoming-Port 波特率=9600 校验=Even 数据位=8 停止位=One 分帧=ModbusRtu
+→ 03 03 10 05 00 01 91 29  ← 03 03 02 00 00 C1 84
+结果：成功
+输出：Success=true; Light=false
+
+## 命令 读取定值设定
+输入：（无）
+[开通道] 方式=Direct 串口=/dev/cu.Bluetooth-Incoming-Port 波特率=9600 校验=Even 数据位=8 停止位=One 分帧=ModbusRtu
+→ 03 03 20 00 00 01 8E 28  ← 03 03 02 00 00 C1 84
+[开通道] 方式=Direct 串口=/dev/cu.Bluetooth-Incoming-Port 波特率=9600 校验=Even 数据位=8 停止位=One 分帧=ModbusRtu
+→ 03 03 20 09 00 01 5E 2A  ← 03 03 02 00 00 C1 84
+…（之后开始重复，不再记录）
+结果：成功
+输出：TemperatureSV=0; TimeSV=0; SpeedSV=0
+
+## 命令 设置定值温度
+输入：TargetTemperature=37
+[开通道] 方式=Direct 串口=/dev/cu.Bluetooth-Incoming-Port 波特率=9600 校验=Even 数据位=8 停止位=One 分帧=ModbusRtu
+→ 03 03 20 00 00 01 8E 28  ← 03 03 02 00 00 C1 84
+[开通道] 方式=Direct 串口=/dev/cu.Bluetooth-Incoming-Port 波特率=9600 校验=Even 数据位=8 停止位=One 分帧=ModbusRtu
+→ 03 06 20 00 01 72 02 5D  ← 03 06 20 00 01 72 02 5D
+…（之后开始重复，不再记录）
+结果：失败 设备 博讯恒温摇床 命令 设置定值温度 执行失败: 设置定值温度没写成：往 0x2000 写了 370，读回来是 0
+输出：（无）
+
+## 命令 设置定值转速
+输入：TargetSpeed=150
+[开通道] 方式=Direct 串口=/dev/cu.Bluetooth-Incoming-Port 波特率=9600 校验=Even 数据位=8 停止位=One 分帧=ModbusRtu
+→ 03 03 20 10 00 01 8F ED  ← 03 03 02 00 00 C1 84
+[开通道] 方式=Direct 串口=/dev/cu.Bluetooth-Incoming-Port 波特率=9600 校验=Even 数据位=8 停止位=One 分帧=ModbusRtu
+→ 03 06 20 10 00 96 02 43  ← 03 06 20 10 00 96 02 43
+…（之后开始重复，不再记录）
+结果：失败 设备 博讯恒温摇床 命令 设置定值转速 执行失败: 设置定值转速没写成：往 0x2010 写了 150，读回来是 0
+输出：（无）
+
+## 命令 设置定值时间
+输入：TargetTime=0
+[开通道] 方式=Direct 串口=/dev/cu.Bluetooth-Incoming-Port 波特率=9600 校验=Even 数据位=8 停止位=One 分帧=ModbusRtu
+→ 03 03 20 09 00 01 5E 2A  ← 03 03 02 00 00 C1 84
+[开通道] 方式=Direct 串口=/dev/cu.Bluetooth-Incoming-Port 波特率=9600 校验=Even 数据位=8 停止位=One 分帧=ModbusRtu
+→ 03 06 20 09 00 00 53 EA  ← 03 06 20 09 00 00 53 EA
+…（之后开始重复，不再记录）
+结果：成功
+输出：Success=true; SetValue=0
+
+## 命令 读取程序段
+输入：Segment=1
+[开通道] 方式=Direct 串口=/dev/cu.Bluetooth-Incoming-Port 波特率=9600 校验=Even 数据位=8 停止位=One 分帧=ModbusRtu
+→ 03 03 20 20 00 01 8F E2  ← 03 03 02 00 00 C1 84
+[开通道] 方式=Direct 串口=/dev/cu.Bluetooth-Incoming-Port 波特率=9600 校验=Even 数据位=8 停止位=One 分帧=ModbusRtu
+→ 03 03 20 29 00 01 5F E0  ← 03 03 02 00 00 C1 84
+…（之后开始重复，不再记录）
+结果：成功
+输出：Segment=1; TemperatureSV=0; TimeSV=0; SpeedSV=0
+
+## 命令 设置程序段
+输入：Segment=1; TargetTemperature=37; TargetTime=0; TargetSpeed=150
+[开通道] 方式=Direct 串口=/dev/cu.Bluetooth-Incoming-Port 波特率=9600 校验=Even 数据位=8 停止位=One 分帧=ModbusRtu
+→ 03 03 20 20 00 01 8F E2  ← 03 03 02 00 00 C1 84
+[开通道] 方式=Direct 串口=/dev/cu.Bluetooth-Incoming-Port 波特率=9600 校验=Even 数据位=8 停止位=One 分帧=ModbusRtu
+→ 03 03 20 29 00 01 5F E0  ← 03 03 02 00 00 C1 84
+…（之后开始重复，不再记录）
+结果：失败 设备 博讯恒温摇床 命令 设置程序段 执行失败: 设定温度没写成：往 0x2020 写了 370，读回来是 0
+输出：（无）
+

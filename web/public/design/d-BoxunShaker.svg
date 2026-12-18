@@ -1,0 +1,77 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 640" width="800" height="640">
+  <!-- 博讯 7 寸屏恒温摇床（台式）：下面是机身和 7 寸触摸屏，上面是透明翻盖，里面是摇板和三角瓶。照着这类台式摇床的样子画的，不是照片。 -->
+  <defs>
+    <linearGradient id="bs-body" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#FDFDFE"/><stop offset="1" stop-color="#E6E9ED"/></linearGradient>
+    <linearGradient id="bs-top" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#F4F5F7"/><stop offset="1" stop-color="#DADDE2"/></linearGradient>
+    <linearGradient id="bs-lid" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#DCEBF5" stop-opacity=".62"/><stop offset=".55" stop-color="#C3D9E8" stop-opacity=".38"/><stop offset="1" stop-color="#A9C6DA" stop-opacity=".5"/></linearGradient>
+    <linearGradient id="bs-plate" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#E9ECEF"/><stop offset="1" stop-color="#B4BAC2"/></linearGradient>
+    <linearGradient id="bs-screen" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#1D2B3A"/><stop offset="1" stop-color="#0E1620"/></linearGradient>
+    <linearGradient id="bs-liquid" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#F3C77A"/><stop offset="1" stop-color="#E0A24A"/></linearGradient>
+    <linearGradient id="bs-foot" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#4A4E55"/><stop offset="1" stop-color="#25272B"/></linearGradient>
+    <g id="bs-flask">
+      <!-- 三角瓶：瓶口朝上，底宽 78 -->
+      <path d="M-11 -92h22v30l28 52a8 8 0 0 1 -7 12h-64a8 8 0 0 1 -7 -12l28 -52z" fill="#FFFFFF" fill-opacity=".55" stroke="#8FA3B3" stroke-width="2.2" stroke-linejoin="round"/>
+      <path d="M-27 -34h54l12 24a8 8 0 0 1 -7 12h-64a8 8 0 0 1 -7 -12z" fill="url(#bs-liquid)" fill-opacity=".85"/>
+      <rect x="-14" y="-104" width="28" height="14" rx="4" fill="#C9CED5" stroke="#8E959E" stroke-width="1.6"/>
+      <path d="M-22 4h44" stroke="#7D858F" stroke-width="5" stroke-linecap="round"/>
+    </g>
+  </defs>
+
+  <!-- 地上的影子 -->
+  <ellipse cx="400" cy="606" rx="330" ry="14" fill="#000" opacity=".08"/>
+
+  <!-- 透明翻盖（后面那一层） -->
+  <path d="M96 132q0 -34 34 -34h540q34 0 34 34v168h-608z" fill="url(#bs-lid)" stroke="#8FB0C6" stroke-width="2.5" stroke-linejoin="round"/>
+
+  <!-- 摇板和瓶夹 -->
+  <rect x="140" y="270" width="520" height="16" rx="5" fill="url(#bs-plate)" stroke="#8C929B" stroke-width="1.6"/>
+  <use href="#bs-flask" x="212" y="262"/>
+  <use href="#bs-flask" x="338" y="262"/>
+  <use href="#bs-flask" x="462" y="262"/>
+  <use href="#bs-flask" x="588" y="262"/>
+
+  <!-- 翻盖的反光和把手 -->
+  <path d="M132 116h300" stroke="#FFFFFF" stroke-width="6" stroke-linecap="round" opacity=".7"/>
+  <path d="M120 150v96" stroke="#FFFFFF" stroke-width="5" stroke-linecap="round" opacity=".5"/>
+  <rect x="340" y="284" width="120" height="16" rx="8" fill="#3A3D43"/>
+  <rect x="352" y="288" width="96" height="5" rx="2.5" fill="#6A6F78"/>
+
+  <!-- 机身 -->
+  <path d="M80 300h640v236q0 22 -22 22h-596q-22 0 -22 -22z" fill="url(#bs-body)" stroke="#B9BEC6" stroke-width="2.5" stroke-linejoin="round"/>
+  <rect x="80" y="300" width="640" height="22" fill="url(#bs-top)" stroke="#B9BEC6" stroke-width="2"/>
+  <!-- 散热格栅 -->
+  <g stroke="#C4C9D0" stroke-width="5" stroke-linecap="round">
+    <path d="M124 372h150M124 392h150M124 412h150M124 432h150M124 452h150M124 472h150"/>
+  </g>
+  <!-- 铭牌 -->
+  <rect x="124" y="500" width="112" height="24" rx="5" fill="#EEF0F3" stroke="#C4C9D0" stroke-width="1.5"/>
+  <path d="M136 512h56" stroke="#3B33A6" stroke-width="5" stroke-linecap="round"/>
+  <path d="M200 512h24" stroke="#AEB4BC" stroke-width="5" stroke-linecap="round"/>
+
+  <!-- 控制面板：7 寸触摸屏 -->
+  <rect x="330" y="350" width="356" height="184" rx="14" fill="#F3F4F6" stroke="#C4C9D0" stroke-width="2"/>
+  <rect x="350" y="366" width="252" height="152" rx="8" fill="#22262C"/>
+  <rect x="358" y="374" width="236" height="136" rx="4" fill="url(#bs-screen)"/>
+  <!-- 屏上的内容：温度和转速两块读数、一条曲线、一排按钮（示意，没有具体的数） -->
+  <rect x="368" y="384" width="104" height="44" rx="5" fill="#1F4E79" opacity=".9"/>
+  <rect x="480" y="384" width="104" height="44" rx="5" fill="#1F6B58" opacity=".9"/>
+  <path d="M378 398h34M490 398h34" stroke="#BFD6EA" stroke-width="4" stroke-linecap="round" opacity=".8"/>
+  <path d="M378 415h62M490 415h62" stroke="#FFFFFF" stroke-width="7" stroke-linecap="round"/>
+  <path d="M370 474q24 -26 46 -12t44 -6t40 -16t42 8t40 -10" fill="none" stroke="#F0B24A" stroke-width="3" stroke-linecap="round"/>
+  <path d="M370 486h212" stroke="#3A4A5C" stroke-width="2"/>
+  <g fill="#3B4B5E"><rect x="370" y="492" width="46" height="12" rx="3"/><rect x="424" y="492" width="46" height="12" rx="3"/><rect x="478" y="492" width="46" height="12" rx="3"/></g>
+  <rect x="532" y="492" width="50" height="12" rx="3" fill="#2E9E6B"/>
+
+  <!-- 屏右边：电源开关、指示灯、USB -->
+  <rect x="624" y="372" width="44" height="60" rx="8" fill="#2B2E33"/>
+  <rect x="631" y="379" width="30" height="46" rx="5" fill="#D9453B"/>
+  <path d="M646 388v12" stroke="#FFFFFF" stroke-width="3" stroke-linecap="round"/>
+  <circle cx="646" cy="412" r="5" fill="none" stroke="#FFFFFF" stroke-width="2.5"/>
+  <circle cx="634" cy="458" r="6" fill="#39B36B"/><circle cx="634" cy="458" r="9" fill="none" stroke="#C4C9D0" stroke-width="1.5"/>
+  <circle cx="658" cy="458" r="6" fill="#C9CED5"/><circle cx="658" cy="458" r="9" fill="none" stroke="#C4C9D0" stroke-width="1.5"/>
+  <rect x="628" y="486" width="36" height="16" rx="3" fill="#2B2E33"/><rect x="634" y="492" width="24" height="4" rx="1" fill="#8E959E"/>
+
+  <!-- 四个脚 -->
+  <rect x="128" y="558" width="74" height="36" rx="8" fill="url(#bs-foot)"/>
+  <rect x="598" y="558" width="74" height="36" rx="8" fill="url(#bs-foot)"/>
+</svg>

@@ -25,6 +25,13 @@ if (-not (Test-Path "MaxChemic.Runtime.sln")) {
     Write-Host "== 生成解决方案"
     & (Join-Path $PSScriptRoot "make-sln.ps1")
 }
+# 后来新加的驱动不在已有的解决方案里，不补进去就不会被编译，设备库里也就没有它
+$inSln = (dotnet sln MaxChemic.Runtime.sln list) -join "`n"
+Get-ChildItem -Path src\Devices -Recurse -Filter *.csproj | Where-Object { $inSln -notmatch [regex]::Escape($_.Name) } | ForEach-Object {
+    Write-Host "== 新驱动 $($_.BaseName)：加进解决方案"
+    dotnet sln MaxChemic.Runtime.sln add $_.FullName --solution-folder Devices
+    if ($LASTEXITCODE -ne 0) { throw "把 $($_.Name) 加进解决方案失败" }
+}
 
 # 2. Runtime 和驱动
 Write-Host "== 编译 Runtime 和驱动（Release）"

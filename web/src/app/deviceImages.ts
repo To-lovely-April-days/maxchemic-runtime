@@ -22,6 +22,7 @@ const BY_TYPE: Record<string, string> = {
   ConicalFlask_ModbusTCP: "d-ErlenmeyerFlasks.png",
   ClimateChamber_ModbusRTU: "d-ClimateChamber.png",
   ShakingIncubator_ModbusRTU: "d-ShakingIncubator.png",
+  BoxunShaker_ModbusRTU: "d-BoxunShaker.svg",            // 画的，不是照片
   HeatExchanger_ModbusTCP: "d-HeatExchanger.png",
   PhMeter_TouchScreen: "d-PhMeter_TouchScreen.png",
   PenMeter_BLE: "d-PenMeter_BLE.png",
