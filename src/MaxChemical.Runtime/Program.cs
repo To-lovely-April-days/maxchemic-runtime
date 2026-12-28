@@ -67,8 +67,12 @@ app.UseDefaultFiles();
 // wwwroot 放 web/ 打包出来的界面。
 // index.html 每次都要问一遍有没有变（no-cache）：不然更新以后浏览器 / 桌面外壳可能还拿着旧的首页，看到的是旧界面；
 // assets 下面的文件名里带内容的指纹，内容变了名字就变，可以一直缓存。
+// 大屏的 3D 现场（wwwroot/cockpit）要读 .glb 模型：ASP.NET 自带的类型表里没有它，不认识的扩展名默认不给（404）。
+var staticTypes = new Microsoft.AspNetCore.StaticFiles.FileExtensionContentTypeProvider();
+staticTypes.Mappings[".glb"] = "model/gltf-binary";
 app.UseStaticFiles(new StaticFileOptions
 {
+    ContentTypeProvider = staticTypes,
     OnPrepareResponse = ctx =>
     {
         var path = ctx.Context.Request.Path.Value ?? "";

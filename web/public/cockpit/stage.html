@@ -1,0 +1,630 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<title>驾驶舱 · 按设备清单自动搭出来的 3D 现场</title>
+<!-- 大屏（#/screen）中间的 3D 现场。从设计稿 docs/design/cockpit/scene/stage.html 改来的（2026-12-28），画法、排位置的规矩都在那边定的，这里只换了数据来源。
+     这一页不写死哪台设备在哪：父页面给一份设备清单，它按场景模板自己分排、拼出墙和台子、把设备放上去、挂读数。只能嵌在大屏页面里（同源的 iframe）。
+     · 父页面放好 window.mcCockpit = { scene: { devices: [{ id, name, kind, zone }] }, rev, live: { [id]: { lay, t: [[名字, 值, 单位, cls]], note, sev, look } } }
+       清单只在载入时读一次（变了由父页面重新载入这一页）；live 是活的，rev 变了这里就重画读数（约 0.5 秒看一次）。sev / cls：'' 正常、w 警告、r 严重、x 读不到或断线
+     · ?tpl=line 一字流水线 / hood 一排通风橱 / cell 工作站单元 / room 整间实验室；?stage=dark&bg=0D0F13 深色台面，不写是浅色；?still=1 不动；
+       ?tour=0|1 关 / 开「分区轮流放大」（不写：16 台起自动开）；?still=1&zone=工段名&part=2 看某个工段的第几处；四边被面板盖住多宽写在 iframe 的 data-pad 上（左,右,上,下）
+     · 墙、台子、地面是 assets/mod/ 里按 1.2 米一格拼的模块，设备是 assets/dev/ 里一台一个文件（都是 3D Builds 建的）。设备库里对得上模型的只有四种，别的画成通用机箱
+     · 没有真数据的都没画：小桐、移动机器人、设备之间的管路（主程序里管路只是画布上的图形，没有「谁接谁」）；工作站的机械臂停在原位不动 -->
+<script src="lib/three-r128.min.js"></script>
+<style>
+@font-face { font-family: "Poppins"; src: url("../fonts/Poppins-Regular.ttf"); font-weight: 400; }
+@font-face { font-family: "Poppins"; src: url("../fonts/Poppins-Medium.ttf"); font-weight: 500; }
+@font-face { font-family: "Poppins"; src: url("../fonts/Poppins-SemiBold.ttf"); font-weight: 600; }
+html, body { margin: 0; height: 100%; overflow: hidden; background: transparent; }
+#c { position: fixed; inset: 0; width: 100%; height: 100%; display: block; touch-action: none; cursor: grab; }
+#c:active { cursor: grabbing; }
+#ov { position: fixed; inset: 0; pointer-events: none; overflow: hidden; }
+/* j：读数照工艺画布那一套。字号是画布上的原值，整块再按窗口放大缩小（写在 transform 里）；浅色的画布上名字是很淡的灰，这里底下是墙和设备，换成深一档的灰 */
+#ov { --rv: #16181D; --rn: #454B59; --rl: #4B5160; --ra: #1F3157; --rw: #8F5600; --rr: #B3261E; --rx: #7A828F; --rg: #087A45; --rb: #8D97A7; --rh: #fff; --rk: #4E5868; --rp: rgba(241,243,246,.9); }       /* 浅色版的墙压深以后，琥珀色、小字的灰都加深一档；--rp 是字后面垫的底（不用纯白，白块在灰墙上太跳） */
+.dk #ov { --rp: #0D0F13; --rv: #F4F6F8; --rn: #AEB6C4; --rl: #8B93A1; --ra: #9DB3E6; --rw: #F2B84B; --rr: #F27D7D; --rx: #737B88; --rg: #35B37E; --rb: #4A505C; --rh: #0D0F13; --rk: #9AA4B6; }
+.ld { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; } .ld path { fill: none; stroke-linecap: round; } .ld path.c { stroke: var(--rh); stroke-width: 4; } .ld path.l { stroke: var(--rk); stroke-width: 1.5; } .ld circle.c { fill: var(--rh); } .ld circle.l { fill: var(--rk); }
+.ld g.w { --rk: var(--rw); } .ld g.look { --rk: var(--ra); } .ld g.w { --rk: var(--rw); } .ld g.r { --rk: var(--rr); }
+.rd { position: absolute; left: 0; top: 0; transform-origin: 0 0; display: flex; flex-direction: column; align-items: flex-start; font-family: Poppins, "Noto Sans SC", "PingFang SC", "Microsoft YaHei", sans-serif; color: var(--rv); white-space: nowrap; text-shadow: 0 0 2px var(--rh), 0 0 3px var(--rh), 0 0 5px var(--rh); }
+.rd.up { flex-direction: column-reverse; gap: 5px; } .rd.up .b { margin-top: 0; }
+.rd .nm { display: flex; align-items: center; gap: 6px; font-size: 11.5px; line-height: 17px; color: var(--rn); } .rd .nm i { width: 6px; height: 6px; border-radius: 50%; background: var(--rg); } .rd.w .nm i { background: var(--rw); } .rd.r .nm i { background: var(--rr); } .rd.x .nm i { background: var(--rx); } .rd.look .nm span { color: var(--ra); font-weight: 600; } .rd .nm em { font-style: normal; color: var(--rw); margin-left: -2px; } .rd.r .nm em { color: var(--rr); } .rd.x .nm em { color: var(--rx); }
+.zt { position: absolute; left: 0; top: 0; transform-origin: 0 0; font: 600 11px/14px Poppins, "Noto Sans SC", "PingFang SC", "Microsoft YaHei", sans-serif; letter-spacing: .12em; color: var(--ra); white-space: nowrap; text-shadow: 0 0 2px var(--rh), 0 0 3px var(--rh), 0 0 5px var(--rh); } .zt.w { color: var(--rw); } .zt.r { color: var(--rr); } .zt.pl { color: #1F3157; text-shadow: none; } .zt.pl.w { color: #8A5200; } .zt.pl.r { color: #A3221B; }
+/* 分区轮流放大：总览时工段上方的字（工段名 + 台数）、左上角说现在看的是哪儿；镜头滑动时读数先收起来 */
+.zc, .zcap { position: absolute; left: 0; top: 0; transform-origin: 0 0; font: 400 11.5px/16px Poppins, "Noto Sans SC", "PingFang SC", "Microsoft YaHei", sans-serif; color: var(--rn); white-space: nowrap; text-shadow: 0 0 2px var(--rh), 0 0 3px var(--rh), 0 0 5px var(--rh); }
+.bk { background: var(--rp); box-shadow: 0 0 0 4px var(--rp); border-radius: 3px; }
+.zc b { font-weight: 600; color: var(--rv); margin-right: 5px; } .zc.w, .zc.w b { color: var(--rw); } .zc.r, .zc.r b { color: var(--rr); }
+.zcap { font-size: 14px; line-height: 20px; font-weight: 600; color: var(--rv); } .zcap span { font-size: 12px; font-weight: 400; color: var(--rn); margin-left: 8px; } .zcap em { font-style: normal; color: var(--rw); } .zcap em.r { color: var(--rr); }
+.rd, .zt, .zc, .ld { transition: opacity .3s; } .mv .rd, .mv .zt, .mv .zc, .mv .ld { opacity: 0; transition: opacity .1s; }
+.rd.d3 .nm i { width: 8px; height: 8px; }
+.rd.mi { gap: 0; } .rd.mi .nm { font-size: 11px; line-height: 15px; gap: 4px; } .rd.mi .nm i { width: 5px; height: 5px; } .rd.mi .b { margin-top: 0; line-height: 17px; }
+.rd .b { margin-top: 6px; } .rd .b.mt8 { margin-top: 8px; }
+.rd .lb { font-size: 10px; color: var(--rl); } .rd .lb.s { font-size: 9.5px; } .rd .lb.i { font-size: inherit; }
+.rd .num { font-variant-numeric: tabular-nums; letter-spacing: -0.02em; font-weight: 500; } .rd .num.w { color: var(--rw); } .rd .num.r { color: var(--rr); } .rd .num.x { color: var(--rx); }       /* 读不到 / 断线的值：灰的，不能看着像正常值 */
+.rd .un { font-size: 10px; margin-left: 2px; color: var(--rn); }
+.rd .g { display: grid; gap: 6px 14px; margin-top: 8px; justify-content: start; } .rd .g4 { grid-template-columns: repeat(4, auto); } .rd .g3 { grid-template-columns: repeat(3, auto); margin-top: 10px; } .rd .g > div { display: flex; flex-direction: column; }
+.rd .ln { font-size: 11.5px; margin-top: 6px; }
+.rd .rw { display: flex; gap: 20px; } .rd .stk { display: flex; flex-direction: column; gap: 8px; } .rd .more { font-size: 10.5px; color: var(--rl); margin-top: 6px; }
+.rd .sl { border-left: 1px solid var(--rb); padding-left: 12px; display: grid; grid-template-columns: auto auto auto; column-gap: 8px; align-items: baseline; line-height: 19px; } .rd .sl .lb.n { font-size: 10.5px; } .rd .sl .num { text-align: right; } .rd .sl .lb.u { font-size: 9.5px; }
+.rd .l2 { display: grid; grid-template-columns: 1fr 1fr; gap: 0 16px; font-size: 11.5px; line-height: 20px; } .rd .l2 > div { display: flex; justify-content: space-between; gap: 10px; }
+.alone { margin: 0; height: 100%; display: flex; align-items: center; justify-content: center; font: 400 14px Poppins, "Noto Sans SC", "PingFang SC", "Microsoft YaHei", sans-serif; color: #7A8494; }
+</style>
+</head>
+<body>
+<canvas id="c"></canvas>
+<div id="ov"></div>
+<script>
+'use strict';
+/* 设备清单和读数由大屏页面给（同源的父页面上的 mcCockpit）。拿不到（直接打开这一页、跨域、清单是空的）就只写一句话，不放演示数据 */
+const MC = (function () { try { const m = window.parent !== window && window.parent.mcCockpit; return m && m.scene && Array.isArray(m.scene.devices) && m.scene.devices.length ? m : null; } catch (e) { return null; } })();
+if (!MC) document.body.innerHTML = '<p class="alone">这一页要从大屏页面里打开</p>';
+else (function main() {
+const Q = new URLSearchParams(location.search);
+const NIGHT = Q.get('theme') === 'dark';       /* 只留浅色版；深色的代码还在，加 ?theme=dark 才走 */
+if (NIGHT) document.documentElement.classList.add('night');
+const DK = !NIGHT && Q.get('stage') === 'dark';       /* 深色的台面（2026-12-28）：只是底色深，屋子和设备还是照浅色那套打亮；读数的字和引线换成浅的 */
+if (DK) document.documentElement.classList.add('night', 'dk');
+const STILL = Q.get('still') === '1' || matchMedia('(prefers-reduced-motion: reduce)').matches;
+const BG = parseInt(Q.get('bg') || (NIGHT ? '16191F' : 'FFFFFF'), 16);
+
+const canvas = document.getElementById('c'), ov = document.getElementById('ov'); ov.style.setProperty('--bgc', '#' + ('000000' + BG.toString(16)).slice(-6));
+const renderer = new THREE.WebGLRenderer({ canvas, antialias: true });
+renderer.setPixelRatio(Math.min(Math.max(window.devicePixelRatio || 1, 2), 2.5));
+renderer.shadowMap.enabled = true; renderer.shadowMap.type = THREE.PCFSoftShadowMap; renderer.shadowMap.autoUpdate = false; renderer.shadowMap.needsUpdate = true;       /* 设备不动，影子只算一次 */
+renderer.outputEncoding = THREE.sRGBEncoding; renderer.toneMapping = THREE.ACESFilmicToneMapping; renderer.toneMappingExposure = NIGHT ? 1.0 : 0.92;
+const scene = new THREE.Scene(); scene.background = new THREE.Color(BG); if (NIGHT) scene.fog = new THREE.Fog(BG, 24, 50);
+const FOV = 26, camera = new THREE.PerspectiveCamera(FOV, 2, 0.1, 400);
+
+function parseGLB(buf){
+  const dv=new DataView(buf);
+  if(dv.getUint32(0,true)!==0x46546C67)throw new Error('not glb');
+  const jlen=dv.getUint32(12,true);
+  const J=JSON.parse(new TextDecoder().decode(new Uint8Array(buf,20,jlen)));
+  const boff=20+jlen+8, blen=dv.getUint32(20+jlen,true);
+  const bin=new Uint8Array(buf,boff,blen);
+  function acc(i){
+    const a=J.accessors[i],bv=J.bufferViews[a.bufferView];
+    const o=bin.byteOffset+(bv.byteOffset||0)+(a.byteOffset||0);
+    const n={SCALAR:1,VEC2:2,VEC3:3,VEC4:4}[a.type]*a.count;
+    if(a.componentType===5126)return new Float32Array(buf,o,n);
+    if(a.componentType===5125)return new Uint32Array(buf,o,n);
+    if(a.componentType===5123)return new Uint16Array(buf,o,n);
+    throw new Error('componentType '+a.componentType);
+  }
+  const texes=(J.textures||[]).map(function(t){       /* GLB 内嵌 PNG → ObjectURL → Texture */
+    const im=J.images[t.source],bv=J.bufferViews[im.bufferView];
+    const bytes=bin.subarray(bv.byteOffset||0,(bv.byteOffset||0)+bv.byteLength);
+    const url=URL.createObjectURL(new Blob([bytes],{type:im.mimeType||'image/png'}));
+    const el=new Image(),tx=new THREE.Texture(el);
+    tx.flipY=false;tx.encoding=THREE.sRGBEncoding;
+    tx.anisotropy=renderer.capabilities.getMaxAnisotropy();
+    el.onload=function(){tx.needsUpdate=true};el.src=url;
+    return tx;
+  });
+  const mats=(J.materials||[]).map(function(m){
+    const p=m.pbrMetallicRoughness||{},c=p.baseColorFactor||[1,1,1,1];
+    if(p.baseColorTexture){                 /* 贴花:烘焙插画,不受光照 */
+      const mat=new THREE.MeshBasicMaterial({map:texes[p.baseColorTexture.index]});
+      if(m.alphaMode==='BLEND'){mat.transparent=true;mat.depthWrite=false}
+      mat.name=m.name||'';return mat;
+    }
+    const mat=new THREE.MeshStandardMaterial({
+      color:new THREE.Color(c[0],c[1],c[2]),
+      metalness:p.metallicFactor!==undefined?p.metallicFactor:1,
+      roughness:p.roughnessFactor!==undefined?p.roughnessFactor:1,
+      flatShading:true});
+    if(m.emissiveFactor)mat.emissive=new THREE.Color(m.emissiveFactor[0],m.emissiveFactor[1],m.emissiveFactor[2]);
+    if(m.alphaMode==='BLEND'){mat.transparent=true;mat.opacity=c[3];mat.depthWrite=false}
+    if(m.doubleSided)mat.side=THREE.DoubleSide;
+    mat.name=m.name||'';return mat;
+  });
+  const fallbackM=new THREE.MeshStandardMaterial({color:0x9aa0a6,flatShading:true});
+  const meshes=J.meshes.map(function(me){
+    const p=me.primitives[0],g=new THREE.BufferGeometry();
+    g.setAttribute('position',new THREE.BufferAttribute(acc(p.attributes.POSITION),3));
+    if(p.attributes.NORMAL)g.setAttribute('normal',new THREE.BufferAttribute(acc(p.attributes.NORMAL),3));
+    if(p.attributes.TEXCOORD_0)g.setAttribute('uv',new THREE.BufferAttribute(acc(p.attributes.TEXCOORD_0),2));
+    if(p.indices!==undefined)g.setIndex(new THREE.BufferAttribute(acc(p.indices),1));
+    return{g:g,mi:p.material};
+  });
+  function build(i){
+    const n=J.nodes[i],o=new THREE.Group();o.name=n.name||'';
+    if(n.matrix){o.matrix.fromArray(n.matrix);o.matrix.decompose(o.position,o.quaternion,o.scale)}
+    else{
+      if(n.translation)o.position.fromArray(n.translation);
+      if(n.rotation)o.quaternion.fromArray(n.rotation);
+      if(n.scale)o.scale.fromArray(n.scale);
+    }
+    if(n.mesh!==undefined){const m=meshes[n.mesh];
+      o.add(new THREE.Mesh(m.g,m.mi!==undefined?mats[m.mi]:fallbackM))}
+    (n.children||[]).forEach(function(c){o.add(build(c))});
+    return o;
+  }
+  const root=new THREE.Group();
+  (J.scenes[J.scene||0].nodes||[0]).forEach(function(i){root.add(build(i))});
+  return root;
+}
+
+/* 真模型文件里没带法线：按折角算一遍，圆的地方是顺滑的，棱还是棱 */
+function creaseNormals(geo, deg) {
+  const g = geo.index ? geo.toNonIndexed() : geo, P = g.attributes.position.array, n = P.length / 3;
+  const N = new Float32Array(P.length), F = new Float32Array(P.length), map = new Map(), cosT = Math.cos(deg * Math.PI / 180);
+  g.computeBoundingBox(); const bs = g.boundingBox.getSize(new THREE.Vector3()), q = 2e4 / Math.max(bs.x, bs.y, bs.z, 1e-9);
+  const a = new THREE.Vector3(), b = new THREE.Vector3(), c = new THREE.Vector3();
+  for (let i = 0; i < n; i += 3) {
+    a.fromArray(P, i * 3); b.fromArray(P, i * 3 + 3); c.fromArray(P, i * 3 + 6); b.sub(a); c.sub(a); b.cross(c);
+    for (let k = 0; k < 3; k++) { const j = (i + k) * 3; F[j] = b.x; F[j + 1] = b.y; F[j + 2] = b.z;
+      const key = Math.round(P[j] * q) + ',' + Math.round(P[j + 1] * q) + ',' + Math.round(P[j + 2] * q); let l = map.get(key); if (!l) { l = []; map.set(key, l); } l.push(i + k); }
+  }
+  map.forEach(function (l) {
+    for (let u = 0; u < l.length; u++) { const i = l[u] * 3, fx = F[i], fy = F[i + 1], fz = F[i + 2], fl = Math.hypot(fx, fy, fz) || 1; let x = 0, y = 0, z = 0;
+      for (let w = 0; w < l.length; w++) { const j = l[w] * 3, gx = F[j], gy = F[j + 1], gz = F[j + 2], gl = Math.hypot(gx, gy, gz) || 1; if ((fx * gx + fy * gy + fz * gz) / (fl * gl) >= cosT) { x += gx; y += gy; z += gz; } }
+      const m = Math.hypot(x, y, z) || 1; N[i] = x / m; N[i + 1] = y / m; N[i + 2] = z / m; }
+  });
+  g.setAttribute('normal', new THREE.BufferAttribute(N, 3)); return g;
+}
+
+/* ---------- 环境光：一间有顶灯和侧面柔光的屋子，给金属、玻璃、喷塑面一点真实的反光 ---------- */
+scene.environment = (function () {
+  const pm = new THREE.PMREMGenerator(renderer), s = new THREE.Scene();
+  function lit(geo, v, c, side) { const m = new THREE.MeshBasicMaterial({ color: c || 0xffffff, side: side || THREE.DoubleSide }); m.color.multiplyScalar(v); return new THREE.Mesh(geo, m); }
+  const room = lit(new THREE.BoxGeometry(24, 12, 24), NIGHT ? 0.02 : 0.42, NIGHT ? 0xAFC0DA : 0xF1F4F8, THREE.BackSide); room.position.y = 4.5; s.add(room);
+  function panel(w, h, x, y, z, rx, ry, v) { const m = lit(new THREE.PlaneGeometry(w, h), v); m.position.set(x, y, z); m.rotation.set(rx, ry, 0); s.add(m); }
+  if (NIGHT) { panel(9, 0.6, 0, 3.4, 0.4, Math.PI / 2, 0, 5); panel(5, 2.5, -8, 3, 7, 0, Math.PI * 0.75, 0.22); }
+  else { panel(14, 7, 0, 9.5, 0, Math.PI / 2, 0, 2.0); panel(9, 4.5, -11, 4, 3, 0, Math.PI / 2, 1.5); panel(9, 4.5, 11, 4, 5, 0, -Math.PI / 2, 0.7); panel(12, 3, 0, 4.5, 11, 0, Math.PI, 1.0); }
+  const t = pm.fromScene(s, 0.035).texture; pm.dispose(); return t;
+})();
+
+/* ---------- 材料 ---------- */
+function mat(color, o) { return new THREE.MeshStandardMaterial(Object.assign({ color: color, roughness: 0.5, metalness: 0 }, o || {})); }
+function clear(color, op, o) { return new THREE.MeshStandardMaterial(Object.assign({ color: color, transparent: true, opacity: op, roughness: 0.06, metalness: 0, depthWrite: false, envMapIntensity: 1.5 }, o || {})); }
+const EI = NIGHT ? 1 : 0.85;
+const M = {
+  floor: NIGHT ? mat(0x14171C, { roughness: 0.62 }) : new THREE.ShadowMaterial({ opacity: 0.2 }),
+  paint: mat(0xE7EAEE, { roughness: 0.4 }), paint2: mat(0xD3D8DE, { roughness: 0.48 }), door: mat(0xDFE3E8, { roughness: 0.42 }),
+  kick: mat(0x2B2F36, { roughness: 0.6 }), dark: mat(0x25282E, { roughness: 0.4 }), rubber: mat(0x17191D, { roughness: 0.9 }), slot: mat(0x1B1D21, { roughness: 0.8 }),
+  alu: mat(0xC9CED4, { metalness: 0.9, roughness: 0.34 }), aluD: mat(0x4B5059, { metalness: 0.85, roughness: 0.38 }), steel: mat(0xD8DCE1, { metalness: 1, roughness: 0.2 }),
+  deck: mat(0xD4D8DD, { metalness: 0.55, roughness: 0.46 }),
+   cap: mat(0x6E7A89, { roughness: 0.38 }), ptfe: mat(0xF4F5F7, { roughness: 0.6 }), label: mat(0xFAFBFC, { roughness: 0.8 }),
+  glass: clear(0xCFDDE9, 0.24), tint: clear(0x1E2630, 0.72, { roughness: 0.1 }), pane: clear(0xD3E0EC, NIGHT ? 0.07 : 0.15, { side: THREE.DoubleSide }),
+  hdpe: clear(0xF1F3F6, 0.55, { roughness: 0.45, envMapIntensity: 0.8 }), pfa: clear(0xAEB8C6, 0.55, { roughness: 0.25 }),
+  liqA: clear(0x7A72E0, 0.82, { roughness: 0.2, envMapIntensity: 0.5 }), liqB: clear(0xA9C6E0, 0.5, { roughness: 0.15, envMapIntensity: 0.5 }), liqW: clear(0x9A95C8, 0.72, { roughness: 0.3, envMapIntensity: 0.5 }),
+  led: new THREE.MeshBasicMaterial({ color: NIGHT ? 0xEEF4FF : 0xFFFFFF }), mark: new THREE.MeshBasicMaterial({ color: NIGHT ? 0x3A404A : 0xD9DDE3 }),
+  on: new THREE.MeshBasicMaterial({ color: 0x35C98A }), red: mat(0x9E0B10, { roughness: 0.4 }), yel: mat(0xE08E08, { roughness: 0.5 }),
+  lampR: mat(0x6E2024, { roughness: 0.25 }), lampA: mat(0x7A5E18, { roughness: 0.25 }),
+};
+/* 设备的颜色。这里的色值按屏幕上看到的颜色写，换算到线性空间再给渲染用（不换算的话红会发粉、什么都发白） */
+function hue(hex, o) { const m = mat(hex, Object.assign({ roughness: 0.36, envMapIntensity: NIGHT ? 1 : 0.6 }, o || {})); m.color.convertSRGBToLinear(); return m; }
+function liq(hex, op) { const m = clear(hex, op || 0.86, { roughness: 0.2, envMapIntensity: 0.5 }); m.color.convertSRGBToLinear(); return m; }
+Object.assign(M, {
+  red2: hue(0xC2181F), redD: hue(0x8E1B22, { roughness: 0.5 }), white: hue(0xF3F5F8, { roughness: 0.42 }), inner: hue(0xC9D3DE, { roughness: 0.6 }), graph: hue(0x34383F, { roughness: 0.45 }), sic: hue(0x3C4048, { roughness: 0.55, metalness: 0.15 }),
+  fit: hue(0xD3D8DE, { metalness: 0.85, roughness: 0.32, envMapIntensity: 1.1 }), aluS: hue(0xB3BAC3, { metalness: 0.8, roughness: 0.42 }), smoke: clear(0x1B2028, 0.26, { roughness: 0.08, envMapIntensity: NIGHT ? 0.7 : 0.5 }),
+  blue: hue(0x1F62B5), navy: hue(NIGHT ? 0x4A70AE : 0x2C4A78, { roughness: 0.45 }), navyD: hue(NIGHT ? 0x34538A : 0x233A5E, { roughness: 0.5 }), teal: hue(0x0F9197), orange: hue(0xF0701A), yellow: hue(0xF2B50F), green: hue(0x1F9A5B), violet: hue(0x5A52C4), violetD: hue(0x3B3691),
+  board: hue(0x1D2740, { roughness: 0.6 }), wire: hue(0x8C84FF, { roughness: 0.4, emissive: 0x3A2FC0, emissiveIntensity: NIGHT ? 0.45 : 0.15 }), rod: hue(NIGHT ? 0x8794AC : 0x9AA6BA, { roughness: 0.5 }), nodeA: hue(0x5AA9D6), nodeB: hue(0x5F86DE), nodeC: hue(0x7A74E0), nodeW: hue(0xC9D3E6, { emissive: 0x56627A, emissiveIntensity: NIGHT ? 0.4 : 0 }), nodeV: hue(0xA49DFF), nodeR: hue(0xE5383B), nodeT: hue(0x19B5BC), nodeO: hue(0xF0801F), nodeG: hue(0x2FB673),
+  glow: new THREE.MeshStandardMaterial({ color: 0x6FB8EE, emissive: 0x2F86D0, emissiveIntensity: NIGHT ? 0.7 : 0.35, roughness: 0.15 }),
+  liqBlue: liq(0x2E86D8, 0.95), liqC: liq(0x35BBD6), liqO: liq(0xF09A4A), liqV: liq(0x6C5CE0), liqG: liq(0x3DB878), liqR: liq(0xDD4B5C),
+});
+[M.led, M.on].forEach(function (m) { m.toneMapped = false; });
+
+/* ---------- 造型用的小工具：圆角倒边的盒子、带倒角的圆柱、车出来的回转体、弯管、型材 ---------- */
+const GC = {}, YAX = new THREE.Vector3(0, 1, 0);
+function sh(m) { m.castShadow = !m.material.transparent; m.receiveShadow = true; return m; }
+function roundedBox(w, h, d, r, s) {
+  s = s * 2 + 1; r = Math.min(w / 2, h / 2, d / 2, r);
+  const g = new THREE.BoxGeometry(1, 1, 1, s, s, s).toNonIndexed(), P = g.attributes.position.array, N = g.attributes.normal.array, hs = 0.5 / s, n = new THREE.Vector3();
+  for (let i = 0; i < P.length; i += 3) { const x = P[i], y = P[i + 1], z = P[i + 2];
+    n.set(x - Math.sign(x) * hs, y - Math.sign(y) * hs, z - Math.sign(z) * hs).normalize();
+    P[i] = (w / 2 - r) * Math.sign(x) + n.x * r; P[i + 1] = (h / 2 - r) * Math.sign(y) + n.y * r; P[i + 2] = (d / 2 - r) * Math.sign(z) + n.z * r; N[i] = n.x; N[i + 1] = n.y; N[i + 2] = n.z; }
+  return g;
+}
+function rbox(g, w, h, d, m, x, y, z, r, s) { if (r === undefined) r = Math.min(w, h, d) * 0.12; s = s || 1; const k = 'b' + [w, h, d, r, s].join();
+  const o = sh(new THREE.Mesh(GC[k] || (GC[k] = roundedBox(w, h, d, r, s)), m)); o.position.set(x, y, z); g.add(o); return o; }
+function axis(o, ax) { if (ax === 'x') o.rotation.z = -Math.PI / 2; else if (ax === 'z') o.rotation.x = Math.PI / 2; return o; }
+function cyl(g, r, h, m, x, y, z, ax, seg) { seg = seg || 32; const k = 'c' + [r, h, seg].join();
+  const o = sh(new THREE.Mesh(GC[k] || (GC[k] = new THREE.CylinderGeometry(r, r, h, seg)), m)); o.position.set(x, y, z); g.add(o); return axis(o, ax); }
+function lathe(g, pts, m, x, y, z, ax, seg) { const o = sh(new THREE.Mesh(new THREE.LatheGeometry(pts.map(function (p) { return new THREE.Vector2(p[0], p[1]); }), seg || 40), m)); o.position.set(x, y, z); g.add(o); return axis(o, ax); }
+/* 两头带一圈倒角的圆柱（e 是倒角的大小） */
+function cylr(g, r, h, m, x, y, z, ax, e) { e = e === undefined ? Math.min(r, h) * 0.14 : e; const a = h / 2, k = 'r' + [r, h, e].join();
+  if (!GC[k]) GC[k] = new THREE.LatheGeometry([[0, -a], [r - 2.2 * e, -a], [r - e, -a], [r - 0.3 * e, -a + 0.3 * e], [r, -a + e], [r, -a + 2.2 * e], [r, a - 2.2 * e], [r, a - e], [r - 0.3 * e, a - 0.3 * e], [r - e, a], [r - 2.2 * e, a], [0, a]].map(function (p) { return new THREE.Vector2(p[0], p[1]); }), 40);
+  const o = sh(new THREE.Mesh(GC[k], m)); o.position.set(x, y, z); g.add(o); return axis(o, ax); }
+function link(g, r, a, b, m) { const va = new THREE.Vector3(a[0], a[1], a[2]), d = new THREE.Vector3(b[0], b[1], b[2]).sub(va), L = d.length();
+  const o = sh(new THREE.Mesh(new THREE.CylinderGeometry(r, r, L, 32), m)); o.position.copy(va).addScaledVector(d, 0.5); o.quaternion.setFromUnitVectors(YAX, d.normalize()); g.add(o); return o; }
+function tube(g, pts, r, m, seg) { const c = new THREE.CatmullRomCurve3(pts.map(function (p) { return new THREE.Vector3(p[0], p[1], p[2]); }), false, 'catmullrom', 0.5);
+  const o = sh(new THREE.Mesh(new THREE.TubeGeometry(c, seg || 40, r, 10, false), m)); g.add(o); return o; }
+function pl(g, w, h, m, x, y, z, ry, rx) { const o = new THREE.Mesh(new THREE.PlaneGeometry(w, h), m); o.position.set(x, y, z); if (ry) o.rotation.y = ry; if (rx) o.rotation.x = rx; g.add(o); return o; }
+function grp(x, y, z, parent) { const g = new THREE.Group(); g.position.set(x, y, z); (parent || scene).add(g); return g; }
+function many(g, geo, m, list) { const im = new THREE.InstancedMesh(geo, m, list.length), o = new THREE.Object3D();
+  list.forEach(function (p, i) { o.position.set(p[0], p[1], p[2]); o.updateMatrix(); im.setMatrixAt(i, o.matrix); }); im.castShadow = !m.transparent; im.receiveShadow = true; g.add(im); return im; }
+/* 铝型材：四面带槽 */
+const PA = 0.035;
+const profile = (function () { const a = PA, w = 0.008, d = 0.011, s = new THREE.Shape();
+  s.moveTo(-a, -a); s.lineTo(-w, -a); s.lineTo(-w, -a + d); s.lineTo(w, -a + d); s.lineTo(w, -a); s.lineTo(a, -a);
+  s.lineTo(a, -w); s.lineTo(a - d, -w); s.lineTo(a - d, w); s.lineTo(a, w); s.lineTo(a, a);
+  s.lineTo(w, a); s.lineTo(w, a - d); s.lineTo(-w, a - d); s.lineTo(-w, a); s.lineTo(-a, a);
+  s.lineTo(-a, w); s.lineTo(-a + d, w); s.lineTo(-a + d, -w); s.lineTo(-a, -w); s.closePath(); return s; })();
+function beam(g, len, ax, x, y, z) { const geo = new THREE.ExtrudeGeometry(profile, { depth: len, bevelEnabled: false }); geo.translate(0, 0, -len / 2);
+  const o = sh(new THREE.Mesh(geo, M.alu)), c = new THREE.Mesh(new THREE.BoxGeometry(2 * PA - 0.021, 2 * PA - 0.021, len - 0.002), M.slot), b = new THREE.Group();
+  b.add(o); b.add(c); b.position.set(x, y, z); if (ax === 'x') b.rotation.y = Math.PI / 2; else if (ax === 'y') b.rotation.x = Math.PI / 2; g.add(b); return b; }
+/* 贴在台面上的一块软影子：让东西看起来是放在上面的，不是飘着的 */
+const aoTex = (function () { const c = document.createElement('canvas'); c.width = c.height = 128; const x = c.getContext('2d'); x.filter = 'blur(11px)'; x.fillStyle = '#000'; x.fillRect(26, 26, 76, 76); return new THREE.CanvasTexture(c); })();
+const aoMat = new THREE.MeshBasicMaterial({ map: aoTex, transparent: true, opacity: NIGHT ? 0.5 : 0.34, depthWrite: false, toneMapped: false });
+function ao(g, w, d, x, z, y) { const o = new THREE.Mesh(new THREE.PlaneGeometry(w / 0.6, d / 0.6), aoMat); o.rotation.x = -Math.PI / 2; o.position.set(x || 0, y === undefined ? 0.0025 : y, z || 0); o.renderOrder = 1; g.add(o); return o; }
+/* 仪器上的小屏：画在画布上贴上去 */
+function screen(kind) { const c = document.createElement('canvas'); c.width = 320; c.height = 200; const x = c.getContext('2d');
+  x.fillStyle = '#0B1016'; x.fillRect(0, 0, 320, 200); x.fillStyle = '#1B2530'; x.fillRect(0, 0, 320, 30); x.fillStyle = '#7F8B99'; x.fillRect(12, 11, 70, 8); x.fillStyle = '#35C98A'; x.beginPath(); x.arc(300, 15, 5, 0, 7); x.fill();
+  x.font = '600 62px "Helvetica Neue", Arial, sans-serif'; x.textBaseline = 'alphabetic';
+  if (kind === 'bal') { x.fillStyle = '#0B1016'; x.fillRect(0, 0, 320, 200); x.fillStyle = '#EAF0F6'; x.font = '600 96px "Helvetica Neue", Arial, sans-serif'; x.fillText('0.0000', 8, 138); }
+  else if (kind === 'num') { x.fillStyle = '#EAF0F6'; x.fillText('3.42', 14, 112); x.fillStyle = '#7F8B99'; x.font = '500 24px "Helvetica Neue", Arial, sans-serif'; x.fillText('bar', 168, 112); x.fillStyle = '#243241'; x.fillRect(14, 140, 292, 12); x.fillStyle = '#5FB4D8'; x.fillRect(14, 140, 150, 12); x.fillStyle = '#7F8B99'; x.fillRect(14, 168, 90, 8); x.fillRect(216, 168, 90, 8); }
+  else { x.strokeStyle = '#1E2A36'; x.lineWidth = 1; for (let i = 1; i < 5; i++) { x.beginPath(); x.moveTo(14, 30 + i * 30); x.lineTo(306, 30 + i * 30); x.stroke(); }
+    x.strokeStyle = kind === 'lc' ? '#8F88F5' : '#5FB4D8'; x.lineWidth = 3; x.beginPath();
+    for (let i = 0; i <= 146; i++) { const t = i / 146; let y = kind === 'lc' ? 150 - 96 * Math.exp(-Math.pow((t - 0.34) / 0.03, 2)) - 40 * Math.exp(-Math.pow((t - 0.6) / 0.035, 2)) - 14 * Math.exp(-Math.pow((t - 0.8) / 0.03, 2)) : 150 - 92 * (1 - Math.exp(-t * 5)) + 3 * Math.sin(t * 40); x.lineTo(14 + t * 292, y); } x.stroke();
+    x.fillStyle = '#7F8B99'; x.fillRect(14, 172, 60, 8); x.fillRect(130, 172, 60, 8); x.fillRect(246, 172, 60, 8); }
+  const t = new THREE.CanvasTexture(c); t.encoding = THREE.sRGBEncoding; t.anisotropy = renderer.capabilities.getMaxAnisotropy(); const m = new THREE.MeshBasicMaterial({ map: t, toneMapped: false }); m.color.setScalar(EI); return m; }
+const SCR = { num: screen('num'), lc: screen('lc'), hmi: screen('hmi'), bal: screen('bal') };
+function lamp(g, x, y, z, r) { const o = new THREE.Mesh(new THREE.SphereGeometry(r || 0.008, 12, 8), M.on); o.position.set(x, y, z); g.add(o); return o; }
+/* 试剂瓶：车出来的瓶身 + 里面的液体 + 盖子 + 标签 */
+function bottle(g, r, h, x, y, z, liq, level, noLabel, cap) { const b = grp(x, y, z, g), hb = h * 0.62, rn = r * 0.33;
+  if (liq && level > 0) { const l = cylr(b, r * 0.9, hb * level, liq, 0, 0.008 + hb * level / 2, 0, 'y', 0.004); l.renderOrder = 2; }
+  const s = lathe(b, [[0, 0], [r * 0.82, 0], [r * 0.96, 0.004], [r, 0.014], [r, hb], [r * 0.97, hb + h * 0.035], [r * 0.82, hb + h * 0.09], [r * 0.55, hb + h * 0.15], [rn + 0.004, hb + h * 0.2], [rn, hb + h * 0.22], [rn, h * 0.9]], M.glass, 0, 0, 0); s.renderOrder = 3;
+  cylr(b, rn + 0.011, h * 0.12, cap || M.cap, 0, h * 0.93, 0, 'y', 0.005);
+  if (!noLabel) { const lb = new THREE.Mesh(new THREE.CylinderGeometry(r + 0.0012, r + 0.0012, hb * 0.34, 24, 1, true, -0.95, 1.9), M.label); lb.position.y = hb * 0.56; lb.renderOrder = 4; b.add(lb); }
+  return b; }
+
+/* ---------- 重建那两台用的工具：侧面轮廓拉出来的壳体、直管带弯头、波纹软管、印在面板上的字、接头 ---------- */
+function extX(g, shape, w, m, x, y, z, b) { b = b || 0.008;      /* shape 画的是侧面（横轴往前、竖轴往上），沿左右方向拉出 w */
+  const geo = new THREE.ExtrudeGeometry(shape, { depth: w - 2 * b, bevelEnabled: true, bevelThickness: b, bevelSize: b, bevelOffset: -b, bevelSegments: 3, curveSegments: 14 }); geo.translate(0, 0, -(w - 2 * b) / 2);
+  const o = sh(new THREE.Mesh(geo, m)); o.rotation.y = -Math.PI / 2; o.position.set(x, y, z); g.add(o); return o; }
+function rrect(p, x0, y0, x1, y1, r) { p.moveTo(x0 + r, y0); p.lineTo(x1 - r, y0); p.absarc(x1 - r, y0 + r, r, -Math.PI / 2, 0, false); p.lineTo(x1, y1 - r); p.absarc(x1 - r, y1 - r, r, 0, Math.PI / 2, false); p.lineTo(x0 + r, y1); p.absarc(x0 + r, y1 - r, r, Math.PI / 2, Math.PI, false); p.lineTo(x0, y0 + r); p.absarc(x0 + r, y0 + r, r, Math.PI, Math.PI * 1.5, false); return p; }
+function pipe(g, pts, r, m, f) { f = f || 0.02; const V = pts.map(function (p) { return new THREE.Vector3(p[0], p[1], p[2]); }), c = new THREE.CurvePath(); let a = V[0];
+  for (let i = 1; i < V.length - 1; i++) { const d0 = V[i].clone().sub(V[i - 1]), d1 = V[i + 1].clone().sub(V[i]), q = Math.min(f, d0.length() * 0.48, d1.length() * 0.48), p0 = V[i].clone().addScaledVector(d0.normalize(), -q), p1 = V[i].clone().addScaledVector(d1.normalize(), q);
+    c.add(new THREE.LineCurve3(a, p0)); c.add(new THREE.QuadraticBezierCurve3(p0, V[i], p1)); a = p1; }
+  c.add(new THREE.LineCurve3(a, V[V.length - 1])); const o = sh(new THREE.Mesh(new THREE.TubeGeometry(c, V.length * 16, r, 12, false), m)); g.add(o); return o; }
+function hose(g, pts, r, m, n) { const c = new THREE.CatmullRomCurve3(pts.map(function (p) { return new THREE.Vector3(p[0], p[1], p[2]); })), seg = n * 6, geo = new THREE.TubeGeometry(c, seg, r, 14, false), P = geo.attributes.position, N = geo.attributes.normal;
+  for (let i = 0; i <= seg; i++) { const k = r * 0.17 * Math.cos(i / 6 * Math.PI * 2); for (let j = 0; j <= 14; j++) { const q = i * 15 + j; P.setXYZ(q, P.getX(q) + N.getX(q) * k, P.getY(q) + N.getY(q) * k, P.getZ(q) + N.getZ(q) * k); } }
+  geo.computeVertexNormals(); const o = sh(new THREE.Mesh(geo, m)); g.add(o); return o; }
+/* 把字和线画在画布上贴到面板上，跟着灯光明暗走。坐标用米，原点在左上角 */
+function decal(g, w, h, x, y, z, draw, ppm) { ppm = ppm || 1600; const c = document.createElement('canvas'); c.width = Math.round(w * ppm); c.height = Math.round(h * ppm); const q = c.getContext('2d'); q.scale(ppm / 1000, ppm / 1000); draw(q, w * 1000, h * 1000);
+  const t = new THREE.CanvasTexture(c); t.encoding = THREE.sRGBEncoding; t.anisotropy = renderer.capabilities.getMaxAnisotropy();
+  const o = new THREE.Mesh(new THREE.PlaneGeometry(w, h), new THREE.MeshStandardMaterial({ map: t, transparent: true, depthWrite: false, roughness: 0.55, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 })); o.position.set(x, y, z); o.receiveShadow = true; g.add(o); return o; }
+function face(w, h, draw) { const c = document.createElement('canvas'); c.width = w; c.height = h; draw(c.getContext('2d'), w, h); const t = new THREE.CanvasTexture(c); t.encoding = THREE.sRGBEncoding; t.anisotropy = renderer.capabilities.getMaxAnisotropy(); const m = new THREE.MeshBasicMaterial({ map: t, toneMapped: false }); m.color.setScalar(NIGHT ? 0.88 : 0.95); return m; }
+const SANS = '"Helvetica Neue", Arial, "PingFang SC", "Microsoft YaHei", sans-serif';
+function logo(q, x, y, w) { const h = w * 0.36; q.save(); q.translate(x, y); q.fillStyle = '#C4161C'; q.beginPath(); q.ellipse(w / 2, h / 2, w / 2, h / 2, 0, 0, 7); q.fill(); q.fillStyle = '#fff'; q.beginPath(); q.ellipse(w * 0.54, h / 2, w * 0.455, h * 0.44, 0, 0, 7); q.fill();
+  q.fillStyle = '#17181B'; q.beginPath(); q.ellipse(w * 0.555, h / 2, w * 0.435, h * 0.4, 0, 0, 7); q.fill(); q.fillStyle = '#fff'; q.font = 'italic 700 ' + h * 0.52 + 'px ' + SANS; q.textAlign = 'center'; q.textBaseline = 'middle'; q.fillText('HTLAB', w * 0.555, h * 0.53); q.restore(); }
+/* 卡套接头：六角螺母 + 卡套 + 细管头，朝 dir 方向 */
+function fitting(g, x, y, z, ax, s, k) { k = k || 1; const d = ax === 'x' ? [s, 0, 0] : ax === 'z' ? [0, 0, s] : [0, s, 0]; function at(r, l, o, seg, m) { cyl(g, r * k, l * k, m || M.fit, x + d[0] * o * k, y + d[1] * o * k, z + d[2] * o * k, ax, seg); }
+  at(0.0115, 0.012, 0.006, 24); at(0.0165, 0.017, 0.02, 6); at(0.0125, 0.007, 0.032, 24); at(0.015, 0.012, 0.041, 6); at(0.006, 0.02, 0.055, 12); }
+/* 提手：前后两根立柱、上面一根横梁，圆角的一整条 */
+function handle(g, w, len, h, t, x, y, z, m) { const s = new THREE.Shape(), a = len / 2, R = Math.min(0.055, h * 0.55), r = Math.max(0.012, R - t * 0.6);
+  s.moveTo(-a, 0); s.lineTo(-a, h - R); s.absarc(-a + R, h - R, R, Math.PI, Math.PI / 2, true); s.lineTo(a - R, h); s.absarc(a - R, h - R, R, Math.PI / 2, 0, true); s.lineTo(a, 0);
+  s.lineTo(a - t, 0); s.lineTo(a - t, h - t - r); s.absarc(a - t - r, h - t - r, r, 0, Math.PI / 2, false); s.lineTo(-a + t + r, h - t); s.absarc(-a + t + r, h - t - r, r, Math.PI / 2, Math.PI, false); s.lineTo(-a + t, 0); s.closePath();
+  return extX(g, s, w, m, x, y, z, 0.007); }
+function button(g, x, y, z, r, m) { cylr(g, r, 0.012, M.fit, x, y, z + 0.006, 'z', 0.003); cylr(g, r * 0.74, 0.008, m, x, y, z + 0.014, 'z', 0.002); }
+
+/* ---------- 屋子：只有地面；关灯时四周是黑的，开灯时地面只接影子 ---------- */
+const floor = new THREE.Mesh(new THREE.PlaneGeometry(90, 70), M.floor); floor.rotation.x = -Math.PI / 2; floor.position.y = -0.12; floor.receiveShadow = true; scene.add(floor);
+const GRID = Q.get('grid') === '1'; if (GRID) { const g = new THREE.GridHelper(160, 160, 0x7A8292, 0x7A8292)       /* 顶点色按线性值算，又只有 1 像素宽，显示出来比写的浅很多：这个值近处显示成约 #CDD1D8 */; g.position.y = -0.117; scene.add(g); scene.fog = new THREE.Fog(BG, 40, 110); }       /* 大屏用：地面一层很淡的格线，远处淡进底色 */
+const LIFT = 0;
+/* ---------- 场景模板 + 设备清单 → 每台设备站在哪。这一页和 room.html 最大的不同：设备不是写死的，多少台都按下面的规矩排 ----------
+   ?tpl=line 一字流水线 / hood 一排通风橱 / cell 工作站单元 / room 整间实验室   设备清单来自工艺画布：设备、工艺区（工段）、「画布上显示」勾的读数
+   一字流水线的规矩：
+   1 设备按清单先后从左到右排在靠墙的长台上；同一工段挨着，工段之间多留半米，地上画一道线、写上工段名；
+   2 一排最多 MAXROW 台（先尽量排成一条线）；放不下就在前面加一排岛台，尽量在工段交界处换排，最多三排；有两排以上时最前面多铺一格地面，放前排的读数；
+   3 墙、台子、地面按 1.2 米一格拼出需要的长度（模块在 assets/mod/，3D Builds 建的）；
+   （设计稿里相邻两台之间的管、移动机器人这里都没画：没有真数据。）
+   一排通风橱的规矩：一个工段一个橱，设备加起来超过 3 米宽的工段分成几个橱（每个不超过 3 米左右）；橱里面的宽按 0.6 米一片拼到够放，设备在里面匀开；
+   橱只排一排（橱有两米五高，前面再放一排会把后面全挡住），设备多了就是一排更长，约 12–14 台以内好用；拐到右墙排成 L 形试过，不好用（&lshape=1 还能看）。
+   工作站单元的规矩：一个带框架的工作站，台面上前后两排，中间一条导轨，机械臂骑在导轨上（停在左头不动）；高的设备（不低于 0.5 米）放后排、矮的放前排，各自保持清单里的先后；
+   工作站按 1.2 米一格拼到两排里长的那排够放，左头多留一格给机械臂停；后排的读数在顶框上方，前排的读数贴在底柜正面（自己设备正下方）；
+   工作站不写工段名（前后排是按高矮分的，同一个工段会分在两排）。 */
+const KIND = {      /* 设备种类 → 模型文件、宽、深、高（米）、模型中心偏了多少。设备库里对得上模型的只有这四种，别的（和认不得的）都画成通用机箱 */
+  feed: ['dev/feed', 0.94, 0.54, 1.27, 0], pump: ['dev/pump', 0.5, 0.52, 0.29, 0], furnace: ['dev/furnace', 1.66, 0.59, 0.98, -0.055], sic: ['dev/sic', 0.94, 0.5, 0.82, 0], generic: ['mod/generic_device', 0.42, 0.36, 0.32, 0] };
+const TPL = ['hood', 'cell', 'room'].indexOf(Q.get('tpl')) >= 0 ? Q.get('tpl') : 'line', SIDES = [], HOODS = [], UNIT = 0.6, HOODTOP = 2.5;       /* 通风橱：0.6 米一片拼宽，顶和墙一样高 */
+const MAXROW = 12, BAY = 1.2, ROWZ = 3.0, SEATZ = 0.44, BENCH = 0.86;
+/* 清单：父页面已经按显示的先后排好；这里再保一次「同一工段挨着」（按工段第一次出现的先后）。读数、报警这些活的东西在 applyLive 里填 */
+const DEV = (function () { const zs = [], src = MC.scene.devices; src.forEach(function (a) { const z = String(a.zone || ''); if (zs.indexOf(z) < 0) zs.push(z); });
+  return src.map(function (a, i) { const kind = Object.prototype.hasOwnProperty.call(KIND, a.kind) ? a.kind : 'generic', k = KIND[kind];
+    return { id: String(a.id), i: i, zone: String(a.zone || ''), kind: kind, name: String(a.name || a.id), file: 'assets/' + k[0] + '.glb', w: k[1], d: k[2], h: k[3], cx: k[4], lay: 'main', t: [], note: '', sev: '', bad: false, look: false, key: null }; })
+    .sort(function (a, b) { return zs.indexOf(a.zone) - zs.indexOf(b.zone) || a.i - b.i; }); })();
+const ROWS = (function () {
+  if (TPL === 'room') { const gapOf = function (i) { return i ? 0.3 : 0; };
+    /* 整间实验室：设备按清单先后沿左墙 → 后墙（从左往右）→ 右墙绕一圈；屋子大到有岛台时，矮的设备上屋子中间的岛台。
+       屋子从小到大试这几种，取第一种放得下的：[后墙几格, 进深几格, 有没有岛台]。后墙两头各留 0.5 米，侧台从后台前沿再往前 0.1 米开始、离前沿 0.3 米结束 */
+    const SIZE = [[6, 3, 0], [8, 3, 0], [8, 4, 0], [8, 4, 1], [9, 4, 1], [10, 5, 1], [12, 5, 1], [14, 6, 1]], cap = function (q) { const W = q[0] * BAY, D = q[1] * BAY; return [D - 1.36, W - 1.0, D - 1.36, q[2] ? W - 5.0 : 0]; };
+    const low = DEV.filter(function (d) { return d.h < 0.6; }), isle = function (q) { const c = cap(q)[3], it = []; let s = 0; low.forEach(function (d) { const w = Math.max(d.w, 0.72); if (s + w + 0.3 <= c) { it.push(d); s += w + 0.3; } }); return it; };       /* 岛台只放矮的设备（高的会把后墙那排挡住），按清单先后挑，挑到岛台放满为止 */
+    const len = function (it) { return it.reduce(function (s, d, i) { return s + d.w + gapOf(i); }, 0); };
+    let q = SIZE[SIZE.length - 1]; for (let n = 0; n < SIZE.length; n++) { const c = cap(SIZE[n]), on = isle(SIZE[n]), rest = DEV.filter(function (d) { return on.indexOf(d) < 0; }); if (c[0] + c[1] + c[2] >= len(rest) * 1.1 + 0.6) { q = SIZE[n]; break; } }
+    const C = cap(q), W = q[0] * BAY, D = q[1] * BAY, ON = isle(q), REST = DEV.filter(function (d) { return ON.indexOf(d) < 0; }), NR = REST.length, TR = len(REST), CS = C[0] + C[1] + C[2], edge = [], cum = []; let acc = 0; REST.forEach(function (d, i) { acc += d.w + gapOf(i); cum.push(acc); if (i && d.zone !== REST[i - 1].zone) edge.push(i); });
+    /* 三面墙各分多少：按各段能放的长度的比例切，切口挪到最近的设备交界上，离工段交界不远就切在工段交界上 */
+    const cuts = [0]; let run = 0; for (let s = 0; s < 2; s++) { run += C[s]; const want = TR * run / CS, last = cuts[cuts.length - 1]; let best = last, bd = 1e9;
+      for (let i = last; i <= NR; i++) { const at = i ? cum[i - 1] : 0, dd = Math.abs(at - want) - (edge.indexOf(i) >= 0 ? 0.35 : 0); if (dd < bd) { bd = dd; best = i; } } cuts.push(best); }
+    cuts.push(NR);
+    const seg = [0, 1, 2].map(function (s) { return REST.slice(cuts[s], cuts[s + 1]); }).concat([ON]), spread = function (it, len, mw) { const wd = function (d) { return Math.max(d.w, mw || 0); }, sum = it.reduce(function (a, d) { return a + wd(d); }, 0), g = Math.min(0.9, (len - sum) / (it.length + 1)); let c = -(sum + g * (it.length - 1)) / 2; return it.map(function (d) { const v = c + wd(d) / 2; c += wd(d) + g; return v; }); };       /* 一段里的设备匀开，居中 */
+    const HZr = D / 2, z0 = -HZr + 0.96, z1 = HZr - 0.3, zc = (z0 + z1) / 2; seg[0].sort(function (a, b) { return a.h - b.h; }); seg[2].sort(function (a, b) { return b.h - a.h; });       /* 两边墙是侧着看的：高的设备靠里（靠后墙）放，矮的在前，不然前面的把后面的全挡住 */
+    /* 左墙从前往后排、右墙从后往前排；脸朝屋里 */
+    spread(seg[0], z1 - z0).forEach(function (v, i) { const d = seg[0][i]; d.row = -1; d.ry = Math.PI / 2; d.x = -W / 2 + SEATZ; d.z = zc - v; });
+    spread(seg[2], z1 - z0).forEach(function (v, i) { const d = seg[2][i]; d.row = -1; d.ry = -Math.PI / 2; d.x = W / 2 - SEATZ; d.z = zc + v; });
+    if (seg[0].length) SIDES.push({ s: -1, it: seg[0] }); if (seg[2].length) SIDES.push({ s: 1, it: seg[2] });
+    const rows = [{ it: seg[1], len: W - 1, bays: q[0], z: -HZr }]; spread(seg[1], W - 1).forEach(function (v, i) { const d = seg[1][i]; d.row = 0; d.x = v; d.z = -HZr + SEATZ; });
+    if (seg[3].length) { const bi = Math.max(2, Math.ceil((seg[3].reduce(function (a, d) { return a + Math.max(d.w, 0.72) + 0.3; }, 0) + 0.3) / BAY)), zi = -0.7 + (D > 5 ? 0.3 : 0);       /* 岛台稍微靠后一点，前面的地面留给它的读数 */ rows.push({ it: seg[3], len: bi * BAY, bays: bi, z: zi }); spread(seg[3], bi * BAY - 0.3, 0.72).forEach(function (v, i) { const d = seg[3][i]; d.row = 1; d.x = v; d.z = zi + SEATZ; }); }
+    rows.D = D; return rows; }
+  if (TPL === 'cell') return [DEV.filter(function (d) { return d.h >= 0.5; }), DEV.filter(function (d) { return d.h < 0.5; })].filter(function (a) { return a.length; }).map(function (it, r) { let x = 0;       /* 工作站单元：高的设备在后排、矮的在前排（前排不挡后排），各自保持清单里的先后 */
+    it.forEach(function (d, i) { const sw = r === 1 ? Math.max(d.w, 0.8) : d.w; if (i) x += 0.25 + (d.zone !== it[i - 1].zone ? 0.35 : 0); d.x = x + sw / 2; x += sw; d.row = r; }); it.forEach(function (d) { d.x -= x / 2 - 0.6; });       /* 前排每台至少占 0.8 米：它的读数印在正下方的柜面上，窄了放不下 */ return { it: it, len: x + 1.2, bays: Math.ceil((x + 1.2 + 0.4) / BAY) }; });       /* 左头空出一格（1.2 米）给机械臂停，不挡设备 */
+  const N = DEV.length, R = TPL === 'hood' ? 1 : Math.min(3, Math.ceil(N / MAXROW)), cuts = [0], edge = []; for (let i = 1; i < N; i++) if (DEV[i].zone !== DEV[i - 1].zone) edge.push(i);
+  for (let k = 1; k < R; k++) { const want = k * N / R, last = cuts[cuts.length - 1], ok = edge.filter(function (e) { return e > last && e - last <= MAXROW && N - e <= MAXROW * (R - k); }).sort(function (a, b) { return Math.abs(a - want) - Math.abs(b - want); }); cuts.push(ok.length ? ok[0] : Math.round(want)); }       /* 尽量在工段交界处换排 */
+  cuts.push(N); const rows = []; for (let r = 0; r < R; r++) { const it = DEV.slice(cuts[r], cuts[r + 1]); let x = 0; it.forEach(function (d) { d.row = r; });
+    if (TPL === 'hood') { const sum = function (a) { return a.reduce(function (s, d) { return s + d.w; }, 0); }, G = [];       /* 一个工段一个橱；设备加起来超过 3 米宽的工段分成两个橱 */
+      it.forEach(function (d) { const g = G[G.length - 1]; if (g && g[0].zone === d.zone) g.push(d); else G.push([d]); });
+      const H = []; G.forEach(function (g) { const wd = sum(g) + 0.2 * (g.length - 1) + 0.24, n = Math.min(g.length, Math.ceil(wd / 3.0)), per = Math.ceil(g.length / n); for (let i = 0; i < g.length; i += per) H.push(g.slice(i, i + per)); });
+      const HD = H.map(function (g) { const units = Math.max(2, Math.ceil((sum(g) + 0.2 * (g.length - 1) + 0.24) / UNIT)), win = units * UNIT; return { zone: g[0].zone, it: g, units: units, win: win, gap: (win - sum(g)) / (g.length + 1) }; });       /* 橱里面的宽是 0.6 米的整数倍，设备在里面匀开 */
+      const span = function (a) { return a.reduce(function (s, h) { return s + h.win + 0.08; }, 0) + 0.12 * Math.max(0, a.length - 1); }, tot = span(HD); let k = HD.length;
+      if (Q.get('lshape') === '1' && tot > 10.8) { let best = 1e9; for (let i = 1; i < HD.length; i++) { const dd = Math.abs(span(HD.slice(0, i)) - 0.6 * tot); if (dd < best) { best = dd; k = i; } } }       /* 试过的摆法，默认不用（加 &lshape=1 才走）：一排超过 10.8 米时后面的橱拐到右墙，排成 L 形。结果右墙的橱从这个角度只剩 9 像素宽的一条，里面的设备认不出，读数在地上斜着排一长串，比一长排还差 */
+      HD.slice(0, k).forEach(function (h, n) { if (n) x += 0.12; h.xi = x + 0.04; let c = h.xi + h.gap; h.it.forEach(function (d) { d.x = c + d.w / 2; c += d.w + h.gap; d.hood = HOODS.length; }); x = h.xi + h.win + 0.04; HOODS.push(h); });
+      if (k < HD.length) { const wing = HD.slice(k), Wb = Math.ceil((x + 0.2 + 1.1) / BAY), W = Wb * BAY, D = Math.ceil((1.1 + span(wing) + 0.3) / BAY) * BAY, sh = -W / 2 + 0.2; let zc = -D / 2 + 1.1;
+        HOODS.forEach(function (h) { h.xi += sh; }); it.forEach(function (d) { if (d.hood !== undefined) d.x += sh; });
+        wing.forEach(function (h, n) { if (n) zc += 0.12; h.wing = true; h.zi = zc + 0.04; let c = h.zi + h.gap; h.it.forEach(function (d) { d.z = c + d.w / 2; c += d.w + h.gap; d.x = W / 2 - SEATZ; d.ry = -Math.PI / 2; d.row = -1; d.hood = HOODS.length; }); zc = h.zi + h.win + 0.04; HOODS.push(h); });
+        const side = it.filter(function (d) { return d.row < 0; }); SIDES.push({ s: 1, it: side }); rows.push({ it: it.filter(function (d) { return d.row === 0; }), len: W, bays: Wb }); rows.D = D; rows.L = true; return rows; } }
+    else it.forEach(function (d, i) { if (i) x += 0.25 + (d.zone !== it[i - 1].zone ? 0.45 : 0); d.x = x + d.w / 2; x += d.w; });
+    const park = 0; it.forEach(function (d) { d.x -= (x + park) / 2; }); HOODS.forEach(function (h) { h.xi -= (x + park) / 2; }); rows.push({ it: it, len: x + park, bays: Math.ceil((x + park + 0.3) / BAY) }); } return rows; })();       
+const BAYS = Math.max.apply(null, ROWS.map(function (r) { return r.bays; }));
+ROWS[0].bays = BAYS; const DEPTH = ROWS.D ? ROWS.D : TPL === 'cell' ? 3.6 : Math.ceil(((ROWS.length - 1) * ROWZ + 2.4 + (ROWS.length > 1 ? BAY : 0)) / BAY) * BAY;
+if (TPL !== 'room') ROWS.forEach(function (r, i) { r.z = TPL === 'cell' ? -DEPTH / 2 + 0.6 + i * 1.5 : -DEPTH / 2 + i * ROWZ;       /* 工作站：后面留 0.6 米地面，前后两排座位相隔 1.5 米，中间是导轨 */ r.it.forEach(function (d) { d.z = r.z + SEATZ; }); });       /* 这一排台子靠后的那条线；设备坐在往前 0.44 米处 */
+const YAW0 = ROWS.L ? -0.32 : -0.2, PITCH0 = TPL === 'hood' ? (ROWS.L ? 0.4 : 0.3) : TPL === 'cell' ? 0.36 : TPL === 'room' ? 0.46 : [0.42, 0.62, 0.7][ROWS.length - 1];       /* 排数多了从高一点看，前排不挡后排 */
+const HX = TPL === 'cell' ? (BAYS + 1) * BAY / 2 : BAYS * BAY / 2 + 0.15, HZ = DEPTH / 2, DY = BENCH, TOP = (TPL === 'cell' ? 2.3 : 2.5) + LIFT, ZT = 0.12;       /* 场景半长、半深、台面高、墙高：由排出来的结果定 */
+function aoLong(g, w, d, x, y, z, soft, op) { const k = 1024 / (w + 6 * soft), cw = 1024, ch = Math.max(16, Math.round((d + 6 * soft) * k)), c = document.createElement('canvas'); c.width = cw; c.height = ch;
+  const q = c.getContext('2d'); q.filter = 'blur(' + (soft * k).toFixed(1) + 'px)'; q.fillStyle = '#000'; q.fillRect(3 * soft * k, 3 * soft * k, w * k, d * k);
+  const o = new THREE.Mesh(new THREE.PlaneGeometry(w + 6 * soft, d + 6 * soft), new THREE.MeshBasicMaterial({ map: new THREE.CanvasTexture(c), transparent: true, opacity: op, depthWrite: false, toneMapped: false })); o.rotation.x = -Math.PI / 2; o.position.set(x, y, z); o.renderOrder = 1; g.add(o); return o; }
+/* ---------- 灯光 ---------- */
+if (NIGHT) {
+  scene.add(new THREE.HemisphereLight(0x9fb4d6, 0x0b0d12, 0.1));
+  [-3.05, 0, 3.05].forEach(function (x) { const l = new THREE.SpotLight(0xF2F6FF, 1.25, 7.5, 1.08, 0.75, 1.25); l.position.set(x, TOP - 0.08, 0.3); l.target.position.set(x, DY, -0.12);
+    l.castShadow = true; l.shadow.mapSize.set(1024, 1024); l.shadow.bias = -0.0006; l.shadow.normalBias = 0.012; l.shadow.radius = 3; scene.add(l); scene.add(l.target); });
+  const rim = new THREE.DirectionalLight(0xa9bfe0, 0.16); rim.position.set(-6, 7, 8); scene.add(rim);
+} else {
+  const sun = new THREE.DirectionalLight(0xffffff, 0.7); sun.position.set(-1.6, 11, 7);       /* 从正前上方照进来，三面墙的影子都落在屋外 */ sun.castShadow = true; sun.shadow.mapSize.set(4096, 4096);
+  Object.assign(sun.shadow.camera, { left: -HX - 3, right: HX + 3, top: HZ + 5, bottom: -HZ - 5, near: 2, far: 40 }); sun.shadow.bias = -0.0003; sun.shadow.normalBias = 0.012; sun.shadow.radius = 4; scene.add(sun);
+  const fill = new THREE.DirectionalLight(0xffffff, 0.2); fill.position.set(7, 5, 6); scene.add(fill); const fill2 = new THREE.DirectionalLight(0xffffff, 0.2); fill2.position.set(-7, 5, 6); scene.add(fill2);       /* 两边各补一点光：左右墙朝屋里的那一面不发灰 */
+}
+
+/* ---------- 工作站和设备：3D Builds 建的 CAD 模型（assets/htlab_workcell.glb，由 cad/built2glb.py 从它的导出文件转来），这里只配材质 ---------- */
+let dirty = true;
+const CAD = {      /* 材质按模型里的材料分类；颜色取模型自己的 */
+  paint: { roughness: 0.46, envMapIntensity: 0.7 }, plastic: { roughness: 0.52, envMapIntensity: 0.55 }, rubber: { roughness: 0.9, envMapIntensity: 0.3 }, ink: { roughness: 0.8, envMapIntensity: 0.3 }, ptfe: { roughness: 0.4, envMapIntensity: 0.6 },
+  alu: { metalness: 0.6, roughness: 0.4, envMapIntensity: 1.45 }, steel: { metalness: 0.95, roughness: 0.24, envMapIntensity: 1.45 },
+  glass: { opacity: 0.26, roughness: 0.05, envMapIntensity: 1.3, order: 4 }, acrylic: { opacity: 0.2, roughness: 0.06, envMapIntensity: 1, order: 5 }, pane: { opacity: NIGHT ? 0.05 : 0.1, roughness: 0.06, envMapIntensity: 1, order: 6 },
+  tint: { opacity: 0.82, roughness: 0.1, envMapIntensity: 0.9, order: 5 }, hdpe: { opacity: 0.62, roughness: 0.45, envMapIntensity: 0.7, order: 4 }, liquid: { opacity: 0.88, roughness: 0.18, envMapIntensity: 0.5, order: 1 },
+};
+function cadMat(name) { const a = name.split('|'), hex = parseInt(a[1].slice(1), 16);
+  if (a[0] === 'glow') { const m = new THREE.MeshBasicMaterial({ color: hex, toneMapped: false }); m.color.convertSRGBToLinear(); return m; }
+  const o = Object.assign({}, CAD[a[0]] || CAD.plastic), order = o.order || 0; delete o.order;
+  if (order) { o.transparent = true; o.depthWrite = false; }
+  const m = new THREE.MeshStandardMaterial(Object.assign({ color: hex }, o)); m.color.convertSRGBToLinear(); m.userData.order = order; return m; }
+const RETINT = DK ? (Q.get('room') === 'light' ? { 'plastic|#959eab': 'plastic|#7a8390' } : { 'plastic|#959eab': 'rubber|#2e333b', 'paint|#d3dae3': 'rubber|#4a515c', 'ink|#7f97b6': 'ink|#4a69a8', 'paint|#d5d9de': 'rubber|#5c6470' }) : { 'paint|#d3dae3': 'paint|#aab4c1', 'ink|#7f97b6': 'ink|#3f62a3', 'plastic|#959eab': 'plastic|#838d9c' };       /* 浅色版：墙压深一档（白设备、白台面、白橱在浅墙前面分不开），地上的线加深；深色台面：墙和地一起压深、不反光，设备是画面里最亮的；行走线换成偏蓝的一档，和读数底下那条线分得开。&room=light 是屋子保持模型原来的浅色，只把地坪压一档；以前在这里把地坪压深；现在地坪、墙、气瓶柜的颜色直接在模型里加深了（白设备在白墙白地上读不出来） */
+function loadCad(url, parent, cast) { return fetch(url).then(function (r) { if (!r.ok) throw new Error('HTTP ' + r.status); return r.arrayBuffer(); }).then(function (buf) { const root = parseGLB(buf);
+  root.traverse(function (o) { if (!o.isMesh) return; const m = cadMat(RETINT[o.material.name] || o.material.name); o.material = m; o.renderOrder = m.userData.order || 0; o.castShadow = cast && !m.transparent && !m.isMeshBasicMaterial; o.receiveShadow = !m.isMeshBasicMaterial; });
+  parent.add(root); renderer.shadowMap.needsUpdate = true; dirty = true; }); }
+/* 工作站的机械臂：骑在导轨上，停在左头的空位不动（没有真数据驱动它）。不进影子图 */
+const ARM = grp(0, 0, 0);
+/* 放大到某一块时，不在这一块里的设备压暗（颜色往底色靠七成），被放大的那几台才显眼。材质是几台共用的，所以压暗的另做一份、按台换 */
+const DIMTO = new THREE.Color(DK ? 0x1a1d24 : TPL === 'cell' ? 0xc6cdd6 : 0xa3adba).convertSRGBToLinear();       /* 工作站没有墙，背后是浅色的玻璃和页面，压暗往浅灰靠 */
+function dimOf(m) { if (!m.userData.dim) { const c = m.clone(); c.color.lerp(DIMTO, DK ? 0.7 : 0.6);       /* 浅色版往比墙深一点的灰靠：压暗的设备成了灰影子，比白台面深、和墙分得开 */ if (c.emissive) c.emissive.multiplyScalar(0.2); c.envMapIntensity = (m.envMapIntensity || 0) * 0.3; c.userData = { order: m.userData.order }; m.userData.dim = c; } return m.userData.dim; }
+function dimDev() { DEV.forEach(function (d) { if (!d.obj) return; const want = !!(LBL.focus && d.part !== LBL.focus); if (d.dim === want) return; d.dim = want;
+  d.obj.traverse(function (o) { if (!o.isMesh) return; if (!o.userData.m0) o.userData.m0 = o.material; o.material = want ? dimOf(o.userData.m0) : o.userData.m0; }); }); dirty = true; }
+/* 模块和设备：同一个文件只读一次，要几份就复制几份（形状和材质共用） */
+const LIB = {};
+const CELLT = DK ? { 'alu|#7d848d': 'rubber|#2e333b', 'paint|#c5cad0': 'rubber|#3c434e', 'paint|#eceeef': 'rubber|#4a515c', 'alu|#aeb4ba': 'rubber|#4a515c' } : { 'alu|#aeb4ba': 'paint|#eceeef' };       /* 柜门拉手并进门的颜色：前排的读数就印在柜门上，拉手会从字上穿过去；工作站：深色台面上把台面、底柜、柜门压深（白柜子是画面里最大最亮的一块，抢设备的戏） */
+const TINT2 = { 'cell_bay': CELLT, 'cell_end_l': CELLT, 'cell_end_r': CELLT, 'hood_unit': { 'paint|#dfe2e5': DK ? 'paint|#5f6875' : 'paint|#9aa3b0' }, 'hood_duct': { 'plastic|#aeb4ba': 'alu|#aeb4ba' } };       /* 只对某个模块换的颜色：通风橱里面的导流板压深（白设备在浅色板前面看不出来）；排风管按金属算 */
+function lib(url, cast) { return LIB[url] || (LIB[url] = fetch(url).then(function (r) { if (!r.ok) throw new Error(url + ' HTTP ' + r.status); return r.arrayBuffer(); }).then(function (buf) { const root = parseGLB(buf), t2 = TINT2[url.replace(/^.*\/|\.glb$/g, '')] || {};
+  root.traverse(function (o) { if (!o.isMesh) return; const m = cadMat(t2[o.material.name] || RETINT[o.material.name] || o.material.name); o.material = m; o.renderOrder = m.userData.order || 0; o.castShadow = cast && !m.transparent && !m.isMeshBasicMaterial; o.receiveShadow = !m.isMeshBasicMaterial; }); return root; })); }
+function stand(url, x, y, z, cast, ry) { return lib(url, cast).then(function (root) { const o = root.clone(); o.position.set(x, y, z); if (ry) o.rotation.y = ry; scene.add(o); renderer.shadowMap.needsUpdate = true; dirty = true; return o; }).catch(function (e) { console.error('[stage] 模型没读到', e.message); }); }
+(function () { const M0 = 'assets/mod/', W = BAYS * BAY, x0 = -W / 2 + BAY / 2, zw = -HZ, jobs = [];
+  /* 后墙一格一段，两头各一片端墙；地面一格一块，铺到最前一排台子前面的过道 */
+  const FB = TPL === 'cell' ? BAYS + 1 : BAYS, NK = Math.round(DEPTH / BAY); for (let b = 0; b < FB; b++) for (let k = 0; k < NK; k++) jobs.push(stand(M0 + 'floor_tile.glb', -FB * BAY / 2 + BAY / 2 + b * BAY, 0, zw + k * BAY, false));
+  if (TPL === 'cell') { const cz = ROWS[0].z;       /* 工作站：一格一段的底柜、导轨、顶框，两头各一片端框（中间的立柱不放：从前面看会正好挡在前排设备上）；机械臂骑在导轨上 */
+    for (let b = 0; b < BAYS; b++) jobs.push(stand(M0 + 'cell_bay.glb', x0 + b * BAY, 0, cz, true));
+    jobs.push(stand(M0 + 'cell_end_l.glb', -W / 2, 0, cz, true), stand(M0 + 'cell_end_r.glb', W / 2, 0, cz, true)); ao(scene, W + 0.12, 2.38, 0, cz + 1.19, 0.004);
+    ARM.position.set(-BAYS * BAY / 2 + 0.62, 0, cz); jobs.push(lib(M0 + 'cell_arm.glb', false).then(function (root) { ARM.add(root.clone()); dirty = true; }).catch(function (e) { console.error('[stage] 机械臂没读到', e.message); })); }
+  else { for (let b = 0; b < BAYS; b++) jobs.push(stand(M0 + 'wall_bay.glb', x0 + b * BAY, 0, zw, true));
+    jobs.push(stand(M0 + 'wall_end_l.glb', -W / 2, 0, zw, true), stand(M0 + 'wall_end_r.glb', W / 2, 0, zw, true));
+    if (TPL === 'room' || ROWS.L) { (TPL === 'room' ? [-1, 1] : [1]).forEach(function (s) {       /* 侧墙就是后墙那套转 90 度（端墙已经带了靠后的 1.2 米）；整间屋两边都有、还靠墙摆台子，L 形通风橱只有右边 */
+        for (let k = 1; k < NK; k++) jobs.push(stand(M0 + 'wall_bay.glb', s * W / 2, 0, zw + k * BAY + BAY / 2, true, -s * Math.PI / 2));
+        if (TPL === 'room') for (let k = 0; zw + 0.96 + (k + 1) * BAY <= HZ - 0.05; k++) { const zc = zw + 0.96 + k * BAY + BAY / 2; jobs.push(stand(M0 + 'bench_bay.glb', s * W / 2, 0, zc, true, -s * Math.PI / 2)); ao(scene, 0.8, BAY, s * (W / 2 - 0.46), zc, 0.004); } });
+      if (ROWS.L) { for (let k = 1; k < NK; k++) jobs.push(stand(M0 + 'floor_edge.glb', -(W / 2 + 0.075), 0, zw + k * BAY, false));
+        HOODS.filter(function (h) { return h.wing; }).forEach(function (h) { const w = h.units * UNIT, R2 = -Math.PI / 2;       /* 右墙上的橱：同样的几片，转 90 度，口朝屋里 */
+          jobs.push(stand(M0 + 'hood_side_l.glb', W / 2, 0, h.zi, true, R2), stand(M0 + 'hood_side_r.glb', W / 2, 0, h.zi + w, true, R2), stand(M0 + 'hood_duct.glb', W / 2, 0, h.zi + w / 2, true, R2));
+          for (let u = 0; u < h.units; u++) jobs.push(stand(M0 + 'hood_unit.glb', W / 2, 0, h.zi + UNIT / 2 + u * UNIT, true, R2)); ao(scene, 0.84, w + 0.08, W / 2 - 0.48, h.zi + w / 2, 0.004); }); }
+      SIDES.forEach(function (sd) { sd.it.forEach(function (d) { jobs.push(stand(d.file, d.x, BENCH, d.z + (d.ry > 0 ? d.cx : -d.cx), true, d.ry).then(function (o) { d.obj = o; dimDev(); })); ao(grp(d.x, BENCH + 0.001, d.z), d.d, d.w * 0.9); }); }); }
+    else for (let k = 1; k < NK; k++) [-1, 1].forEach(function (s) { jobs.push(stand(M0 + 'floor_edge.glb', s * (W / 2 + 0.075), 0, zw + k * BAY, false)); }); }
+  ROWS.forEach(function (r, i) { const bx = -r.bays * BAY / 2 + BAY / 2;
+    if (TPL === 'cell') { /* 设备直接站在工作站的台面上 */ } else if (TPL === 'hood') HOODS.filter(function (h) { return !h.wing; }).forEach(function (h) { const w = h.units * UNIT;       /* 一个橱：左侧板 + 若干片 + 右侧板 + 顶上的排风管 */
+      jobs.push(stand(M0 + 'hood_side_l.glb', h.xi, 0, r.z, true), stand(M0 + 'hood_side_r.glb', h.xi + w, 0, r.z, true), stand(M0 + 'hood_duct.glb', h.xi + w / 2, 0, r.z, true));
+      for (let u = 0; u < h.units; u++) jobs.push(stand(M0 + 'hood_unit.glb', h.xi + UNIT / 2 + u * UNIT, 0, r.z, true)); ao(scene, w + 0.08, 0.84, h.xi + w / 2, r.z + 0.48, 0.004); });
+    else for (let b = 0; b < r.bays; b++) { jobs.push(stand(M0 + 'bench_bay.glb', bx + b * BAY, 0, r.z, true)); ao(scene, BAY, 0.8, bx + b * BAY, r.z + 0.46, 0.004); }
+    if (TPL !== 'cell' && (ROWS.length === 1 || i < ROWS.length - 1)) for (let b = TPL === 'room' ? 1 : 0; b < BAYS - (TPL === 'room' || ROWS.L ? 1 : 0); b++) jobs.push(stand(M0 + 'aisle_line.glb', x0 + b * BAY, 0, r.z, false));       /* 最前一排前面的地面留给读数，不画行走线 */
+    r.it.forEach(function (d, n) { jobs.push(stand(d.file, d.x - d.cx, BENCH, d.z, true).then(function (o) { d.obj = o; dimDev(); })); ao(grp(d.x, BENCH + 0.001, d.z), d.w * 0.9, d.d);
+      if (TPL === 'line' && n && d.zone !== r.it[n - 1].zone && (ROWS.length === 1 || i < ROWS.length - 1)) { const p = r.it[n - 1]; jobs.push(stand(M0 + 'zone_mark.glb', (p.x + p.w / 2 + d.x - d.w / 2) / 2, 0, r.z, false)); } }); });
+  Promise.all(jobs).then(function () { document.documentElement.dataset.ready = '1'; });
+})();
+/* ---------- 分区轮流放大：设备多（16 台起，或 ?tour=1；?tour=0 关）时，一屏放不下每台的名字和读数 ----------
+   平时是总览：每台设备头顶只亮一个状态点（不正常的那台多写名字和主读数），每个工段上方写工段名和台数；
+   镜头自己按先后走：总览 4 秒 → 一块一块放大（每块 TLEN 秒，里面有不正常设备的多停一半）→ 回总览；放大时只显示这一块的读数（还是「画布上显示」那一套、同一套排法）；
+   一个工段分在几处（不同的排、不同的墙、岛台、不同的橱）时一处算一块，一块最多 6 台（多了按位置再分），一次只放大一块；放大时 3D 只画在中间的窗口里（不伸到标题栏后面）；
+   不动（?still=1）时用 ?zone=工段名 指定看哪个工段（没分工段的写 ?zone=），不写就是总览。 */
+const ZONES = (function () { const out = [], place = function (d) { return TPL === 'cell' ? 0 : d.row >= 0 ? d.row : d.x < 0 ? -1 : -2; };       /* 在哪一处：第几排（工作站前后排离得近，算一处）、左墙 -1、右墙 -2 */
+  const G = []; DEV.forEach(function (d) { const pl = place(d), hk = TPL === 'hood' ? d.hood : 0; let z = G.filter(function (o) { return o.zone === d.zone && o.place === pl && o.hk === hk; })[0]; if (!z) { z = { zone: d.zone, place: pl, hk: hk, it: [] }; G.push(z); } z.it.push(d); });
+  G.forEach(function (g) { const it = g.it.slice().sort(function (a, b) { return g.place < 0 ? a.z - b.z : a.x - b.x; }), n = Math.ceil(it.length / 6), per = Math.ceil(it.length / n); for (let i = 0; i < it.length; i += per) { const z = { zone: g.zone, place: g.place, it: it.slice(i, i + per) }; z.it.forEach(function (d) { d.part = z; }); out.push(z); } });       /* 一块最多 6 台：项目没分工段、或者一个工段设备很多时，按位置从左到右再分 */
+  out.forEach(function (z) { let x0 = 1e9, x1 = -1e9, z0 = 1e9, z1 = -1e9, top = 0, sx = 0, sz = 0; z.it.forEach(function (d) { const hw = (d.ry ? d.d : d.w) / 2, hd = (d.ry ? d.w : d.d) / 2; x0 = Math.min(x0, d.x - hw); x1 = Math.max(x1, d.x + hw); z0 = Math.min(z0, d.z - hd); z1 = Math.max(z1, d.z + hd); top = Math.max(top, d.h); sx += d.x; sz += d.z; });
+    const same = out.filter(function (o) { return o.zone === z.zone; }); z.total = same.reduce(function (s, o) { return s + o.it.length; }, 0); z.parts = same.length;
+    z.at = [sx / z.it.length, BENCH + top + 0.3, sz / z.it.length];       /* 这一块设备的正中、最高那台的上面 */
+    const floorLbl = z.place < 0 || (z.place > 0 && z.place === ROWS.length - 1 && TPL !== 'cell'), side = z.place < 0;       /* 读数在地面上的（最前一排、岛台、侧墙）前面多留地面，别的只留一点 */
+    z.box = { c: z, x0: Math.max(-HX - 0.1, x0 - (side ? 1.6 : 0.6)), x1: Math.min(HX + 0.1, x1 + (side ? 1.6 : 0.6)), z0: Math.max(-HZ, z0 - 0.6), z1: Math.min(HZ, z1 + (floorLbl && !side ? 1.7 : 0.6)), y1: TPL === 'hood' ? TOP + 0.05 : BENCH + top + 0.25,
+      yaw: z.place === -1 ? 0.55 : z.place === -2 ? -0.6 : undefined }; }); return out; })();       /* 放大时镜头框住的范围：这一块的设备，四周留一点。侧墙上的换个方向看：从对面那一侧看过去，才看得见设备的正面 */
+const TOUR = Q.get('tour') === '1' || (Q.get('tour') !== '0' && DEV.length >= 16), TLEN = 9;       /* TLEN：每一块停几秒 */
+/* 读数：照工艺画布「画布上显示」那一套（web/src/pages/canvas/DeviceNode.tsx 的 ReadingsBlock，8 种排法），贴在画面上的字，大小不跟场景缩放。
+   位置每次取景后在画面上自动排，设备多少台都是这一套规矩：
+   1 靠墙那一排的读数排在后墙上方，各在自己设备正上方，引线接到设备名离设备近的那一头；
+   2 有两排以上时，最前面那一排的读数排在它台子前面的地面上；中间的排只在设备头顶写名字和主读数，不引线；
+   工段名也是贴在画面上的小字，挂在各工段台子前沿的左头（原来写在地上，两排以上时过道被前排挡住看不见）。
+   3 一排里的读数用同一档：完整 → 只留主读数 → 只剩名字和一个数。每一档先试平着排，排不开（重叠，或不在自己设备正上方了）时，靠墙那排不超过 8 块、而且画面上下有富余（场景又宽又扁）的再试隔一个抬高一层、错开成两层，还不行才整排降一档；最小一档也排不开就一律错开；
+     报警的和小桐正在看的那台，放得下就多给一档，所以小桐看到哪台，哪台的读数会展开。 */
+const LBL = { list: [], zt: [], zc: [], S: 1, top: 1e9, bot: -1e9, focus: null };
+(function () {
+  const NS = 'http://www.w3.org/2000/svg', svg = document.createElementNS(NS, 'svg'), NR = ROWS.length; svg.setAttribute('class', 'ld'); ov.insertBefore(svg, ov.firstChild);
+  const esc = function (s) { return String(s === null || s === undefined ? '' : s).replace(/[&<>"]/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]; }); }, CLS = { w: 1, r: 1, x: 1 };       /* 名字、值都是真数据，写进页面前转一下 */
+  const num = function (s, size) { return '<span class="num' + (CLS[s[3]] ? ' ' + s[3] : '') + '" style="font-size:' + size + 'px' + (size >= 20 ? ';line-height:1' : '') + '">' + esc(s[1]) + '</span>'; };
+  const un = function (s) { return s[2] ? '<span class="un">' + esc(s[2]) + '</span>' : ''; };
+  const lb2 = function (s, m) { return esc(s[0]) + (s[2] && s[2] !== m[2] ? ' ' + esc(s[2]) : ''); }, nm = function (s) { return esc(s[0]); };
+  /* 和 ReadingsBlock 一样的八种；字号、间距照抄。不一样的只有一处：画布上是挂在设备正下方居中，这里跟着引线靠左 */
+  function body(lay, T) { const m = T[0], rest = T.slice(1);
+    if (lay === 'main') return '<div class="b"><div class="lb">' + nm(m) + '</div>' + num(m, 30) + un(m) + '</div>';
+    if (lay === 'grid' || lay === 'line') { let o = '<div class="b"><div class="lb">' + nm(m) + '</div>' + num(m, 28) + un(m);
+      if (lay === 'grid' && rest.length) o += '<div class="g g4">' + rest.map(function (s) { return '<div><span class="lb s">' + lb2(s, m) + '</span>' + num(s, 12) + '</div>'; }).join('') + '</div>';
+      if (lay === 'line' && rest.length) o += '<div class="ln">' + rest.slice(0, 4).map(function (s, i) { return (i ? ' · ' : '') + '<span class="lb i">' + nm(s) + '</span> ' + num(s, 11.5); }).join('') + (rest.length > 4 ? '<span class="lb i"> +' + (rest.length - 4) + '</span>' : '') + '</div>';
+      return o + '</div>'; }
+    if (lay === 'row' || lay === 'side-stack') { const side = lay === 'side-stack', top = T.slice(0, 3), more = T.length - top.length;
+      return '<div class="b' + (side ? '' : ' mt8') + '"><div class="' + (side ? 'stk' : 'rw') + '">' + top.map(function (s) { return '<div>' + (side ? '<div class="lb">' + nm(s) + '</div>' : '') + num(s, 20) + un(s) + (side ? '' : '<div class="lb">' + nm(s) + '</div>') + '</div>'; }).join('') + '</div>' + (more > 0 ? '<div class="more">还有 ' + more + ' 个</div>' : '') + '</div>'; }
+    if (lay === 'side-main') return '<div class="b"><div class="lb">' + nm(m) + '</div>' + num(m, 32) + un(m) + (rest.length ? '<div class="g g3">' + rest.map(function (s) { return '<div><span class="lb s">' + lb2(s, m) + '</span>' + num(s, 12) + '</div>'; }).join('') + '</div>' : '') + '</div>';
+    if (lay === 'side-list') return '<div class="b sl">' + T.map(function (s) { return '<span class="lb n">' + nm(s) + '</span>' + num(s, 13) + '<span class="lb u">' + esc(s[2] || '') + '</span>'; }).join('') + '</div>';
+    return '<div class="b l2">' + T.map(function (s) { return '<div><span class="lb i">' + nm(s) + (s[2] ? ' ' + esc(s[2]) : '') + '</span>' + num(s, 11.5) + '</div>'; }).join('') + '</div>'; }
+  DEV.forEach(function (d, i) { const c = {}, el = document.createElement('div'), g = document.createElementNS(NS, 'g'), mode = d.row < 0 ? 'side' : d.row === 0 ? 'up' : d.row === NR - 1 ? 'dn' : 'on';
+    el.className = 'rd ' + (mode === 'dn' ? 'dn' : 'up'); ov.appendChild(el);
+    g.innerHTML = '<path class="c"/><path class="l"/><circle class="c" r="5"/><circle class="l" r="3.2"/>'; svg.appendChild(g);
+    /* a：引线的落点。上排落在设备顶上；地面那排落在这台设备正前方的台脚边（不从台沿下的工段名上穿过去） */
+    const o = { c: c, d: d, mode: mode, nolead: mode === 'on' || (mode === 'dn' && TPL === 'cell'), a: mode === 'side' ? [d.x + (d.x < 0 ? 1 : -1) * d.d / 2, BENCH + 0.02, d.z] : mode === 'dn' ? [d.x, 0, ROWS[d.row].z + 0.9] : TPL === 'hood' ? [d.x, HOODTOP, ROWS[d.row].z + 0.5] : [d.x, BENCH + d.h, d.z],       /* 通风橱：落在橱顶上；画面上正好落在排风管里的，在 measure 里往旁边让 */ el: el, g: g, P: g.querySelectorAll('path'), C: g.querySelectorAll('circle'), duct: TPL === 'hood' && !HOODS[d.hood].wing ? (function () { const h = HOODS[d.hood], hc = h.xi + h.units * UNIT / 2, z = ROWS[d.row].z, c = []; [-0.17, 0.17].forEach(function (x) { [HOODTOP, HOODTOP + 0.46].forEach(function (y) { [z - 0.2, z + 0.62].forEach(function (zz) { c.push([hc + x, y, zz]); }); }); }); return c; })() : null, tier: null, sz: {}, w: 0, h: 0, x: 0, y: 0 }; c.el = el; c.g = g; LBL.list.push(o); });
+  const tag = function (t, row, at, hood, mid) { if (!t.replace(/ \d+$/, '')) return;       /* 没分工段的不写工段牌 */ const el = document.createElement('div'); el.className = 'zt' + (mid ? ' pl' : ''); el.textContent = t; ov.appendChild(el); LBL.zt.push({ el: el, row: row, at: at, mid: mid, hood: hood || null, zone: t.replace(/ \d+$/, '') }); };
+  if (TPL === 'hood') HOODS.forEach(function (h, n) { const same = HOODS.filter(function (o) { return o.zone === h.zone; }); tag(h.zone + (same.length > 1 ? ' ' + (same.indexOf(h) + 1) : ''), 0, h.wing ? [BAYS * BAY / 2 - 0.9, HOODTOP - 0.15, h.zi + 0.06] : [h.xi + 0.06, HOODTOP - 0.15, ROWS[0].z + 0.9], h, 1); });       /* 通风橱：工段名写在橱顶的面板上，这个橱里有不正常的设备就变色（在 LBL.state 里） */
+  else if (TPL === 'line') ROWS.forEach(function (rw) { let s = 0; rw.it.forEach(function (d, n) { if (n < rw.it.length - 1 && rw.it[n + 1].zone === d.zone) return; const a = rw.it[s]; s = n + 1; tag(d.zone, a.row, TPL === 'cell' && a.row === 0 && ROWS.length > 1 ? [a.x - a.w / 2, BENCH + 0.02, rw.z + 0.82] : [a.x - a.w / 2, BENCH - 0.04, rw.z + 0.865]); }); });       /* 工作站后排的工段名写在后排设备前面的台面上，前排的挂在台沿下 */
+  if (TOUR) { ZONES.forEach(function (z) { if (!z.zone) return;       /* 没分工段的那几块不写说明（一块只是按位置分的，写「5 台」没有意思；左上角写着一共几台） */ const el = document.createElement('div'); if (z.place > 0 && z.place < ROWS.length - 1) el.className = 'bk'; ov.appendChild(el); LBL.zc.push({ el: el, z: z, bk: el.className }); });
+    LBL.cap = document.createElement('div'); LBL.cap.className = 'zcap'; ov.appendChild(LBL.cap); }
+  const worst = function (it) { return it.some(function (d) { return d.sev === 'r'; }) ? 'r' : it.some(function (d) { return d.sev === 'w'; }) ? 'w' : ''; };
+  LBL.state = function () { LBL.zc.forEach(function (c) { const z = c.z, al = z.it.filter(function (d) { return d.bad; }).length, same = ZONES.filter(function (o) { return o.zone === z.zone; }), s = worst(z.it);
+      c.el.className = 'zc' + (s ? ' ' + s : '') + (c.bk ? ' bk' : ''); c.el.innerHTML = '<b>' + esc(z.zone) + (z.parts > 1 ? ' ' + ('①②③④⑤⑥⑦⑧⑨⑩'.charAt(same.indexOf(z)) || same.indexOf(z) + 1) : '') + '</b>' + z.it.length + ' 台' + (al && z.place >= 0 ? ' · ' + al + ' 台不正常' : ''); });
+    LBL.zt.forEach(function (q) { if (!q.hood) return; const s = worst(q.hood.it); q.el.classList.toggle('w', s === 'w'); q.el.classList.toggle('r', s === 'r'); }); };
+  /* 写内容。三档：0 完整（画布上勾的排法）、1 只留主读数、2 只剩名字和一个数。不正常时那句为什么跟在名字后面 */
+  function fill(o, tier) { if (o.tier === tier) return; o.tier = tier; const d = o.d, m = d.t[0]; o.el.classList.toggle('mi', tier === 2); o.el.classList.toggle('d3', tier === 3); if (tier === 3) { o.el.innerHTML = '<div class="nm"><i></i></div>'; return; }       /* 第 3 档：总览用，只剩一个状态点 */
+    o.el.innerHTML = '<div class="nm"><i></i><span>' + esc(d.name) + '</span>' + (d.note && tier < 2 ? '<em>· ' + esc(d.note) + '</em>' : '') + '</div>' + (!m ? '' : tier === 2 ? '<div class="b">' + num(m, 14) + un(m) + '</div>' : body(tier === 1 ? 'main' : d.lay, d.t)); }       /* 这台设备没勾读数（m 是空的）：只写名字 */
+  /* 一块读数有多大（没放大前的像素）：每一档量一次记下来，之后排位置只算数、不动页面 */
+  function size(o, tier) { if (!o.sz[tier]) { const hid = o.el.style.display === 'none'; if (hid) { o.el.style.visibility = 'hidden'; o.el.style.display = ''; }       /* 轮流放大时别的工段的读数是收起来的（display: none），那样量出来是 0：量的时候先放出来（看不见），量完收回去 */
+    fill(o, tier); const z = [o.el.offsetWidth, o.el.offsetHeight, o.el.firstChild.offsetHeight, o.el.firstChild.offsetWidth]; if (hid) { o.el.style.display = 'none'; o.el.style.visibility = ''; } if (!z[0]) return z; o.sz[tier] = z; } return o.sz[tier]; }
+  /* 一排从左到右排开：先各就各位，挤了往右让；右边顶到头再从右往左收；最后被挤偏的回到自己设备上方。排得开还 null，排不开还第一处挤住的位置 */
+  function row(items, x0, x1, gap) { const all = items.map(function (o) { return { o: o, x: o.want, w: o.w }; }).sort(function (a, b) { return a.x - b.x; });
+    let cur = x0; all.forEach(function (e) { e.x = Math.max(e.x, cur); cur = e.x + e.w + gap; });
+    let lim = x1; for (let n = all.length - 1; n >= 0; n--) { const e = all[n]; e.x = Math.min(e.x, lim - e.w); lim = e.x - gap; }
+    let back = x0 - gap; all.forEach(function (e) { const t = Math.max(e.o.want, back + gap); if (t < e.x) e.x = t; back = e.x + e.w; });
+    let bad = null, prev = x0 - gap; all.forEach(function (e) { if (bad === null && (e.x < prev + gap - 0.5 || Math.abs(e.x - e.o.want) > Math.max(8, e.w * 0.5 - 8))) bad = e.x; prev = e.x + e.w; e.o.x = e.x; }); return bad; }       /* 重叠，或者被挤得不在自己设备正上方了（引线会斜着接到别人名字旁边），都算排不开 */
+  LBL.layout = function () { const W = innerWidth, P = PAD(), L = 14 + P[0], R = W - 14 - P[1], S = Math.max(1, Math.min(1.15, (R - L) / 1000)); LBL.S = S;
+    const k = null;
+    const line = function (a, b) { return function (x) { return a[1] + (b[1] - a[1]) * Math.max(0, Math.min(1, (x - a[0]) / (b[0] - a[0]))); }; };       /* 墙顶线、台子前沿在画面上是斜的：每块读数贴着自己那一段 */
+    const LT = TPL === 'hood' ? HOODTOP + 0.48 : TOP, wy = line(px(-HX, LT, ROWS[0].z), px(HX, LT, ROWS[0].z)),       /* 通风橱顶上有排风管，读数排在管子上面 */ zf = ROWS[NR - 1].z + (TPL === 'cell' ? 0.9 : 0.86 + 0.2), fyy = TPL === 'cell' ? BENCH - 0.08 : 0, fy = line(px(-HX, fyy, zf), px(HX, fyy, zf)),       /* 工作站前排的读数贴在底柜正面，就在自己设备正下方 */ yUp = Math.min(wy(-1e9), wy(1e9)) - 14;
+    const vb = VB(), vm = (vb.x0 + vb.x1) / 2, sw = px(vb.x1, 0, vb.z1)[0] - px(vb.x0, 0, vb.z1)[0], sh = px(vm, 0, vb.z1)[1] - px(vm, TOP, vb.z0)[1], room2 = sw / Math.max(1, sh) > 1.25 * (R - L) / Math.max(1, innerHeight - P[2] - P[3]);       /* 场景比中间的空档更宽更扁：上下有富余，读数才可以错开两层 */
+    const zup = TOUR && !!LBL.focus && TPL !== 'hood';       /* 放大时（通风橱除外）：读数就写在自己设备上方 20 像素处，不写到墙顶上方，镜头才能收紧 */
+    const measure = function (o) { const z = size(o, o.tr); o.w = z[0] * S; o.h = z[1] * S; o.nh = z[2] * S; o.nw = z[3] * S; o.p = zup && o.mode === 'dn' && TPL !== 'cell' ? px(o.d.x, BENCH + 0.02, o.d.z + o.d.d / 2) : px(o.a[0], o.a[1], o.a[2]);       /* 放大时地面那排的引线接到设备脚下 */
+      if (o.duct) { const q = o.duct.map(function (c) { return px(c[0], c[1], c[2])[0]; }), x0 = Math.min.apply(null, q) - 8, x1 = Math.max.apply(null, q) + 8; if (o.p[0] > x0 && o.p[0] < x1) o.p[0] = o.p[0] - x0 < x1 - o.p[0] ? x0 : x1; }       /* 通风橱：引线在画面上不从排风管里穿过去，落在管子里的往近的那一边让 */
+      o.want = o.p[0] - o.w / 2; };
+    const fits = function (it, up, lift) { let hm = 0; lift = lift || 0; it.forEach(function (o) { measure(o); hm = Math.max(hm, o.h); });
+      const x1 = up && k && yUp - hm < k.bottom + 6 ? Math.min(R, k.left - 22) : R; let bad = row(it, L, x1, 24 * S); if (bad !== null) bad = row(it, L, x1, 12 * S); if (bad !== null && !up && TPL === 'cell') bad = row(it, L, x1, 5 * S);       /* 柜面上的那排可以挨得更近 */
+      it.forEach(function (o) { o.y = up ? (zup ? o.p[1] - 20 * S : Math.min(wy(o.x), wy(o.x + o.w)) - 14) - o.h - lift : Math.max(fy(o.x), fy(o.x + o.w)) + (TPL === 'cell' ? 2 : 8) + lift; });
+      if (!up && TPL === 'cell' && hm > px(0, 0, zf)[1] - px(0, fyy, zf)[1] - 12) return false;       /* 工作站前排的读数贴在底柜正面：比柜面还高的那一档不用 */
+      return bad === null; };
+    /* 一排里的读数用同一档（不然哪块大哪块小看着像随机的）：从完整开始，排不开整排降一档。定下来以后，报警的和小桐正在看的那几台，放得下就多给一档 */
+    const two = function (it, up) { const s = it.slice().sort(function (a, b) { return a.p[0] - b.p[0]; }), A = s.filter(function (o, i) { return i % 2 === 0; }), B = s.filter(function (o, i) { return i % 2 === 1; }); it.forEach(measure);
+      const okA = fits(A, up), okB = fits(B, up, Math.max.apply(null, A.map(function (o) { return o.h; })) + 6 * S);
+      return okA && okB && !B.some(function (b) { return A.some(function (a) { return b.p[0] > a.x - 9 * S && b.p[0] < a.x + a.w + 9 * S; }); }); };       /* 隔一个抬高一层，错开成两层；抬高那层的引线不能从矮那层的字上穿过去 */
+    const solve = function (it, up) { if (!it.length) return; let T = 0, st = false;
+      for (; T < 3; T++) { it.forEach(function (o) { o.tr = T; }); if (fits(it, up)) break; if (up && room2 && it.length > 2 && it.length <= 8 && two(it, up)) { st = true; break; } }       /* 靠墙那排、不超过 8 块时才在完整和主读数这两档错开（再多就太密，地面那排错开会掉出地面） */
+      if (T > 2) { it.forEach(function (o) { o.tr = 2; }); if (up || TPL === 'line') two(it, up); else fits(it, up); return; } if (st) return;       /* 地面上、柜面上的那排不错开（会掉出去），只有流水线前排的地面够深 */
+      it.filter(function (o) { return o.d.bad || o.d.look; }).forEach(function (o) { for (let t = T - 1; t >= 0; t--) { const was = o.tr; o.tr = t; if (!fits(it, up) || (up && o.y < P[2] + 12)) { o.tr = was; break; } } }); fits(it, up); };       /* 不正常的和现在这一步正在用的那台，放得下就多给一档 */
+    const ovw = TOUR && !LBL.focus, act = function (o) { return !TOUR || (!!LBL.focus && o.d.part === LBL.focus); }, of = function (m) { return LBL.list.filter(function (o) { return o.mode === m && act(o); }); };       /* 轮流放大时：总览（ovw）谁都不排读数，放大时只排这个工段的 */
+    solve(of('up'), 1); solve(of('dn'), 0); if (zup) solve(of('on'), 1);       /* 放大到中间那排时，它的读数也按一排来排（带底，后面是别的台子） */
+    else of('on').forEach(function (o) { o.tr = TPL === 'room' && (o.d.bad || o.d.look) ? 1 : 2; measure(o); o.x = o.want; o.y = o.p[1] - o.h - 5; });
+    [-1, 1].forEach(function (s) { const it = of('side').filter(function (o) { return (o.d.x < 0 ? -1 : 1) === s; }); it.forEach(function (o) { o.tr = 2; measure(o); const e = px(s * (HX - 0.15 - 1.05), 0.02, o.d.z); o.x = s < 0 ? e[0] : e[0] - o.w; o.y = e[1] - o.nh / 2; });       /* 靠侧墙的设备是侧着看的，在画面上前后叠成一竖列：读数放在它那张台子前面的地面上（字压在白台面上看不清），从设备脚下引线过去，上下挤了往下让 */
+      it.sort(function (a, b) { return a.y - b.y; }).forEach(function (o, i) { if (i) o.y = Math.max(o.y, it[i - 1].y + it[i - 1].h + 5 * S); }); });
+    if (ovw) LBL.list.forEach(function (o) { o.tr = o.d.bad ? 2 : 3; measure(o); const q = px(o.d.x, BENCH + o.d.h + 0.03, o.d.z); o.x = q[0] - o.w / 2; o.y = q[1] - o.h - 3;
+      if (o.mode === 'side' && o.tr === 2) { const s = o.d.x < 0 ? -1 : 1, e = px(o.d.x - s * (o.d.d / 2 + 0.12), BENCH + o.d.h * 0.5, o.d.z); o.x = s < 0 ? e[0] : e[0] - o.w; o.y = e[1] - o.h / 2; } });       /* 侧墙上报警的那台：读数放在它朝屋里的一侧，放头顶会压到后面那台上 */       /* 总览：状态点（报警的写名字和主读数）就在设备头顶 */
+    /* 总览时每一块上的字（工段名 + 台数）：靠墙那排的写在墙顶上方，最前一排和岛台的写在它前面的地面上，侧墙的写在台子前面的地面上，别的写在设备上方；同一排里挤了往右让 */
+    LBL.zc.forEach(function (c) { if (!ovw) { c.el.style.display = 'none'; return; } c.el.style.display = ''; const pl = c.z.place, w = c.el.offsetWidth * S, q = px(c.z.at[0], c.z.at[1], c.z.at[2]); c.w = w; c.x = q[0] - w / 2; c.y = q[1] - 18 * S;
+      if (pl === 0) c.y = Math.min(wy(c.x), wy(c.x + w)) - 12 - 16 * S; else if (pl > 0 && pl === NR - 1) c.y = Math.max(fy(c.x), fy(c.x + w)) + 8;
+      else if (pl < 0) { const s = pl === -1 ? -1 : 1, e = px(s * (HX - 0.15 - 0.98), BENCH, c.z.at[2]); c.x = s < 0 ? e[0] : e[0] - w; c.y = e[1] - 8 * S;
+        if (NR > 1) { const ie = px(s * ROWS[NR - 1].bays * BAY / 2, BENCH, ROWS[NR - 1].z + 0.46)[0]; if (s < 0 && c.x + w > ie - 8) c.x = ie - 8 - w; if (s > 0 && c.x < ie + 8) c.x = ie + 8; } } });       /* 侧墙的：写在台子边上、和这几台设备一样高的地方；别伸到岛台上（侧墙那块有报警时只变色，不再写「1 项报警」，字短一点） */
+    if (ovw) { [0, NR - 1].forEach(function (pl) { const it = LBL.zc.filter(function (c) { return c.z.place === pl; }).sort(function (a, b) { return a.x - b.x; }); it.forEach(function (c, i) { if (i) c.x = Math.max(c.x, it[i - 1].x + it[i - 1].w + 14 * S); }); });
+      const all = LBL.zc.slice().sort(function (a, b) { return a.y - b.y; }); all.forEach(function (c, i) { c.y = Math.max(c.y, P[2] + 40); for (let j = 0; j < i; j++) { const o = all[j]; if (c.x < o.x + o.w + 8 && c.x + c.w + 8 > o.x && c.y < o.y + 18 * S && c.y + 18 * S > o.y) c.y = o.y + 20 * S; }
+        LBL.list.forEach(function (o) { if (o.tr === 2 && c.x < o.x + o.w + 8 && c.x + c.w + 8 > o.x && c.y < o.y + o.h + 4 && c.y + 18 * S > o.y - 4) c.y = o.y + o.h + 8; }); });       /* 不顶到标题栏下那一行；互相压了、压到报警那条读数了，往下让 */
+      LBL.zc.forEach(function (c) { c.el.style.transform = 'translate(' + c.x.toFixed(1) + 'px,' + c.y.toFixed(1) + 'px) scale(' + S.toFixed(3) + ')'; }); }
+    if (LBL.cap) { const z = LBL.focus, bad = DEV.filter(function (d) { return d.bad; }), al = bad.length, red = bad.some(function (d) { return d.sev === 'r'; }), names = ZONES.map(function (o) { return o.zone; }).filter(function (v, i, a) { return v && a.indexOf(v) === i; }), nz = names.length, same = z ? ZONES.filter(function (o) { return o.zone === z.zone; }) : [];
+      LBL.cap.innerHTML = z ? esc(z.zone || (ZONES.length > 1 ? '第 ' + (ZONES.indexOf(z) + 1) + ' 处' : '全部设备')) + '<span>' + z.it.length + ' 台设备' + (z.zone && z.parts > 1 ? '（第 ' + (same.indexOf(z) + 1) + ' 处，这个工段共 ' + z.total + ' 台，分在 ' + z.parts + ' 处）' : !z.zone && ZONES.length > 1 ? '（共 ' + DEV.length + ' 台，分 ' + ZONES.length + ' 处看）' : '') + '</span>' : '总览<span>' + DEV.length + ' 台设备' + (nz ? ' · ' + nz + ' 个工段' : '') + (al ? ' · <em' + (red ? ' class="r"' : '') + '>' + al + ' 台不正常</em>' : '') + '</span>';
+      LBL.cap.style.transform = 'translate(' + (L + 6) + 'px,' + (P[2] + 12) + 'px)'; }
+    LBL.top = Math.min.apply(null, of('up').map(function (o) { return o.y; })); LBL.bot = TPL === 'cell' ? -1e9 : Math.max.apply(null, [-1e9].concat(of('dn').map(function (o) { return o.y + o.h; })));
+    const box = DEV.map(function (d) { const b = [1e9, 1e9, -1e9, -1e9]; [-1, 1].forEach(function (sx) { [0, 1].forEach(function (sy) { [-1, 1].forEach(function (sz) { const q = px(d.x + sx * d.w / 2, BENCH + sy * d.h, d.z + sz * d.d / 2); b[0] = Math.min(b[0], q[0]); b[1] = Math.min(b[1], q[1]); b[2] = Math.max(b[2], q[0]); b[3] = Math.max(b[3], q[1]); }); }); }); return { row: d.row, b: b }; });
+    LBL.zt.forEach(function (q) { const a = px(q.at[0], q.at[1], q.at[2]), w = q.el.offsetWidth * S, h = 14 * S, y = q.mid ? a[1] - h / 2 : a[1] + 3; q.el.style.transform = 'translate(' + a[0].toFixed(1) + 'px,' + y.toFixed(1) + 'px) scale(' + S.toFixed(3) + ')';
+      q.el.style.visibility = ovw || (TOUR && (TPL === 'line' || !LBL.focus || q.zone !== LBL.focus.zone || a[0] < L || (k && a[0] + w > k.left - 14))) || box.some(function (e) { return e.row > q.row && a[0] < e.b[2] && a[0] + w > e.b[0] && y < e.b[3] && y + h > e.b[1]; }) ? 'hidden' : ''; });       /* 被前排设备挡住的工段名不画 */
+    LBL.list.forEach(function (o) { const on = ovw || act(o), lead = !(ovw || (o.nolead && !(zup && o.mode === 'on'))); o.el.style.display = on ? '' : 'none'; o.g.style.display = !on || !lead ? 'none' : ''; o.el.classList.toggle('bk', on && (ovw ? o.d.bad : o.mode === 'on' || (zup && o.mode === 'up'))); if (!on) return;       /* 字后面会有墙上的线槽、框架横梁、白柜子时垫一块底色：放大时写在设备上方的读数、总览里报警的那一条 */
+      fill(o, o.tr); o.el.style.transform = 'translate(' + o.x.toFixed(1) + 'px,' + o.y.toFixed(1) + 'px) scale(' + S.toFixed(3) + ')'; if (!lead) return;
+      if (o.mode === 'side') { const ex = o.d.x < 0 ? o.x - 6 : o.x + o.w + 6, ey = o.y + o.nh / 2, d = 'M' + o.p[0].toFixed(1) + ' ' + o.p[1].toFixed(1) + 'L' + ex.toFixed(1) + ' ' + ey.toFixed(1); o.P[0].setAttribute('d', d); o.P[1].setAttribute('d', d); o.C[0].setAttribute('cx', o.p[0]); o.C[0].setAttribute('cy', o.p[1]); o.C[1].setAttribute('cx', o.p[0]); o.C[1].setAttribute('cy', o.p[1]); return; }
+      const a = o.p, over = a[0] > o.x + 6 && a[0] < o.x + o.w - 6, ex = over ? a[0] : a[0] > o.x + o.nw / 2 ? o.x + o.nw + 7 : o.x - 7, ey = over ? (o.mode !== 'dn' ? o.y + o.h + 3 : o.y - 3) : o.mode !== 'dn' ? o.y + o.h - o.nh / 2 : o.y + o.nh / 2,       /* 读数就在设备正上方时引线从读数底边直着下来；偏开了才接到设备名离设备近的那一头 */ d = 'M' + a[0].toFixed(1) + ' ' + a[1].toFixed(1) + 'L' + ex.toFixed(1) + ' ' + ey.toFixed(1);
+      o.P[0].setAttribute('d', d); o.P[1].setAttribute('d', d); o.C[0].setAttribute('cx', a[0]); o.C[0].setAttribute('cy', a[1]); o.C[1].setAttribute('cx', a[0]); o.C[1].setAttribute('cy', a[1]); }); };
+})();
+/* 活的：读数、不正常时那句话、报警色、是不是现在这一步在用。父页面每改一次 live 就把 rev 加一；这里约 0.5 秒看一次，变了的那几台重填（大小要重量），再整屏重排一次。
+   排位置只看各块的大小，大小没变位置就不变（值从 287.6 变成 287.7 不会让块跳）；镜头不跟着动，除非读数整体高了矮了 6 像素以上（比如数据刚到、从只有名字变成有读数） */
+const LAYS = ['grid', 'line', 'main', 'row', 'list', 'side-list', 'side-main', 'side-stack']; let REV;
+function applyLive(first) { let rev, live; try { const m = window.parent.mcCockpit || MC; rev = m.rev; live = m.live; } catch (e) { return; }       /* 每次都从父页面上现取：父页面可能把整个对象换了 */ if (!first && rev === REV) return; REV = rev; let ch = false;
+  LBL.list.forEach(function (o) { const d = o.d, v = (live && live[d.id]) || {}, t = Array.isArray(v.t) ? v.t.filter(function (s) { return Array.isArray(s); }) : [], sev = v.sev === 'w' || v.sev === 'r' || v.sev === 'x' ? v.sev : '', key = JSON.stringify([v.lay, t, v.note, sev, !!v.look]);
+    if (key === d.key) return; d.key = key; ch = true; d.lay = LAYS.indexOf(v.lay) >= 0 ? v.lay : 'main'; d.t = t; d.note = v.note ? String(v.note) : ''; d.sev = sev; d.bad = sev === 'w' || sev === 'r'; d.look = !!v.look; o.sz = {}; o.tier = null;
+    ['w', 'r', 'x'].forEach(function (c) { o.el.classList.toggle(c, sev === c); o.g.classList.toggle(c, sev === c); }); o.el.classList.toggle('look', d.look); o.g.classList.toggle('look', d.look); });
+  if (ch || first) { LBL.state(); if (!first) { LBL.again = true; dirty = true; } } }
+applyLive(true);
+
+/* ---------- 镜头：前上方偏左看过去；自己算距离，把整座工作站连上下两排字刚好放进来。拖着转，滚轮拉近，双击回原位 ---------- */
+const OVY = TOUR && TPL === 'room' ? 0 : YAW0, OVP = TOUR && TPL === 'room' ? 0.64 : PITCH0;       /* 整间屋轮流放大时的总览：从正前上方看（不偏左、更高），两边墙上的设备才都看得见；偏左看时左墙是侧着的，几台叠成一条 */
+let yaw = parseFloat(Q.get('yaw') || String(OVY)), pitch = parseFloat(Q.get('pitch') || String(OVP))       /* 从偏左一点看：右墙的液相在画面上往右让，不挡后墙右头的门；比原来平一点，地面少露一些 */, dist = 30, ty = 1.2, zoom = 1, panX = 0, tx = 0;
+const tgt = new THREE.Vector3(), v = new THREE.Vector3();
+function PAD() { try { const p = ((frameElement && frameElement.dataset.pad) || '').split(',').map(Number); return [p[0] || 0, p[1] || 0, p[2] || 0, p[3] || 0]; } catch (e) { return [0, 0, 0, 0]; } }       /* 大屏：场景铺满整屏，四边被面板盖住的宽度由外面的页面给 */
+let VIEW = null, tz = 0, ANIM = null, CUR = null, TI = 0, TEND = null;       /* VIEW：现在镜头框住的范围（null = 整个场景）；tz：镜头盯的点在前后方向的位置 */
+function VB() { return VIEW || { x0: -HX - 0.1, x1: HX + 0.1, z0: -HZ, z1: HZ, y1: TOP + 0.05 }; }
+function bounds() { const r = [1e9, -1e9, 1e9, -1e9], v = VB(), add = function (x, y, z) { const p = px(x, y, z); r[0] = Math.min(r[0], p[0]); r[1] = Math.max(r[1], p[0]); r[2] = Math.min(r[2], p[1]); r[3] = Math.max(r[3], p[1]); };
+  [v.x0, v.x1].forEach(function (x) { [0, v.y1].forEach(function (y) { add(x, y, v.z0); add(x, y, v.z1); }); }); if (LBL.list.length) { r[2] = Math.min(r[2], LBL.top); r[3] = Math.max(r[3], LBL.bot); } return r; }
+/* 换一个范围看：先算出新的镜头位置，再从现在的位置滑过去（1.4 秒）；滑的时候读数先收起来，到了再显示 */
+function goView(v, now) { const a = [dist, tx, ty, tz, yaw, pitch]; VIEW = v; tz = v ? (v.z0 + v.z1) / 2 : 0; yaw = !v ? OVY : v.yaw !== undefined ? v.yaw : YAW0; pitch = v ? PITCH0 : OVP; LBL.focus = v ? v.c : null; ov.classList.toggle('zm', !!v); dimDev(); fit(); dirty = true; if (now || STILL) { ANIM = null; return; }
+  ANIM = { a: a, b: [dist, tx, ty, tz, yaw, pitch], t0: performance.now() }; ov.classList.add('mv'); dist = a[0]; tx = a[1]; ty = a[2]; tz = a[3]; yaw = a[4]; pitch = a[5]; place(zoom); }
+/* 画一帧。放大到某一块时：场景只画在中间的窗口里（左右到面板边、上面让出标题栏和说明那一行），这样旁边的设备不会伸到标题栏后面 */
+function draw() { const P = PAD(); if (!(VIEW || ANIM) || !P[0]) { renderer.setScissorTest(false); renderer.autoClear = true; renderer.render(scene, camera); return; }
+  const x0 = P[0] - 4, x2 = innerWidth - P[1] + 4, y0 = P[2] + 38, y1 = innerHeight - P[3] + 6;
+  const bg = scene.background; renderer.setClearColor(bg, 1); renderer.autoClear = false; renderer.setScissorTest(false); renderer.clear(); scene.background = null;       /* 底色自己清一次：场景带着底色时 three 每画一遍都会整屏清掉，后一遍就把前一遍擦了 */
+  renderer.setScissorTest(true); renderer.setScissor(x0, innerHeight - y1, x2 - x0, y1 - y0); renderer.render(scene, camera);
+  renderer.setScissorTest(false); renderer.autoClear = true; scene.background = bg; }
+function tourStep(t) { if (ANIM) { const u = Math.min(1, (performance.now() - ANIM.t0) / 1400), e = u * u * (3 - 2 * u), a = ANIM.a, b = ANIM.b; dist = a[0] + (b[0] - a[0]) * e; tx = a[1] + (b[1] - a[1]) * e; ty = a[2] + (b[2] - a[2]) * e; tz = a[3] + (b[3] - a[3]) * e; yaw = a[4] + (b[4] - a[4]) * e; pitch = a[5] + (b[5] - a[5]) * e; place(zoom); dirty = true; if (u >= 1) { ANIM = null; ov.classList.remove('mv'); } }
+  if (!TOUR || STILL) return; if (TEND === null) { if (document.documentElement.dataset.ready !== '1') return; TEND = t + 4; } if (t < TEND) return;       /* 先看 4 秒总览，然后一块一块放大；有不正常设备的那一块多停一半 */
+  TI = (TI + 1) % (ZONES.length + 1); const zn = TI ? ZONES[TI - 1] : null; TEND = t + (zn ? TLEN * (zn.it.some(function (d) { return d.bad; }) ? 1.5 : 1) : 4); CUR = zn; goView(zn ? zn.box : null); }
+function place(z) { z = z || 1; tgt.set(z < 1 ? panX : tx, ty + Math.min(0.92, (1 - z) * 1.8), tz);       /* 拉近时镜头抬一点，设备和它上面的读数都留在画面里 */
+  const d = dist * z; camera.position.set(tgt.x + d * Math.sin(yaw) * Math.cos(pitch), tgt.y + d * Math.sin(pitch), tgt.z + d * Math.cos(yaw) * Math.cos(pitch)); camera.lookAt(tgt); camera.updateMatrixWorld(); if (LBL.layout) LBL.layout(); }
+function px(x, y, z) { v.set(x, y, z).project(camera); return [(v.x + 1) / 2 * innerWidth, (1 - v.y) / 2 * innerHeight]; }
+function fit() {
+  const W = innerWidth, H = innerHeight; camera.aspect = W / H; camera.updateProjectionMatrix(); renderer.setSize(W, H, false);
+  /* 场景放进中间那块（四边让出面板），上下有富余时靠下放 */
+  const P = PAD(), L = 12 + P[0], T = 8 + P[2] + (VIEW ? 38 : 0), B = H - 10 - P[3], R = W - 24 - P[1], b = [0, 0, 0, 0];
+  for (let n = 0; n < 16; n++) { place(); const q = bounds(); b[0] = q[0]; b[1] = q[1]; b[2] = q[2]; b[3] = q[3];
+    dist *= 1 + 0.8 * (Math.max((b[1] - b[0]) / Math.max(60, R - L), (b[3] - b[2]) / Math.max(60, B - T - 32)) - 1); const pm = H / (2 * dist * Math.tan(FOV * Math.PI / 360)); tx += ((b[0] + b[1]) / 2 - (L + R) / 2) / pm; ty -= (b[3] - (B - 18)) / pm; }
+  if (GRID) { scene.fog.near = dist + 10; scene.fog.far = dist + 70; } place(zoom); LBL.fitTop = LBL.top; LBL.fitBot = LBL.bot;
+}
+addEventListener('resize', function () { fit(); dirty = true; });
+if (document.fonts) Promise.all(['400', '500', '600'].map(function (w) { return document.fonts.load(w + ' 20px Poppins', '18.4'); })).then(function () { if (LBL.list.length) { LBL.list.forEach(function (o) { o.sz = {}; o.tier = null; }); fit(); } dirty = true; });
+let drag = null;
+canvas.addEventListener('pointerdown', function (e) { drag = [e.clientX, e.clientY, yaw, pitch]; canvas.setPointerCapture(e.pointerId); });
+canvas.addEventListener('pointermove', function (e) { if (!drag) return; yaw = Math.max(-0.9, Math.min(0.9, drag[2] - (e.clientX - drag[0]) * 0.005)); pitch = Math.max(0.16, Math.min(0.9, drag[3] + (e.clientY - drag[1]) * 0.005)); fit(); dirty = true; });
+addEventListener('pointerup', function () { drag = null; });
+canvas.addEventListener('wheel', function (e) { e.preventDefault(); const z0 = zoom; zoom = Math.max(0.3, Math.min(1, zoom * Math.exp(e.deltaY * 0.0015)));
+  if (zoom < z0) panX += ((e.clientX / innerWidth) * 2 - 1) * HX * (z0 - zoom) * 1.6; panX = Math.max(-HX, Math.min(HX, panX)); if (zoom === 1) panX = 0; place(zoom); dirty = true; }, { passive: false });
+canvas.addEventListener('dblclick', function () { zoom = 1; panX = 0; yaw = YAW0; pitch = PITCH0; fit(); dirty = true; });
+const Z0 = parseFloat(Q.get('zoom') || '1'); if (Z0 < 1) { zoom = Math.max(0.2, Z0); panX = parseFloat(Q.get('pan') || '0'); }
+
+fit();
+if (TOUR && Q.get('zone') !== null) { const z = ZONES.filter(function (o) { return o.zone === Q.get('zone'); })[(+Q.get('part') || 1) - 1]; if (z) { CUR = z; goView(z.box, true); } }       /* 不动时指定看哪个工段（分在几处的加 &part=2 看第二处） */
+(function loop(t) {
+  if (!STILL || dirty) {
+    tourStep(t / 1000);
+    if (LBL.again) { LBL.again = false; LBL.layout(); if (!ANIM && !drag && zoom === 1 && (Math.abs(LBL.top - LBL.fitTop) > 6 || Math.abs(LBL.bot - LBL.fitBot) > 6)) fit(); } draw(); dirty = false;       /* 读数整体高了矮了才重新取景 */
+  }
+  requestAnimationFrame(loop);
+})(0);
+setInterval(function () { applyLive(false); }, 500);
+})();
+</script>
+</body>
+</html>
