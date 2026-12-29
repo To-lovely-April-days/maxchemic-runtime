@@ -12,7 +12,7 @@ import { t as tt } from "../i18n";
  * macOS 上窗口左上角是系统的红黄绿三个圆点（nativeControls），页面不画自己的窗口按钮，顶栏左边给圆点让出位置（html.mc-mac）。
  */
 type Bridge = { postMessage: (m: string) => void; addEventListener: (t: "message", f: (e: { data: unknown }) => void) => void; removeEventListener: (t: "message", f: (e: { data: unknown }) => void) => void };
-type ShellInfo = { nativeDrag?: boolean; maximized?: boolean; platform?: "windows" | "macos" | "linux"; nativeControls?: boolean };
+type ShellInfo = { nativeDrag?: boolean; maximized?: boolean; platform?: "windows" | "macos" | "linux"; nativeControls?: boolean; screen?: boolean };
 
 function bridge(): Bridge | null {
   // 先看新外壳的：它在 Windows 上也是 WebView2，那里 chrome.webview 也在，但那条路不是给我们用的
@@ -30,8 +30,32 @@ if (inShell) document.documentElement.classList.add("mc-shell");
 export const nativeControls = inShell && !!info().nativeControls;
 if (nativeControls) document.documentElement.classList.add("mc-mac");
 
-function send(what: "min" | "max" | "close" | "drag" | "mode:login" | "mode:app") {
+function send(what: "min" | "max" | "close" | "drag" | "mode:login" | "mode:app" | "screen" | "fullscreen") {
   bridge()?.postMessage(what);
+}
+
+/**
+ * 在外壳里开大屏：网页的 window.open 在外壳里没人接（Mac 上点了什么都不出来），所以让外壳自己另开一个窗口。
+ * 返回 false 是「不在外壳里，或者外壳是老的、不认这句话」——调用的地方照浏览器的办法开。
+ */
+export function shellOpenScreen(): boolean {
+  if (!bridge() || !info().screen) return false;
+  send("screen");
+  return true;
+}
+
+/** 外壳的大屏窗口里按 F11：全屏 ↔ 退出全屏（浏览器里 F11 是浏览器自己管的，外壳里没有，所以自己接）。 */
+export function useShellFullscreenKey() {
+  useEffect(() => {
+    if (!bridge() || !info().screen) return;
+    const on = (e: KeyboardEvent) => {
+      if (e.key !== "F11") return;
+      e.preventDefault();
+      send("fullscreen");
+    };
+    window.addEventListener("keydown", on);
+    return () => window.removeEventListener("keydown", on);
+  }, []);
 }
 
 /**

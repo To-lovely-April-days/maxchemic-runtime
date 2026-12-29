@@ -6,8 +6,12 @@
 //
 // 命令行：--url http://主机:5080（看别的电脑上的 Runtime，这时不在本机启动 Runtime）；--runtime 程序文件夹（Runtime 在哪）。
 //
-// 界面和外壳之间只有一句话的往来（shell_msg）：min / max / close / drag / mode:login / mode:app / retry / logs / browser。
+// 界面和外壳之间只有一句话的往来（shell_msg）：min / max / close / drag / mode:login / mode:app / retry / logs / browser /
+// screen（另开一个窗口放大屏）/ fullscreen（大屏窗口全屏 ↔ 退出全屏）。
 // 外壳回给界面的是 maximized / normal / shown。界面那一头在 web/src/app/shell.tsx。
+//
+// 窗口有两个：main（启动画面 → 登录 → 界面）和 screen（大屏，点顶栏的投屏按钮才开）。网页里的 window.open 在外壳里
+// 没有人接（Mac 上点了什么都不出来），所以投屏按钮在外壳里不走 window.open，改成说一句 screen，由外壳自己开窗口。
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 use std::path::{Path, PathBuf};
@@ -17,7 +21,7 @@ use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
 use tauri::webview::PageLoadEvent;
-use tauri::{AppHandle, LogicalSize, Manager, State, WebviewUrl, WebviewWindow, WebviewWindowBuilder, WindowEvent};
+use tauri::{AppHandle, LogicalSize, Manager, State, WebviewUrl, WebviewWindow, WebviewWindowBuilder, WindowEvent, Wry};
 
 const LOCAL_URL: &str = "http://localhost:5080";
 /// Runtime 编译出来放在这个名字的文件夹里（名字是早先留下的，里面有账号、项目、运行记录，所以没改）
@@ -93,16 +97,17 @@ fn main() {
         .expect("外壳没起来");
 }
 
-fn build_window(app: &AppHandle) -> tauri::Result<WebviewWindow> {
-    let shell = app.state::<Shell>();
+/// 两个窗口共用的那一部分：页面一打开就有的那段脚本、标题栏的样子、不要 Tauri 自己的拖放。
+fn base_window<'a>(app: &'a AppHandle, label: &str, url: WebviewUrl) -> WebviewWindowBuilder<'a, Wry, AppHandle> {
     let platform = if cfg!(target_os = "macos") { "macos" } else if cfg!(windows) { "windows" } else { "linux" };
     // macOS：系统的红黄绿三个圆点留着（浮在界面左上角），界面不再画自己的最小化 / 最大化 / 关闭。
     let native_controls = cfg!(target_os = "macos");
     // 每个页面（启动画面、Runtime 的界面）一打开就有的：界面靠它知道自己在外壳里、怎么和外壳说话。
+    // screen: true 是告诉界面「这个外壳会开大屏窗口」（老的外壳没有这一项，界面就照浏览器的办法开）。
     let script = format!(
         r#"(function () {{
   var listeners = [];
-  window.__mcShell = {{ nativeDrag: false, maximized: false, platform: "{platform}", nativeControls: {native_controls} }};
+  window.__mcShell = {{ nativeDrag: false, maximized: false, platform: "{platform}", nativeControls: {native_controls}, screen: true }};
   window.__mcBridge = {{
     postMessage: function (m) {{ try {{ window.__TAURI_INTERNALS__.invoke("shell_msg", {{ what: String(m) }}); }} catch (e) {{}} }},
     addEventListener: function (t, f) {{ if (t === "message") listeners.push(f); }},
@@ -116,11 +121,7 @@ fn build_window(app: &AppHandle) -> tauri::Result<WebviewWindow> {
 }})();"#
     );
 
-    let mut b = WebviewWindowBuilder::new(app, "main", WebviewUrl::App("index.html".into()))
-        .title("智能流程控制系统")
-        .inner_size(960.0, 600.0)
-        .resizable(false)
-        .center()
+    let mut b = WebviewWindowBuilder::new(app, label, url)
         // 不要 Tauri 自己那套「把文件拖进窗口」：它开着的话页面里的拖放（设备库拖到画布、排队拖着换顺序）收不到
         .disable_drag_drop_handler()
         .initialization_script(&script)
@@ -150,19 +151,66 @@ fn build_window(app: &AppHandle) -> tauri::Result<WebviewWindow> {
             "--disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection --autoplay-policy=no-user-gesture-required",
         );
     }
-    let window = b.build()?;
+    b
+}
+
+fn build_window(app: &AppHandle) -> tauri::Result<WebviewWindow> {
+    let shell = app.state::<Shell>();
+    let window = base_window(app, "main", WebviewUrl::App("index.html".into()))
+        .title("智能流程控制系统")
+        .inner_size(960.0, 600.0)
+        .resizable(false)
+        .center()
+        .build()?;
 
     // 看别的电脑上的 Runtime：把那个地址也放进「能和外壳说话」的名单
     if shell.options.remote {
         let capability = serde_json::json!({
             "identifier": "remote-runtime",
-            "windows": ["main"],
+            "windows": ["main", "screen"],
             "remote": { "urls": [format!("{}/*", shell.options.url), shell.options.url.clone()] },
             "permissions": ["allow-shell-msg"]
         });
         let _ = app.add_capability(capability.to_string());
     }
     Ok(window)
+}
+
+/// 大屏窗口：另开一个，放 Runtime 的大屏页（#/screen）。已经开着就拿到前面来，不开第二个。
+/// 它是一个普通大小、能拉能拖的窗口：拖到墙上的屏幕以后全屏（Mac 点绿色圆点，别的系统按 F11）。
+/// 登录是另外一次（凭证跟着窗口走），和在浏览器里开新窗口一样。
+fn open_screen(app: &AppHandle) {
+    if let Some(w) = app.get_webview_window("screen") {
+        let _ = w.unminimize();
+        let _ = w.show();
+        let _ = w.set_focus();
+        return;
+    }
+    let shell = app.state::<Shell>();
+    let Ok(url) = tauri::Url::parse(&format!("{}/#/screen", shell.options.url)) else {
+        return;
+    };
+    let built = base_window(app, "screen", WebviewUrl::External(url))
+        .title("大屏")
+        .inner_size(1280.0, 800.0)
+        .min_inner_size(960.0, 600.0)
+        .resizable(true)
+        .center()
+        .build();
+    match built {
+        Ok(window) => {
+            let w = window.clone();
+            window.on_window_event(move |event| {
+                if matches!(event, WindowEvent::Resized(_)) {
+                    tell_state(&w);
+                }
+            });
+        }
+        Err(_why) => {
+            #[cfg(debug_assertions)]
+            eprintln!("[shell] 大屏窗口没开出来：{_why}");
+        }
+    }
 }
 
 // ---------------- 界面发来的话 ----------------
@@ -172,12 +220,14 @@ fn shell_msg(window: WebviewWindow, shell: State<'_, Shell>, what: String) {
     // 开发时（没加 --release 编译的）把界面发来的话和窗口大小打在终端里，方便看对不对
     #[cfg(debug_assertions)]
     eprintln!("[shell] {what}  窗口 {:?} 最大化 {:?}", window.inner_size().ok(), window.is_maximized().ok());
+    // 大屏窗口：没有「登录时小窗口、进来以后放大」那一套（那是主窗口的），最大化也不用看主窗口现在是大是小。
+    let main = window.label() == "main";
     match what.as_str() {
         "min" => {
             let _ = window.minimize();
         }
         "max" => {
-            if !shell.compact.load(Ordering::SeqCst) {
+            if !main || !shell.compact.load(Ordering::SeqCst) {
                 if window.is_maximized().unwrap_or(false) {
                     let _ = window.unmaximize();
                 } else {
@@ -191,8 +241,19 @@ fn shell_msg(window: WebviewWindow, shell: State<'_, Shell>, what: String) {
         "drag" => {
             let _ = window.start_dragging();
         }
-        "mode:login" => switch(window, true),
-        "mode:app" => switch(window, false),
+        "mode:login" if main => switch(window, true),
+        "mode:app" if main => switch(window, false),
+        // 界面在等这一句才把内容亮出来
+        "mode:login" | "mode:app" => emit(&window, "shown"),
+        "screen" => {
+            // 另起一个线程开：在处理这句话的线程里直接开窗口，Windows 上会卡死
+            let app = window.app_handle().clone();
+            std::thread::spawn(move || open_screen(&app));
+        }
+        "fullscreen" if !main => {
+            let on = window.is_fullscreen().unwrap_or(false);
+            let _ = window.set_fullscreen(!on);
+        }
         "retry" => {
             let _ = window.eval("location.reload()");
             let app = window.app_handle().clone();

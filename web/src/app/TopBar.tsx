@@ -4,6 +4,7 @@ import { useLive, useRuntimeLost } from "../api/live";
 import { go, type Route } from "./router";
 import { UserMenuButton } from "./UserMenu";
 import { TERMINAL } from "../api/types";
+import { shellOpenScreen } from "./shell";
 
 /** 顶栏（从设计稿画板的 header 原样拿来）。还没做的页面按钮是灰的，点不了。 */
 type Item = { label: string; icon: string; route?: Route; match?: Route[] };
@@ -58,7 +59,7 @@ export function TopBar({ route }: { route: Route }) {
         {lost ? tt("失联 · 正在重连") : `${online}/${devices.length} ${tt("在线")}`}
       </span>{" "}
       <button type="button" title={tt("投放到大屏：在新窗口打开只看的大屏画面（要另外登录，建议用观察员账号），拖到大屏上按 F11 全屏")} aria-label={tt("投放到大屏")} style={css("color: var(--slate)")}
-        onClick={() => window.open(location.pathname + "#/screen", "mc-screen", "noopener")}>
+        onClick={() => { if (!shellOpenScreen()) window.open(location.pathname + "#/screen", "mc-screen", "noopener"); }}>
         <span className="ms line" aria-hidden="true" style={css("font-size: 22px;")}>{"cast"}</span>
       </button>{" "}
       <button type="button" title={tt("语言（还没做）")} aria-label={tt("语言")} disabled style={css("color: var(--slate); opacity: .45")}>

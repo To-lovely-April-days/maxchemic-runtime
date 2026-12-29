@@ -101,7 +101,7 @@ shell/target/release/MaxChemic                             # 自己找仓库里�
 
 第一次要下载约 400 个依赖包，编出来的中间文件有几个 GB（`shell/target`，不进仓库）。macOS / Linux 一条命令全编：`sh scripts/build.sh`，启动 `sh scripts/start.sh`。Windows 上 `scripts\build.ps1` 有 Rust 就编新外壳，没有就编旧的，`start.ps1` 用编出来的那一个。
 
-外壳和界面之间只有一句话的往来（`shell_msg`，在 `shell/src/main.rs` 和 `web/src/app/shell.tsx`）：界面说 `min` / `max` / `close` / `drag` / `mode:login` / `mode:app`，外壳回 `maximized` / `normal` / `shown`。别的系统功能一个都没开给页面（`shell/capabilities/main.json`）。
+外壳和界面之间只有一句话的往来（`shell_msg`，在 `shell/src/main.rs` 和 `web/src/app/shell.tsx`）：界面说 `min` / `max` / `close` / `drag` / `mode:login` / `mode:app` / `screen` / `fullscreen`，外壳回 `maximized` / `normal` / `shown`。别的系统功能一个都没开给页面（`shell/capabilities/main.json`）。
 
 2026-12-12 用户在 Mac 上用了以后说的三处，同一天改了（这次是亲眼在窗口里点着看的）：
 - 设备库拖不到画布上：Mac 的内核（WebKit）里 `<button>` 拖不起来，设备库和管道库的磁贴换成了 `div`（`[draggable]` 加 `-webkit-user-drag`）；外壳也关了 Tauri 自己那套「把文件拖进窗口」（开着会吃掉页面里的拖放）。改完在 Mac 上把「平流泵」拖进画布成功。两处改动是一起上的，没分开验证各自是不是必须。
@@ -111,6 +111,7 @@ shell/target/release/MaxChemic                             # 自己找仓库里�
   - 取得慢的数据（超过 320 ms，比如很长的曲线）还是会后到；这台电脑上是本机、数据少，客户电脑上数据多了以后哪一页还蹦，要再看。Windows 上没量过。
 - 点头像整页抖一下：第一次没复现出来（用脚本模拟的点击量不到），用户又说了一次「弹出来的时候整个页面抖」，改用真实鼠标点、逐帧记录才抓到——点完第 34 毫秒那一帧，顶栏下面的内容整个往下跳 35 像素，下一帧弹回。原因：点头像会重新取一次「我是谁」（`api.me()`），取回来存登录状态时发 `mc-session`，实时连接（`web/src/api/live.ts`）听到就断开重连，重连的那一下「和 Runtime 失联」的横条闪出来把整页顶下去。窗口拿到焦点、每分钟一次的刷新也走这条路，Windows 上一样。改成只有凭证真的换了才重连；改完用真实鼠标点了六次，内容区没再动。之前按猜的加的「头像按下去不缩」留着。
 - macOS 上 `sh scripts/make-app.sh` 把外壳包成 `shell/target/release/MaxChemic.app`（没签名）。
+- 外壳里点顶栏的「投放到大屏」没反应（2026-12-29 用户说的）：按钮原来用网页的 `window.open` 开新窗口，外壳里没有人接这个请求，Mac 上点了什么都不出来。现在按钮在外壳里改成说一句 `screen`，外壳自己另开一个「大屏」窗口放 `#/screen`（1280 × 800，能拉能拖；已经开着就拿到前面，不开第二个；要另外登录一次，和浏览器里一样）。老的外壳不认这句话（页面看 `__mcShell.screen` 有没有），那时还是照浏览器的办法开。在 Mac 外壳里连着测试后台点过：改之前只有一个窗口、点了不变；改之后多出一个「大屏」窗口，里面是登录页。**没验的：** 大屏窗口里登录进去以后的画面（同一个地址在浏览器里看过，驾驶舱出得来）；大屏窗口里按 F11 全屏（`fullscreen` 这句话，给没有绿色圆点的 Windows / Linux 用的）；Windows 上整个没试过。
 
 还没做 / 和旧外壳不一样的地方：
 - 没打成安装包（`.app` / `.msi` / `.deb`）：要装 Tauri 的命令行工具（`cargo install tauri-cli`）再 `cargo tauri build`，图标、`Info.plist`（放开 http）已经备好，没试过。
