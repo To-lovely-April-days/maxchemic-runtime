@@ -7,7 +7,7 @@ namespace MaxChemical.Runtime.Core.Channels;
 /// <summary>
 /// 通道：一条物理链路（一个 COM 口、网关的一个 TCP 端口），架构 4.2.2。
 ///
-/// - 链路常开：第一次请求时打开，之后一直开着；旧程序每次请求都开关一次。
+/// - 链路常开：第一次请求时打开，之后一直开着，直到用它的设备都删了 / 卸了 / 断开了（CloseIdleAsync）；旧程序每次请求都开关一次。
 /// - 请求串行：同一条链路同一时刻只发一个请求，同一个 COM 口上的多台 RTU 从站共用这把锁。
 /// - 断线重连：打开失败或读写出 IO 错误，链路标为 Disconnected，按 1s、2s、4s……最长 30s 退避；
 ///   退避期间的请求直接失败（ChannelUnavailableException），不排队堆积。
@@ -172,6 +172,32 @@ public abstract class DeviceChannel : IAsyncDisposable
     {
         _link = null;
         CloseLink();
+    }
+
+    /// <summary>链路现在是不是开着。</summary>
+    public bool IsOpen => _link != null;
+
+    /// <summary>
+    /// 没有设备用这条链路了（用它的设备删了、卸了、断开了）：等正在进行的请求结束，关掉链路，状态回到 Idle。
+    /// 串口就是把 COM 口放掉。通道本身还能用：以后有设备再来请求，照常重新打开。返回这次是不是真的关了一条开着的链路。
+    /// </summary>
+    public async Task<bool> CloseIdleAsync()
+    {
+        if (_disposed) return false;
+        await _gate.WaitAsync().ConfigureAwait(false);
+        try
+        {
+            if (_disposed) return false;
+            var wasOpen = _link != null;
+            DropLink();
+            _tracker.Reset();
+            if (wasOpen) Logger.LogInformation("通道 {Channel} 没有设备在用了，已关闭", Key);
+            return wasOpen;
+        }
+        finally
+        {
+            _gate.Release();
+        }
     }
 
     public async ValueTask DisposeAsync()

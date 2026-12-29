@@ -322,6 +322,17 @@ namespace DevicePlugins.Devices
 
             var deviceInstanceId = Parameters?.GetValue<string>("DeviceId") ?? DeviceId;
 
+            // Runtime 的通道管理器要知道是哪台设备来借的（这台删了 / 断开以后，只有它在用的串口才能放掉）
+            if (factory is IDeviceLinkFactory links)
+            {
+                return await links.CreateTransportAsync(
+                    this,
+                    this.GetType().Name,
+                    deviceInstanceId,
+                    serialConfig,
+                    mode);
+            }
+
             return await factory.CreateTransportAsync(
                 this.GetType().Name,
                 deviceInstanceId,

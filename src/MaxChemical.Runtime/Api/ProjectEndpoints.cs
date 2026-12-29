@@ -36,7 +36,8 @@ public static class ProjectEndpoints
         api.MapGet("/projects/{id}", (string id, ProjectStore store) =>
             store.Read(id) is { } json ? Results.Text(json, "application/json") : Problem(404, $"没有项目「{id}」"));
 
-        api.MapPut("/projects/{id}", async (string id, HttpContext http, HttpRequest request, ProjectStore store, FlowReviewStore reviews) =>
+        api.MapPut("/projects/{id}", async (string id, HttpContext http, HttpRequest request, ProjectStore store, FlowReviewStore reviews,
+            MaxChemical.Runtime.Core.Devices.DeviceDebugService debug, ILoggerFactory logs, CancellationToken ct) =>
         {
             http.Target(id);
             using var reader = new StreamReader(request.Body);
@@ -44,6 +45,15 @@ public static class ProjectEndpoints
             try
             {
                 reviews.SaveDraft(id, json);
+                // 画布上删掉的设备：没部署、只是调试时建出来的那种跟着卸掉（断开，放掉它独占的串口）。卸不掉不影响保存
+                try
+                {
+                    await debug.UnloadRemovedAsync(id, json, ct);
+                }
+                catch (Exception ex) when (ex is not OperationCanceledException)
+                {
+                    logs.CreateLogger("Projects").LogWarning(ex, "项目「{Id}」存好了，卸掉画布上删掉的设备时出错", id);
+                }
                 return Results.NoContent();
             }
             catch (Exception ex) when (ex is JsonException or FormatException or ArgumentException)

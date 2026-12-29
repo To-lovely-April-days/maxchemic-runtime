@@ -153,6 +153,13 @@ shell/target/release/MaxChemic                             # 自己找仓库里�
      - 设备屏幕：通用版，列全部实时读数、活跃状态、上次出错；按驱动做的专用屏幕还没做。
      - 点画布上的读数弹出这一路的曲线（10 min / 30 min / 2 h / 今天）。
      - Runtime 加了 `POST devices/{id}/commands/{name}`、`GET devices/{id}/commands/history`、`GET device-types/{类型}/parameters`、`GET devices/{id}/parameters`、`GET system/serial-ports`。
+     - 设备删了 / 断开了，它占着的连接跟着放掉（2026-12-29）：原来通道（串口、ZLAN 网关口）一打开就开到 Runtime 关闭，设备断开、删掉、重新部署换掉都不关，串口一直被「Runtime 串口通道 COMx」占着；没部署、只是在设备面板里调试连上的设备，画布上删掉以后 Runtime 里还留着、还连着。现在：
+       - 通道记着是哪几台设备借过它（按设备对象认——驱动报上来的名字是设备参数「DeviceId」，同型号的几台默认值一样，认不准）。设备卸掉、手动断开以后，把没有设备要用的通道关掉；同一个口上还有别的设备要连着的不关。监督器每一轮再扫一遍兜底（断开的那一下驱动里正好有一条读数命令没做完，会把口又打开）。重新部署时设置没变的设备，口不会关了再开。断开了但设备还在的，通道在 `GET channels` 里是空闲；设备删了的，列表里不再有它。
+       - Modbus TCP 那条共用的连接也一样：连着的设备一台都没有了才关，再有设备连时重开。
+       - 没部署的项目：画布上删掉一台调试着的设备，界面马上叫 Runtime 卸掉（`POST devices/{id}/unload`）；项目保存时 Runtime 再按存档对一遍，把画布上已经没有的调试设备卸掉。流程在用的不卸。
+       - 部署着的项目：删了设备要重新部署以后才卸（和别的改动一样）；有实验在跑时部署不动别的设备，删掉的那台要等实验都结束以后再部署一次。删一台还连着的设备之前会问一句，写明要重新部署它才会断开、连接才会放掉，想马上放掉就先在设备面板里点「断开」再删；删了以后页头那句话写着哪几台删掉的还连着（断开了、重新部署了就不写了）。
+       - 没改的：PLC（S7）的连接还是常开；经网关走 MQTT、自建云服务器（DTU）的连接本来就是大家共用一条。自己开串口的两个驱动（触摸屏酸度计、水质仪）本来断开就会关口。
+       - 怎么验的：`tests/MaxChemical.Devices.Tests/LinkReleaseTests.cs`（真的驱动 + 登记表 + 监督器 + 通道，设备那头是本机的假网关）、`tests/MaxChemical.Runtime.Tests/ChannelReleaseTests.cs`；在这台 Mac 上用伪终端当串口、后面挂假的 Modbus 从站实际跑过（删、断开、再连、重新部署，用 `lsof` 看串口有没有被放掉）。**没在 Windows 的真 COM 口上试过。**
      - 没做的：报警上下限和超限（Runtime 还没有报警）、「试一下能不能连上」、曲线的钉住 / 对比、专用设备屏幕。
    - 报警（`#/alarms`，画板 `Helm-Alarm`；每页右下角的铃铛「N 条没确认」）：现在的 / 历史、按级别筛、确认 / 全部确认、屏蔽（必须写原因和时长，到时间自动恢复）/ 提前恢复、详情（实时值、带限值线的曲线、规则、当时在做、今天第几次）、报警规则编辑。
      - Runtime 加了报警管理（`MaxChemical.Runtime.Core/Alarms`，架构 4.6 精简版）：来源是读数超限（规则带死区和延时，读数过期 / 断了时不报也不解除）、设备通讯中断（Faulted）、流程出错；状态按 ISA-18.2；存在 `State/alarms.json`、规则在 `State/alarm-rules.json`（MySQL 接上以后改存表）；接口 `GET alarms/active | history`、`POST alarms/{id}/ack | shelve | unshelve`、`POST alarms/ack-all`、`GET | PUT alarms/rules`，SignalR 推 `AlarmChanged`。

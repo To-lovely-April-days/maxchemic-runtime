@@ -43,6 +43,22 @@ namespace MaxChemical.Core
     }
 
     /// <summary>
+    /// 记得「是哪台设备来借的」的通道工厂（Runtime 的通道管理器）。
+    /// 设备基类借通道时把自己（owner）带上：通道据此知道还有没有设备在用它，
+    /// 用它的设备都删了 / 断开了就把链路关掉（串口放掉）。
+    /// 不能按 deviceInstanceId 认：它是设备参数「DeviceId」，同型号的几台设备默认值一样。
+    /// </summary>
+    public interface IDeviceLinkFactory : IDeviceTransportFactory
+    {
+        Task<IDeviceTransport> CreateTransportAsync(
+            object owner,
+            string deviceTypeName,
+            string deviceInstanceId,
+            SerialPortConfig serialConfig,
+            CommunicationMode mode);
+    }
+
+    /// <summary>
     /// 串口应答的分帧方式。
     ///
     /// 加这个枚举的原因:原来 SerialPortTransport 把 Modbus RTU 的分帧规则写死在读取逻辑里

@@ -424,6 +424,8 @@ export const api = {
   disconnectDevice: (id: string) => call<DeviceDto>("POST", `/devices/${encodeURIComponent(id)}/disconnect`),
   /** 不部署就调试：把项目画布上的这台设备按现在存着的设置在 Runtime 里建出来（已经有、设置一样就不动） */
   loadDevice: (id: string, projectId: string) => call<{ device: DeviceDto; created: boolean; note: string | null }>("POST", `/devices/${encodeURIComponent(id)}/load` + query({ project: projectId })),
+  /** 画布上删掉了一台没部署、只是调试时建出来的设备：让 Runtime 把它卸掉（断开，放掉只有它在用的串口）。Runtime 里没有这台就什么都不做 */
+  unloadDevice: (id: string) => call<{ removed: boolean }>("POST", `/devices/${encodeURIComponent(id)}/unload`),
   /** 单独把一台设备切到模拟或真机（以后部署、重启都按这个）；设备还没建出来时回 204 */
   setDeviceSimulation: (id: string, simulation: boolean) => call<DeviceDto | undefined>("POST", `/devices/${encodeURIComponent(id)}/simulation`, { simulation }),
   /** 驱动的配置参数（连接设置）；default 是驱动的默认值 */

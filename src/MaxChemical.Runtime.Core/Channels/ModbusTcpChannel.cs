@@ -13,7 +13,7 @@ namespace MaxChemical.Runtime.Core.Channels;
 /// （DeviceConnectionManagerFactory.SetInstance）。驱动代码不用改，照旧调 ReadAsync / WriteAsync(ComId, 命令名)。
 ///
 /// 和旧实现的区别：
-/// - 一条常开的 TCP 连接，读写串行（旧的每次读写新建连接，最多 3 个并发）。
+/// - 一条常开的 TCP 连接，读写串行（旧的每次读写新建连接，最多 3 个并发）；连着的设备一台都没有了（都断开 / 删了）就关掉，再有设备连时重开。
 /// - 地址映射从配置文件读（旧的写死在代码里），编解码用原样搬过来的 ModbusTcpCodec，写进设备的寄存器值不变。
 /// - 断线按通道统一的退避重连，健康状态出现在 /api/v1/channels。
 /// - 读失败（连接断了）会重连后再读一次；设备没应答不重试（共用一条连接，重试会拖住别的设备）；
@@ -93,12 +93,38 @@ public sealed class ModbusTcpChannel : IDeviceConnectionManager, IAsyncDisposabl
         }
     }
 
-    public Task<bool> DisconnectAsync(string deviceId)
+    public async Task<bool> DisconnectAsync(string deviceId)
     {
-        // 连接是多台设备共用的，一台设备断开只改它自己的状态
+        // 连接是多台设备共用的，一台设备断开只改它自己的状态；连着的一台都没有了，才把这条 TCP 连接关掉
         _deviceConnected[deviceId] = false;
         _logger.LogInformation("设备已断开 Modbus TCP 通道：{DeviceId}", deviceId);
-        return Task.FromResult(true);
+        if (!AnyConnected) await CloseIfUnusedAsync().ConfigureAwait(false);
+        return true;
+    }
+
+    private bool AnyConnected => _deviceConnected.Values.Any(c => c);
+
+    /// <summary>链路现在是不是开着。</summary>
+    public bool IsOpen => _master != null;
+
+    /// <summary>没有设备连着了：等正在进行的读写结束，关掉 TCP 连接，状态回到 Idle。以后有设备再连，照常重新打开。</summary>
+    private async Task CloseIfUnusedAsync()
+    {
+        if (_disposed) return;
+        await _gate.WaitAsync().ConfigureAwait(false);
+        try
+        {
+            // 等锁的时候可能又有设备连上了
+            if (_disposed || AnyConnected) return;
+            var wasOpen = _master != null;
+            DropLink();
+            _tracker.Reset();
+            if (wasOpen) _logger.LogInformation("Modbus TCP 通道 {Channel} 没有设备连着了，已关闭", Key);
+        }
+        finally
+        {
+            _gate.Release();
+        }
     }
 
     public Task<bool> CheckConnectionAsync(string deviceId) => Task.FromResult(IsConnected(deviceId));

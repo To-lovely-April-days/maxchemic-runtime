@@ -137,7 +137,8 @@ export function ProcessCanvas() {
 }
 
 type Ed = { doc: Raw; canvas: Canvas; past: Canvas[]; future: Canvas[]; lastKey: string | null; lastAt: number };
-type Info = { summary: ProjectSummaryDto | null; deployment: DeploymentDto | null };
+/** deployedDevices：这个项目正部署着时，部署下去的那一版画布上的设备（画布上后来删掉的也在里面）；没部署是空的 */
+type Info = { summary: ProjectSummaryDto | null; deployment: DeploymentDto | null; deployedDevices: { id: string; name: string }[] };
 type Busy = "save" | "saveAs" | "new" | "start" | "pause" | "stop" | "leave" | null;
 
 function Editor({ id }: { id: string }) {
@@ -174,7 +175,7 @@ function Editor({ id }: { id: string }) {
   const [actionError, setActionError] = useState<string | null>(null);
   const [deployProblems, setDeployProblems] = useState<DeploymentDto | null>(null);
   const [leaving, setLeaving] = useState<{ label: string; go: () => void | Promise<void> } | null>(null);
-  const [confirmDel, setConfirmDel] = useState<{ id: string; name: string; steps: string[]; loops: string[] } | null>(null);
+  const [confirmDel, setConfirmDel] = useState<{ id: string; name: string; steps: string[]; loops: string[]; connected: boolean } | null>(null);
   const [loopsOpen, setLoopsOpen] = useState(false);
   const [confirmDeploy, setConfirmDeploy] = useState(false);
   const [saveAs, setSaveAs] = useState<string | null>(null);
@@ -194,7 +195,10 @@ function Editor({ id }: { id: string }) {
   // ---- 读 ----
   const loadInfo = useCallback(async () => {
     const [list, deployment] = await Promise.all([api.projects(), api.deployment()]);
-    setInfo({ summary: list.find((p) => p.id === id) ?? null, deployment });
+    const summary = list.find((p) => p.id === id) ?? null;
+    // 部署下去的那一版画布：用来认出「画布上删掉了、Runtime 里还连着」的设备。读不到只是少一句提示
+    const deployedCanvas = summary?.deployed ? await api.deployedCanvas().catch(() => null) : null;
+    setInfo({ summary, deployment, deployedDevices: (deployedCanvas?.devices ?? []).map((d) => ({ id: d.id, name: d.name })) });
   }, [id]);
 
   const load = useCallback(async () => {
@@ -341,6 +345,16 @@ function Editor({ id }: { id: string }) {
     setLoopsOpen(true);
   };
 
+  // 这台设备是不是部署带出来的（这个项目正部署着，部署下去的那一版里有它）
+  const deployedHere = (deviceId: string) => !!info?.summary?.deployed && info.deployedDevices.some((d) => d.id === deviceId);
+  // 删设备。这台要是只在设备面板里调试着（Runtime 已经把它建出来、连上了，但不是部署带出来的），顺手让 Runtime 卸掉：
+  // 不然它一直连着，串口一直被占着。部署带出来的不在这里卸（重新部署以后才生效，删之前会说）；
+  // 卸不了（没控制权、流程在用）不拦着删，存好以后 Runtime 还会再卸一次。
+  const dropDevice = (deviceId: string) => {
+    apply((c) => removeDevice(c, deviceId));
+    if (!deployedHere(deviceId) && liveDevices.some((d) => d.id === deviceId)) void api.unloadDevice(deviceId).catch(() => { /* 存好以后 Runtime 会再卸一次 */ });
+  };
+
   const removeSelected = () => {
     if (!ed || !sel) return;
     if (sel.kind === "pipe") {
@@ -354,11 +368,13 @@ function Editor({ id }: { id: string }) {
     }
     const steps = stepsUsingDevice(ed.doc, sel.id);
     const loops = loopsUsingDevice(edRef.current?.canvas ?? ed.canvas, sel.id);
-    if (steps.length || loops.length) {
-      setConfirmDel({ id: sel.id, name: devicesView.find((d) => d.id === sel.id)?.name ?? "", steps, loops });
+    // 部署带出来、现在还连着的：删了画布上的，Runtime 里那台要重新部署以后才断开、才放连接（串口），删之前说一声
+    const connected = deployedHere(sel.id) && liveDevices.some((d) => d.id === sel.id && d.state !== "Disconnected");
+    if (steps.length || loops.length || connected) {
+      setConfirmDel({ id: sel.id, name: devicesView.find((d) => d.id === sel.id)?.name ?? "", steps, loops, connected });
       return;
     }
-    apply((c) => removeDevice(c, sel.id));
+    dropDevice(sel.id);
     setSel(null);
   };
 
@@ -464,6 +480,10 @@ function Editor({ id }: { id: string }) {
   const changedSinceDeploy = isDeployed && (dirty || savedThisSession.current
     || (!!deployment && !!summary && new Date(summary.modifiedAt).getTime() > new Date(deployment.deployedAt).getTime()));
   const needDeploy = !isDeployed || changedSinceDeploy;
+  // 画布上删掉了、Runtime 里还连着的设备（部署带出来的）：它占着的连接（串口）要重新部署以后才放掉
+  const stillHeld = isDeployed
+    ? (info?.deployedDevices ?? []).filter((d) => !devicesView.some((c) => c.id === d.id) && liveDevices.some((l) => l.id === d.id && l.state !== "Disconnected"))
+    : [];
 
   const start = async () => {
     setBusy("start");
@@ -599,6 +619,7 @@ function Editor({ id }: { id: string }) {
 
   let status: { tone: "info" | "warn"; text: string } | null = null;
   if (!isDeployed) status = { tone: "info", text: tt("这个项目没部署：画布上看不到实时读数。点「开启」会先部署") };
+  else if (stillHeld.length) status = { tone: "warn", text: `删掉的${stillHeld.slice(0, 3).map((d) => `「${d.name}」`).join("、")}${stillHeld.length > 3 ? ` 等 ${stillHeld.length} 台` : ""}还连着，占着的连接（比如串口）要重新部署以后才放掉。点「开启」会先部署` };
   else if (changedSinceDeploy) status = { tone: "warn", text: tt("改过的设备要重新部署才生效。点「开启」会先部署") };
 
   const onStartClick = () => {
@@ -906,13 +927,14 @@ function Editor({ id }: { id: string }) {
             <div style={css("font-size: 13px; line-height: 1.6")}>
               {confirmDel.steps.length ? `流程里有 ${confirmDel.steps.length} 步用到「${confirmDel.name}」：${confirmDel.steps.slice(0, 6).map((x) => `「${x}」`).join("、")}${confirmDel.steps.length > 6 ? " 等" : ""}。删掉以后这些步骤要重新选设备。` : ""}
               {confirmDel.loops.length ? `回路${confirmDel.loops.map((x) => `「${x}」`).join("、")}要测它或者调它，会跟着一起删掉。` : ""}
+              {confirmDel.connected ? tt("这台设备现在还连着。删掉以后要重新部署，它才会断开，占着的连接（比如串口）才会放掉；想马上放掉，先在设备面板里点「断开」再删。") : ""}
             </div>
             <div style={css("display: flex; justify-content: flex-end; gap: 10px; margin-top: 6px")}>
               <button type="button" className="btn line" autoFocus onClick={() => setConfirmDel(null)}>{tt("不删")}</button>
               <button type="button" className="btn primary" style={css("background: var(--red)")} onClick={() => {
                 const d = confirmDel;
                 setConfirmDel(null);
-                apply((c) => removeDevice(c, d.id));
+                dropDevice(d.id);
                 setSel(null);
               }}>{tt("删掉")}</button>
             </div>

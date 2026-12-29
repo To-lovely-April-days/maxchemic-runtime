@@ -75,6 +75,22 @@ public static class DeviceEndpoints
             }
         });
 
+        // 画布上删掉了一台没部署、只是调试时建出来的设备：从 Runtime 卸掉（断开，只有它在用的串口 / 网关口跟着放掉）
+        api.MapPost("/devices/{id}/unload", async (string id, HttpContext http, DeviceDebugService debug, IDeviceRegistry registry, CancellationToken ct) =>
+        {
+            http.Target(DeviceName(registry, id));
+            try
+            {
+                var removed = await debug.UnloadAsync(id, ct);
+                http.Change(removed ? "画布上删掉了，卸掉" : "Runtime 里没有这台，没动");
+                return Results.Ok(new { removed });
+            }
+            catch (FlowRuntimeException ex)
+            {
+                return Results.Problem(ex.Message, statusCode: ex.Status);
+            }
+        });
+
         // 单独把一台设备切到模拟或真机（以后部署、重启都按这个）
         api.MapPost("/devices/{id}/simulation", async (string id, SetDeviceSimulationRequest body, HttpContext http, DeviceDebugService debug, IDeviceRegistry registry, CancellationToken ct) =>
         {

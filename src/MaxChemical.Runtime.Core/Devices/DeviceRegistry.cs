@@ -3,6 +3,7 @@ using System.Diagnostics.CodeAnalysis;
 using DevicePlugins.Devices;
 using MaxChemical.Contracts;
 using MaxChemical.Core;
+using MaxChemical.Runtime.Core.Channels;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 
@@ -65,10 +66,12 @@ public sealed class DeviceRegistry : IDeviceRegistry, IDisposable
     private volatile IReadOnlyDictionary<string, DeviceSlot> _slots = new Dictionary<string, DeviceSlot>();
 
     private readonly DeviceModeStore _modes;
+    private readonly ChannelManager? _channels;
 
-    public DeviceRegistry(DeviceInstanceFactory factory, IOptionsMonitor<DeviceHostOptions> options, ILogger<DeviceRegistry> logger, DeviceModeStore? modes = null)
+    public DeviceRegistry(DeviceInstanceFactory factory, IOptionsMonitor<DeviceHostOptions> options, ILogger<DeviceRegistry> logger, DeviceModeStore? modes = null, ChannelManager? channels = null)
     {
         _modes = modes ?? new DeviceModeStore();
+        _channels = channels;
         _factory = factory;
         _options = options;
         _logger = logger;
@@ -121,12 +124,13 @@ public sealed class DeviceRegistry : IDeviceRegistry, IDisposable
         try
         {
             ThrowIfLeased("重新部署");
-            await UnloadCoreAsync(ct).ConfigureAwait(false);
+            var old = await UnloadCoreAsync(ct).ConfigureAwait(false);
 
             var errors = new List<string>();
             var slots = new Dictionary<string, DeviceSlot>(StringComparer.Ordinal);
             Create(configs, slots, errors);
             _slots = slots;
+            await ReleaseLinksAsync(old).ConfigureAwait(false);
             Changed?.Invoke(this, EventArgs.Empty);
             return errors;
         }
@@ -163,6 +167,7 @@ public sealed class DeviceRegistry : IDeviceRegistry, IDisposable
 
             Create(replace.Concat(add), slots, errors);
             _slots = slots;
+            await ReleaseLinksAsync(old).ConfigureAwait(false);
             _logger.LogInformation("有实验在跑时部署设备：换了 {Replaced} 台、加了 {Added} 台，别的不动", replace.Count, add.Count);
             Changed?.Invoke(this, EventArgs.Empty);
             return errors;
@@ -216,8 +221,32 @@ public sealed class DeviceRegistry : IDeviceRegistry, IDisposable
             var errors = new List<string>();
             Create(new[] { config }, slots, errors);
             _slots = slots;
+            if (old != null) await ReleaseLinksAsync(new[] { old }).ConfigureAwait(false);
             Changed?.Invoke(this, EventArgs.Empty);
             if (errors.Count > 0) throw new InvalidOperationException(errors[0]);
+        }
+        finally
+        {
+            _deployLock.Release();
+        }
+    }
+
+    /// <summary>
+    /// 卸掉一台：断开、释放，它独占的连接（串口、网关口）跟着关掉；同一个口上还有别的设备要用的不关。别的设备不动。
+    /// 画布上删掉了一台没部署、只是调试时建出来的设备时用。调的人先确认没有流程在用它。没有这台返回 false。
+    /// </summary>
+    public async Task<bool> RemoveAsync(string deviceId, CancellationToken ct)
+    {
+        await _deployLock.WaitAsync(ct).ConfigureAwait(false);
+        try
+        {
+            var slots = new Dictionary<string, DeviceSlot>(_slots, StringComparer.Ordinal);
+            if (!slots.Remove(deviceId, out var old)) return false;
+            _slots = slots;   // 先摘下来，监督器不再碰它
+            await UnloadSlotsAsync(new[] { old }, ct).ConfigureAwait(false);
+            await ReleaseLinksAsync(new[] { old }).ConfigureAwait(false);
+            Changed?.Invoke(this, EventArgs.Empty);
+            return true;
         }
         finally
         {
@@ -288,7 +317,8 @@ public sealed class DeviceRegistry : IDeviceRegistry, IDisposable
         try
         {
             ThrowIfLeased("卸载");
-            await UnloadCoreAsync(ct).ConfigureAwait(false);
+            var old = await UnloadCoreAsync(ct).ConfigureAwait(false);
+            await ReleaseLinksAsync(old).ConfigureAwait(false);
             Changed?.Invoke(this, EventArgs.Empty);
         }
         finally
@@ -311,12 +341,76 @@ public sealed class DeviceRegistry : IDeviceRegistry, IDisposable
         }
     }
 
-    private async Task UnloadCoreAsync(CancellationToken ct)
+    private async Task<IReadOnlyList<DeviceSlot>> UnloadCoreAsync(CancellationToken ct)
     {
         var old = _slots.Values.ToList();
-        if (old.Count == 0) return;
+        if (old.Count == 0) return old;
         _slots = new Dictionary<string, DeviceSlot>();
         await UnloadSlotsAsync(old, ct).ConfigureAwait(false);
+        return old;
+    }
+
+    // ---- 连接（串口、网关口）跟着设备放掉 ----
+
+    /// <summary>
+    /// 在部署锁里、新的设备集合已经放好以后调：卸掉的这几台从通道的「谁借过」里划掉，再把没人用的通道关掉。
+    /// 原样留着的（同一个 ID、设置一样、真机 / 模拟也一样，只是重新部署时重建了一遍）把借用记到新的那个名下：它的串口不用白关一次再开。
+    /// </summary>
+    private async Task ReleaseLinksAsync(IReadOnlyCollection<DeviceSlot> unloaded)
+    {
+        if (_channels == null) return;
+        var now = _slots;
+        foreach (var old in unloaded)
+        {
+            if (now.TryGetValue(old.Id, out var cur) && cur.Simulation == old.Simulation && SameConfig(cur.Config, old.Config))
+                _channels.HandOver(old.Device, cur.Device);
+            else
+                _channels.Forget(old.Device);
+        }
+        await CloseUnusedLinksCoreAsync().ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// 把没有设备要用的通道关掉（监督器每一轮、手动断开一台以后调）。正在部署 / 卸载时不做：那边做完自己会关。
+    /// 每一轮都扫一遍是兜底：设备断开的那一下，驱动里正好有一条读数命令没做完，会把刚关掉的串口又打开。
+    /// </summary>
+    internal async Task CloseUnusedLinksAsync()
+    {
+        if (_channels == null) return;
+        if (!await _deployLock.WaitAsync(0).ConfigureAwait(false)) return;
+        try
+        {
+            await CloseUnusedLinksCoreAsync().ConfigureAwait(false);
+        }
+        finally
+        {
+            _deployLock.Release();
+        }
+    }
+
+    // 在部署锁里调（设备集合这时候不会变）
+    private async Task CloseUnusedLinksCoreAsync()
+    {
+        if (_channels == null) return;
+        try
+        {
+            // 还要连着的（没点过断开）和还连着的设备：它们借过的通道留着
+            var known = new HashSet<object>(ReferenceEqualityComparer.Instance);
+            var needed = new HashSet<object>(ReferenceEqualityComparer.Instance);
+            foreach (var slot in _slots.Values)
+            {
+                known.Add(slot.Device);
+                bool connected;
+                try { connected = slot.Device.IsConnected; } catch { connected = true; }
+                if (slot.WantConnected || connected) needed.Add(slot.Device);
+            }
+            var closed = await _channels.CloseUnusedAsync(needed, known).ConfigureAwait(false);
+            if (closed.Count > 0) _logger.LogInformation("没有设备在用了，已关闭通道：{Channels}", string.Join("、", closed));
+        }
+        catch (Exception ex)
+        {
+            _logger.LogWarning(ex, "关闭没人用的通道出错");
+        }
     }
 
     private async Task UnloadSlotsAsync(IReadOnlyList<DeviceSlot> old, CancellationToken ct)

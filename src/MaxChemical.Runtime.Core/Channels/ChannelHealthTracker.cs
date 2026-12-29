@@ -136,6 +136,25 @@ internal sealed class ChannelHealthTracker
         _onChanged(changed);
     }
 
+    /// <summary>没有设备用这条链路了、链路已经关掉：回到 Idle，失败计数和退避清零（下次有设备来用时不用等退避）。</summary>
+    public void Reset()
+    {
+        ChannelDto? changed = null;
+        lock (_lock)
+        {
+            _consecutiveFailures = 0;
+            _backoff = TimeSpan.Zero;
+            _nextReconnectAt = null;
+            _lastError = null;
+            if (_health != ChannelHealth.Idle)
+            {
+                _health = ChannelHealth.Idle;
+                changed = SnapshotLocked();
+            }
+        }
+        if (changed != null) _onChanged(changed);
+    }
+
     private ChannelDto SnapshotLocked() => new(_key, _kind, _health, _consecutiveFailures, _lastError, _nextReconnectAt,
         Interlocked.Read(ref _requests), Interlocked.Read(ref _failures));
 }

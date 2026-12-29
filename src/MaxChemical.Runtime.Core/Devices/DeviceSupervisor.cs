@@ -39,6 +39,8 @@ public sealed class DeviceSupervisor
                 {
                     Dispatch(slot, ct);
                 }
+                // 没有设备要用的通道（串口、网关口）关掉。不等它：要等通道上正在进行的请求结束
+                _ = _registry.CloseUnusedLinksAsync();
             }
             catch (Exception ex)
             {
@@ -66,7 +68,7 @@ public sealed class DeviceSupervisor
         return _registry.Get(deviceId);
     }
 
-    /// <summary>要求断开（API 的「断开」按钮）。断开后监督器不再自动重连这台设备，直到再次要求连接。</summary>
+    /// <summary>要求断开（API 的「断开」按钮）。断开后监督器不再自动重连这台设备，直到再次要求连接；只有它在用的通道（串口、网关口）跟着关掉。</summary>
     public async Task<DeviceDto?> DisconnectAsync(string deviceId, CancellationToken ct)
     {
         if (!_registry.TryGetSlot(deviceId, out var slot)) return null;
@@ -85,6 +87,8 @@ public sealed class DeviceSupervisor
         {
             slot.OperationLock.Release();
         }
+        // 这台断开了：只有它在用的串口 / 网关口放掉（同一个口上还有别的设备要连着的不关）
+        await _registry.CloseUnusedLinksAsync().ConfigureAwait(false);
         return _registry.Get(deviceId);
     }
 
